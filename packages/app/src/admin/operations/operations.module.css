@@ -1,0 +1,25 @@
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  overflow-wrap: anywhere;
+
+  & caption {
+    padding-bottom: var(--ms-space-2);
+    font-weight: 700;
+    text-align: left;
+  }
+  & th,
+  & td {
+    padding: var(--ms-space-2);
+    border-bottom: 1px solid var(--ms-color-line);
+    text-align: left;
+    vertical-align: baseline;
+  }
+  & th[scope="row"] {
+    font-weight: 400;
+  }
+}
+.beyond {
+  color: var(--ms-color-danger);
+  font-weight: 700;
+}

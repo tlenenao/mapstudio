@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Link, useLocation } from 'wouter';
+import { OnDemand } from '../OnDemand.tsx';
 import { createRequest } from '../persistence/api.ts';
 import { signInAgain } from '../persistence/leave.ts';
 import { useAnswer } from '../SignedIn.tsx';
@@ -25,16 +26,16 @@ import { type Message, reloading } from './Notice.tsx';
 
 // On demand: the lists are shown first.
 const loadForms = () => import('./forms.tsx');
+const loadOperations = () => import('./operations/Operations.tsx');
 type Forms = Awaited<ReturnType<typeof loadForms>>;
 
 /** Each part of the catalogue that a person can manage: and the right it asks for. */
-export const TABS: readonly {
-  kind: CatalogueKind & keyof typeof texts.sorts;
-  right: Right;
-}[] = [
+type Listed = CatalogueKind & keyof typeof texts.sorts;
+export const TABS: readonly { kind: Listed | 'operations'; right: Right }[] = [
   { kind: 'subject', right: 'indicators' },
   { kind: 'indicator', right: 'indicators' },
   { kind: 'layer-policy', right: 'settings' },
+  { kind: 'operations', right: 'settings' },
 ];
 
 const UNTOUCHED = { aside: [], isTyped: false, isDirty: false, unsure: null };
@@ -97,7 +98,9 @@ function Manager({
     ),
   );
   // Never empty: without a right, this screen is not shown.
-  const current = tabs[rank] as (typeof TABS)[number];
+  const current = tabs[rank] as { kind: Listed };
+  // Neither a list nor a form of the catalogue.
+  const isOperations = tabs[rank]?.kind === 'operations';
   const [message, setMessage] = useState<Message | null>(null);
   // After a form, its button is gone: the keyboard goes on from the title of the list.
   const [isBack, setIsBack] = useState(false);
@@ -224,7 +227,7 @@ function Manager({
               onClick={() => choose(i)}
               onKeyDown={move}
             >
-              {texts.sorts[tab.kind].tab}
+              {(tab.kind === 'operations' ? texts.operations : texts.sorts[tab.kind]).tab}
             </button>
           ))}
         </div>
@@ -257,7 +260,12 @@ function Manager({
               onClose={() => leave(() => close(null))}
             />
           )}
-          {!edited && (
+          {isOperations && (
+            <OnDemand load={loadOperations} notLoaded={texts.operations.notLoaded}>
+              {({ Operations }) => <Operations session={session} />}
+            </OnDemand>
+          )}
+          {!edited && !isOperations && (
             <EntryList
               key={current.kind}
               kind={current.kind}
