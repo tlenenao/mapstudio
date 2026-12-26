@@ -1,8 +1,8 @@
-import { type Entity, pageOf } from '@mapstudio/core';
+import { type Entity, followed, pageOf } from '@mapstudio/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Place } from '../map/live.ts';
 import { type PageMaps, usePlace } from '../map/useMaps.ts';
-import { type Composition, followed } from '../page/compose.ts';
+import type { Composition } from '../page/compose.ts';
 import type { EntityPlace, SeenMap } from '../page/maps.ts';
 
 /** The maps of the editor, which stay open under a proposal. */

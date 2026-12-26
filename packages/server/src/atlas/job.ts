@@ -6,11 +6,13 @@ import {
   capacityOf,
   type Definition,
   entityDefinition,
+  framedMaps,
   type JobFailure,
   type JobPlan,
   type JobResult,
   numbered,
   PAGE_WARNINGS,
+  pageOf as pageIn,
   parseDefinition,
   planAtlas,
   serviceDefinition,
@@ -24,15 +26,24 @@ import type { Database } from '../database.ts';
 import { exportsToday, KEPT_MS } from '../exports/routes.ts';
 import { ApiFailure } from '../failure.ts';
 import { createFiles, type KeptFile, removeFiles } from '../files/store.ts';
+import { bodyOf } from '../jobs/body.ts';
 import { MAX_JOB_ROWS } from '../jobs/data.ts';
+import { readImages } from '../jobs/images.ts';
 import { askRenderer, indicatorsOf, type MakeDeps, makePage } from '../jobs/make.ts';
+import { alone, createPageMaps } from '../jobs/maps.ts';
 import { JobFailed } from '../jobs/store.ts';
 import type { JobRun } from '../jobs/worker.ts';
+import type { Judge } from '../maps/judge.ts';
+import type { MapReader } from '../maps/web-map.ts';
 import type { QuotaStore } from '../quotas/store.ts';
 
 type AtlasPlan = Extract<JobPlan, { kind: 'atlas' }>;
 export type AtlasDeps = MakeDeps &
-  Pick<Dependencies, 'database' | 'newId'> & { quotas: Pick<QuotaStore, 'of'> };
+  Pick<Dependencies, 'database' | 'newId'> & {
+    quotas: QuotaStore;
+    judge: Pick<Judge, 'forExport'>;
+    readMap: MapReader;
+  };
 
 // Those of `/join`: see join.ts of the renderer.
 const MAX_PARTS = 30;
@@ -41,7 +52,10 @@ const MAX_JOINED_BYTES = 75 * 1024 * 1024;
 const PART_MS = 3 * 3_600_000;
 const TRIES = 3;
 // Another entity might have had its page.
-const OF_A_PAGE: readonly JobFailure[] = ['source', 'render', 'page', 'too-many-rows'];
+const OF_A_PAGE: readonly JobFailure[] = [
+  ...(['source', 'print', 'render', 'page', 'too-many-rows', 'heavy-map', 'no-place'] as const),
+];
+const PROTECTED: readonly unknown[] = ['protected', 'unknown-source', 'unreadable-source'];
 const PDF = { output: 'pdf', type: 'application/pdf' } as const;
 
 /**
@@ -51,7 +65,7 @@ const PDF = { output: 'pdf', type: 'application/pdf' } as const;
 export const atlasKind =
   (deps: AtlasDeps) =>
   async (run: JobRun): Promise<JobResult> => {
-    const { database, catalogue, config, quotas, log, now, waitMs = 2000 } = deps;
+    const { database, catalogue, config, quotas, judge, readMap, log, now, waitMs = 2000 } = deps;
     const { id: job, author, signal } = run;
     if (run.plan.kind !== 'atlas') throw new Error('not an atlas');
     const plan: AtlasPlan = run.plan;
@@ -72,8 +86,13 @@ export const atlasKind =
     if ((await exportsToday(author, deps)) >= (await quotas.of(author, 'exports')))
       throw new JobFailed('export-quota');
     const definition = await baseOf(database, author, plan);
-    const undrawn = undrawnIn(definition);
-    if (undrawn) throw new JobFailed(undrawn === 'pages' ? undrawn : undrawn === 'map' ? 'print' : 'page');
+    if (undrawnIn(definition)) throw new JobFailed('pages');
+    const drawn = pageIn(definition).blocks.flatMap(({ id, type }) => (type === 'map' ? [id] : []));
+    const { prints = [] } = plan;
+    // The author agreed to these ones.
+    if (new Set(drawn).symmetricDifference(new Set(prints.map(({ block }) => block))).size > 0)
+      throw new JobFailed('print');
+    const maps = drawn.length > 0 ? createPageMaps(definition, prints, run, deps) : null;
     /** The thresholds are read each time: one may have been published since. */
     const planOf = async (entities: readonly AtlasEntity[]) => {
       const indicators = [...(await indicatorsOf(definition, deps)).values()];
@@ -99,27 +118,56 @@ export const atlasKind =
         throw error;
       }
     };
+    const seeMap = async (item: string, isFresh: boolean) => {
+      const see = (token: string) => readMap({ username: author }, token, item, log, isFresh);
+      const { token } = await run.lease.freshToken();
+      // The Portal says the same of a token that it no longer takes and of a map that it does not show.
+      return (await see(token)) ?? see((await run.lease.refresh(token)).token);
+    };
+    /** The same judge as before the agreement: a threshold or the web map may have changed since. */
+    const judgeMaps = async () => {
+      for (let left = TRIES; ; left--)
+        try {
+          return void (await judge.forExport({ log, seeMap }, definition, prints, { isAtlas: true }));
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof ApiFailure)) throw error;
+          const { kind, block } = error.body;
+          if (left === 1 || !(error.code === 'unavailable' || kind === 'map-not-seen')) {
+            log.warn({ job, block, reason: kind ?? error.reason }, 'maps refused');
+            throw new JobFailed(PROTECTED.includes(kind) ? 'protected' : 'print');
+          }
+          await sleep(waitMs, undefined, { signal });
+        }
+    };
     // Before any layer is asked.
     await planOf([]);
+    await judgeMaps();
+    const zoning = config.deployment.zonings.find(({ id }) => id === plan.level);
+    if (framedMaps(pageIn(definition).blocks).framed.length > 0 && zoning && !zoning.hasShapes)
+      throw new JobFailed('no-place');
     const entities = await entitiesOf(plan, run, deps);
     const [pages, ...others] = await planOf(entities);
     if (!pages || others.length > 0) throw new JobFailed('too-large');
 
+    const images = await readImages(definition, run, deps);
     const words = {
       title: definition.title.text || 'Atlas',
       date: dayIn(now(), config.timeZone),
       ranking: null,
     };
-    /** Piece by piece from the renderer to the files. `trace`: with the last one, in the same transaction. */
+    /** Piece by piece from the renderer to the files. `before`: once all are there. `trace`: in the transaction that keeps them. */
     const keep = async (
       response: Response,
       expiresAt: Date,
       trace?: (trx: Kysely<Database>, file: KeptFile) => Promise<void>,
+      before?: () => Promise<void>,
     ): Promise<KeptFile> => {
       const kept = { owner: author, definition: plan.definition, edition: null, job, expiresAt };
       const file = files.open({ ...kept, ...PDF }, Number(response.headers.get('content-length')));
       try {
         for await (const part of response.body ?? []) await file.add(part);
+        await before?.();
         return await database.transaction().execute(async (trx) => {
           const whole = await file.finish(trx);
           await trace?.(trx, whole);
@@ -142,9 +190,16 @@ export const atlasKind =
         page.kind === 'entity'
           ? entityDefinition(definition, plan.level, page.entity)
           : serviceDefinition(definition, page, words);
-      const { document, problems } = await makePage(
+      const isMapped = maps !== null && page.kind === 'entity';
+      const {
+        document,
+        problems,
+        maps: placed,
+      } = await makePage(
         {
           ...{ definition: own, layout: null, run: { ...run, done } },
+          images: page.kind === 'entity' ? images : [],
+          ...(isMapped && { mapsOf: maps.of }),
           ...((page.kind === 'summary' || page.kind === 'index') && { isList: true }),
         },
         deps,
@@ -155,10 +210,20 @@ export const atlasKind =
         log.warn({ job, block: problem.block, reason: problem.kind }, 'page not complete');
         throw new JobFailed('page');
       }
-      await run.step(done, 'file');
-      const body = JSON.stringify({ output: 'pdf', document: numbered(document, rank + 1) });
-      const init = () => ({ headers: { 'content-type': 'application/json' }, body });
-      return keep(await askRenderer('/render', init, signal, deps, { 413: 'too-large' }), partEnd());
+      if (!isMapped) {
+        await run.step(done, 'file');
+        const init = bodyOf({ output: 'pdf', document: numbered(document, rank + 1) });
+        return keep(await askRenderer('/render', init, signal, deps, { 413: 'too-large' }), partEnd());
+      }
+      return alone(signal, async () => {
+        await run.step(done, 'maps');
+        // Before its blocks take the number of the page.
+        const { document: printed, files } = await maps.printed(document, placed ?? []);
+        await run.step(done, 'file');
+        const init = bodyOf({ output: 'pdf', document: numbered(printed, rank + 1) }, files);
+        const failures = { 413: 'heavy-map', 422: 'print' } as const;
+        return keep(await askRenderer('/render', init, signal, deps, failures), partEnd());
+      });
     };
     let parts: KeptFile[] = [];
     for (const [rank, page] of pages.entries()) {
@@ -170,8 +235,8 @@ export const atlasKind =
         } catch (error) {
           signal.throwIfAborted();
           const failure = error instanceof JobFailed ? error.failure : 'render';
-          // A layer, or the renderer, may answer the next time. Nothing else would change.
-          if (left === 1 || !['source', 'render'].includes(failure))
+          // A layer, a print or the renderer may answer the next time. Nothing else would change.
+          if (left === 1 || !['source', 'print', 'render'].includes(failure))
             throw new JobFailed(failure, OF_A_PAGE.includes(failure) ? code : undefined);
           await sleep(waitMs, undefined, { signal });
         }
@@ -209,8 +274,12 @@ export const atlasKind =
         next.push(group.length > 1 ? await join(group, partEnd()) : (group[0] as KeptFile));
       parts = next;
     }
-    // Again, at the last moment: a threshold published meanwhile holds for the whole file.
-    await planOf([]);
+    // Before the work of joining them, then again after it.
+    const judgeAll = async () => {
+      await judgeMaps();
+      await planOf([]);
+    };
+    await judgeAll();
     const at = now();
     const { id } = await join(
       parts,
@@ -228,6 +297,9 @@ export const atlasKind =
         const detail = { output: 'pdf' as const, revision };
         await audit(trx, { at, actor: author, action: 'export', target: definition_id, detail });
       },
+      // Again, at the last moment, with the whole file there: a threshold published meanwhile holds for all of it. What
+      // is left is between this reading and the transaction that follows. The indicators last: they are the quickest.
+      judgeAll,
     );
     return { file: id };
   };

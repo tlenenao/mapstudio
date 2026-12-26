@@ -1,4 +1,11 @@
-import { convert, type DefinitionRecord, type ExportRequest, FORMATS, prepareBlocks } from '@mapstudio/core';
+import {
+  type AskedExport,
+  convert,
+  type DefinitionRecord,
+  FORMATS,
+  followed,
+  prepareBlocks,
+} from '@mapstudio/core';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -8,7 +15,6 @@ import { blockOf } from '../editor/announce.ts';
 import { createEditorStore } from '../editor/store.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import { useMaps } from '../map/useMaps.ts';
-import { followed } from '../page/compose.ts';
 import { PageView } from '../page/PageView.tsx';
 import { useComposition } from '../page/useComposition.ts';
 import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
@@ -114,7 +120,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
       getView: () => view,
       subscribe: never,
       flush: async () => {},
-      exportFile: (request: ExportRequest, signal: AbortSignal) => api.exportFile(id, request, signal),
+      exportFile: (request: AskedExport, signal: AbortSignal) => api.exportFile(id, request, signal),
     };
   });
   const select = useCallback((block: string) => {

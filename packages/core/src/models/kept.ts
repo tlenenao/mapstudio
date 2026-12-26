@@ -15,7 +15,7 @@ const layersOf = (block: Block) =>
  * the entity of the page, null without one.
  */
 export function keptTexts({ title, mentions, tables, pages }: Definition, name: string | null): KeptText[] {
-  const alert = alertOf(name);
+  const alert = alertOf(name === null ? [] : [name]);
   const texts = [
     title.mode === 'locked' ? title.text : null,
     ...pages.flatMap(({ blocks }) => blocks.flatMap((block) => [...writtenIn(block), ...layersOf(block)])),

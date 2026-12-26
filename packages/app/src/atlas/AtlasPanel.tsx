@@ -1,8 +1,19 @@
-import { type Definition, type DefinitionRecord, fixedTexts, type JobPlan } from '@mapstudio/core';
+import {
+  type AtlasPrint,
+  type Block,
+  type Definition,
+  type DefinitionRecord,
+  fixedTexts,
+  framedMaps,
+  hasMap,
+  type JobPlan,
+  pageOf,
+} from '@mapstudio/core';
 import { Banner, Button, Dialog, Select, TextField } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import type { DataSession } from '../data/open.ts';
 import type { ActionProps } from '../editor/ActionsMenu.tsx';
+import { nameOf } from '../editor/announce.ts';
 import Launch from '../jobs/Launch.tsx';
 import { createRequest } from '../persistence/api.ts';
 import { createJobsClient } from '../persistence/jobs.ts';
@@ -16,7 +27,9 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 // Whatever the case and the accents.
 const folded = (words: string) => words.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-type Read = { record: DefinitionRecord; data: DataSession; refusal: string | null; fixed: readonly string[] };
+const named = (blocks: readonly Block[]) => blocks.map((block) => `« ${nameOf(block)} »`).join(', ');
+
+type Read = { record: DefinitionRecord; data: DataSession; refusal: string | null; own: string | null };
 type Listed = { level: string; entities: readonly Entity[]; withoutCode: number };
 
 async function nameIn({ parameters: { entity } }: Definition, { data, settings }: DataSession) {
@@ -39,6 +52,8 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
   const [order, setOrder] = useState<Order>('name');
   const [search, setSearch] = useState('');
   const [failure, setFailure] = useState('');
+  // Of each map of the page. Null: they are being read.
+  const [prints, setPrints] = useState<AtlasPrint[] | null>(null);
   // That the texts which do not change were read again.
   const [isChecked, setChecked] = useState(false);
   const [plan, setPlan] = useState<JobPlan | null>(null);
@@ -58,10 +73,9 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
       try {
         const [record, data] = await Promise.all([saving.read(), session.openData()]);
         const refusal = refusalOf(record, data.settings);
-        const fixed = refusal ? [] : fixedTexts(record.definition, await nameIn(record.definition, data));
+        const own = refusal ? null : await nameIn(record.definition, data);
         if (!isMounted) return;
-        setRead({ record, data, refusal, fixed });
-        setChecked(false);
+        setRead({ record, data, refusal, own });
         setLevel(zoningsOf(record.definition, data.settings)[0]?.id ?? '');
       } catch {
         if (isMounted) setFailure(texts.notRead);
@@ -72,6 +86,28 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
       isMounted = false;
     };
   }, [saving, session, turn]);
+
+  useEffect(() => {
+    setPrints(null);
+    if (!read || read.refusal) return;
+    const { definition } = read.record;
+    if (!hasMap(definition)) return setPrints([]);
+    const stop = new AbortController();
+    // Heavy, with the SDK: only for a page that has a map.
+    import('./maps.ts')
+      .then(({ readPrints }) => readPrints(definition, read.data, stop.signal))
+      .then(
+        (found) => {
+          if (stop.signal.aborted) return;
+          if (typeof found === 'string') setFailure(found);
+          else setPrints(found);
+        },
+        () => {
+          if (!stop.signal.aborted) setFailure(texts.notRead);
+        },
+      );
+    return () => stop.abort();
+  }, [read]);
 
   const zonings = useMemo(() => (read ? zoningsOf(read.record.definition, read.data.settings) : []), [read]);
   useEffect(() => {
@@ -84,6 +120,7 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
         const entities = rows.flatMap(({ code, name }) => (code ? [{ code, name }] : []));
         setListed({ level, entities, withoutCode: rows.length - entities.length });
         setLeft(new Set());
+        setChecked(false);
       },
       () => {
         if (!stop.signal.aborted) setFailure(texts.notRead);
@@ -94,12 +131,23 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
 
   const entities = listed?.level === level ? listed.entities : null;
   const chosen = useMemo(() => entities?.filter(({ code }) => !left.has(code)) ?? [], [entities, left]);
+  // Of all of them, chosen or not: the list does not change with each box.
+  const fixed = useMemo(() => {
+    if (!read || !entities) return [];
+    const names = entities.map(({ name }) => name);
+    return fixedTexts(read.record.definition, read.own === null ? names : [...names, read.own]);
+  }, [read, entities]);
   const { pages, refusal } = useMemo(
     () =>
       read && !read.refusal
-        ? judged(read.record.definition, read.data.settings, chosen)
+        ? judged(
+            read.record.definition,
+            read.data.settings,
+            zonings.find(({ id }) => id === level),
+            chosen,
+          )
         : { pages: 0, refusal: null },
-    [read, chosen],
+    [read, zonings, level, chosen],
   );
   const shown = useMemo(() => {
     const words = folded(search.trim());
@@ -110,9 +158,13 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
   if (plan) return <Launch client={client} plan={plan} onStarted={onClose} onClose={back} />;
 
   const next = () => {
-    if (!read) return;
+    if (!read || !prints) return;
     const { id: definition, revision } = read.record;
-    setPlan({ kind: 'atlas', definition, revision, level, order, codes: chosen.map(({ code }) => code) });
+    const codes = chosen.map(({ code }) => code);
+    setPlan({
+      ...{ kind: 'atlas', definition, revision, level, order, codes },
+      ...(prints.length > 0 && { prints }),
+    });
   };
   const again = () => {
     setFailure('');
@@ -125,9 +177,9 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
       return isChosen ? before.difference(new Set(codes)) : before.union(new Set(codes));
     });
   const toggle = (code: string) => setLeft((before) => before.symmetricDifference(new Set([code])));
-  const isReady = entities !== null && !failure;
+  const isReady = entities !== null && prints !== null && !failure;
   const lasting = read?.refusal ?? null;
-  const fixed = read?.fixed ?? [];
+  const maps = framedMaps(read ? pageOf(read.record.definition).blocks : []);
   const isToCheck = fixed.length > 0 && !isChecked;
   return (
     <Dialog
@@ -196,6 +248,15 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
               ]}
               onChange={setOrder}
             />
+            {maps.framed.length > 0 && (
+              <p>
+                {[
+                  texts.framing.all,
+                  ...(maps.replaced.length > 0 ? [texts.framing.replaced(named(maps.replaced))] : []),
+                  ...(maps.kept.length > 0 ? [texts.framing.kept(named(maps.kept))] : []),
+                ].join(' ')}
+              </p>
+            )}
             {fixed.length > 0 && (
               <section className={styles.fixed} aria-labelledby="atlas-fixed">
                 <Banner tone="warning">
@@ -216,7 +277,13 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
                 </label>
               </section>
             )}
-            <p role="status">{isReady ? (refusal ?? texts.chosen(chosen.length, pages)) : texts.working}</p>
+            <p role="status">
+              {isReady
+                ? (refusal ?? texts.chosen(chosen.length, pages))
+                : entities
+                  ? texts.maps
+                  : texts.working}
+            </p>
           </>
         )}
       </div>

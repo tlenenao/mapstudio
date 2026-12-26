@@ -1,5 +1,6 @@
-import type { LayerFacts, LayerFilter } from '@mapstudio/core';
 import { expect, test } from 'vitest';
+import type { LayerFilter } from '../schema/map.ts';
+import type { LayerFacts } from './layer.ts';
 import { type FilterContext, whereOf } from './where.ts';
 
 const FIELDS: LayerFacts['fields'] = [

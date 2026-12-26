@@ -82,7 +82,7 @@ function recordOf(row: Row, updatedAt: Date): DefinitionRecord {
 // Read in the library beside the first one, in the language of the application.
 const COPY = ' (copie)';
 const copyTitle = (title: string) => `${title.slice(0, 200 - COPY.length).toWellFormed()}${COPY}`;
-const imagesOf = ({ pages }: Definition): string[] =>
+export const imagesOf = ({ pages }: Definition): string[] =>
   pages.flatMap(({ blocks }) =>
     blocks.flatMap((block) => (block.type === 'image' && block.asset !== null ? [block.asset] : [])),
   );

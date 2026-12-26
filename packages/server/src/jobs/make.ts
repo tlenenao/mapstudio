@@ -1,12 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type AppSettings,
+  type ComposeImage,
+  type ComposeMaps,
   type ComposeRequest,
   type ComposeResponse,
   composeRequestSchema,
   composeResponseSchema,
   type DataResult,
   type Definition,
+  type Entity,
   type FrozenLayout,
   type Indicator,
   type JobFailure,
@@ -19,8 +23,10 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { createCatalogue } from '../catalogue/store.ts';
 import type { Config } from '../config.ts';
 import { ApiFailure } from '../failure.ts';
+import { bodyOf } from './body.ts';
 import { BlockFailed, readFigures, refsOf } from './data.ts';
-import { JobFailed, type Lease } from './store.ts';
+import { notedLease } from './lease.ts';
+import { JobFailed } from './store.ts';
 import type { JobRun } from './worker.ts';
 
 export type MakeDeps = {
@@ -73,9 +79,26 @@ export async function askRenderer(
   }
   throw new JobFailed('render');
 }
-async function composed(request: ComposeRequest, signal: AbortSignal, deps: MakeDeps) {
-  const body = JSON.stringify(request);
-  const init = () => ({ headers: { 'content-type': 'application/json' }, body });
+/** An image of the page, read already. */
+export type JobImage =
+  | { id: string; type: 'image/png' | 'image/jpeg'; bytes: Uint8Array }
+  | Extract<ComposeImage, { drawing: unknown }>;
+
+async function composed(
+  request: ComposeRequest,
+  images: readonly JobImage[],
+  signal: AbortSignal,
+  deps: MakeDeps,
+) {
+  const files = new Map<string, Uint8Array>();
+  const written = images.map((image) => {
+    if ('drawing' in image) return image;
+    const { bytes, ...rest } = image;
+    const base64 = randomUUID();
+    files.set(base64, bytes);
+    return { ...rest, base64 };
+  });
+  const init = bodyOf({ ...request, ...(written.length > 0 && { images: written }) }, files);
   const response = await askRenderer('/compose', init, signal, deps);
   const { success, data } = composeResponseSchema.safeParse(await response.json().catch(() => null));
   signal.throwIfAborted();
@@ -126,27 +149,24 @@ export async function makePage(
     definition,
     layout,
     run,
+    images = [],
+    mapsOf,
     isList,
-  }: { definition: Definition; layout: FrozenLayout | null; run: JobRun; isList?: boolean },
+  }: {
+    definition: Definition;
+    layout: FrozenLayout | null;
+    run: JobRun;
+    images?: readonly JobImage[];
+    /** Of a page with maps: what each shows by itself, and the place of the entity. */
+    mapsOf?: (entity: Entity) => Promise<ComposeMaps>;
+    isList?: boolean;
+  },
   deps: MakeDeps,
 ): Promise<Made> {
   const { catalogue, config, log } = deps;
   const { signal } = run;
   const now = deps.now();
-  // The data client only says that there was no token, and the reason counts: the Portal ended the session.
-  let ended: JobFailed | null = null;
-  const noted = async (ask: () => Promise<{ token: string }>) => {
-    try {
-      return await ask();
-    } catch (error) {
-      if (error instanceof JobFailed) ended = error;
-      throw error;
-    }
-  };
-  const lease: Lease = {
-    freshToken: () => noted(() => run.lease.freshToken()),
-    refresh: (rejected) => noted(() => run.lease.refresh(rejected)),
-  };
+  const { lease, reasonOf } = notedLease(run.lease);
   try {
     await run.step(run.done, 'data');
     const { zonings, projection, licences, defaultLicence } = config.deployment;
@@ -162,9 +182,13 @@ export async function makePage(
       ...{ lease, trustedUrls, settings, indicators, now, signal },
     });
 
+    const { entity } = definition.parameters;
+    if (mapsOf) await run.step(run.done, 'maps');
+    const maps = mapsOf && entity ? await mapsOf(entity) : undefined;
+
     await run.step(run.done, 'page');
     const request = composeRequestSchema.parse({
-      ...{ definition, layout, results, timeZone: config.timeZone, isList },
+      ...{ definition, layout, results, timeZone: config.timeZone, isList, maps },
       theme: await themeIn(definition, deps),
       metadata: { author: run.author, date: now.toISOString(), revision: run.plan.revision },
       about: {
@@ -176,12 +200,12 @@ export async function makePage(
         ...{ entityName, licences, defaultLicence },
       },
     });
-    const answer = await composed(request, signal, deps);
+    const answer = await composed(request, images, signal, deps);
     return { ...answer, results: Object.fromEntries(results.map(({ block, result }) => [block, result])) };
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof BlockFailed)
       log.warn({ job: run.id, block: error.block, reason: error.code }, 'page not made');
-    throw ended ?? error;
+    throw reasonOf(error);
   }
 }

@@ -120,7 +120,8 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
   app.register(
     async (api) => {
       const portal = { ...config, fetch: dependencies.fetch, now };
-      security.requireUser(api, createIdentity(portal), createMapReader(portal), now);
+      const readMap = createMapReader(portal);
+      security.requireUser(api, createIdentity(portal), readMap, now);
       api.setNotFoundHandler(async () => {
         throw new ApiFailure('not-found');
       });
@@ -130,9 +131,10 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const catalogue = createCatalogue(dependencies);
       const { grants } = dependencies;
       const quotas = createQuotas(dependencies.database);
+      const judge = createJudge(catalogue, config.deployment, now);
       const {
         jobKinds: kinds = grants
-          ? { atlas: atlasKind({ ...dependencies, catalogue, quotas, log: app.log }) }
+          ? { atlas: atlasKind({ ...dependencies, catalogue, quotas, judge, readMap, log: app.log }) }
           : {},
       } = dependencies;
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
@@ -160,7 +162,6 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       catalogueRoutes(api, catalogue, config.deployment, assets);
       skinRoutes(api, catalogue, dependencies.newId);
       const store = createStore(dependencies);
-      const judge = createJudge(catalogue, config.deployment);
       definitionRoutes(api, store, judge);
       modelRoutes(api, createModels({ ...dependencies, store }), judge);
       styleRoutes(api, createStyles(dependencies));
@@ -203,7 +204,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const worker = createWorker({ jobs, lease: grants.lease, log: app.log, kinds });
       app.addHook('onListen', async () => worker.start());
       app.addHook('preClose', () => worker.stop());
-      jobRoutes(api, { jobs, grants, worker, kinds, store });
+      jobRoutes(api, { jobs, grants, worker, kinds, store, judge });
     },
     { prefix: '/api' },
   );

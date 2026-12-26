@@ -4,8 +4,10 @@ import {
   capacityOf,
   type Definition,
   type DefinitionRecord,
+  framedMaps,
   type JobPlan,
   MAX_ATLAS_ENTITIES,
+  pageOf,
   planAtlas,
   requestsIn,
   undrawnIn,
@@ -33,8 +35,7 @@ export function zoningsOf(definition: Definition, { zonings, indicators }: Offer
 /** What no choice of entities would change. The service checks it all again, with the thresholds of that moment. */
 export function refusalOf({ access, definition }: DefinitionRecord, offered: Offered): string | null {
   if (access !== 'own') return say['not-own'];
-  const undrawn = undrawnIn(definition);
-  if (undrawn) return say[undrawn];
+  if (undrawnIn(definition)) return say.pages;
   if (pagesOf(definition, offered, []) === 'protected') return say.protected;
   return zoningsOf(definition, offered).length === 0 ? say['no-zoning'] : null;
 }
@@ -75,8 +76,12 @@ const NEUTRAL = {
 export function judged(
   definition: Definition,
   offered: Offered,
+  zoning: Zoning | undefined,
   chosen: readonly Entity[],
 ): { pages: number; refusal: string | null } {
+  // Its maps would all show the same place.
+  if (zoning && !zoning.hasShapes && framedMaps(pageOf(definition).blocks).framed.length > 0)
+    return { pages: 0, refusal: say['no-outlines'](zoning.plural) };
   if (chosen.length === 0) return { pages: 0, refusal: say.nothing };
   if (chosen.length > MAX_ATLAS_ENTITIES) return { pages: 0, refusal: say['too-many'](MAX_ATLAS_ENTITIES) };
   const volumes = pagesOf(definition, offered, chosen);
