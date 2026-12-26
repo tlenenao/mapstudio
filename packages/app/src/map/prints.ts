@@ -1,5 +1,6 @@
 import { type BlockOf, type ComputedDocument, type ExportOutput, pageOf, type Rect } from '@mapstudio/core';
 import type { OpenMap, printMap } from '@mapstudio/map';
+import { nameOf } from '../editor/announce.ts';
 import { fileOf } from '../export/preflight.ts';
 import { type BlockProblem, type Composition, decorIdOf, followed } from '../page/compose.ts';
 import { covers, layersOf, partOf, shapeOf } from '../page/layers.ts';
@@ -10,8 +11,10 @@ import { placeOf } from './LiveMap.tsx';
 import { codeOf, type Live, toldBy } from './live.ts';
 
 const DPI = 300;
-// Of the file of one map. An export holds four of them, in the memory of the browser, then of the renderer.
-const HEAVIEST = 2 * 1024 * 1024;
+// Of the file of one map. An A3 on a background of images weighs 3 to 6 MB.
+const HEAVIEST = 8 * 1024 * 1024;
+// Of all of them, as they are sent: the rest of an export has what is left of `MAX_EXPORT_BYTES`.
+const HEAVIEST_TOGETHER = 32 * 1024 * 1024;
 // Of one map, for one export: a page that changes without end would be printed without end.
 const TRIES = 2;
 // Where the same request may be answered another time. The other ones ask for a change first.
@@ -210,7 +213,16 @@ export function createPrints({
         // Not the name of the block: it may already be as long as a name can be.
         files.set(id, { id: `map-${i + 1}`, type, base64: outcome.bytes.toBase64() });
       }
-      return { document: withFiles(composition, files) };
+      const weightOf = ({ base64 }: { base64: string }) => base64.length;
+      const heaviest = [...files].toSorted(([, a], [, b]) => weightOf(b) - weightOf(a));
+      const total = heaviest.reduce((sum, [, file]) => sum + weightOf(file), 0);
+      if (total <= HEAVIEST_TOGETHER) return { document: withFiles(composition, files) };
+      const names = heaviest.slice(0, 2).map(([id, file]) => {
+        const block = mapsOf(composition).find((one) => one.id === id);
+        return printTexts.weight(block ? nameOf(block) : '', weightOf(file));
+      });
+      const detail = printTexts.tooHeavyTogether(total, HEAVIEST_TOGETHER, names.join(', '));
+      return { failed: { block: heaviest[0]?.[0] ?? '', detail, mayRetry: false } };
     },
   };
 }
