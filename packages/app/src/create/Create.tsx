@@ -26,6 +26,7 @@ import {
 import { PlaceStep } from './PlaceStep.tsx';
 import { dataOf, loadLayers, loadVariants, Preload } from './preload.ts';
 import { SubjectStep } from './SubjectStep.tsx';
+import type { Checked } from './webmap.ts';
 
 // The keyboard and the screen readers follow from one step to the next.
 const focus = (heading: HTMLElement | null) => heading?.focus();
@@ -58,6 +59,23 @@ function useEntityName(data: DataClient, zonings: readonly Zoning[], entity: Ent
   return { entities, name, isWaiting: entity !== null && rows === undefined };
 }
 
+/** What the Portal says of the web map chosen. Null: none, or not known yet. */
+function useWebmap(session: DataSession, webmap: string | null): Checked | null {
+  const [known, setKnown] = useState<{ webmap: string; checked: Checked } | null>(null);
+  useEffect(() => {
+    if (webmap === null) return;
+    const stop = new AbortController();
+    import('./webmap.ts')
+      .then(({ checkWebmap, clientOf }) =>
+        checkWebmap(clientOf(session), webmap, session.settings, stop.signal),
+      )
+      .catch((): Checked => ({ refused: 'unread' }))
+      .then((checked) => stop.signal.aborted || setKnown({ webmap, checked }));
+    return () => stop.abort();
+  }, [session, webmap]);
+  return known && known.webmap === webmap ? known.checked : null;
+}
+
 function Steps({ session }: { session: DataSession }): ReactNode {
   const { settings, data, portalUrl } = session;
   const search = useSearch();
@@ -82,28 +100,41 @@ function Steps({ session }: { session: DataSession }): ReactNode {
         () => {},
       );
   }, [subject]);
+  const checked = useWebmap(session, flow.webmap);
+  const webmap = checked && 'title' in checked ? flow.webmap : null;
   const isPlaced = flow.period !== null || entity !== null;
   const choice = useMemo(
-    () => subject && { subject, entity, period: PERIODS[flow.period ?? firstPeriod(subject, settings)] },
-    [subject, entity, flow.period, settings],
+    () =>
+      subject && {
+        ...{ subject, entity, webmap },
+        period: PERIODS[flow.period ?? firstPeriod(subject, settings)],
+      },
+    [subject, entity, webmap, flow.period, settings],
   );
   // The forms first: a map asks for more groups than bars.
   const pages = useMemo(
     () =>
       isLoaded && choice && isKnown
-        ? variantsOf({ ...choice, format: 'a4-portrait' }, catalogueOf(settings)).map(dataOf)
+        ? variantsOf({ ...choice, format: 'a4-portrait' }, catalogueOf(settings, webmap)).map(dataOf)
         : [],
-    [isLoaded, choice, isKnown, settings],
+    [isLoaded, choice, isKnown, webmap, settings],
   );
   // Without waiting for the forms: they change neither the indicators nor their layers.
   useEffect(() => {
-    if (choice) loadLayers(session, asksFor(choice, catalogueOf(settings)));
-  }, [choice, session, settings]);
+    if (choice) loadLayers(session, asksFor(choice, catalogueOf(settings, webmap)));
+  }, [choice, webmap, session, settings]);
 
   const go = (changes: Partial<Flow>, replace = false) =>
     navigate(addressOf({ ...flow, back: null, ...changes }), { replace });
   function shown(): ReactNode {
-    if (step === 'subject' || !subject || !choice) return <SubjectStep offered={settings} flow={flow} />;
+    if (step === 'subject' || !subject || !choice)
+      return (
+        <SubjectStep
+          {...{ session, flow }}
+          offered={settings}
+          onMap={(webmap) => go({ webmap, back: 'subject' }, true)}
+        />
+      );
     if (step === 'place')
       return (
         <PlaceStep
@@ -113,7 +144,7 @@ function Steps({ session }: { session: DataSession }): ReactNode {
         />
       );
     if (step === 'format' || !format) return <FormatStep flow={flow} />;
-    if (isWaiting) return <p role="status">{texts.loading}</p>;
+    if (isWaiting || (flow.webmap !== null && !checked)) return <p role="status">{texts.loading}</p>;
     return (
       <OnDemand load={loadVariants} notLoaded={say.notLoaded}>
         {({ VariantStep }) => (
@@ -165,6 +196,15 @@ function Steps({ session }: { session: DataSession }): ReactNode {
             {leftOut(search, flow).map((what) => (
               <p key={what}>{say.leftOut[what]}</p>
             ))}
+            {flow.webmap !== null && (
+              <p role="status">
+                {!checked
+                  ? say.map.checking
+                  : 'title' in checked
+                    ? say.map.chosen(checked.title)
+                    : say.map.refused[checked.refused]}
+              </p>
+            )}
             {flow.isFilterLeft && <p>{say.filterLeft(entity && { name: name ?? null })}</p>}
           </div>
           {shown()}

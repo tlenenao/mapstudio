@@ -44,6 +44,21 @@ export const createTexts = {
   },
   ofLayer: 'Ces sujets viennent de la couche de votre carte.',
   allSubjects: 'Voir tous les sujets',
+  map: {
+    title: 'Une carte ArcGIS',
+    hint: 'Facultatif. Choisissez-la avant le sujet : les pages la montreront, sur le lieu choisi.',
+    choose: 'Choisir une carte',
+    other: 'Choisir une autre carte',
+    remove: 'Retirer la carte',
+    checking: 'Vérification de la carte…',
+    chosen: (title: string) => `Carte choisie : ${title || 'sans titre'}.`,
+    refused: {
+      protected:
+        'Cette carte n’est pas reprise : elle montre une couche dont les petits nombres sont protégés, ou une source qui ne peut pas être vérifiée.',
+      unread:
+        'Cette carte n’est pas reprise : le Portal ne la donne pas. Choisissez-la de nouveau, ou continuez sans elle.',
+    },
+  },
   notLoaded: 'Les points de départ n’ont pas pu être préparés.',
   preparing: 'Préparation en cours…',
   ready: (count: number) =>

@@ -45,14 +45,19 @@ export function MapPicker({
   session,
   onChoose,
   onCancel,
+  isStart = false,
 }: {
   session: MapSession;
   onChoose: (webmap: string | null, title: string) => void;
   onCancel: () => void;
+  /** For a page that is not there yet: no blank map, and nothing is loaded before the choice. */
+  isStart?: boolean;
 }): ReactNode {
   const contents = useMemo(() => contentsOf(session), [session]);
   // The SDK comes while the person chooses. If it fails, the map says so.
-  useEffect(() => void import('@mapstudio/map').catch(() => {}), []);
+  useEffect(() => {
+    if (!isStart) import('@mapstudio/map').catch(() => {});
+  }, [isStart]);
   const [asked, setAsked] = useState({ text: '', mine: false, tries: 0 });
   // Those of before stay until the next ones are there.
   const [found, setFound] = useState<Found>(null);
@@ -107,14 +112,16 @@ export function MapPicker({
         </>
       )}
       <ul className={choices.questions}>
-        <li>
-          <Choice
-            name={say.blank}
-            note={say.blankNote}
-            isRefused={false}
-            onChoose={() => onChoose(null, '')}
-          />
-        </li>
+        {!isStart && (
+          <li>
+            <Choice
+              name={say.blank}
+              note={say.blankNote}
+              isRefused={false}
+              onChoose={() => onChoose(null, '')}
+            />
+          </li>
+        )}
         {items.map((item) => (
           <li key={item.id}>
             <Choice
