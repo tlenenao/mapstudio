@@ -1,24 +1,16 @@
 import type { SymbolPicture } from '../schema/renderer.ts';
 import { blend } from './legend.ts';
 
-const TABLE = Uint32Array.from({ length: 256 }, (_, byte) => {
+const TABLE = Array.from({ length: 256 }, (_, byte) => {
   let value = byte;
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? (value >>> 1) ^ 0xedb88320 : value >>> 1;
   return value;
 });
-const crcOf = (bytes: Uint8Array) =>
-  ~bytes.reduce((crc, byte) => (crc >>> 8) ^ (TABLE[(crc ^ byte) & 255] as number), -1);
-function chunk(name: string, data: Uint8Array): Uint8Array {
-  const bytes = new Uint8Array(data.length + 12);
-  const view = new DataView(bytes.buffer);
-  view.setUint32(0, data.length);
-  bytes.set(
-    [...name].map((letter) => letter.charCodeAt(0)),
-    4,
-  );
-  bytes.set(data, 8);
-  view.setInt32(data.length + 8, crcOf(bytes.subarray(4, data.length + 8)));
-  return bytes;
+const four = (value: number) => [value >>> 24, value >>> 16, value >>> 8, value].map((byte) => byte & 255);
+function chunk(name: string, data: number[]): number[] {
+  const all = [...name].map((letter) => letter.charCodeAt(0)).concat(data);
+  const crc = all.reduce((sum, byte) => (sum >>> 8) ^ (TABLE[(sum ^ byte) & 255] as number), -1);
+  return [...four(data.length), ...all, ...four(~crc)];
 }
 
 /**
@@ -27,37 +19,26 @@ function chunk(name: string, data: Uint8Array): Uint8Array {
  */
 export function pngOf({ columns, rows, pixels }: SymbolPicture, opacity: number, background: string): string {
   const from = Uint8Array.fromBase64(pixels);
-  const wide = 3 * columns + 1;
-  const size = wide * rows;
-  // One block of zlib, as is: its header, the rows, each after its filter (none), and the sum.
-  const data = new Uint8Array(size + 11);
-  data.set([0x78, 0x01, 1, size & 255, size >> 8, ~size & 255, (~size >> 8) & 255]);
-  for (let row = 0; row < rows; row++)
-    for (let column = 0; column < columns; column++) {
-      const at = 4 * (row * columns + column);
-      const color = [...from.subarray(at, at + 4)] as [number, number, number, number];
-      data.set(blend(color, opacity, background).slice(0, 3), 7 + row * wide + 1 + 3 * column);
-    }
+  const data: number[] = [];
+  for (let at = 0; at < 4 * columns * rows; at += 4) {
+    // The filter of each row: none.
+    if (at % (4 * columns) === 0) data.push(0);
+    const color = [...from.subarray(at, at + 4)] as [number, number, number, number];
+    data.push(...blend(color, opacity, background).slice(0, 3));
+  }
   let [a, b] = [1, 0];
-  for (const byte of data.subarray(7, 7 + size)) {
+  for (const byte of data) {
     a = (a + byte) % 65521;
     b = (b + a) % 65521;
   }
-  const view = new DataView(data.buffer);
-  view.setUint16(7 + size, b);
-  view.setUint16(9 + size, a);
-  const header = new Uint8Array([0, 0, 0, columns, 0, 0, 0, rows, 8, 2, 0, 0, 0]);
-  const parts = [
-    Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
-    chunk('IHDR', header),
-    chunk('IDAT', data),
-    chunk('IEND', new Uint8Array()),
+  // One block of zlib, as is: its header, the rows, and the sum.
+  const size = data.length;
+  const sizes = [size, size >> 8, ~size, ~size >> 8].map((byte) => byte & 255);
+  const file = [
+    ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    ...chunk('IHDR', [...four(columns), ...four(rows), 8, 2, 0, 0, 0]),
+    ...chunk('IDAT', [0x78, 0x01, 1, ...sizes, ...data, ...four((b << 16) | a)]),
+    ...chunk('IEND', []),
   ];
-  const file = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    file.set(part, at);
-    at += part.length;
-  }
-  return `data:image/png;base64,${file.toBase64()}`;
+  return `data:image/png;base64,${Uint8Array.from(file).toBase64()}`;
 }
