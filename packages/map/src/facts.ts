@@ -149,3 +149,17 @@ export function printFactsOf(layer: AnyLayer, key: string): PrintFacts['layers']
     turned: (layer.labelsVisible !== false && (layer.labelingInfo ?? []).length > 0) || isTurned(json),
   };
 }
+
+// As the SDK names a layer that has no name: the hour, then a count.
+const INVENTED = /^[\da-f]+-layer-\d+$/;
+/** The names of the web map. A layer without one is known by its place: the same each time that the map is opened. */
+export function nameLayers(layers: readonly AnyLayer[], written: readonly { id?: string | number }[]): void {
+  const known = new Set(written.map(({ id }) => String(id)));
+  for (const [i, layer] of layers.entries()) {
+    // The SDK gives another name to a layer whose kind it does not know, and may keep a number as it is.
+    const { id: own, title } = (layer.type === 'unknown' && layer.resourceInfo) || {};
+    const id = String(own ?? layer.id);
+    const isInvented = INVENTED.test(id) && !known.has(id);
+    Object.assign(layer, { id: isInvented ? `layer-${i}` : id }, typeof title === 'string' && { title });
+  }
+}

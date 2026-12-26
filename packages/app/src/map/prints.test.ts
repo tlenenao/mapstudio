@@ -276,6 +276,18 @@ test('a print holds nothing up: another map becomes live meanwhile, also while i
   await Promise.all(all);
   expect(namesOf(page)).toBe('ab');
 });
+test('hidden tabs, whose maps never open, hold up no other tab', async () => {
+  const hidden = [pageWith(['a']), pageWith(['a'])];
+  const seen = pageWith(['a']);
+  await settled();
+  const gate = Promise.withResolvers<void>();
+  for (const tab of hidden) tab.openGate = gate.promise;
+  const waits = hidden.map((tab) => tab.prints.print(tab.compose(), 'pdf', step, never));
+  await settled();
+  await expect(seen.prints.print(seen.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
+  gate.resolve();
+  await Promise.all(waits);
+});
 test('a map that has said nothing yet, or changed during its turn, is composed again first', async () => {
   const page = pageWith(['a']);
   await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toEqual({ late: true });
@@ -416,7 +428,7 @@ test('what the file could not show in its order is told: a block, or what is aro
   expect(corner(0, 0)).toEqual([]);
   expect(corner(60, 40)).toEqual([]);
 });
-test('four maps of 6 MB are sent, and more than 32 MB, or 8 MB for one, are told before', async () => {
+test('four maps of 6 MB are sent, and more than 28 MB, or 8 MB for one, are told before', async () => {
   const page = pageWith(['a', 'b', 'c', 'd']);
   await settled();
   const print = (bytes: number) => {
@@ -425,9 +437,9 @@ test('four maps of 6 MB are sent, and more than 32 MB, or 8 MB for one, are told
   };
   const MB = 1024 * 1024;
   await expect(print(6 * MB)).resolves.toHaveProperty('document.files.length', 4);
-  // Together, as they are sent.
-  await expect(print(6 * MB + 3)).resolves.toMatchObject({
-    failed: { block: 'a', detail: expect.stringMatching(/32,1 Mo.*32 Mo.*8,1 Mo/), mayRetry: false },
+  await expect(print(7 * MB)).resolves.toHaveProperty('document.files.length', 4);
+  await expect(print(7 * MB + 1)).resolves.toMatchObject({
+    failed: { block: 'a', detail: expect.stringMatching(/28,1 Mo.*28 Mo.*7,1 Mo/), mayRetry: false },
   });
   page.asked.length = 0;
   await expect(print(8 * MB + 1)).resolves.toMatchObject({

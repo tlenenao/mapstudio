@@ -1,7 +1,8 @@
 // The export of a page with its maps, against the fake services: what is printed, what is sent, what stops it.
-import { type Block, type ExportRequest, newDefinition, newMapBlock } from '@mapstudio/core';
+import { type Block, type ExportRequest, neutralLayer, newDefinition, newMapBlock } from '@mapstudio/core';
 import { ZONES } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
+import { IMAGE_TILES } from './arcgis/basemaps.ts';
 import { ADDRESSES, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
@@ -213,6 +214,30 @@ test('a web map saved at another place is not printed before the page shows it',
   await inside(page, 'Réessayer').click();
   await file;
   expect(maps.prints.map(centerOf)).toEqual([Math.round(CENTER[0] + 200_000)]);
+});
+
+test('a web map that does not name its layers is printed, with their settings', async ({
+  page,
+  service,
+  maps,
+}) => {
+  const zones = { title: 'Zones', url: ADDRESSES.zones, layerType: 'ArcGISFeatureLayer' };
+  const ground = { layerType: 'ArcGISTiledMapServiceLayer', url: IMAGE_TILES };
+  const baseMap = { title: 'Plain', baseMapLayers: [ground] };
+  const webmap = maps.addWebMap('No names', { baseMap, operationalLayers: [zones] });
+  const extent = { x: CENTER[0], y: CENTER[1], wkid: 3857, scale: 400_000 };
+  const layers = [{ ...neutralLayer('layer-0', ADDRESSES.zones), opacity: 0.4 }];
+  const one = {
+    ...pageOf(webmap),
+    pages: [{ id: 'page-1', blocks: [{ ...map(webmap, 0), extent, layers }] }],
+  };
+  service.seed(ID, one as ReturnType<typeof pageOf>);
+  const bodies = await bodiesOf(page);
+  await open(page, 1);
+  await exportAs(page);
+  expect(bodies).toHaveLength(1);
+  const { operationalLayers } = maps.prints[0]?.webMap ?? {};
+  expect(operationalLayers).toMatchObject([{ id: 'layer-0', opacity: 0.4 }]);
 });
 
 test('cancelled during a print, nothing more is asked and the dialog is ready', async ({

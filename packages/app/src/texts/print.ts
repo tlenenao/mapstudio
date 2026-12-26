@@ -83,6 +83,6 @@ export const printTexts = {
   tooHeavy: (bytes: number, most: number) =>
     `cette carte pèse ${megabytes(bytes)} une fois imprimée, plus que les ${megabytes(most)} permis. Donnez-lui un fond vectoriel, retirez son fond, ou réduisez son cadre.`,
   tooHeavyTogether: (total: number, most: number, heaviest: string) =>
-    `les cartes pèsent ${megabytes(total)} ensemble une fois envoyées, plus que les ${megabytes(most)} permis. Les plus lourdes : ${heaviest}. Donnez-leur un fond vectoriel, ou retirez leur fond.`,
+    `les cartes pèsent ${megabytes(total)} ensemble, plus que les ${megabytes(most)} permis. Les plus lourdes : ${heaviest}. Donnez-leur un fond vectoriel, ou retirez leur fond.`,
   weight: (name: string, bytes: number) => `${name} (${megabytes(bytes)})`,
 };

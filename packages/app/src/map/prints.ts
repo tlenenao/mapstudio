@@ -14,8 +14,8 @@ import { codeOf, type Live, toldBy } from './live.ts';
 const DPI = { pdf: 300, svg: 300, png: 96 };
 // Of the file of one map. An A3 on a background of images weighs 3 to 6 MB.
 const HEAVIEST = 8 * 1024 * 1024;
-// Of all of them, as they are sent: the rest of an export has what is left of `MAX_EXPORT_BYTES`.
-const HEAVIEST_TOGETHER = 32 * 1024 * 1024;
+// Of all of them. They take a third more once sent, and leave 2 MB of `MAX_EXPORT_BYTES` for the rest.
+const HEAVIEST_TOGETHER = 28 * 1024 * 1024;
 // Of one map, for one export: a page that changes without end would be printed without end.
 const TRIES = 2;
 // Where the same request may be answered another time. The other ones ask for a change first.
@@ -161,7 +161,12 @@ export function createPrints({
         return failed(printTexts.changed, true);
       }
       const { widthMm, heightMm } = place;
-      const { bytes, state } = await print(map, { widthMm, heightMm, dpi: DPI[format], format, url }, signal);
+      // Its turn once it is drawn: a hidden tab draws nothing, and would keep the place from the others.
+      const printed = await inTurn(locks, signal, async () =>
+        isCurrent() ? print(map, { widthMm, heightMm, dpi: DPI[format], format, url }, signal) : null,
+      );
+      if (!printed) return LATE;
+      const { bytes, state } = printed;
       // A preview does not leave the browser.
       if (format !== 'png' && bytes.length > HEAVIEST)
         return failed(printTexts.tooHeavy(bytes.length, HEAVIEST));
@@ -173,10 +178,7 @@ export function createPrints({
     try {
       const url = await service(signal);
       if (url === null) return failed(printTexts.noService);
-      // Its turn first: a map that waits is not open.
-      return await inTurn(locks, signal, async () =>
-        isCurrent() ? live.withCopy(id, place, signal, (map) => use(url, map)) : LATE,
-      );
+      return isCurrent() ? await live.withCopy(id, place, signal, (map) => use(url, map)) : LATE;
     } catch (error) {
       signal.throwIfAborted();
       // Its block has just gone.
@@ -218,21 +220,22 @@ export function createPrints({
       const ids = new Set(mapsOf(composition).map(({ id }) => id));
       const maps = composition.document.pages.flatMap(({ blocks }) => blocks.filter(({ id }) => ids.has(id)));
       const files = new Map<string, ComputedDocument['files'][number]>();
+      const weights = new Map<string, number>();
       for (const [i, { id, rect }] of maps.entries()) {
         onStep(i + 1, maps.length);
         const outcome = await printOne(composition, { id, rect, format }, signal, kept);
         signal.throwIfAborted();
         if (!('bytes' in outcome)) return outcome;
+        weights.set(id, outcome.bytes.length);
         // Not the name of the block: it may already be as long as a name can be.
         files.set(id, { id: `map-${i + 1}`, type, base64: outcome.bytes.toBase64() });
       }
-      const weightOf = ({ base64 }: { base64: string }) => base64.length;
-      const heaviest = [...files].toSorted(([, a], [, b]) => weightOf(b) - weightOf(a));
-      const total = heaviest.reduce((sum, [, file]) => sum + weightOf(file), 0);
+      const heaviest = [...weights].toSorted(([, a], [, b]) => b - a);
+      const total = heaviest.reduce((sum, [, weight]) => sum + weight, 0);
       if (total <= HEAVIEST_TOGETHER) return { document: withFiles(composition, files) };
-      const names = heaviest.slice(0, 2).map(([id, file]) => {
+      const names = heaviest.slice(0, 2).map(([id, weight]) => {
         const block = mapsOf(composition).find((one) => one.id === id);
-        return printTexts.weight(block ? nameOf(block) : '', weightOf(file));
+        return printTexts.weight(block ? nameOf(block) : '', weight);
       });
       const detail = printTexts.tooHeavyTogether(total, HEAVIEST_TOGETHER, names.join(', '));
       return { failed: { block: heaviest[0]?.[0] ?? '', detail, mayRetry: false } };
