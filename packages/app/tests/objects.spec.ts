@@ -1,7 +1,7 @@
 import { type Block, type ExportRequest, exportRequestSchema, newDefinition } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
 import { type Images, test as served } from './definitions.ts';
-import { expect, expectAccessible, listbox } from './fixtures.ts';
+import { expect, expectAccessible, flick, listbox } from './fixtures.ts';
 import { signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -235,6 +235,11 @@ test('an image is described, cropped with the keyboard and the pointer, and neve
   await expect(cropper(page)).toHaveAccessibleName(/100 % de la largeur, 100 % de la hauteur/);
   await page.keyboard.press('Control+Shift+z');
   await expect(cropper(page)).toHaveAccessibleName(/50 % de la largeur, 50 % de la hauteur/);
+  // As quick as the hand: the screen has drawn nothing of it when the button is released.
+  await button(page, 'Image entière').click();
+  await expect(cropper(page)).toHaveAccessibleName(/100 % de la largeur, 100 % de la hauteur/);
+  await flick(cropper(page), [0.2, 0.2], [0.6, 0.6]);
+  await expect(cropper(page)).toHaveAccessibleName(/40 % de la largeur, 40 % de la hauteur/);
   expect(await saved(images)).toBe(1);
   // One click: nothing is asked any more.
   await ornament(page).check();

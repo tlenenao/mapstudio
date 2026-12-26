@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
 export { expect };
 
@@ -97,3 +97,26 @@ export async function expectAccessible(page: Page, except: readonly string[] = [
   }));
   expect(found.filter(({ nodes }) => nodes.length > 0)).toEqual([]);
 }
+
+/** A press, a move and a release before the screen has drawn any of them, as a quick hand does. In shares of the box. */
+export const flick = (locator: Locator, from: readonly [number, number], to: readonly [number, number]) =>
+  locator.evaluate(
+    (node, [from, to]) => {
+      const { left, top, width, height } = node.getBoundingClientRect();
+      const send = (type: string, [x, y]: readonly [number, number]) =>
+        node.dispatchEvent(
+          new PointerEvent(type, {
+            ...{ bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse' },
+            ...{
+              clientX: left + x * width,
+              clientY: top + y * height,
+              buttons: type === 'pointerup' ? 0 : 1,
+            },
+          }),
+        );
+      send('pointerdown', from);
+      send('pointermove', to);
+      send('pointerup', to);
+    },
+    [from, to] as const,
+  );

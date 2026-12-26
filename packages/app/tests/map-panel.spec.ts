@@ -15,7 +15,7 @@ import type { Page } from '@playwright/test';
 import { layerAt } from './arcgis/layers.ts';
 import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible, listbox } from './fixtures.ts';
+import { expect, expectAccessible, flick, listbox } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -270,6 +270,11 @@ test('a limit moves with the keyboard up to its neighbour, and with the pointer'
   await expect.poll(async () => (await values())[3]).toBeGreaterThan(before);
   await kept(page, service).toMatchObject({ method: 'manual' });
   // One gesture, one step.
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await values())[3]).toBe(before);
+  // Released before the screen has drawn the move.
+  await flick(slider(page, 4), [0.5, 0.5], [0.5 + 25 / box.width, 0.5]);
+  await expect.poll(async () => (await values())[3]).toBeGreaterThan(before);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await values())[3]).toBe(before);
 
