@@ -3,8 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { createPlaces } from '../assets/routes.ts';
 import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
-import { ApiFailure } from '../failure.ts';
-import type { Readers } from './readers.ts';
+import { type Readers, requireRead } from './readers.ts';
 import type { createFiles } from './store.ts';
 
 const READS_AT_ONCE = 4;
@@ -35,8 +34,8 @@ export function fileRoutes(
     const { definition, edition, type, size } = await files.find(id, user);
     // Nor does one of an infographic in the bin.
     if (definition && edition) {
-      const opens = await readers(request, definition, edition);
-      if (!opens(edition)) throw new ApiFailure('no-source-access');
+      const reading = await readers(request, definition, edition);
+      requireRead(reading(edition));
     } else if (definition) await store.requireAccess(user, definition, 'own');
     return (
       reply

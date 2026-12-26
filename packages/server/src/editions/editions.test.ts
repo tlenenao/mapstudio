@@ -6,7 +6,7 @@ import { indicatorOf } from '../../../core/src/create/testing/index.ts';
 import { COMPUTED_1 } from '../../../core/src/schema/testing/computed-1.ts';
 import { createFiles } from '../files/store.ts';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
-import { fakePortal, open, retitle, startService, titled } from '../testing/service.ts';
+import { config, fakePortal, open, retitle, startService, titled } from '../testing/service.ts';
 
 const MB = 1024 * 1024;
 const PDF = Buffer.from('%PDF-accessible');
@@ -185,6 +185,20 @@ describeWithDatabase('the frozen editions', () => {
     expect(response.statusCode).toBe(201);
     expect(response.json().name).toBe('"document": 1 }');
     expect(asked[0]?.body).toBe(`{"output":"pdf-accessible","document":${tricky}}`);
+  });
+  test('keeps the layers of the zonings too, up to the widest', async () => {
+    const { parameters } = WITH_FIGURE;
+    const located = { ...WITH_FIGURE, parameters: { ...parameters, entity: { level: 'zone', code: 'Z1' } } };
+    const { body } = await freeze(await person(located));
+    const { sources } = await database
+      .selectFrom('editions')
+      .select('sources')
+      .where('id', '=', body.id)
+      .executeTakeFirstOrThrow();
+    expect(sources).toEqual([
+      LAYER,
+      ...config.deployment.zonings.map(({ source }: { source: { layerUrl: string } }) => source.layerUrl),
+    ]);
   });
   test('does not change when the infographic does', async () => {
     const someone = await person();

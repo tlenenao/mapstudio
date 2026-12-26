@@ -305,14 +305,15 @@ SQL
 
 Tous les fichiers de ces infographies partent, y compris le document et le PDF de leurs éditions, et ne reviennent pas. Une carte retirée d'une infographie, sans version ni édition qui la garde, n'est pas trouvée : effacer alors les copies de la personne (`where owner = '…' and edition_id is null`). Restent les sauvegardes, et ce que chacun a déjà téléchargé.
 
-**Ce que voient les personnes avec qui l'infographie est partagée.** Elles voient le nom des éditions. Elles n'ouvrent une édition et ses fichiers que si elles lisent elles-mêmes chaque couche dont elle montre des chiffres : MapStudio demande la description de la couche avec leur propre jeton (sans jeton pour `PUBLIC_URLS`), et garde un oui 5 minutes. Au moindre doute, il refuse :
+**Ce que voient les personnes avec qui l'infographie est partagée.** Elles voient le nom des éditions. Elles n'ouvrent une édition et ses fichiers que si elles lisent elles-mêmes chaque couche qui a servi à calculer ses chiffres, celles des zonages comprises : MapStudio demande la description de la couche avec leur propre jeton (sans jeton pour `PUBLIC_URLS`), et garde un oui 5 minutes. Au moindre doute, il refuse :
 
 - une couche hors de `PORTAL_URL`, `TRUSTED_URLS` et `PUBLIC_URLS`, ou dont l'adresse n'est pas en `https` ou ne finit pas par le numéro de la couche ;
-- une couche qui ne répond pas en 5 secondes, ou qui renvoie vers une autre adresse ;
+- une couche dont la description ne permet pas les requêtes (`Query`), ou dit que chaque personne n'y lit que ses propres lignes ;
+- une couche qui ne répond pas en 5 secondes, ou qui renvoie vers une autre adresse : la personne est alors invitée à réessayer ;
 - une couche qu'un indicateur protège aujourd'hui par un seuil, même si l'édition date d'avant ;
 - une édition qui montre une carte : rien ne dit quelles couches son image contient.
 
-Les copies d'export restent à la personne qui les a faites. **Limite : une couche lisible peut cacher des lignes à certaines personnes** (vue filtrée, droits par ligne). MapStudio ne le voit pas : ces personnes lisent alors dans l'édition des chiffres calculés sur toutes les lignes que voyait la personne qui l'a figée. Ne pas partager une telle infographie avec un groupe qui n'a pas les mêmes droits.
+Les copies d'export restent à la personne qui les a faites. **Limite : une couche lisible peut cacher des lignes à certaines personnes** (vue filtrée, droits par ligne). Le plus souvent, MapStudio ne peut pas le voir, et le rappelle à la personne au moment de figer : ces personnes lisent alors dans l'édition des chiffres calculés sur toutes les lignes que voyait la personne qui l'a figée. Ne pas partager une telle infographie avec un groupe qui n'a pas les mêmes droits.
 
 Voir la place que prend chaque personne :
 

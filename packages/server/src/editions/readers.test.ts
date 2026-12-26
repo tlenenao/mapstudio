@@ -11,7 +11,8 @@ const layerOf = (name: string) => `https://server.example:6443/arcgis/rest/servi
 const GROUP = 'b'.repeat(32);
 const NO_ACCESS = { status: 403, body: { error: 'no-source-access' } };
 const MISSING = { status: 404, body: { error: 'not-found' } };
-const DESCRIPTION = { id: 0, name: 'Atelier', type: 'Feature Layer' };
+const DESCRIPTION = { id: 0, name: 'Atelier', type: 'Feature Layer', capabilities: 'Query' };
+const UNKNOWN = { status: 503, body: { error: 'unavailable' } };
 const DENIED = { error: { code: 403, message: 'Titre secret' } };
 
 describeWithDatabase('the editions and the files of others', () => {
@@ -84,8 +85,22 @@ describeWithDatabase('the editions and the files of others', () => {
   async function expectClosed(person: { username: string }, one: Shared) {
     const { list, record, document, pdf } = paths(one);
     for (const url of [record, document, pdf]) expect(await get(person, url)).toEqual(NO_ACCESS);
-    expect((await get(person, list)).body.items).toMatchObject([{ name: 'Janvier', files: [] }]);
+    expect((await get(person, list)).body.items).toMatchObject([
+      { name: 'Janvier', files: [], closed: 'refused' },
+    ]);
   }
+
+  const protect = async (layerUrl: string) => {
+    const content = indicatorOf('other', { source: { layerUrl, label: 'Atelier' }, disclosureThreshold: 5 });
+    await database
+      .insertInto('catalogue_entries')
+      .values({
+        ...{ kind: 'indicator', id: 'other', version: 1, content: JSON.stringify(content) },
+        ...{ retired: true, created_at: new Date() },
+      })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute();
+  };
 
   test('a reader of every layer gets the edition and its files; the token goes to these layers alone', async () => {
     const one = await shared([layerOf('repairs'), layerOf('stock')]);
@@ -138,17 +153,32 @@ describeWithDatabase('the editions and the files of others', () => {
     const one = await shared([layerOf('repairs')]);
     expect((await get(one.reader, paths(one).pdf)).status).toBe(200);
     // Written in another way: the same layer.
-    const layerUrl = 'https://server.example/arcgis/rest/services/Repairs/FeatureServer/0';
-    const content = indicatorOf('other', { source: { layerUrl, label: 'Atelier' }, disclosureThreshold: 5 });
-    await database
-      .insertInto('catalogue_entries')
-      .values({
-        ...{ kind: 'indicator', id: 'other', version: 1, content: JSON.stringify(content) },
-        ...{ retired: true, created_at: new Date() },
-      })
-      .execute();
+    await protect('https://server.example/arcgis/rest/services/Repairs/FeatureServer/0');
     await expectClosed(one.reader, one);
     expect((await get(one.owner, paths(one).pdf)).status).toBe(200);
+  });
+
+  test('a layer protected while the layers answer is closed too', async () => {
+    const one = await shared([layerOf('repairs')]);
+    layers.answer = async () => {
+      await protect(layerOf('repairs'));
+      return json(DESCRIPTION);
+    };
+    expect(await get(one.reader, paths(one).pdf)).toEqual(NO_ACCESS);
+  });
+  test('a layer that does not answer is not a refusal: the person may try again, a stranger still learns nothing', async () => {
+    const one = await shared([layerOf('repairs'), layerOf('stock')]);
+    layers.answer = async (url) => (url.includes('stock') ? json({}, 503) : json(DESCRIPTION));
+    const { list, ...others } = paths(one);
+    for (const url of Object.values(others)) expect(await get(one.reader, url)).toEqual(UNKNOWN);
+    expect((await get(one.reader, list)).body.items).toMatchObject([{ files: [], closed: 'unknown' }]);
+    for (const url of Object.values(paths(one))) expect(await get(newPerson(), url)).toEqual(MISSING);
+    // One that refuses is enough.
+    layers.answer = async (url) => (url.includes('stock') ? json({}, 503) : json(DENIED));
+    clock.now += 301_000;
+    await expectClosed(one.reader, one);
+    layers.answer = async () => json(DESCRIPTION);
+    expect((await get(one.reader, paths(one).pdf)).status).toBe(200);
   });
 
   test('a stranger learns nothing, and asks nothing of a layer', async () => {

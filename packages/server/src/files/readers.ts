@@ -5,6 +5,7 @@ import type { Dependencies } from '../app.ts';
 import type { createCatalogue } from '../catalogue/store.ts';
 import { accessOf } from '../definitions/access.ts';
 import { ApiFailure } from '../failure.ts';
+import type { Reading } from './sources.ts';
 
 type Asking = Pick<FastifyRequest, 'user' | 'log' | 'readLayers'>;
 export type Readers = ReturnType<typeof createReaders>;
@@ -24,13 +25,16 @@ export function createReaders(
     return access === 'own';
   }
 
-  /** Whether each edition opens, or `only` this one. `not-found` for a person who does not reach the infographic. */
+  /**
+   * What each edition is to this person, or `only` this one: `refused` if one of its layers is, `unknown` if one did
+   * not answer. `not-found` for a person who does not reach the infographic.
+   */
   return async (
     request: Asking,
     definition: string,
     only?: string,
-  ): Promise<(edition: string) => boolean> => {
-    if (await isOwner(request, definition)) return () => true;
+  ): Promise<(edition: string) => Reading> => {
+    if (await isOwner(request, definition)) return () => 'read';
     let asking = database
       .selectFrom('editions')
       .select(['id', 'sources'])
@@ -38,22 +42,29 @@ export function createReaders(
       // Nobody can say which layers the picture of a map shows: `sources` does not name them.
       .where(sql<boolean>`not jsonb_path_exists(definition, '$.pages[*].blocks[*] ? (@.type == "map")')`);
     if (only) asking = asking.where('id', '=', only);
-    const [rows, { indicators, isWhole }] = await Promise.all([
-      asking.execute(),
-      catalogue.protection(new Set(), request.log),
-    ]);
+    const rows = await asking.execute();
+    const found = await request.readLayers(rows.flatMap(({ sources }) => sources));
+    // The layers took their time: since then, one may be protected, and the infographic withdrawn, or given to this
+    // person.
+    const { indicators, isWhole } = await catalogue.protection(new Set(), request.log);
+    if (await isOwner(request, definition)) return () => 'read';
     const closed = thresholdsOf(indicators);
-    const editions = rows.filter(
-      ({ sources }) =>
-        sources.length === 0 ||
-        (isWhole && !sources.some((source) => closed.some(({ layer }) => sameLayer(layer, source)))),
+    const readingOf = (source: string): Reading =>
+      isWhole && !closed.some(({ layer }) => sameLayer(layer, source))
+        ? (found.get(source) ?? 'refused')
+        : 'refused';
+    const readings = new Map(
+      rows.map(({ id, sources }): [string, Reading] => {
+        const all = sources.map(readingOf);
+        return [id, all.find((one) => one === 'refused') ?? all.find((one) => one === 'unknown') ?? 'read'];
+      }),
     );
-    const readable = await request.readLayers(editions.flatMap(({ sources }) => sources));
-    const open = new Set(
-      editions.filter(({ sources }) => sources.every((source) => readable.has(source))).map(({ id }) => id),
-    );
-    // The layers took their time: the infographic may have been withdrawn since, or given to this person.
-    if (await isOwner(request, definition)) return () => true;
-    return (edition) => open.has(edition);
+    return (edition) => readings.get(edition) ?? 'refused';
   };
+}
+
+/** Throws unless the edition opens. */
+export function requireRead(reading: Reading): void {
+  if (reading === 'refused') throw new ApiFailure('no-source-access');
+  if (reading === 'unknown') throw new ApiFailure('unavailable', { reason: 'LAYERS_UNKNOWN' });
 }
