@@ -201,13 +201,14 @@ test('one element is put forward from the list, or from the chart', async ({ pag
   await choose(page, 'Mettre en avant', 'Cobalt');
   const chosen = settings(page).getByRole('combobox', { name: /Mettre en avant$/ });
   await expect(chosen.locator('option:checked')).toHaveText('Cobalt');
+  // Alone on a high page, its bars are columns, over their names.
   const bar = drawing(page, /^Graphique en barres/).getByText('Indigo', { exact: true });
   const box = await bar.boundingBox();
   if (!box) throw new Error('no label');
-  await page.mouse.dblclick(box.x + box.width + 40, box.y + box.height / 2);
+  await page.mouse.dblclick(box.x + box.width / 2, box.y - 40);
   await expect(chosen.locator('option:checked')).toHaveText('Indigo');
   // The same one again: nothing is put forward any more.
-  await page.mouse.dblclick(box.x + box.width + 40, box.y + box.height / 2);
+  await page.mouse.dblclick(box.x + box.width / 2, box.y - 40);
   await expect(chosen.locator('option:checked')).toHaveText('Rien');
 });
 test('the whole path with the keyboard, and back to the page', async ({ page }) => {
@@ -383,7 +384,7 @@ test('a part of a bar or of a ring is put forward from the chart', async ({ page
     .locator('option:checked');
   for (const [name, x, y] of [
     ['Barre empilée à 100 %', 0.1, 0.5],
-    ['Anneau', 0.5, 0.5],
+    ['Anneau', 0.5, 0.2],
   ] as const) {
     if (name === 'Anneau') await form(page, name).click();
     await expect(form(page, name)).toHaveAttribute('aria-pressed', 'true');

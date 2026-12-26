@@ -169,7 +169,7 @@ export function EditorScreen({
           />
         ) : (
           // The other region says what failed.
-          <p>{failed ? '' : texts.loading}</p>
+          <p className={failed ? undefined : styles.waiting}>{failed ? '' : texts.loading}</p>
         )}
       </div>
       <div className={styles.message}>

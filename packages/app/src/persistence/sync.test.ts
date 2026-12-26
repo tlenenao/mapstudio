@@ -12,12 +12,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createDrafts, type Draft, type DraftStore } from './draft.ts';
 import { OpeningReplaced } from './sync.ts';
 import { createFakeService, type FakeService, type Fate } from './testing/service.ts';
-import { changeOf, ID, openTab, settle, type Tab, titled } from './testing/tab.ts';
+import { changeOf, createNotes, ID, openTab, settle, type Tab, titled } from './testing/tab.ts';
 
 let service: FakeService;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: Date.UTC(2026, 0, 1) });
   globalThis.indexedDB = new IDBFactory();
+  vi.stubGlobal('localStorage', createNotes());
   service = createFakeService();
   service.seed(ID, newDefinition('page-1'));
 });
@@ -598,8 +599,8 @@ test('closing: both calls leave at once', async () => {
 });
 test.each([
   ['is made all the same', true, 'saved'],
-  // The draft does not know the batch that left: a needless question, but nothing lost and nothing twice.
-  ['never is', false, 'conflict'],
+  // Otherwise the draft would not know the batch that left, and the page would find itself in conflict with itself.
+  ['never is', false, 'saved'],
 ])('closing before the last local write, which %s', async (_, made, status) => {
   const drafts = spy();
   let closing = false;
@@ -620,6 +621,26 @@ test.each([
   await again.sync.open();
   expect(service.find(ID).definition.pages[0]?.blocks.map(({ id }) => id)).toEqual(['b', 'a']);
   expect(again.sync.getState().status).toBe(status);
+});
+test('closing before the last local write, and nothing arrives: the change is there on return', async () => {
+  const drafts = spy();
+  let closing = false;
+  const write: DraftStore['write'] = (draft) => (closing ? new Promise(() => {}) : drafts.write(draft));
+  const tab = openTab(service, { drafts: { ...drafts, write } });
+  await tab.sync.open();
+  closing = true;
+  service.fate = () => new Promise(() => {});
+  void tab.sync.add(titled('last'));
+  void tab.sync.close();
+  await lastTurns();
+  tab.kill();
+  service.fate = () => 'served';
+  service.find(ID).lock = null;
+  const again = openTab(service);
+  expect(await again.sync.open()).toMatchObject({ definition: { title: { text: 'last' } }, recovered: 1 });
+  await settle();
+  expect(title()).toBe('last');
+  expect(await stored()).toMatchObject({ pending: [], base: { definition: { title: { text: 'last' } } } });
 });
 /** A tab whose page is gone before the service hears of its last change, and of its lock. */
 async function goneTooSoon() {
@@ -924,7 +945,7 @@ test('no IndexedDB at all: the same, from the opening', async () => {
     throw new DOMException('no', 'InvalidStateError');
   };
   const tab = openTab(service, {
-    drafts: { claim: broken, read: broken, write: broken, erase: broken, strip: broken },
+    drafts: { claim: broken, read: broken, write: broken, erase: broken, strip: broken, leave() {} },
   });
   expect(await tab.sync.open()).toMatchObject({ definition: { title: { text: 'Sans titre' } } });
   expect(tab.sync.getState()).toMatchObject({ warnings: ['storage'], readOnly: false });

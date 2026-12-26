@@ -713,7 +713,12 @@ test.describe('the editor', () => {
       pages: [
         {
           id: 'page-1',
-          blocks: [text('intro', 0, LONG.repeat(3)), text('note', 1, 'À noter.'), text('end', 2, 'Fin.')],
+          blocks: [
+            text('intro', 0, LONG.repeat(3)),
+            text('note', 1, 'À noter.'),
+            // Under the others, so that they keep their width without it.
+            { ...text('end', 0, 'Fin.'), placement: { mode: 'grid', slot: 'footer', order: 0, span: null } },
+          ],
         },
       ],
     });
@@ -732,6 +737,17 @@ test.describe('the editor', () => {
     await expect(block(page, 'intro')).toBeVisible();
     await expect(block(page, 'note')).toHaveCount(0);
     await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(2);
+  });
+  test('keeps the last letters typed across a reload at once', async ({ page, service }) => {
+    await edit(page);
+    await page.getByRole('button', { name: 'Titre', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
+    await page.keyboard.type('La suite');
+    await page.reload();
+    await expect(block(page, 'intro')).toBeVisible();
+    await expect(page.locator('[data-block]').filter({ hasText: 'La suite' })).toHaveCount(1);
+    await online(page);
+    await expect.poll(() => JSON.stringify(service.find(ID).definition)).toContain('La suite');
   });
   // The browser orders nothing between the last requests of a page and the first ones of the next.
   test('a reload whose last requests arrive late: the change is there, and the page is still editable', async ({
@@ -769,13 +785,15 @@ test.describe('the editor', () => {
   });
   test('saves the lines of the page, and shows those saved', async ({ page, service }) => {
     await edit(page);
-    const measured = await linesOf(page, 'intro');
     await remove(page, 'note');
     await online(page);
     await expect.poll(() => service.find(ID).layout?.paragraphs.length).toBeGreaterThan(1);
-    // As another browser may have cut it: the last word of the first line goes down.
-    const paragraph = service.find(ID).layout?.paragraphs.find(({ lines }) => lines.length > 1);
-    const [first, second] = [paragraph?.lines[0]?.runs[0], paragraph?.lines[1]?.runs[0]];
+    // Now that it has the width that the removed text left.
+    const measured = await linesOf(page, 'intro');
+    // As another browser may have cut it: the last word of a line goes down, one that is not cut by a hyphen.
+    const lines = service.find(ID).layout?.paragraphs.find(({ lines }) => lines.length > 1)?.lines ?? [];
+    const cut = lines.slice(0, -1).findIndex(({ runs }) => runs.length === 1);
+    const [first, second] = [lines[cut]?.runs[0], lines[cut + 1]?.runs[0]];
     if (!first || !second) throw new Error('too short');
     const at = first.text.trimEnd().lastIndexOf(' ') + 1;
     second.text = first.text.slice(at) + second.text;
@@ -789,14 +807,14 @@ test.describe('the editor', () => {
     await page.goto(EDITOR);
     await expect(block(page, 'intro')).toBeVisible();
     const reopened = await linesOf(page, 'intro');
-    expect(reopened[0]).toBe(first.text);
-    expect(reopened[0]).not.toBe(measured[0]);
+    expect(reopened[cut]).toBe(first.text);
+    expect(reopened[cut]).not.toBe(measured[cut]);
     expect(reopened.join('')).toBe(measured.join(''));
     // The next change does not cut them again.
     await remove(page, 'end');
     await online(page);
     await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(1);
-    expect(service.find(ID).layout?.paragraphs[0]?.lines[0]?.runs[0]?.text).toBe(first.text);
+    expect(service.find(ID).layout?.paragraphs[0]?.lines[cut]?.runs[0]?.text).toBe(first.text);
   });
   for (const missing of ['not there yet', 'failed'])
     test(`does not save the lines of a page whose data are ${missing}`, async ({ page, portal, service }) => {
