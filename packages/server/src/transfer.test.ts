@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { beforeEach, expect, test } from 'vitest';
+import { createFiles } from './files/store.ts';
 import { addEdition } from './testing/bin.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
 import { jobsFor } from './testing/jobs.ts';
@@ -16,10 +17,14 @@ describeWithDatabase('the transfer of contents', () => {
   service.portal.groups.jade = groups;
   service.portal.groups.dana = [config.dataGroupId as string];
   const [amber, basil, jade] = [service.as('amber'), service.as('basil'), service.as('jade')];
-  const ask = (from = 'amber', to = 'basil') => jade('POST', '/api/transfer', { from, to });
+  const none = { definitions: 0, styles: 0, assets: 0, files: 0 };
   const countOf = async (from: string) =>
     (await jade('GET', `/api/transfer?from=${encodeURIComponent(from)}`)).body;
-  const none = { definitions: 0, styles: 0, assets: 0, files: 0 };
+  /** As the screen does: counted first. */
+  const ask = async (from = 'amber', to = 'basil') => {
+    const counted = await countOf(from);
+    return jade('POST', '/api/transfer', { from, to, counts: counted.error ? none : counted });
+  };
 
   const addAsset = async (owner: string, sha256: string) => {
     const id = randomUUID();
@@ -27,10 +32,10 @@ describeWithDatabase('the transfer of contents', () => {
       values (${id}::uuid, ${owner}, 'image/png', 1, 1, 'x', ${sha256}, now())`.execute(database);
     return id;
   };
-  const addFile = async (owner: string, definition: string | null, days = 1) => {
+  const addFile = async (owner: string, definition: string | null, days = 1, job: string | null = null) => {
     const id = randomUUID();
-    await sql`insert into files (id, owner, definition_id, output, type, size, sha256, created_at, expires_at)
-      values (${id}::uuid, ${owner}, ${definition}::uuid, 'pdf', 'application/pdf', 1, 'x', now(),
+    await sql`insert into files (id, owner, definition_id, job_id, output, type, size, sha256, created_at, expires_at)
+      values (${id}::uuid, ${owner}, ${definition}::uuid, ${job}::uuid, 'pdf', 'application/pdf', 1, 'x', now(),
         ${new Date(service.clock.now + days * 86_400_000)}::timestamptz)`.execute(database);
     return id;
   };
@@ -38,6 +43,15 @@ describeWithDatabase('the transfer of contents', () => {
     sql`insert into map_styles values (${id}, ${version}, ${owner}, 'layer', '{}', '{}', false, now())`.execute(
       database,
     );
+  /** Until so many requests wait for a lock. */
+  const waiting = (count: number) =>
+    expect
+      .poll(async () => {
+        const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`.execute(database);
+        return rows[0]?.n;
+      })
+      .toBe(count);
   beforeEach(async () => {
     await sql`truncate definitions, assets, files, map_styles, jobs, job_grants, notifications, audit, people
       cascade`.execute(database);
@@ -139,7 +153,8 @@ describeWithDatabase('the transfer of contents', () => {
     expect(await ask('nobody', 'basil')).toMatchObject(refused('/from'));
     expect(await ask('amber', 'amber')).toMatchObject(refused('/to'));
     expect(await jade('GET', '/api/transfer?from=nobody')).toMatchObject(refused('/from'));
-    for (const body of [{}, { from: 'amber' }, { from: 'amber', to: '' }, { from: 'amber', to: 'a\u0000' }])
+    const names = [{}, { from: 'amber' }, { from: 'amber', to: '' }, { from: 'amber', to: 'a\u0000' }];
+    for (const body of [...names.map((some) => ({ ...some, counts: none })), { from: 'amber', to: 'basil' }])
       expect((await jade('POST', '/api/transfer', body)).status).toBe(400);
     expect((await amber('GET', url)).status).toBe(200);
     // Having opened it is enough.
@@ -151,7 +166,7 @@ describeWithDatabase('the transfer of contents', () => {
     const url = await open(amber);
     for (const call of [amber, service.as('dana')]) {
       expect(await call('GET', '/api/transfer?from=amber')).toMatchObject({ status: 403 });
-      expect(await call('POST', '/api/transfer', { from: 'amber', to: 'dana' })).toMatchObject({
+      expect(await call('POST', '/api/transfer', { from: 'amber', to: 'dana', counts: none })).toMatchObject({
         ...{ status: 403, body: { error: 'forbidden' } },
       });
     }
@@ -164,7 +179,9 @@ describeWithDatabase('the transfer of contents', () => {
     // The last step: the notice has no identifier.
     const broken = startService(database, { newId: () => 'x' });
     broken.portal.groups.jade = groups;
-    const { status } = await broken.as('jade')('POST', '/api/transfer', { from: 'amber', to: 'basil' });
+    const { status } = await broken.as('jade')('POST', '/api/transfer', {
+      ...{ from: 'amber', to: 'basil', counts: await countOf('amber') },
+    });
     expect(status).toBeGreaterThanOrEqual(500);
     expect((await amber('GET', url)).body).toMatchObject({ owner: 'amber' });
     expect(await countOf('amber')).toEqual({ ...none, definitions: 1, assets: 1 });
@@ -172,11 +189,104 @@ describeWithDatabase('the transfer of contents', () => {
     expect(await database.selectFrom('audit').selectAll().execute()).toEqual([]);
   });
 
+  test('is refused when what was announced has changed, and nothing moves', async () => {
+    const url = await open(amber);
+    const add: [string, () => Promise<unknown>][] = [
+      ['definitions', () => open(amber)],
+      ['styles', () => addStyle('amber', 'a')],
+      ['assets', () => addAsset('amber', 'one')],
+      ['files', () => addFile('amber', idOf(url))],
+    ];
+    const send = (counts: object) => jade('POST', '/api/transfer', { from: 'amber', to: 'basil', counts });
+    for (const [kind, more] of add) {
+      const told = await countOf('amber');
+      await more();
+      expect(await send(told)).toMatchObject({ status: 409, body: { error: 'conflict' } });
+      expect(await countOf('amber')).toEqual({ ...told, [kind]: told[kind] + 1 });
+    }
+    // Fewer than announced is another thing too.
+    const now = await countOf('amber');
+    expect((await send({ ...now, assets: 2 })).status).toBe(409);
+    expect(await countOf('basil')).toEqual(none);
+    expect(await database.selectFrom('audit').selectAll().execute()).toEqual([]);
+    expect(await send(now)).toMatchObject({ status: 200, body: now });
+  });
+
+  test('with nothing to give, tells nobody', async () => {
+    expect(await ask()).toMatchObject({ status: 200, body: none });
+    expect(await database.selectFrom('notifications').selectAll().execute()).toEqual([]);
+  });
+
+  test('does not count the pages of an atlas in the making', async () => {
+    const url = await open(amber);
+    const job = randomUUID();
+    await addFile('amber', idOf(url), 1, job);
+    const atlas = await addFile('amber', idOf(url), 1, job);
+    await sql`insert into exports (id, definition_id, output, author, revision, sha256, created_at, file_id)
+      values (${randomUUID()}::uuid, ${idOf(url)}::uuid, 'pdf', 'amber', 1, 'x', now(), ${atlas}::uuid)`.execute(
+      database,
+    );
+    expect(await countOf('amber')).toEqual({ ...none, definitions: 1, files: 1 });
+    expect((await ask()).body).toMatchObject({ files: 1 });
+  });
+
+  test('leaves who gives at work on the pages of other people', async () => {
+    const [own, other] = [await open(amber), await open(basil)];
+    expect(own).not.toBe(other);
+    await sql`update edit_locks set holder = 'amber'`.execute(database);
+    expect((await ask()).status).toBe(200);
+    expect(await database.selectFrom('edit_locks').select('definition_id').execute()).toEqual([
+      { definition_id: idOf(other) },
+    ]);
+  });
+
+  test('waits for a change on its way, which ends', async () => {
+    const url = await open(amber);
+    await amber('PUT', `${url}/lock`, {});
+    const counts = await countOf('amber');
+    let answer: ReturnType<typeof ask> | undefined;
+    // As a change does: the row of the infographic, then the lock of its tab.
+    await database.transaction().execute(async (trx) => {
+      await trx.selectFrom('definitions').select('id').where('id', '=', idOf(url)).forUpdate().execute();
+      answer = jade('POST', '/api/transfer', { from: 'amber', to: 'basil', counts });
+      await waiting(1);
+      await trx.updateTable('edit_locks').set({ expires_at: new Date() }).execute();
+    });
+    expect((await answer)?.status).toBe(200);
+    expect(await database.selectFrom('edit_locks').selectAll().execute()).toEqual([]);
+  });
+
+  test('a file that ends meanwhile goes with its infographic', async () => {
+    const id = idOf(await open(amber));
+    const files = createFiles({
+      database,
+      now: () => new Date(service.clock.now),
+      newId: () => randomUUID(),
+    });
+    const made = files.open({
+      ...{ owner: 'amber', output: 'pdf', type: 'application/pdf', definition: id, edition: null, job: null },
+      expiresAt: null,
+    });
+    let kept: Promise<unknown> | undefined;
+    await made.add(Buffer.from('%PDF'));
+    await database.transaction().execute(async (trx) => {
+      // As a transfer does, which is not over yet when the file is.
+      await trx.selectFrom('definitions').select('id').where('id', '=', id).forUpdate().execute();
+      kept = database.transaction().execute((other) => made.finish(other));
+      await waiting(1);
+      await trx.updateTable('definitions').set({ owner: 'basil' }).where('id', '=', id).execute();
+    });
+    await kept;
+    expect(await files.find(made.id)).toMatchObject({ owner: 'basil' });
+  });
+
   test('two at once, one each way, both end', async () => {
     await open(amber);
     await open(basil);
     const answers = await Promise.all([ask(), ask('basil', 'amber')]);
-    expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+    // Refused if it meets what the other one has just given: it was not announced. Neither waits for the other.
+    for (const { status } of answers) expect([200, 409]).toContain(status);
+    expect(answers.map(({ status }) => status)).toContain(200);
     const [one, two] = [await countOf('amber'), await countOf('basil')];
     expect(one.definitions + two.definitions).toBe(2);
   });

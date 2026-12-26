@@ -26,6 +26,10 @@ export const transferTexts = {
   question: 'Transférer tous ces contenus ?',
   means: (from: string, to: string) =>
     `Tout ce que possède « ${from} » appartiendra à « ${to} ». Le travail en cours de « ${from} » sera arrêté. Il n’y a pas de bouton pour revenir en arrière.`,
+  shared: (from: string) =>
+    `Une infographie partagée avec un groupe de « ${from} » lui reste accessible par ce groupe.`,
+  changed: (from: string) =>
+    `Les contenus de « ${from} » ont changé depuis le comptage. Rien n’a été transféré.`,
   confirm: (to: string) => `Transférer à « ${to} »`,
   cancel: 'Annuler',
   transferring: 'Transfert en cours…',

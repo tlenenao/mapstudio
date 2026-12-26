@@ -8,10 +8,6 @@ const personSchema = z
   .max(256)
   .regex(/^\P{Cc}+$/u);
 
-/** Of whom to count the contents, before a transfer. */
-export const transferQuerySchema = z.strictObject({ from: personSchema });
-export const transferRequestSchema = request(z.strictObject({ from: personSchema, to: personSchema }));
-
 const countSchema = z.int().min(0);
 /** Numbers only: who transfers does not read what is transferred. `definitions`: those of the bin too. */
 export const transferCountsSchema = z.strictObject({
@@ -21,3 +17,10 @@ export const transferCountsSchema = z.strictObject({
   files: countSchema,
 });
 export type TransferCounts = z.infer<typeof transferCountsSchema>;
+
+/** Of whom to count the contents, before a transfer. */
+export const transferQuerySchema = z.strictObject({ from: personSchema });
+/** `counts`: what the person was told before they agreed. If it has changed since, the service answers `conflict`. */
+export const transferRequestSchema = request(
+  z.strictObject({ from: personSchema, to: personSchema, counts: transferCountsSchema }),
+);

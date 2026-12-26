@@ -13,6 +13,8 @@ type Accounts = {
   sent: unknown[];
   fate: 'served' | 'silent';
   lines: Line[];
+  /** The answers wait for it. */
+  held: Promise<void> | null;
 };
 const NONE = { definitions: 0, styles: 0, assets: 0, files: 0 };
 
@@ -20,7 +22,7 @@ async function simulate(context: BrowserContext, portal: Portal): Promise<Accoun
   const accounts: Accounts = {
     known: ['amber', 'basil'],
     counts: { definitions: 12, styles: 3, assets: 1, files: 0 },
-    ...{ asked: [], sent: [], fate: 'served', lines: [] },
+    ...{ asked: [], sent: [], fate: 'served', lines: [], held: null },
   };
   portal.settings = () => ({ rights: ['settings'] });
   await context.route(/\/api\/(transfer|audit)/, async (route) => {
@@ -31,6 +33,7 @@ async function simulate(context: BrowserContext, portal: Portal): Promise<Accoun
     if (!portal.oauth.accessTokens.has(token))
       return route.fulfill({ status: 401, json: { error: 'unauthenticated' } });
     if (accounts.fate === 'silent') return route.abort();
+    await accounts.held;
     if (url.pathname === '/api/audit') {
       const [before, action] = [url.searchParams.get('before'), url.searchParams.get('action')];
       const items = accounts.lines
@@ -48,6 +51,8 @@ async function simulate(context: BrowserContext, portal: Portal): Promise<Accoun
         return route.fulfill({ status: 400, json: { error: 'invalid', path } });
     const { counts } = accounts;
     if (body) {
+      if (JSON.stringify(body.counts) !== JSON.stringify(counts))
+        return route.fulfill({ status: 409, json: { error: 'conflict' } });
       accounts.sent.push(body);
       accounts.counts = NONE;
     }
@@ -112,6 +117,7 @@ test('a transfer: counted, confirmed with both names, done, with the keyboard al
   await button(page, 'Transférer…').press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Transférer tous ces contenus ?' });
   await expect(dialog).toContainText('Tout ce que possède « amber » appartiendra à « basil »');
+  await expect(dialog).toContainText('partagée avec un groupe de « amber » lui reste accessible');
   await expectAccessible(page);
   await shoot(page, 'transfert-question');
   await page.keyboard.press('Escape');
@@ -122,7 +128,7 @@ test('a transfer: counted, confirmed with both names, done, with the keyboard al
   await expect(page.getByText(/^Transféré de « amber » à « basil » : 12 infographies/)).toBeVisible();
   await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
   await expect(button(page, 'Transférer…')).toHaveCount(0);
-  expect(accounts.sent).toEqual([{ from: 'amber', to: 'basil' }]);
+  expect(accounts.sent).toMatchObject([{ from: 'amber', to: 'basil', counts: { definitions: 12 } }]);
   await expectNoLeak(page, portal);
 });
 
@@ -140,6 +146,49 @@ test('a name that changes after the count is counted again', async ({ page, acco
   await button(page, 'Compter ses contenus').click();
   await expect(page.getByText('« basil » ne possède rien')).toBeVisible();
   await expect(button(page, 'Transférer…')).toHaveCount(0);
+});
+
+test('contents that changed since the count are counted and asked again', async ({ page, accounts }) => {
+  await open(page, 'Transfert');
+  await fill(page, 'amber', 'basil');
+  await button(page, 'Compter ses contenus').click();
+  await button(page, 'Transférer…').click();
+  accounts.counts = { definitions: 40, styles: 9, assets: 5, files: 2 };
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /^Transférer à/ }).click();
+  await expect(dialog).toContainText('Les contenus de « amber » ont changé depuis le comptage.');
+  await expect(dialog).toContainText('40 infographies');
+  expect(accounts.sent).toEqual([]);
+  await shoot(page, 'transfert-change');
+  await dialog.getByRole('button', { name: /^Transférer à/ }).click();
+  await expect(page.getByText(/^Transféré de .* : 40 infographies/)).toBeVisible();
+  // Given by someone else meanwhile: nothing is left to ask.
+  accounts.counts = { definitions: 1, styles: 0, assets: 0, files: 0 };
+  await fill(page, 'amber', 'basil');
+  await button(page, 'Compter ses contenus').click();
+  await button(page, 'Transférer…').click();
+  accounts.counts = NONE;
+  await dialog.getByRole('button', { name: /^Transférer à/ }).click();
+  await expect(page.getByText('« amber » ne possède rien : il n’y a rien à transférer.')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+});
+
+test('what is typed during a count is kept, and the count forgotten', async ({ page, accounts }) => {
+  await open(page, 'Transfert');
+  await fill(page, 'amber', 'basil');
+  const held = Promise.withResolvers<void>();
+  accounts.held = held.promise;
+  await button(page, 'Compter ses contenus').click();
+  await expect(page.getByText('Comptage en cours…')).toBeVisible();
+  await field(page, 'Compte qui reçoit').press('End');
+  await field(page, 'Compte qui reçoit').pressSequentially('XY');
+  await expect(field(page, 'Compte qui reçoit')).toHaveValue('basilXY');
+  await expect(page.getByText('Comptage en cours…')).toHaveCount(0);
+  const answered = page.waitForResponse(/api\/transfer/);
+  held.resolve();
+  await answered;
+  await expect(button(page, 'Transférer…')).toHaveCount(0);
+  await expect(page.getByText(/possède :/)).toHaveCount(0);
 });
 
 test('someone who never came is named, and an unsure transfer says so', async ({ page, accounts }) => {
@@ -191,7 +240,9 @@ test('the audit: who did what, by act, and the rest of it', async ({ page, accou
   await button(page, 'Afficher la suite').press('Enter');
   await expect(rows(page)).toHaveCount(154);
   await expect(button(page, 'Afficher la suite')).toHaveCount(0);
-  await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
+  // Where the reading goes on, and not at the top.
+  await expect(rows(page).nth(101)).toBeFocused();
+  await expect(rows(page).nth(101)).toBeInViewport();
   await page.getByRole('combobox', { name: 'Acte' }).selectOption('Transfert');
   await expect(rows(page)).toHaveCount(2);
   await expect(page.getByText('1 ligne affichée.')).toBeVisible();

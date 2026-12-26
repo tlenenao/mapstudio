@@ -12,8 +12,8 @@ export type AuditLine = AuditPage['items'][number];
 export type Accounts = {
   /** What that person has. */
   count(from: string): Promise<TransferCounts>;
-  /** Everything, or nothing. Resolves with what was given. */
-  transfer(from: string, to: string): Promise<TransferCounts>;
+  /** Everything, or nothing. `counts`: what was announced; `conflict` if it has changed. Resolves with what was given. */
+  transfer(from: string, to: string, counts: TransferCounts): Promise<TransferCounts>;
   /** The last first. `before`: the identifier of the last line shown. */
   audit(action: AuditAction | null, before?: string): Promise<AuditLine[]>;
 };
@@ -35,7 +35,8 @@ export function createAccounts(request: SignedRequest): Accounts {
   }
   return {
     count: (from) => ask(transferCountsSchema, 'GET', `/api/transfer?${new URLSearchParams({ from })}`),
-    transfer: (from, to) => ask(transferCountsSchema, 'POST', '/api/transfer', { body: { from, to } }),
+    transfer: (from, to, counts) =>
+      ask(transferCountsSchema, 'POST', '/api/transfer', { body: { from, to, counts } }),
     audit: async (action, before) => {
       const query = new URLSearchParams({ ...(action && { action }), ...(before && { before }) });
       return (await ask(auditPageSchema, 'GET', `/api/audit${query.size > 0 ? `?${query}` : ''}`)).items;

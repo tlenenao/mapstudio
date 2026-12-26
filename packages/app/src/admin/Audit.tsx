@@ -14,6 +14,7 @@ import { Notice, problemOf, useNotice } from './Notice.tsx';
 
 // That of the service.
 const PAGE = 100;
+const lineOf = (id: string) => `audit-${id}`;
 
 /** Who did what, and when. Only to read. */
 export default function Audit({ auth }: { auth: Auth }): ReactNode {
@@ -24,19 +25,27 @@ export default function Audit({ auth }: { auth: Auth }): ReactNode {
   const [message, tell] = useNotice();
   const title = useRef<HTMLHeadingElement>(null);
   const reads = useRef(0);
+  // The line whose reading goes on from: the button that brought it may be gone.
+  const next = useRef<string | null>(null);
+  useEffect(() => {
+    const line = next.current && document.getElementById(lineOf(next.current));
+    if (!line) return;
+    next.current = null;
+    line.focus();
+  });
 
   const read = useCallback(
     async (before?: string) => {
       const turn = ++reads.current;
       try {
-        const next = await api.audit(action, before);
+        const more = await api.audit(action, before);
         // Only the last one asked for counts, in whatever order they come.
         if (turn !== reads.current) return;
-        setLines((old) => (before && old ? [...old, ...next] : next));
-        setHasMore(next.length >= PAGE);
+        // With nothing more, the last one there was.
+        if (before) next.current = more[0]?.id ?? before;
+        setLines((old) => (before && old ? [...old, ...more] : more));
+        setHasMore(more.length >= PAGE);
         tell(null);
-        // Its button may be gone.
-        if (before) keepFocus(title);
       } catch (error) {
         if (turn !== reads.current) return;
         const again = (
@@ -98,7 +107,7 @@ export default function Audit({ auth }: { auth: Auth }): ReactNode {
           </thead>
           <tbody>
             {lines.map((line) => (
-              <tr key={line.id}>
+              <tr key={line.id} id={lineOf(line.id)} tabIndex={-1}>
                 <td>{dateOf(line.at)}</td>
                 <td>{line.actor}</td>
                 <td>{say.actOf(line.action)}</td>
