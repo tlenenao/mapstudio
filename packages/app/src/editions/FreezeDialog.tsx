@@ -1,5 +1,5 @@
 import { TextField } from '@mapstudio/ui';
-import { type ComponentProps, type ReactNode, useState } from 'react';
+import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
 import type { DataSession } from '../data/open.ts';
 import ExportDialog from '../export/ExportDialog.tsx';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
@@ -26,6 +26,8 @@ export default function FreezeDialog({ freezer, onFrozen, ...props }: FreezeDial
     return nameFor(figuresOf(definition, results ?? new Map()), new Date(), timeZone);
   });
   const given = name.trim();
+  const said = useRef<(name: string, hasFile: boolean) => string>(say.frozen);
+  const frozen = useRef('');
   return (
     <ExportDialog
       {...props}
@@ -49,6 +51,9 @@ export default function FreezeDialog({ freezer, onFrozen, ...props }: FreezeDial
             { name: given, document, results, ...(prints && { prints }) },
             signal,
           );
+          // That of a first try, if its answer was lost.
+          frozen.current = made.edition.name;
+          said.current = made.isKnown ? say.known : say.frozen;
           const file = signal.aborted ? null : await editions.pdf(made.edition);
           return { file, warnings: made.warnings };
         },
@@ -59,7 +64,7 @@ export default function FreezeDialog({ freezer, onFrozen, ...props }: FreezeDial
               ? say.storage
               : null,
         onMade: (warnings, hasFile) => {
-          onFrozen([say.frozen(given, hasFile), ...warnings].join(' '));
+          onFrozen([said.current(frozen.current, hasFile), ...warnings].join(' '));
           props.onClose();
         },
       }}

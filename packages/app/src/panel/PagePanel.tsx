@@ -19,13 +19,13 @@ import {
   type Zoning,
 } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
-import { Button } from '@mapstudio/ui';
+import { Button, Select } from '@mapstudio/ui';
 import { type ReactNode, useId, useState } from 'react';
 import { EntityFields } from '../data/EntityFields.tsx';
 import type { EditorActions } from '../editor/store.ts';
 import type { MapSession } from '../map/open.ts';
 import { OnDemand } from '../OnDemand.tsx';
-import { texts } from '../texts.ts';
+import { EVERY, everyTexts, texts } from '../texts.ts';
 import { learnSkins, skinOf, skinsOffered, skinTheme } from '../theme.ts';
 import styles from './panel.module.css';
 import { pageRecipes } from './recipes.ts';
@@ -184,6 +184,15 @@ export function PagePanel({
         onChange={({ value, name }) =>
           change(say.set(say.density, name), pageRecipes.density(value as typeof density))
         }
+      />
+      <Select
+        label={everyTexts.every}
+        value={definition.refresh.every ?? 'never'}
+        options={EVERY}
+        onChange={(value) => {
+          const every = value === 'never' ? null : value;
+          change(everyTexts.everyChanged(every), pageRecipes.every(every));
+        }}
       />
       <div role="radiogroup" aria-labelledby={id} className={styles.skins}>
         <h3 id={id} className={styles.label}>

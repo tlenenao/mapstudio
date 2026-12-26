@@ -1,6 +1,7 @@
 import { Button } from '@mapstudio/ui';
 import type { ReactNode } from 'react';
 import { codeOf, type FailureCode } from '../persistence/api.ts';
+import type { SaveView } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
 
 const { causes } = texts.save;
@@ -17,10 +18,16 @@ export function causeOf(code: FailureCode | null): string {
       return causes.quota;
     case 'too-recent':
       return causes.recent;
+    case 'locked':
+      return causes.locked;
     default:
       return causes.refused;
   }
 }
+
+/** Once open. Deleted elsewhere: what is shown exists only here. */
+export const isGone = ({ failure, state }: SaveView): boolean =>
+  failure === 'not-found' || state.failure === 'not-found';
 
 /** What failed, and what to do, on a screen that holds no work. */
 export function problemOf(error: unknown, textOf: (cause: string) => string, action?: ReactNode) {

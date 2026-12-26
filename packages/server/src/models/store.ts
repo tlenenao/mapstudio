@@ -70,7 +70,7 @@ export function createModels({
   newId,
   store,
 }: Pick<Dependencies, 'database' | 'now' | 'newId'> & {
-  store: Pick<ReturnType<typeof createStore>, 'insert' | 'takeImages' | 'giveToModel'>;
+  store: Pick<ReturnType<typeof createStore>, 'insert' | 'takeImages' | 'requireLock' | 'giveToModel'>;
 }) {
   const lastVersion = sql<number>`(select max(version) from model_versions where model_id = models.id)`;
   const COLUMNS = [
@@ -337,9 +337,12 @@ export function createModels({
       if (!row || !answers.success) return { model: null };
       const { id: model, name, used, version: latest } = row;
       const base = used < latest ? await baseOf(id, model, row.taken) : null;
-      return { model: { id: model, name, version: used, latest, answers: answers.data, base } };
+      return {
+        model: { id: model, name, version: used, taken: row.taken, latest, answers: answers.data, base },
+      };
     },
-    follow: (user: User, id: string, { version, isLeft }: FollowModel): Promise<void> =>
+    /** With the lock, as any change: a tab that lost it knows neither the page nor its model of today. */
+    follow: (user: User, id: string, tab: string, { version, taken, answers }: FollowModel): Promise<void> =>
       database.transaction().execute(async (trx) => {
         const reached = await reachable(trx, user, id, 'edit').select('id').forUpdate().executeTakeFirst();
         const row =
@@ -348,10 +351,11 @@ export function createModels({
             .where('models.id', 'in', originsOf(trx, id))
             .executeTakeFirst());
         if (!row) throw new ApiFailure('not-found');
+        await store.requireLock(trx, user, id, tab);
         if (version > row.version) throw new ApiFailure('invalid', { path: '/version' });
         await trx
           .updateTable('definition_models')
-          .set({ version, ...(!isLeft && { taken: version }) })
+          .set({ version, taken, answers: JSON.stringify(answers) })
           .where('definition_id', '=', id)
           .execute();
       }),

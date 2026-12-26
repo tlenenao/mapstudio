@@ -84,7 +84,7 @@ export function createFakeModels(service: FakeService) {
     } else model.isDeleted = act !== 'restore';
     return new Response(null, { status: 204 });
   }
-  function originOf(method: string, id: string, body: unknown): Response {
+  function originOf(method: string, id: string, tab: string | null, body: unknown): Response {
     const origin = origins.get(id);
     const model = origin && kept.get(origin.model);
     if (method === 'GET') {
@@ -93,12 +93,11 @@ export function createFakeModels(service: FakeService) {
       const { name } = lastOf(model);
       const latest = model.versions.length;
       const base = version < latest ? model.versions[taken - 1]?.definition : null;
-      return Response.json({ model: { id: origin.model, name, version, latest, answers, base } });
+      return Response.json({ model: { id: origin.model, name, version, taken, latest, answers, base } });
     }
     if (!origin) return refuse(404, 'not-found');
-    const { version, isLeft } = followModelSchema.parse(body);
-    origin.taken = isLeft ? (origin.taken ?? origin.version) : version;
-    origin.version = version;
+    if (service.find(id).lock?.tab !== tab) return refuse(423, 'locked');
+    Object.assign(origin, followModelSchema.parse(body));
     return new Response(null, { status: 204 });
   }
   return {
@@ -123,7 +122,7 @@ export function createFakeModels(service: FakeService) {
       model.versions.push({ ...lastOf(model), ...changes });
     },
     /** Null: not one of its addresses. */
-    fetch(method: string, url: string, sent: string): Response | null {
+    fetch(method: string, url: string, tab: string | null, sent: string): Response | null {
       const path = new URL(url, 'http://service').pathname;
       const [, definition] = /^\/api\/definitions\/([^/]+)\/model$/.exec(path) ?? [];
       if (!definition && !path.startsWith('/api/models')) return null;
@@ -134,7 +133,7 @@ export function createFakeModels(service: FakeService) {
         failing.splice(failed, 1);
         return refuse(503, 'unavailable');
       }
-      return definition ? originOf(method, definition, body) : answer(method, path, body);
+      return definition ? originOf(method, definition, tab, body) : answer(method, path, body);
     },
   };
 }

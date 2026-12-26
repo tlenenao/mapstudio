@@ -401,6 +401,33 @@ test('a page that the person removed does not come back, and no map follows one 
   expect(blockOf<'map'>(updatedFrom(linked, was, was), 'own').link).toEqual(link);
   expect(blockOf<'map'>(updatedFrom(linked, without(was, 'map'), was), 'own').link).toBeNull();
 });
+test('the pages keep the order of the person, and a new one comes beside its neighbour', () => {
+  const [first] = madeFrom(full()).pages;
+  const pagesOf = (said: string, ...ids: string[]) =>
+    ids.map((id) => ({ id, blocks: [note(`in-${id}`, said)] }));
+  const version = (said: string, ...ids: string[]) =>
+    ({ ...madeFrom(full()), pages: [first, ...pagesOf(said, ...ids)] }) as Definition;
+  const [one, two, three] = [
+    version('Un', 'b', 'c'),
+    version('Deux', 'b', 'new', 'c'),
+    version('Trois', 'b', 'new', 'c'),
+  ];
+  const order = ({ pages }: Definition) => pages.map(({ id }) => id).join();
+  const twice = (mine: Definition) => {
+    const once = updatedFrom(mine, two, one);
+    const again = updatedFrom(once, three, two);
+    expect(JSON.stringify(again)).not.toMatch(/Un"|Deux/);
+    return [order(once), order(again)];
+  };
+  const moved = { ...one, pages: one.pages.toReversed() };
+  expect(twice(moved)).toEqual(Array(2).fill('c,b,new,page-1'));
+  const own = { ...one, pages: [...pagesOf('Ma page', 'own'), ...one.pages] };
+  expect(twice(own)).toEqual(Array(2).fill('own,page-1,b,new,c'));
+  // The model has another order, and the person kept the first one.
+  const turned = { ...two, pages: two.pages.toReversed() };
+  expect(order(updatedFrom(own, turned, one))).toBe('own,c,new,b,page-1');
+  expect(order(updatedFrom(moved, turned, one))).toBe('c,new,b,page-1');
+});
 test('a block of the person keeps its table when the new version has it no more, or another one', () => {
   const mine = full();
   const was = madeFrom(mine);
