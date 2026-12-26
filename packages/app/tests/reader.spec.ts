@@ -249,6 +249,16 @@ test('the page has the skin of its author, which is not offered to whoever reads
   await expect(page.getByText(/^L’habillage de cette infographie/)).toHaveCount(0);
   await expect(page.getByRole('radiogroup', { name: 'Habillage' })).toHaveCount(0);
   expect(asked).toEqual(['/api/catalogue/skin/own-9/1']);
+  // Not read for now, the page waits, then comes by itself.
+  let isDown = true;
+  await context.route('**/api/catalogue/skin/own-9/1', (route) =>
+    isDown ? route.fulfill({ status: 503, json: { error: 'unavailable' } }) : route.fallback(),
+  );
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('n’a pas pu être lu');
+  await expect(sheet(page)).toHaveCount(0);
+  isDown = false;
+  await expect(sheet(page).locator(`[fill="${RED}"]`).first()).toBeAttached({ timeout: 20_000 });
   // One that is gone does not hold the page.
   wear('own-8@1');
   await page.reload();
