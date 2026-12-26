@@ -59,6 +59,12 @@ export const preview = {
   missing: 'Non disponible',
 };
 
+/** In the palette of commands. */
+export const bar = {
+  ask: (request: string) => `Demander à l’assistant : « ${request} »`,
+  about: (names: string) => `À propos de : ${names}`,
+};
+
 /** Beside the page, where the person writes. */
 export const panel = {
   title: 'Assistant',

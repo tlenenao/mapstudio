@@ -70,8 +70,8 @@ export function Assistant({
   metadata: ComposeInput['metadata'];
   /** Of the entity of the page. */
   entityName: string | undefined;
-  /** Sent at once, unless it is empty. */
-  request: string;
+  /** Sent at once, unless it is empty. The same object for the same request. */
+  request: { text: string };
   onClose: () => void;
   /** What the settings said of the page. */
   children?: ReactNode;
@@ -82,7 +82,7 @@ export function Assistant({
   const definition = useStore(store, ({ history }) => history.definition);
   const selection = useStore(store, (state) => state.selection);
   const readOnly = useStore(store, (state) => state.readOnly);
-  const [words, setWords] = useState(request);
+  const [words, setWords] = useState(request.text);
   const [error, setError] = useState('');
   const [talk, setTalk] = useState<Talk | null>(null);
   const [asked, setAsked] = useState(newAsked);
@@ -169,7 +169,11 @@ export function Assistant({
     void conversation.tell(request, look);
   };
   useEffect(() => {
-    if (request) send(request);
+    if (!request.text) return;
+    setWords(request.text);
+    send(request.text);
+    // From the palette, the panel may be open already.
+    focusField();
     // Once for each request that comes from elsewhere, whatever changes meanwhile.
   }, [request]);
 
@@ -316,6 +320,7 @@ export function Assistant({
             actions={proposal.actions}
             entityName={(entity) => asked.names.get(keyOf(entity)) ?? entityName ?? entity.code}
             isWhole={!isThinking}
+            isLed={request.text !== '' && words === request.text}
             onReady={isThinking ? begun?.onReady : undefined}
             onApplied={(count) => {
               const next = talk?.status === 'proposed' && talk.question !== null ? talk : null;

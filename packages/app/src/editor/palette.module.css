@@ -1,0 +1,73 @@
+.palette {
+  box-sizing: border-box;
+  width: min(100% - 2 * var(--ms-space-4), 36rem);
+  max-height: 60vh;
+  margin-top: 15vh;
+  padding: 0;
+  border: 1px solid var(--ms-color-control);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+  color: var(--ms-color-text);
+
+  &::backdrop {
+    background: var(--ms-color-scrim);
+  }
+}
+
+.content {
+  display: grid;
+  gap: var(--ms-space-2);
+  padding: var(--ms-space-3);
+
+  & p {
+    margin: 0;
+
+    &:empty {
+      display: none;
+    }
+  }
+  & input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: var(--ms-space-1) var(--ms-space-3);
+    border: 1px solid var(--ms-color-control);
+    border-radius: var(--ms-radius);
+    background: var(--ms-color-surface);
+    color: inherit;
+    font: inherit;
+
+    &:focus-visible {
+      outline: 2px solid var(--ms-color-focus);
+    }
+  }
+}
+
+.list {
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-3);
+  min-height: 2.75rem;
+  padding: var(--ms-space-1) var(--ms-space-3);
+  border-radius: var(--ms-radius);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--ms-color-hover);
+  }
+  &[aria-selected="true"] {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: -2px;
+  }
+  & kbd {
+    flex: none;
+    font: inherit;
+  }
+}

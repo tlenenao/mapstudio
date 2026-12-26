@@ -1,6 +1,6 @@
 import type { Action, Definition, Entity } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { BlockData } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
@@ -33,6 +33,7 @@ export function Proposal({
   stage,
   isWhole,
   readOnly,
+  isLed,
   onReady,
   onApplied,
   onCancel,
@@ -51,6 +52,8 @@ export function Proposal({
   /** False: the assistant has not finished, and goes on from the page that is `onReady`. */
   isWhole: boolean;
   readOnly: boolean;
+  /** Asked from the palette: « Appliquer » takes the focus from the field as soon as it can be pressed. */
+  isLed: boolean;
   onReady: ((ready: Ready) => void) | undefined;
   onApplied: (count: number) => void;
   onCancel: () => void;
@@ -76,6 +79,11 @@ export function Proposal({
   const [drawn, setDrawn] = useState<Definition | null>(null);
   const onDrawn = useCallback((composition: Composition) => setDrawn(composition.definition), []);
   const isSeen = isReady && drawn === definition;
+  const press = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (isLed && isWhole && isSeen && document.activeElement?.matches('input:not([type="checkbox"])'))
+      press.current?.focus();
+  }, [isLed, isWhole, isSeen]);
 
   const applied = steps.filter(isApplied);
   const apply = () => {
@@ -141,7 +149,7 @@ export function Proposal({
       {applied.length === 0 && <p>{off && off.size === actions.length ? say.noneChosen : say.nothing}</p>}
       <div className={styles.buttons}>
         {isWhole && !readOnly && (
-          <Button variant="primary" isDisabled={!isSeen || applied.length === 0} onPress={apply}>
+          <Button ref={press} variant="primary" isDisabled={!isSeen || applied.length === 0} onPress={apply}>
             {say.apply}
           </Button>
         )}

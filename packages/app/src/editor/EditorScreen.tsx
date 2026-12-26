@@ -116,8 +116,9 @@ export function EditorScreen({
     [composer],
   );
 
-  // The request to start with, often empty. Null: closed.
-  const [asked, openAssistant] = useState<string | null>(null);
+  // The request to start with, often empty: another object each time that one is made. Null: closed.
+  const [asked, setAsked] = useState<{ text: string } | null>(null);
+  const openAssistant = useCallback((text: string) => setAsked({ text }), []);
   const isHeld = useStore(store, (state) => state.isHeld);
   const opener = useRef<HTMLButtonElement>(null);
   const ofPage = composition
@@ -150,7 +151,7 @@ export function EditorScreen({
           <Button
             ref={opener}
             aria-expanded={asked !== null}
-            onPress={() => openAssistant(asked === null ? '' : null)}
+            onPress={() => (asked ? setAsked(null) : openAssistant(''))}
           >
             {texts.editor.assistant}
           </Button>
@@ -163,6 +164,7 @@ export function EditorScreen({
           <Canvas
             {...{ store, composition, saving, onExportLost, maps, announce }}
             settled={composer.settled}
+            onAsk={session?.settings.assistant ? openAssistant : undefined}
           />
         ) : (
           // The other region says what failed.
@@ -184,7 +186,7 @@ export function EditorScreen({
               {...{ session, store, results, versions, definitionId, metadata, entityName }}
               request={asked}
               onClose={() => {
-                openAssistant(null);
+                setAsked(null);
                 opener.current?.focus();
               }}
             >

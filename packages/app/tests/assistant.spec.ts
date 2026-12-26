@@ -1,136 +1,32 @@
-import {
-  type Block,
-  type ChangeRequest,
-  type Definition,
-  newDefinition,
-  pageOf,
-  type Reply,
-  type TurnEvent,
-  type TurnRequest,
-} from '@mapstudio/core';
-import { LOCATED, repairsIn, SECTOR_ROWS, SECTORS, ZONE_ROWS, ZONES } from '@mapstudio/data/testing';
-import type { Page } from '@playwright/test';
-import { RECORDINGS } from '../../server/src/assistant/recordings.ts';
-import { createSimulated } from '../../server/src/assistant/simulated.ts';
-import { dataBlock, emptyText } from '../src/blocks/data-blocks.ts';
+import { type Block, pageOf } from '@mapstudio/core';
+import { LOCATED } from '@mapstudio/data/testing';
+import { dataBlock } from '../src/blocks/data-blocks.ts';
 import { objectBlock } from '../src/blocks/objects.ts';
-import type { FakeService } from '../src/persistence/testing/service.ts';
 import { texts } from '../src/texts.ts';
-import { test as served } from './definitions.ts';
+import {
+  type Answer,
+  type Assistant,
+  act,
+  button,
+  changes,
+  field,
+  ID,
+  kindOf,
+  open,
+  openPanel,
+  pageOfBlocks,
+  panel,
+  preview,
+  SECRET,
+  saved,
+  send,
+  settled,
+  tell,
+  test,
+  words,
+} from './assistant.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { draftsOf, signIn } from './portal.ts';
-
-const ID = '00000000-0000-4000-8000-000000000001';
-const SECRET = 'Une phrase que la personne a écrite';
-type Actions = Extract<Reply['result'], { kind: 'act' }>['actions'];
-type Answer = TurnEvent[] | { status: number; error: string } | 'never';
-const act = (say: string, actions: Actions, again = false): Answer => [
-  { text: JSON.stringify({ say, result: { kind: 'act', actions, again } } satisfies Reply) },
-];
-
-/** The answers of the service, one for each call. Without any left, those of the simulated provider. */
-type Assistant = {
-  turns: TurnRequest[];
-  answers: (Answer | ((turn: TurnRequest) => Answer | Promise<Answer>))[];
-};
-const simulated = createSimulated(RECORDINGS);
-const test = served.extend<{ assistant: Assistant }>({
-  assistant: [
-    async ({ context, portal }, use) => {
-      const assistant: Assistant = { turns: [], answers: [] };
-      portal.settings = () => ({
-        ...{ assistant: { provider: 'simulated' }, zonings: [ZONES, SECTORS] },
-        subjects: [{ id: 'workshop', version: 1, name: 'Atelier', description: '', icon: null }],
-      });
-      await context.route('**/api/assistant/turns', async (route) => {
-        const turn = route.request().postDataJSON() as TurnRequest;
-        assistant.turns.push(turn);
-        const next = assistant.answers.shift();
-        let answer = typeof next === 'function' ? await next(turn) : next;
-        if (answer === 'never') return;
-        if (!answer) {
-          const asked = {
-            turn: { ...turn, step: turn.step as 1 | 2 | 3 },
-            messages: [],
-            schema: {},
-            temperature: 0,
-          };
-          let text = '';
-          for await (const piece of simulated.ask(asked, new AbortController().signal)) text += piece;
-          answer = [{ say: '' }, { text }];
-        }
-        if ('status' in answer)
-          return route.fulfill({ status: answer.status, json: { ...answer, status: undefined } });
-        const body = answer.map((event) => `${JSON.stringify(event)}\n`).join('');
-        await route.fulfill({ contentType: 'application/x-ndjson', body });
-      });
-      await use(assistant);
-    },
-    { auto: true },
-  ],
-});
-
-// Two figures and a chart, with the identifiers that the recordings name, and five texts.
-function pageOfBlocks(): Definition {
-  const definition = newDefinition('page-1');
-  definition.parameters.period = { kind: 'year', year: 2024 };
-  const chart = dataBlock('chart', 'main-1', LOCATED);
-  if (chart.data.from === 'catalogue')
-    chart.data.request.groupBy = { kind: 'dimension', dimension: 'zone', limit: 10 };
-  const written = Array.from({ length: 5 }, (_, i): Block => {
-    const block = emptyText('body', `text-${i}`);
-    if (block.type === 'text')
-      block.text = [{ kind: 'body', align: 'left', runs: [{ text: `${SECRET} ${i}` }] }];
-    return block;
-  });
-  pageOf(definition).blocks = [
-    dataBlock('kpi', 'kpi-1', LOCATED),
-    dataBlock('kpi', 'kpi-2', LOCATED),
-    chart,
-    ...written,
-  ];
-  return definition;
-}
-test.beforeEach(({ portal, service }) => {
-  portal.indicators = [LOCATED];
-  portal.tables = {
-    [LOCATED.source.layerUrl]: repairsIn([
-      ['Z01', 10],
-      ['Z02', 20],
-      ['Z03', 5],
-    ]),
-    [ZONES.source.layerUrl]: ZONE_ROWS,
-    [SECTORS.source.layerUrl]: SECTOR_ROWS,
-  };
-  service.seed(ID, pageOfBlocks());
-});
-
-const panel = (page: Page) => page.getByRole('complementary', { name: 'Assistant' });
-const field = (page: Page) => page.getByRole('textbox', { name: 'Votre demande' });
-const preview = (page: Page) => page.getByRole('region', { name: 'Aperçu de la proposition' });
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const words = (page: Page) => panel(page).getByRole('status').last();
-const settled = (page: Page) => expect(preview(page)).toHaveAttribute('aria-busy', 'false');
-async function open(page: Page) {
-  await page.goto(`/e/${ID}`);
-  await signIn(page);
-  // The first page of a machine that is busy.
-  await expect(page.locator('[data-frame="main-1"]')).toBeVisible({ timeout: 15_000 });
-}
-async function openPanel(page: Page) {
-  await button(page, 'Assistant').click();
-  await expect(field(page)).toBeFocused();
-}
-async function tell(page: Page, request: string) {
-  await field(page).fill(request);
-  await field(page).press('Enter');
-}
-const saved = ({ find }: FakeService) => pageOf(find(ID).definition).blocks;
-const kindOf = (service: FakeService) =>
-  saved(service).flatMap((block) => (block.id === 'main-1' && block.type === 'chart' ? block.kind : []))[0];
-const changes = ({ calls }: FakeService) =>
-  calls.filter(({ name }) => name === 'PATCH').map(({ body }) => body as ChangeRequest);
-const send = (page: Page) => page.evaluate(() => void dispatchEvent(new Event('online')));
 
 const isPanel = (address: string) => /\/Assistant-[^/]+\.js$/.test(address);
 test('off: no button, and its code never comes', async ({ page, portal }) => {

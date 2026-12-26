@@ -199,6 +199,15 @@ export const texts = {
       actual: 'Taille réelle',
       fit: 'Ajuster à la fenêtre',
     },
+    commands: {
+      title: 'Commandes de la page',
+      type: 'Cherchez une commande',
+      typeOrAsk: 'Cherchez une commande, ou demandez à l’assistant',
+      list: 'Commandes trouvées',
+      none: 'Aucune commande ne correspond.',
+      remove: 'Supprimer le bloc',
+      deselect: 'Désélectionner le bloc',
+    },
     // Labels of the history, shown as « Annuler : déplacer un bloc ».
     actions: {
       move: 'déplacer un bloc',
