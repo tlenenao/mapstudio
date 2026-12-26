@@ -366,8 +366,8 @@ test('says where each map is and what filters it, for whoever prints them', asyn
   expect(auto?.extent).toMatchObject({ x: 500, y: 500, wkid: 3857 });
   expect(auto?.extent?.scale).toBeGreaterThan(1_000_000 / 75);
   expect(fixed).toEqual({ block: 'fixed', extent: null, filters: [] });
-  const { rect } = answer.document.pages[0]?.blocks.find(({ id }) => id === 'auto') as ComputedBlock;
-  expect(rect.height).toBeLessThanOrEqual(75);
+  const drawn = answer.document.pages[0]?.blocks.find(({ id }) => id === 'auto');
+  expect(drawn?.rect.height).toBeLessThanOrEqual(75);
 });
 test('uses the lines saved with the page while its text is the same', async ({ page }) => {
   const request = requestOf(text('body', 'main', 'Texte de l’auteur'));
