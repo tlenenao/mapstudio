@@ -206,6 +206,18 @@ test('left at the second step, it does not come back, and starts again from the 
   expect(service.definitions.size).toBe(1);
 });
 
+test('in the advanced mode, the help tells how to choose several blocks', async ({ page, portal }) => {
+  openWorkshop(portal);
+  await page.addInitScript(() => localStorage.setItem('mapstudio:advanced', '1'));
+  await open(page);
+  await button(page, 'Page vide').click();
+  await expect(page.locator('[data-lasso]')).toBeAttached();
+  await button(page, 'Aide').click();
+  await expect(help(page).getByRole('heading', { level: 3 })).toHaveText([
+    ...['Annuler et rétablir', 'Exporter', 'Page', 'Plusieurs blocs', 'Réglages généraux'],
+  ]);
+});
+
 test('a browser that refuses its storage: offered again at each load, without an error', async ({
   page,
   portal,

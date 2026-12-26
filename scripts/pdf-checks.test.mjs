@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { joinPdfs } from '../packages/render/src/join.ts';
 import { comparePictures, crossCheck } from './pdf-checks/cross.mjs';
+import { fourMaps, withMapBlocks } from './pdf-checks/four-maps.mjs';
 import { checkJoined } from './pdf-checks/join.mjs';
 import { checkPages, checkTags, outlineOf, readTags } from './pdf-checks/tags.mjs';
 
@@ -198,5 +199,13 @@ test('compares the drawings of three files of one page', () => {
         printer: picture(reddish),
       }),
     /printer: 9 squares/,
+  );
+});
+
+test('the pages written by hand are of the version of today', () => {
+  assert.equal(fourMaps().definition.pages[0].blocks.length, 5);
+  assert.deepEqual(
+    withMapBlocks([['a'], [], ['b', 'c']]).definition.pages.map(({ blocks }) => blocks.length),
+    [1, 0, 2],
   );
 });
