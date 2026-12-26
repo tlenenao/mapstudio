@@ -1,6 +1,6 @@
 import { codeOf, mayBeCreated } from '../persistence/api.ts';
 import { readerTexts as say } from '../texts/reader.ts';
-import { causeOf } from './cause.ts';
+import { causeOf } from './cause.tsx';
 
 /** `make` gives the identifier of a new infographic. A second press makes nothing, before the next render as well. */
 export async function makeOnce(

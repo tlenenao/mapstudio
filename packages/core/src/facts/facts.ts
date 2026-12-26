@@ -381,11 +381,20 @@ function knownOf(input: FactInput): Candidate[] {
   known.set(input, found);
   return found;
 }
+/** The last months may fall in a year that rises: only the season does. */
+const isDenied = ({ fact }: Candidate, all: readonly Candidate[]) =>
+  fact.kind === 'trend' &&
+  fact.word !== 'stable' &&
+  all.some(
+    ({ fact: { kind, indicator, word } }) =>
+      kind === 'change' && indicator === fact.indicator && word !== fact.word,
+  );
 const byText = (a: string, b: string) => (a < b ? -1 : Number(a > b));
 /** What is worth saying, the best first, whatever the order of the inputs, which must not change afterwards. */
 export function factsOf(inputs: readonly FactInput[], angle: Angle): Fact[] {
-  const sorted = inputs
-    .flatMap(knownOf)
+  const all = inputs.flatMap(knownOf);
+  const sorted = all
+    .filter((one) => !isDenied(one, all))
     // From 1 to 0 is no trend: a count this small moves by chance.
     .filter(({ fact, few }) => fact.kind !== 'trend' || !few)
     .map(({ fact, size, few }): Fact => ({ ...fact, score: scoreOf(fact, size, few, angle) }))

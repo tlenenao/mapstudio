@@ -43,6 +43,15 @@ const budgets = [
     ],
   },
   { screen: 'editor', limit: 350, modules: editor },
+  // With the choice of an entity, and its last step, which draws real pages.
+  {
+    screen: 'creation',
+    limit: 270,
+    modules: [
+      ...['index.html', 'src/create/Create.tsx', 'src/create/VariantStep.tsx', 'src/data/open.ts'],
+      ...['src/data/EntityPicker.tsx', 'src/page/auto-text.ts', basicCharts],
+    ],
+  },
   // On demand, but not free: every chart is chosen there. It has the basic charts too.
   { screen: 'editor, with the choice of a chart', limit: 350, modules: [...editor, basicCharts, choices] },
   // Only told: few pages ask for them.

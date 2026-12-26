@@ -2,6 +2,8 @@ export const libraryTexts = {
   title: 'Bibliothèque',
   format: 'Format',
   create: 'Nouvelle infographie',
+  // With nothing on it, in the format chosen beside.
+  blank: 'Page vide',
   creating: 'Création en cours…',
   manage: 'Gérer les sujets et les indicateurs',
   tabs: 'Infographies',

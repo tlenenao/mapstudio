@@ -14,7 +14,7 @@ import { blockOf, nameOf } from '../editor/announce.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
 import { ApiFailure, type FailureCode } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
-import { causeOf } from '../save/cause.ts';
+import { causeOf } from '../save/cause.tsx';
 import { isGone } from '../save/status.ts';
 import { texts } from '../texts.ts';
 import styles from './export.module.css';
