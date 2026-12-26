@@ -1,4 +1,4 @@
-import { type Definition, type Indicator, newDefinition, pageOf } from '@mapstudio/core';
+import { type Block, type Definition, type Indicator, newDefinition, pageOf } from '@mapstudio/core';
 import { LOCATED, repairsIn, SECTOR_ROWS, SECTORS, ZONE_ROWS, ZONES } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
 import { dataBlock } from '../src/blocks/data-blocks.ts';
@@ -110,6 +110,35 @@ test('data with a threshold: refused before any choice, and nothing is asked', a
   await expect(dialog(page).getByRole('alert')).toContainText('un seuil de protection');
   await expect(button(page, 'Continuer')).toHaveCount(0);
   await expectAccessible(page);
+  expect(jobs.plans).toEqual([]);
+});
+test('the texts that stay the same are shown, and a person says that they are right', async ({
+  page,
+  jobs,
+  service,
+}) => {
+  const definition = model();
+  definition.parameters.entity = { level: 'zone', code: 'Z05' };
+  const said = ['Les ateliers ouvrent tous les jours.', 'Les vélos de Cobalt', 'En tout, 9 réparations'];
+  const rect = (y: number) => ({ x: 15, y, width: 180, height: 20 });
+  const texts = said.map(
+    (text, i): Block => ({
+      ...{ id: `text-${i}`, type: 'text', role: 'body', mode: 'locked', alt: null },
+      text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
+      placement: { mode: 'free', rect: rect(100 + 30 * i), rotation: 0, z: 0 },
+    }),
+  );
+  pageOf(definition).blocks.push(...texts);
+  service.seed(ID, definition);
+  await openMenu(page);
+  await item(page).click();
+  const fixed = dialog(page).getByRole('region', { name: /^Ces textes ne changent pas/ });
+  // The first one has nothing to be read again.
+  await expect(fixed.getByRole('listitem')).toHaveText([`« ${said[1]} »`, `« ${said[2]} »`]);
+  await expect(button(page, 'Continuer')).toBeDisabled();
+  await expectAccessible(page);
+  await fixed.getByRole('checkbox').press('Space');
+  await expect(button(page, 'Continuer')).toBeEnabled();
   expect(jobs.plans).toEqual([]);
 });
 test('a page that fails: its entity is told', async ({ page, jobs }) => {

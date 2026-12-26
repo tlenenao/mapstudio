@@ -29,7 +29,7 @@ export default defineConfig({
     launchOptions: { args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] },
   },
   projects: [
-    { name: 'parts', testIgnore: ['**/scenarios/**', ...SPEED] },
+    { name: 'parts', testIgnore: ['**/scenarios/**', '**/chain/**', ...SPEED] },
     // A test beside it would be measured too: CI runs it on its own machine.
     { name: 'speed', testMatch: SPEED },
     // The whole application, as it is delivered: the other build also holds the pages of the tests.

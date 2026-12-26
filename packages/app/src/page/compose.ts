@@ -73,6 +73,8 @@ export type ComposeInput = {
   metadata: Omit<ComputedDocument['metadata'], 'sources' | 'dataDate'>;
   // Configured, never that of the browser: for the dates of the sources.
   timeZone: string;
+  // Its own tables only list other pages: no data, thus no source to cite.
+  isList?: boolean;
   // For the texts that the page writes by itself.
   about?: About & Pick<AppSettings, 'licences' | 'defaultLicence'>;
   // For the images. Without it, they are only a frame.
@@ -596,7 +598,7 @@ export async function compose(
       problem?.kind !== 'error'
     )
       add('missing-alt');
-    if (!data) continue;
+    if (!data || (input.isList && isData(block) && block.data.from === 'table')) continue;
     // Without data yet: a source that nobody can name.
     const labels = new Set(resultsOf(data).map(({ source }) => source.label));
     for (const label of labels.size > 0 ? labels : [''])

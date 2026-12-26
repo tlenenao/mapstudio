@@ -137,6 +137,8 @@ describeWithDatabase('the atlas of a page', () => {
     expect(pages[0]).toBe('Vélos');
     expect(pages.slice(2, 5).toSorted()).toEqual(CODES.toSorted());
     expect(pages).toHaveLength(6);
+    // Only the summary and the index are lists: any other page cites its sources.
+    expect(composed.map(({ isList }) => isList ?? false)).toEqual([false, true, false, false, false, true]);
     // The figures of the page are those of its entity.
     const totals = composed.flatMap(({ definition: { parameters }, results }) =>
       parameters.entity ? [[parameters.entity.code, results[0]?.result.total]] : [],

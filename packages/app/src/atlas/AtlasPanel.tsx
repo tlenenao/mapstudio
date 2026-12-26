@@ -1,4 +1,4 @@
-import type { DefinitionRecord, JobPlan } from '@mapstudio/core';
+import { type Definition, type DefinitionRecord, fixedTexts, type JobPlan } from '@mapstudio/core';
 import { Banner, Button, Dialog, Select, TextField } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import type { DataSession } from '../data/open.ts';
@@ -16,8 +16,16 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 // Whatever the case and the accents.
 const folded = (words: string) => words.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-type Read = { record: DefinitionRecord; data: DataSession; refusal: string | null };
+type Read = { record: DefinitionRecord; data: DataSession; refusal: string | null; fixed: readonly string[] };
 type Listed = { level: string; entities: readonly Entity[]; withoutCode: number };
+
+async function nameIn({ parameters: { entity } }: Definition, { data, settings }: DataSession) {
+  const zoning = settings.zonings.find(({ id }) => id === entity?.level);
+  if (!entity || !zoning) return null;
+  // Shared with the list of the panel.
+  const rows = await data.entities(zoning, new AbortController().signal);
+  return rows.find(({ code }) => code === entity.code)?.name ?? null;
+}
 
 /** The page that is edited is the model: three settings, all chosen already, then the agreement. */
 export default function AtlasPanel({ session, saving, onClose }: ActionProps): ReactNode {
@@ -31,6 +39,8 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
   const [order, setOrder] = useState<Order>('name');
   const [search, setSearch] = useState('');
   const [failure, setFailure] = useState('');
+  // That the texts which do not change were read again.
+  const [isChecked, setChecked] = useState(false);
   const [plan, setPlan] = useState<JobPlan | null>(null);
   // Asks again after a failure.
   const [turn, setTurn] = useState(0);
@@ -47,8 +57,11 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
       }
       try {
         const [record, data] = await Promise.all([saving.read(), session.openData()]);
+        const refusal = refusalOf(record, data.settings);
+        const fixed = refusal ? [] : fixedTexts(record.definition, await nameIn(record.definition, data));
         if (!isMounted) return;
-        setRead({ record, data, refusal: refusalOf(record, data.settings) });
+        setRead({ record, data, refusal, fixed });
+        setChecked(false);
         setLevel(zoningsOf(record.definition, data.settings)[0]?.id ?? '');
       } catch {
         if (isMounted) setFailure(texts.notRead);
@@ -114,6 +127,8 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
   const toggle = (code: string) => setLeft((before) => before.symmetricDifference(new Set([code])));
   const isReady = entities !== null && !failure;
   const lasting = read?.refusal ?? null;
+  const fixed = read?.fixed ?? [];
+  const isToCheck = fixed.length > 0 && !isChecked;
   return (
     <Dialog
       title={texts.title}
@@ -128,7 +143,7 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
             </Button>
           ) : (
             !lasting && (
-              <Button variant="primary" isDisabled={!isReady || refusal !== null} onPress={next}>
+              <Button variant="primary" isDisabled={!isReady || refusal !== null || isToCheck} onPress={next}>
                 {texts.next}
               </Button>
             )
@@ -181,6 +196,26 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
               ]}
               onChange={setOrder}
             />
+            {fixed.length > 0 && (
+              <section className={styles.fixed} aria-labelledby="atlas-fixed">
+                <Banner tone="warning">
+                  <span id="atlas-fixed">{texts.fixed(fixed.length)}</span>
+                </Banner>
+                <ul>
+                  {fixed.map((text) => (
+                    <li key={text}>« {text} »</li>
+                  ))}
+                </ul>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={({ target }) => setChecked(target.checked)}
+                  />
+                  {fixed.length > 1 ? texts.areRight : texts.isRight}
+                </label>
+              </section>
+            )}
             <p role="status">{isReady ? (refusal ?? texts.chosen(chosen.length, pages)) : texts.working}</p>
           </>
         )}

@@ -146,6 +146,7 @@ export const atlasKind =
         {
           ...{ definition: own, layout: null, run: { ...run, done } },
           images: page.kind === 'entity' ? images : [],
+          ...((page.kind === 'summary' || page.kind === 'index') && { isList: true }),
         },
         deps,
       );

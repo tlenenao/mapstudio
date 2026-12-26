@@ -129,7 +129,14 @@ export async function makePage(
     layout,
     run,
     images = [],
-  }: { definition: Definition; layout: FrozenLayout | null; run: JobRun; images?: readonly JobImage[] },
+    isList,
+  }: {
+    definition: Definition;
+    layout: FrozenLayout | null;
+    run: JobRun;
+    images?: readonly JobImage[];
+    isList?: boolean;
+  },
   deps: MakeDeps,
 ): Promise<Made> {
   const { catalogue, config, log } = deps;
@@ -166,7 +173,7 @@ export async function makePage(
 
     await run.step(run.done, 'page');
     const request = composeRequestSchema.parse({
-      ...{ definition, layout, results, timeZone: config.timeZone },
+      ...{ definition, layout, results, timeZone: config.timeZone, isList },
       theme: themeOf(definition.parameters.theme, SKINS) ?? (themeOf(FALLBACK, SKINS) as PageTheme),
       metadata: { author: run.author, date: now.toISOString(), revision: run.plan.revision },
       about: {
