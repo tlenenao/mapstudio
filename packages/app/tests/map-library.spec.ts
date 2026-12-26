@@ -175,16 +175,19 @@ test('a style of the library goes to a map of the second page', async ({ page, s
   service.seed(ID, definition);
   await page.goto(`/e/${ID}`);
   await signIn(page);
-  await page.getByRole('option').nth(1).click();
+  const second = page.getByRole('region', { name: 'Pages', exact: true }).getByRole('option').nth(1);
+  await expect(second).toBeVisible({ timeout: 30_000 });
+  await second.click();
   await page.getByRole('button', { name: 'Bloc Zones', exact: true }).click();
+  await expect(settings(page).getByText('Bibliothèque de styles')).toBeVisible({ timeout: 30_000 });
   await unfold(page);
   await button(page, 'Rouge').click();
   await expect(announced(page)).toHaveText('Style appliqué : Rouge');
   await expect
     .poll(async () => {
       await page.evaluate(() => void dispatchEvent(new Event('online')));
-      const [first, second] = service.find(ID).definition.pages;
-      const map = second?.blocks[0];
+      const [first, last] = service.find(ID).definition.pages;
+      const map = last?.blocks[0];
       return [first?.blocks.length, map?.type === 'map' && map.layers[0]?.style?.from];
     })
     .toEqual([0, 'red@1']);
