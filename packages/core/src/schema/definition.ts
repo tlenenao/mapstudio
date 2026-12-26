@@ -305,8 +305,8 @@ export type BlockOf<T extends BlockType> = Extract<Block, { type: T }>;
 
 export const pageSchema = z.strictObject({
   id: idSchema,
-  // In millimetres. Null: that of the template and of the format.
-  grid: z.strictObject({ margin: z.number().min(5).max(40), gutter: z.number().min(1).max(15) }).nullable(),
+  // In millimetres. Null: that of the template and of the format. At the most, twelve columns still fit on an A4 page.
+  grid: z.strictObject({ margin: z.number().min(5).max(30), gutter: z.number().min(1).max(10) }).nullable(),
   blocks: z.array(blockSchema).max(200),
 });
 export type Page = z.infer<typeof pageSchema>;
@@ -403,12 +403,8 @@ export const definitionSchema = bounded(
           }
           if (!('data' in block)) return;
           if (block.data.from === 'own') {
-            const { indicator, request } = block.data;
-            const ref = ownRef(block.id);
-            // Under another name, it could pass for one of the catalogue, or for that of another block.
-            if (`${indicator.id}@${indicator.version}` !== ref)
-              refuse('not the name of this block', [...path, 'data', 'indicator', 'id']);
-            if (request.indicator !== ref)
+            // Under another name, it could pass for that of another block.
+            if (block.data.request.indicator !== ownRef(block.id))
               refuse('not its own indicator', [...path, 'data', 'request', 'indicator']);
           }
           if (block.data.from !== 'table') return;
@@ -434,13 +430,19 @@ export type Definition = z.infer<typeof definitionSchema>;
 /** The first one by default. `index` is one of its pages. */
 export const pageOf = (definition: Definition, index = 0): Page => definition.pages[index] as Page;
 
+/** The first block with a statistic of its author, and its place. Whoever judges only the catalogue must refuse it. */
+export function ownIn({ pages }: Definition): { block: string; path: string } | null {
+  for (const [p, { blocks }] of pages.entries())
+    for (const [b, block] of blocks.entries())
+      if ('data' in block && block.data.from === 'own')
+        return { block: block.id, path: `/pages/${p}/blocks/${b}/data` };
+  return null;
+}
+
 /** Gives another identifier to a block, and to the indicator that it holds. */
 export function rename(block: Block, id: string): void {
   block.id = id;
-  if (!('data' in block) || block.data.from !== 'own') return;
-  const { indicator, request } = block.data;
-  request.indicator = ownRef(id);
-  indicator.id = request.indicator.split('@')[0] as string;
+  if ('data' in block && block.data.from === 'own') block.data.request.indicator = ownRef(id);
 }
 
 export function newDefinition(

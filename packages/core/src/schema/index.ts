@@ -23,6 +23,7 @@ export * from './indicator.ts';
 export * from './map.ts';
 export * from './map-settings.ts';
 export * from './migrate.ts';
+export * from './own.ts';
 export * from './page-theme.ts';
 export * from './period.ts';
 export * from './protected-spread.ts';

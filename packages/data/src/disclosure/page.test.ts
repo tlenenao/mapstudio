@@ -115,6 +115,19 @@ test('a statistic of the author is refused whatever its threshold, and takes not
   }
 });
 
+test('a block is refused as a whole when one of its indicators has not the dimension of its filter', () => {
+  const free = (one: Asked): Asked => ({
+    ...one,
+    indicator: { ...one.indicator, disclosureThreshold: null },
+  });
+  const main = free(ask({ filter: ONE_OUTCOME }));
+  const second = { ...main, indicator: { ...main.indicator, dimensions: [] } };
+  expect(judgePage([[main, second], [main]], scope, [])).toMatchObject([
+    { reason: 'filter-not-computable' },
+    { asked: [{}] },
+  ]);
+});
+
 test('a period written in another way is the same one', () => {
   expect(judge([ask({ period: { kind: 'between', from: '2024-01-01', to: '2024-12-31' } })])).toEqual([null]);
 });

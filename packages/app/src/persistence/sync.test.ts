@@ -548,7 +548,7 @@ test('more than 500 patches: several sends, never inside a change', async () => 
   expect(sent().map(({ patches }) => patches.length)).toEqual([500, 500, 2]);
   expect(title()).toBe('e');
 });
-test('more than 105,000 values, all counted: several sends', async () => {
+test('more than 117,000 values, all counted: several sends', async () => {
   const tab = await edited();
   // Two whole definitions of almost 50,000 values each, then small changes.
   const parts = (first: string) =>

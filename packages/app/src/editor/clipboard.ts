@@ -77,6 +77,10 @@ export function paste(
 ): string[] {
   const blocks = copyOf(clip.blocks);
   const ids = new Map(blocks.map(({ id }) => [id, newId()]));
+  // A copy is never of the group of its original, nor alone in one.
+  const groups = new Map<string, string | null>();
+  for (const { group } of blocks)
+    if (group) groups.set(group, groups.has(group) ? (groups.get(group) ?? newId()) : null);
   const tables = new Map<string, string>();
   for (const table of clip.tables) {
     const own = draft.tables.find((one) => isSame(one, table));
@@ -95,6 +99,7 @@ export function paste(
   // From the last one: each arrives right after the rank of its original, which the next ones must not push.
   for (const block of blocks.toReversed()) {
     rename(block, ids.get(block.id) as string);
+    block.group = groups.get(block.group ?? '') ?? null;
     if (block.type === 'map' && block.link) block.link.block = ids.get(block.link.block) ?? block.link.block;
     if ('data' in block && block.data.from === 'table')
       block.data.table = tables.get(block.data.table) ?? block.data.table;

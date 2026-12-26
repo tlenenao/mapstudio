@@ -94,7 +94,7 @@ export function marksOf(base: Definition, { steps, definition }: Steps): Marks {
 export type FigureChange = { block: string; name: string; value: { before: string; after: string } | null };
 /** As on one page: the rule never lets two totals of a layer with a threshold stand side by side. */
 function isProtected({ data }: DataBlock, names: Names): boolean {
-  if (data.from !== 'catalogue') return false;
+  if (data.from === 'table') return false;
   const indicator = indicatorOf(data.request.indicator, names);
   if (!indicator) return true;
   const [applied] = withPageThreshold([{ indicator, spread: false }], names.settings.thresholds);

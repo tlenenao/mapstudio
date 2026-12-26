@@ -28,8 +28,13 @@ import { accessIn, accessOf, inScope, reachable } from './access.ts';
 import { replaceShares, sharesOf } from './shares.ts';
 
 const LOCK_MS = 15 * 60_000;
-/** Of a request, and of a definition once stored. */
+/** Of a request. */
 export const MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * Of a definition once stored. More than a request, by what a migration adds: at most 92 KB for version 5, in the 800
+ * blocks of four pages. One that was just below 2 MB must still be saved.
+ */
+const MAX_STORED_BYTES = MAX_BYTES + 128 * 1024;
 
 type Change = { id: string; label: string; patches: JsonPatch[]; assistant: boolean };
 /** Throws when a change may not be written. */
@@ -93,7 +98,7 @@ const folded = (text: unknown) =>
 export function contentOf(definition: Definition) {
   const text = JSON.stringify(definition);
   // Without this, small changes add up to a definition that no longer fits in the memory of the service.
-  if (Buffer.byteLength(text) > MAX_BYTES) throw new ApiFailure('too-large');
+  if (Buffer.byteLength(text) > MAX_STORED_BYTES) throw new ApiFailure('too-large');
   return { title: definition.title.text, format: definition.parameters.format, definition: text };
 }
 

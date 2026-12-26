@@ -36,6 +36,7 @@ const kinds = {
   max: 'Plus grande valeur d’un champ',
   stddev: 'Écart type d’un champ',
 };
+const later = ['min', 'max', 'stddev'];
 const measured = {
   label: 'Champ à calculer',
   help: 'Pour une somme, une moyenne ou un centile, un champ de nombres.',
@@ -46,7 +47,7 @@ const percentile = {
   help: 'Un nombre entre 0 et 1 : 0,5 pour la médiane, 0,9 pour le neuvième décile.',
 };
 const measureOf = (path: string, label: string, help: string): Labels => ({
-  [path]: { label, help, inner: 'Calcul', options: kinds },
+  [path]: { label, help, inner: 'Calcul', options: kinds, later },
   [`${path}.field`]: measured,
   [`${path}.percentile`]: percentile,
   [`${path}.where`]: where,
@@ -93,6 +94,7 @@ const indicator: Labels = {
     help: 'Ce que l’on calcule sur les lignes de la couche.',
     inner: 'Calcul',
     options: { ...kinds, rate: 'Diviser une mesure par une autre' },
+    later,
   },
   'measure.field': measured,
   'measure.percentile': percentile,

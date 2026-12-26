@@ -68,7 +68,7 @@ test('the limit is that of the whole request, whatever its shape', () => {
   const patches = (count: number, size: number) =>
     Array.from({ length: count }, () => ({ op: 'add', path: '/x', value: values(size) }));
   expect(accepts({ patches: patches(1, 49_000) })).toBe(true);
-  expect(accepts({ patches: patches(3, 40_000) })).toBe(false);
+  expect(accepts({ patches: patches(3, 45_000) })).toBe(false);
   let deep: unknown = 1;
   for (let i = 0; i < 60; i++) deep = [deep];
   const hostile = [values(200_000), deep];

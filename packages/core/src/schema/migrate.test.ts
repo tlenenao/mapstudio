@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest';
+import { request } from '../api/envelope.ts';
+import { gridOf } from '../layout/index.ts';
 import { neutralLayer, newMapBlock } from '../style/index.ts';
 import {
   type Block,
@@ -8,11 +10,17 @@ import {
   type DefinitionError,
   dataPointSchema,
   dataResultSchema,
-  type Indicator,
+  densitySchema,
+  formatIdSchema,
+  idSchema,
+  MAX_PAGES,
   migrate,
   neutralOptions,
   neutralRequest,
   newDefinition,
+  type OwnIndicator,
+  ownIndicatorSchema,
+  ownRef,
   parseDefinition,
   type Renderer,
   rename,
@@ -22,6 +30,7 @@ import {
 import { ownData } from './testing/own.ts';
 import { TWO_TABLES, VERSION_1, version1 } from './testing/version-1.ts';
 import { VERSION_4 } from './testing/version-4.ts';
+import { z } from './zod.ts';
 
 const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
 const base = (id: string) => ({ id, mode: 'locked' as const, alt: null, placement });
@@ -344,24 +353,34 @@ test('what an older version held within its limits still opens, and is still rea
   expect(withinLimits(after)).toBe(false);
   expect(parseDefinition(after)).toEqual(after);
 });
-test('the largest definition of version 4 still opens in the next one', () => {
+test('the largest definition of version 4 still opens in the next one: four pages of free charts, and tables', () => {
   const chart = VERSION_4.pages[0]?.blocks.find(({ type }) => type === 'chart');
-  const blocks = Array.from({ length: 200 }, (_, i) => ({ ...chart, id: `c${i}` }));
+  const placement = { mode: 'free', rect: { x: 1, y: 2, width: 30, height: 40 }, rotation: 0, z: 1 };
   const columns = Array.from({ length: 20 }, (_, i) => ({ name: `c${i}`, kind: 'number' }));
   const holding = (last: number) => ({
     ...VERSION_4,
-    pages: [{ id: 'p', blocks }],
-    tables: [500, 500, 500, 500, last].map((count, i) => ({
+    pages: Array.from({ length: MAX_PAGES }, (_, p) => ({
+      id: `p${p}`,
+      blocks: Array.from({ length: 200 }, (_, i) => ({ ...chart, id: `c${p}-${i}`, placement })),
+    })),
+    tables: Array.from({ length: Math.ceil(last / 500) }, (_, i) => ({
       ...{ id: `t${i}`, name: 'T', source: 's', date: '2026-01-31', columns },
-      rows: Array.from({ length: count }, () => Array(20).fill(1)),
+      rows: Array.from({ length: Math.min(500, last - 500 * i) }, () => Array(20).fill(1)),
     })),
   });
   // The limit of version 4.
-  let last = 500;
+  let last = 2500;
   while (last > 0 && !withinLimits(holding(last), 55_000)) last--;
-  expect(last).toBeGreaterThan(0);
-  const after = parseDefinition(holding(last));
+  expect(last).toBeGreaterThan(500);
+  const full = holding(last);
+  const after = parseDefinition(full);
   expect(parseDefinition(after)).toEqual(after);
+  // What the service adds to its limit in bytes, for one that was just below 2 MB.
+  expect(JSON.stringify(after).length - JSON.stringify(full).length).toBeLessThan(128 * 1024);
+  // As it is sent: to create a copy, with a layout that is also as large as allowed.
+  expect(request(z.unknown()).safeParse({ definition: after, layout: Array(50_000).fill(1) }).success).toBe(
+    true,
+  );
 });
 test('an infographic of version 2 with more maps than the editor allows is still read', () => {
   const maps = Array.from({ length: 6 }, (_, i) => oldMap({ id: `m${i}` }));
@@ -522,7 +541,9 @@ test('a filter: five groups of ten conditions, whose bounds are in order', () =>
     one,
     { ...one, op: 'not-in' },
     { op: 'between', dimension: 'kind', from: 2, to: 2 },
+    { op: 'between', dimension: 'kind', from: '2025-01-01', to: '2025-06-30' },
     { op: 'empty', dimension: 'kind' },
+    { op: 'not-empty', dimension: 'kind' },
   ];
   const accepted = filtered(all, 5);
   expect(parseDefinition(accepted)).toEqual(accepted);
@@ -530,9 +551,15 @@ test('a filter: five groups of ten conditions, whose bounds are in order', () =>
   expect(() => parseDefinition(filtered(Array(10).fill(one)))).not.toThrow();
   expect(refusal(filtered(Array(11).fill(one)))).toEqual([`${at}/0/conditions`]);
   expect(refusal(filtered([]))).toEqual([`${at}/0/conditions`]);
-  expect(refusal(filtered([{ op: 'between', dimension: 'kind', from: 5, to: 2 }]))).toEqual([
-    `${at}/0/conditions/0`,
-  ]);
+  for (const [from, to] of [
+    [5, 2],
+    ['2025-06-30', '2025-01-01'],
+    [5, '2025-01-01'],
+  ] as const)
+    expect(refusal(filtered([{ op: 'between', dimension: 'kind', from, to }]))).toEqual([
+      `${at}/0/conditions/0`,
+    ]);
+  expect(refusal(filtered([{ op: 'between', dimension: 'kind', from: 'a', to: 'b' }]))).not.toEqual([]);
   expect(refusal(filtered([{ ...one, values: [] }]))).toEqual([`${at}/0/conditions/0/values`]);
 });
 test('an axis goes from the lowest to the highest, and a group may hold a single block', () => {
@@ -556,34 +583,184 @@ test('a grid of the page: a margin and a gutter that a sheet can have', () => {
   });
   for (const [margin, gutter] of [
     [5, 1],
-    [40, 15],
+    [30, 10],
   ] as const)
     expect(parseDefinition(having(margin, gutter))).toEqual(having(margin, gutter));
   expect(refusal(having(4, 5))).toEqual(['/pages/0/grid/margin']);
-  expect(refusal(having(10, 16))).toEqual(['/pages/0/grid/gutter']);
+  expect(refusal(having(31, 5))).toEqual(['/pages/0/grid/margin']);
+  expect(refusal(having(10, 11))).toEqual(['/pages/0/grid/gutter']);
+  for (const format of formatIdSchema.options)
+    for (const density of densitySchema.options) {
+      const { cellWidth, cellHeight } = gridOf(format, density, { margin: 30, gutter: 10 });
+      expect(Math.min(cellWidth, cellHeight), format).toBeGreaterThan(1);
+      // Let in by something else, it is left aside.
+      expect(gridOf(format, density, { margin: 400, gutter: 1 })).toEqual(gridOf(format, density));
+    }
 });
 
 test('a statistic of the author has a threshold, no SQL, and the name of its block', () => {
   const at = '/pages/0/blocks/0/data';
-  const having = (indicator: Partial<Indicator> = {}, request: Partial<DataRequest> = {}) =>
-    holding([], chart(ownData('c', indicator, request)));
+  const having = (indicator: object = {}, request: Partial<DataRequest> = {}, id = 'c') =>
+    holding([], { ...chart(ownData(id, indicator as Partial<OwnIndicator>, request)), id } as Block);
   expect(parseDefinition(having())).toEqual(having());
   expect(refusal(having({ disclosureThreshold: null }))).toEqual([`${at}/indicator/disclosureThreshold`]);
-  expect(refusal(having({ where: 'a = 1' }))).toEqual([`${at}/indicator/where`]);
-  const sum = { kind: 'sum', field: 'price', where: 'a = 1' } as const;
-  expect(refusal(having({ measure: sum }))).toEqual([`${at}/indicator/measure/where`]);
-  const rate = { kind: 'rate', numerator: sum, denominator: sum, per: 100 } as const;
-  expect(refusal(having({ measure: rate }))).toEqual([
-    `${at}/indicator/measure/numerator/where`,
-    `${at}/indicator/measure/denominator/where`,
+  expect(refusal(having({ where: 'a = 1' }))).toEqual([`${at}/indicator`]);
+  const sum = { kind: 'sum', field: 'price', where: 'a = 1' };
+  expect(refusal(having({ measure: sum }))).toEqual([`${at}/indicator/measure`]);
+  expect(refusal(having({ measure: { kind: 'rate', numerator: sum, denominator: sum, per: 100 } }))).toEqual([
+    `${at}/indicator/measure/numerator`,
+    `${at}/indicator/measure/denominator`,
   ]);
-  // Neither that of the catalogue, nor that of another block.
-  expect(refusal(having({ id: 'repairs' }))).toEqual([`${at}/indicator/id`]);
-  expect(refusal(having({ version: 2 }))).toEqual([`${at}/indicator/id`]);
-  expect(refusal(having({}, { indicator: 'repairs@1' }))).toEqual([`${at}/request/indicator`]);
+  // Neither that of the catalogue, whatever it is, nor that of another block.
+  for (const indicator of ['repairs@1', 'own-c@1', 'own.d@1'])
+    expect(new Set(refusal(having({}, { indicator }))), indicator).toEqual(
+      new Set([`${at}/request/indicator`]),
+    );
   const block = chart(ownData('c'));
   rename(block, 'd');
   expect(() => parseDefinition(holding([], block, chart(ownData('c'))))).not.toThrow();
+  // An identifier as long as allowed.
+  expect(() => parseDefinition(having({}, {}, 'a'.repeat(64)))).not.toThrow();
+});
+test('no entry of the catalogue can have the name of a statistic of the author', () => {
+  const name = ownRef('c').split('@')[0];
+  expect(idSchema.safeParse(name).success).toBe(false);
+  expect(refusal(holding([], asked({ indicator: ownRef('c') })))).toEqual([
+    '/pages/0/blocks/0/data/request/indicator',
+  ]);
+});
+/** Each value of a schema, with its limits. */
+function outline(schema: unknown, path = ''): string[] {
+  const { type, properties, items, oneOf, anyOf, additionalProperties, propertyNames, required, ...rest } =
+    schema as Record<string, unknown>;
+  const { $schema, ...limits } = rest;
+  const inside: [string, unknown][] = [
+    ...Object.entries((properties as object) ?? {}).map(([key, one]): [string, unknown] => [
+      `${path}.${key}${(required as string[] | undefined)?.includes(key) ? '' : '?'}`,
+      one,
+    ]),
+    ...(items ? ([[`${path}[]`, items]] as [string, unknown][]) : []),
+    ...((oneOf ?? anyOf ?? []) as unknown[]).map((one, i): [string, unknown] => [`${path}|${i}`, one]),
+    ...(additionalProperties ? ([[`${path}{}`, additionalProperties]] as [string, unknown][]) : []),
+  ];
+  const isOpen = type === 'object' && additionalProperties !== false && !propertyNames;
+  return [
+    `${path || '.'} ${type ?? 'one of'}${isOpen ? ' OPEN' : ''} ${JSON.stringify(limits)}`,
+    ...inside.flatMap(([at, one]) => outline(one, at)),
+  ];
+}
+test('what an author may write of a statistic: anything more must be judged first', () => {
+  expect(outline(z.toJSONSchema(ownIndicatorSchema)).join('\n')).toMatchInlineSnapshot(`
+    ". object {}
+    .name string {"minLength":1,"maxLength":120}
+    .source object {}
+    .source.layerUrl string {"maxLength":2000,"pattern":"^[^\\\\s?#@\\\\\\\\]+$"}
+    .source.label string {"minLength":1,"maxLength":200}
+    .measure one of {}
+    .measure|0 object {}
+    .measure|0.kind string {"const":"count"}
+    .measure|1 object {}
+    .measure|1.kind string {"const":"sum"}
+    .measure|1.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|2 object {}
+    .measure|2.kind string {"const":"mean"}
+    .measure|2.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|3 object {}
+    .measure|3.kind string {"const":"distinct"}
+    .measure|3.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|4 object {}
+    .measure|4.kind string {"const":"min"}
+    .measure|4.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|5 object {}
+    .measure|5.kind string {"const":"max"}
+    .measure|5.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|6 object {}
+    .measure|6.kind string {"const":"stddev"}
+    .measure|6.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|7 object {}
+    .measure|7.kind string {"const":"percentile"}
+    .measure|7.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|7.percentile number {"exclusiveMinimum":0,"exclusiveMaximum":1}
+    .measure|8 object {}
+    .measure|8.kind string {"const":"rate"}
+    .measure|8.numerator one of {}
+    .measure|8.numerator|0 object {}
+    .measure|8.numerator|0.kind string {"const":"count"}
+    .measure|8.numerator|1 object {}
+    .measure|8.numerator|1.kind string {"const":"sum"}
+    .measure|8.numerator|1.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.numerator|2 object {}
+    .measure|8.numerator|2.kind string {"const":"mean"}
+    .measure|8.numerator|2.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.numerator|3 object {}
+    .measure|8.numerator|3.kind string {"const":"distinct"}
+    .measure|8.numerator|3.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.numerator|4 object {}
+    .measure|8.numerator|4.kind string {"const":"min"}
+    .measure|8.numerator|4.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.numerator|5 object {}
+    .measure|8.numerator|5.kind string {"const":"max"}
+    .measure|8.numerator|5.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.numerator|6 object {}
+    .measure|8.numerator|6.kind string {"const":"stddev"}
+    .measure|8.numerator|6.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.numerator|7 object {}
+    .measure|8.numerator|7.kind string {"const":"percentile"}
+    .measure|8.numerator|7.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.numerator|7.percentile number {"exclusiveMinimum":0,"exclusiveMaximum":1}
+    .measure|8.denominator one of {}
+    .measure|8.denominator|0 object {}
+    .measure|8.denominator|0.kind string {"const":"count"}
+    .measure|8.denominator|1 object {}
+    .measure|8.denominator|1.kind string {"const":"sum"}
+    .measure|8.denominator|1.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.denominator|2 object {}
+    .measure|8.denominator|2.kind string {"const":"mean"}
+    .measure|8.denominator|2.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.denominator|3 object {}
+    .measure|8.denominator|3.kind string {"const":"distinct"}
+    .measure|8.denominator|3.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.denominator|4 object {}
+    .measure|8.denominator|4.kind string {"const":"min"}
+    .measure|8.denominator|4.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.denominator|5 object {}
+    .measure|8.denominator|5.kind string {"const":"max"}
+    .measure|8.denominator|5.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.denominator|6 object {}
+    .measure|8.denominator|6.kind string {"const":"stddev"}
+    .measure|8.denominator|6.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.denominator|7 object {}
+    .measure|8.denominator|7.kind string {"const":"percentile"}
+    .measure|8.denominator|7.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .measure|8.denominator|7.percentile number {"exclusiveMinimum":0,"exclusiveMaximum":1}
+    .measure|8.per number {"exclusiveMinimum":0}
+    .date one of {}
+    .date|0 object {}
+    .date|0.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .date|0.precision string {"enum":["day","instant"]}
+    .date|0.finest string {"enum":["day","month","quarter","year"]}
+    .date|1 null {}
+    .entityFields object {}
+    .entityFields{} string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .dimensions array {"maxItems":100}
+    .dimensions[] object {}
+    .dimensions[].id string {"pattern":"^[a-z0-9][a-z0-9-]{0,63}$"}
+    .dimensions[].name string {"minLength":1,"maxLength":120}
+    .dimensions[].field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .dimensions[].labelField? string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
+    .dimensions[].zoning one of {}
+    .dimensions[].zoning|0 string {"pattern":"^[a-z0-9][a-z0-9-]{0,63}$"}
+    .dimensions[].zoning|1 null {}
+    .dimensions[].values? array {"minItems":1,"maxItems":50}
+    .dimensions[].values?[] object {}
+    .dimensions[].values?[].code string {"minLength":1,"maxLength":200}
+    .dimensions[].values?[].label string {"minLength":1,"maxLength":120}
+    .unit string {"maxLength":40}
+    .decimals integer {"minimum":0,"maximum":6}
+    .additivity string {"enum":["sum","ratio","none"]}
+    .direction string {"enum":["up-is-good","down-is-good","neutral"]}
+    .disclosureThreshold integer {"minimum":3,"maximum":1000}"
+  `);
 });
 test('a page of two hundred blocks with all that version 5 adds is read in a moment', () => {
   const full = filtered(Array(10).fill({ op: 'in', dimension: 'kind', values: ['K1', 'K2'] })).pages[0]

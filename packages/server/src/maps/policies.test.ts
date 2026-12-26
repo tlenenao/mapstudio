@@ -8,6 +8,7 @@ import {
 } from '@mapstudio/core';
 import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { fakeGrants } from '../testing/jobs.ts';
 import { type Call, config, open, retitle, startService, titled } from '../testing/service.ts';
@@ -22,6 +23,26 @@ const mapOf = (url: string) => ({
 const policy = (layer: string, changes: Partial<LayerPolicy> = {}): LayerPolicy => ({
   ...{ id: `p-${randomUUID()}`, version: 1, layer, types: null, palettes: null, size: null },
   ...{ labelFields: null, filterFields: null, expert: false, showsProtected: [], ...changes },
+});
+const kpi = (ref: string) => ({
+  ...{
+    id: 'kpi-1',
+    mode: 'auto',
+    alt: null,
+    group: null,
+    type: 'kpi',
+    kind: 'figure',
+    target: null,
+    label: null,
+  },
+  placement: { mode: 'grid', slot: 'main', order: 1, span: null },
+  data: {
+    from: 'catalogue',
+    request: {
+      ...{ indicator: ref, groupBy: { kind: 'none' }, compare: 'none', splitBy: null, with: [] },
+      ...{ reference: null, normaliseBy: null, spread: false, filter: null },
+    },
+  },
 });
 const indicator = (changes: object = {}) => ({
   ...{ id: 'repairs', version: 1, subject: 'workshop', name: 'Réparations', definition: 'Nombre.' },
@@ -240,26 +261,6 @@ describeWithDatabase('the policies of the layers', () => {
   test('a version of an indicator protects its layer, whatever came after and whatever the page reads', async () => {
     await publish(dana, indicator(), 'indicator');
     await publish(dana, indicator({ version: 2, disclosureThreshold: null }), 'indicator');
-    const kpi = (ref: string) => ({
-      ...{
-        id: 'kpi-1',
-        mode: 'auto',
-        alt: null,
-        group: null,
-        type: 'kpi',
-        kind: 'figure',
-        target: null,
-        label: null,
-      },
-      placement: { mode: 'grid', slot: 'main', order: 1, span: null },
-      data: {
-        from: 'catalogue',
-        request: {
-          ...{ indicator: ref, groupBy: { kind: 'none' }, compare: 'none', splitBy: null, with: [] },
-          ...{ reference: null, normaliseBy: null, spread: false, filter: null },
-        },
-      },
-    });
     const made = (ref: string) => {
       const definition = withMap(SECRET_MAP);
       definition.pages[0]?.blocks.push(kpi(ref) as never);
@@ -290,6 +291,14 @@ describeWithDatabase('the policies of the layers', () => {
     expect((await exported(reader, url, 2)).status).toBe(503);
     await publish(dana, indicator({ version: 2 }), 'indicator');
     expect((await exported(reader, url, 2)).status).toBe(200);
+  });
+  test('beside a statistic of its author, no map is exported: nobody judged that layer', async () => {
+    const definition = withMap(PLAIN_MAP);
+    definition.pages[0]?.blocks.push({ ...kpi('repairs@1'), id: 'figure', data: ownData('figure') } as never);
+    await publish(dana, indicator(), 'indicator');
+    // Whatever was published under a name that looks like it.
+    await publish(dana, indicator({ id: 'own-figure' }), 'indicator');
+    expect((await exported(reader, await open(reader, definition))).status).toBe(503);
   });
   test('a layer compared to a protected one is protected too, until it is signed', async () => {
     const url = await open(reader, withMap(PLAIN_MAP));

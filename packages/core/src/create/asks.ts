@@ -4,6 +4,7 @@ import {
   type Definition,
   type Entity,
   type Indicator,
+  indicatorOfOwn,
   MAX_ZONES,
   type Period,
 } from '../schema/index.ts';
@@ -50,7 +51,7 @@ export function asksOf(
   const ask = (role: Ask['role'], ref: string, changes: Partial<DataRequest> = {}): Ask => ({
     ...{ role, ref, period, entity },
     ...(data.from === 'own' && ref === data.request.indicator
-      ? { indicator: data.indicator, own: true }
+      ? { indicator: indicatorOfOwn(ref, data.indicator), own: true }
       : { indicator: indicators.get(ref), own: false }),
     request: { ...asked, indicator: ref, with: [], reference: null, ...changes },
   });

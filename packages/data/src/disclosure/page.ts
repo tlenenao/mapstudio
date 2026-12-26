@@ -8,6 +8,7 @@ import {
   type Indicator,
   type LayerThreshold,
   layerId,
+  mayFilter,
   withPageThreshold,
 } from '@mapstudio/core';
 import { bucketsOf, type Compare, type SimpleMeasure, type TimeUnit } from '@mapstudio/core/schema';
@@ -29,7 +30,7 @@ export type Frame = {
   // The rows that each number counts, in order. '': all of them.
   conditions: readonly string[];
 };
-type Reason = Extract<RefusalReason, `protected-${string}`>;
+type Reason = Extract<RefusalReason, `protected-${string}` | 'filter-not-computable'>;
 
 const MAX_CONDITIONS = 2;
 
@@ -174,6 +175,9 @@ export function judgePage<T extends Asked>(
       if ('reason' in found) return found;
       mine.set(layer, found.frame);
     }
+    // Not one indicator of the block without the others: it would be shown beside those that are filtered.
+    if (asked.some(({ indicator, request }) => !mayFilter(request.filter, indicator.dimensions)))
+      return { reason: 'filter-not-computable' as const };
     // A block that is refused leaves nothing behind.
     for (const [layer, frame] of mine) frames.set(layer, frame);
     return { asked };

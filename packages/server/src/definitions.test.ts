@@ -12,6 +12,7 @@ import {
 import { sql } from 'kysely';
 import { expect, test } from 'vitest';
 import { VERSION_1, version1 } from '../../core/src/schema/testing/version-1.ts';
+import { VERSION_4 } from '../../core/src/schema/testing/version-4.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
 import { layoutOf, open, retitle, startService, titled, written } from './testing/service.ts';
 
@@ -297,6 +298,41 @@ describeWithDatabase('definitions', () => {
     expect(await add('one', 1)).toMatchObject({ status: 200 });
     expect(await add('two', 2)).toMatchObject({ status: 413, body: { error: 'too-large' } });
     expect((await amber('GET', url)).body.revision).toBe(2);
+  });
+
+  test('still saves one of version 4 that was just below 2 MB: its migration makes it heavier', async () => {
+    const chart = VERSION_4.pages[0]?.blocks.find(({ type }) => type === 'chart');
+    const holding = (length: number) => {
+      const texts = Array.from({ length: Math.ceil(length / 5000) }, (_, i) =>
+        'x'.repeat(Math.min(5000, length - 5000 * i)),
+      );
+      const { group: _, ...text } = longText('text');
+      const runs = texts.map((one) => ({ text: one }));
+      const body = [runs.slice(0, 200), runs.slice(200)].map((some) => ({
+        kind: 'body',
+        align: 'left',
+        runs: some,
+      }));
+      return {
+        ...VERSION_4,
+        pages: Array.from({ length: 4 }, (_, p) => ({
+          id: `p${p}`,
+          blocks: [
+            ...(p === 0 ? [{ ...text, text: body }] : []),
+            ...Array.from({ length: 199 }, (_, i) => ({ ...chart, id: `c${p}-${i}` })),
+          ],
+        })),
+      };
+    };
+    const sizeOf = (one: object) => JSON.stringify(one).length;
+    // Some texts are cut in more pieces than those that the first one counts.
+    const old = holding(5000 + 2 * 1024 * 1024 - sizeOf(holding(5000)) - 10_000);
+    expect(sizeOf(old)).toBeGreaterThan(2 * 1024 * 1024 - 10_000);
+    expect(sizeOf(old)).toBeLessThan(2 * 1024 * 1024);
+    const url = await open(amber);
+    await sql`update definitions set definition = ${JSON.stringify(old)}::jsonb
+      where id = ${url.split('/').at(-1)}::uuid`.execute(database);
+    expect(await amber('PATCH', url, retitle('a', 1))).toMatchObject({ status: 200 });
   });
 
   test('lists its own infographics, the most recent first, page by page', async () => {

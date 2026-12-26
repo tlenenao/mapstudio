@@ -562,6 +562,16 @@ describe('in a page', async () => {
       await tab.expectShown(total(7));
       expect(signals.map((signal) => signal?.aborted)).toEqual([false, true, false]);
     });
+    test('a filter that the second indicator does not have refuses the block: nothing is counted without it', async () => {
+      const filter = {
+        match: 'all',
+        groups: [{ match: 'all', conditions: [{ op: 'not-empty', dimension: 'outcome' }] }],
+      };
+      tab.settings.indicators[1] = { ...PARTS, dimensions: [] };
+      tab.show(page(REPAIRS, 2024, { with: ['parts@1'], filter }));
+      await tab.expectShown({ status: 'error', message: texts.data.refusals['filter-not-computable'] });
+      expect(tab.run).not.toHaveBeenCalled();
+    });
     test('another indicator that the settings do not offer is read at its exact version', async () => {
       const older = { ...PARTS, version: 7 };
       tab.service.mockImplementation(async () => Response.json({ content: older, retired: false }));

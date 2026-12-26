@@ -12,6 +12,7 @@ import {
 import { REPAIRS } from '@mapstudio/data/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resultOf } from '../../../core/src/charts/testing/index.ts';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { dataBlock } from '../blocks/data-blocks.ts';
 import type { BlockData } from '../data/bindings.ts';
 import { definitionOf, textBlock } from '../editor/testing.ts';
@@ -142,6 +143,23 @@ describe('what changes', () => {
     }
     const unread = { settings: { ...tools.settings, indicators: [] } };
     expect(change(resultOf({ total: 9 }), resultOf({ total: 8 }), unread)).toMatchObject([{ value: null }]);
+  });
+  it('gives no value of a statistic of the author: nobody judged its layer', () => {
+    const own = (definition: Definition) => {
+      const next = structuredClone(definition);
+      for (const block of next.pages[0]?.blocks ?? [])
+        if (block.id === 'kpi-1' && block.type === 'kpi') block.data = ownData('kpi-1');
+      return next;
+    };
+    const results = (total: number) => new Map([['kpi-1', ready(resultOf({ total }))]]);
+    expect(
+      changesOf(
+        own(base),
+        { ...after, definition: own(after.definition) },
+        { before: results(9), after: results(8) },
+        tools,
+      ),
+    ).toMatchObject([{ block: 'kpi-1', value: null }]);
   });
   it('says nothing of data that are not there', () => {
     const results = new Map<string, BlockData>([['kpi-1', { status: 'loading' }]]);

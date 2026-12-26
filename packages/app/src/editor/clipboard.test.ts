@@ -114,11 +114,23 @@ test('a typed table comes with its block, once, and the block of another page ke
   parseDefinition(host);
 });
 
+test('a copy is never in the group of its original, nor alone in one', () => {
+  const grouped = (id: string) => ({ ...chart(id), group: 'g' });
+  const definition = definitionOf(grouped('a'), grouped('b'), chart('c'));
+  const newId = counter();
+  const groupsOf = (...from: string[]) =>
+    paste(definition, clipOf(definition, from, null), newId, 5).map((id) => blockOf(definition, id)?.group);
+  expect(groupsOf('a', 'c')).toEqual([null, null]);
+  const [first, second] = groupsOf('a', 'b');
+  expect(first).toBe(second);
+  expect(['g', null, undefined]).not.toContain(first);
+  parseDefinition(definition);
+});
 test('the copy of a statistic of the author has its own name', () => {
   const definition = definitionOf({ ...chart('a'), data: ownData('a') });
   const [id] = paste(definition, clipOf(definition, ['a'], null), counter(), 5);
   expect(blockOf(definition, id as string)).toMatchObject({
-    data: { indicator: { id: `own-${id}` }, request: { indicator: `own-${id}@1` } },
+    data: { request: { indicator: `own.${id}@1` } },
   });
   expect(() => parseDefinition(definition)).not.toThrow();
 });

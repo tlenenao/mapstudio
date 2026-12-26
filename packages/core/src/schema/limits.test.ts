@@ -108,7 +108,7 @@ const deepList = (depth: number) => {
   for (let i = 0; i < depth; i++) list = [list];
   return list;
 };
-const wide = Array.from({ length: 60_000 }, () => ({}));
+const wide = Array.from({ length: 70_000 }, () => ({}));
 
 test.each([
   ['a definition, deep', definitionSchema, withTables(table(deepList(1000) as never))],

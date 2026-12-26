@@ -1,6 +1,6 @@
 import { idSchema, isoDateSchema, refSchema } from './common.ts';
 import { filterSchema } from './filter.ts';
-import { indicatorSchema } from './indicator.ts';
+import { ownIndicatorSchema } from './own.ts';
 import { z } from './zod.ts';
 
 export const timeUnitSchema = z.enum(['year', 'quarter', 'month']);
@@ -42,30 +42,32 @@ export const splitBySchema = z.discriminatedUnion('kind', [
 ]);
 export type SplitBy = z.infer<typeof splitBySchema>;
 
-export const dataRequestSchema = z
-  .strictObject({
-    indicator: refSchema,
-    groupBy: groupBySchema,
-    compare: compareSchema,
-    // Present: it wins over the parameter of the whole infographic. Absent: that parameter applies.
-    period: periodSchema.optional(),
-    entity: entitySchema.nullable().optional(),
-    // A second grouping: one series for each of its values.
-    splitBy: splitBySchema.nullable(),
-    // Other indicators, for the same groups.
-    with: z.array(refSchema).max(2),
-    // One of the references of the indicator.
-    reference: idSchema.nullable(),
-    // One of the denominators of the zoning.
-    normaliseBy: idSchema.nullable(),
-    // The spread of the values of each group, for a box plot.
-    spread: z.boolean(),
-    // Fewer rows than those of the indicator. Null: all of them.
-    filter: filterSchema.nullable(),
-  })
-  .refine(({ splitBy, groupBy, spread }) => !splitBy || (groupBy.kind !== 'none' && !spread), {
-    error: 'splitBy needs a grouping, without spread',
-  });
+const requestSchema = <T extends z.ZodString>(indicator: T) =>
+  z
+    .strictObject({
+      indicator,
+      groupBy: groupBySchema,
+      compare: compareSchema,
+      // Present: it wins over the parameter of the whole infographic. Absent: that parameter applies.
+      period: periodSchema.optional(),
+      entity: entitySchema.nullable().optional(),
+      // A second grouping: one series for each of its values.
+      splitBy: splitBySchema.nullable(),
+      // Other indicators, for the same groups.
+      with: z.array(refSchema).max(2),
+      // One of the references of the indicator.
+      reference: idSchema.nullable(),
+      // One of the denominators of the zoning.
+      normaliseBy: idSchema.nullable(),
+      // The spread of the values of each group, for a box plot.
+      spread: z.boolean(),
+      // Fewer rows than those of the indicator. Null: all of them.
+      filter: filterSchema.nullable(),
+    })
+    .refine(({ splitBy, groupBy, spread }) => !splitBy || (groupBy.kind !== 'none' && !spread), {
+      error: 'splitBy needs a grouping, without spread',
+    });
+export const dataRequestSchema = requestSchema(refSchema);
 export type DataRequest = z.infer<typeof dataRequestSchema>;
 // What a request without any of these says. A new object each time: definitions are changed in place by recipes.
 export const neutralRequest = (): Pick<
@@ -81,30 +83,20 @@ export const columnSchema = z
   .min(0)
   .max(MAX_TABLE_COLUMNS - 1, { abort: true });
 /**
- * A statistic of the author, on a layer that the catalogue does not know: its indicator is written here. `ownRef` names
- * it. It always has a threshold, and no condition in SQL: only the person in charge of the catalogue writes one.
+ * The reference of the statistic that a block holds. No entry of the catalogue can have it, whatever was published
+ * before: an identifier has no dot. So nobody takes one for the other.
  */
-export const ownBindingSchema = z
-  .strictObject({ from: z.literal('own'), indicator: indicatorSchema, request: dataRequestSchema })
-  .superRefine(({ indicator }, context) => {
-    const refuse = (message: string, ...path: string[]) =>
-      context.addIssue({ code: 'custom', message, path: ['indicator', ...path] });
-    const { measure, where, disclosureThreshold } = indicator;
-    if (disclosureThreshold === null) refuse('a threshold is needed', 'disclosureThreshold');
-    const conditions = {
-      where,
-      ...(measure.kind === 'rate'
-        ? {
-            'measure/numerator/where': measure.numerator.where,
-            'measure/denominator/where': measure.denominator.where,
-          }
-        : { 'measure/where': measure.where }),
-    };
-    for (const [path, one] of Object.entries(conditions))
-      if (one !== undefined) refuse('only in the catalogue', ...path.split('/'));
-  });
-/** The only reference that the block of this identifier may give to its own indicator. */
-export const ownRef = (block: string): string => `own-${block}@1`;
+export const ownRef = (block: string): string => `own.${block}@1`;
+const ownRefSchema = z.string().regex(/^own\.[a-z0-9][a-z0-9-]{0,63}@1$/);
+/**
+ * A statistic of the author, on a layer that the catalogue does not know: its indicator is written here. It always has
+ * a threshold, and no condition in SQL: only the person in charge of the catalogue writes one.
+ */
+export const ownBindingSchema = z.strictObject({
+  from: z.literal('own'),
+  indicator: ownIndicatorSchema,
+  request: requestSchema(ownRefSchema),
+});
 // Where the values of a block come from. `BlockData` is already the state of a request, in the application.
 export const dataBindingSchema = z.discriminatedUnion('from', [
   z.strictObject({ from: z.literal('catalogue'), request: dataRequestSchema }),

@@ -6,6 +6,7 @@ import {
   type GroupBy,
   type Indicator,
   type Measure,
+  mayFilter,
   type Period,
   previousRange,
   resolvePeriod,
@@ -45,6 +46,8 @@ export type RefusalReason =
   | 'spread-not-computable'
   | 'not-normalisable'
   | 'not-computable'
+  // One of the indicators of a block does not have the dimension of its filter.
+  | 'filter-not-computable'
   // A page asks more of a layer with a threshold than what `disclosure/page.ts` allows.
   | 'protected-period'
   | 'protected-entity'
@@ -220,6 +223,7 @@ export function planRequest(
   const { groupBy, splitBy, compare } = request;
   const { date } = indicator;
   const terms = termsOf(indicator.measure);
+  if (!mayFilter(request.filter, indicator.dimensions)) return refuse('filter-not-computable');
   // The definition can say them. Ignored, they would give the figure of something else.
   if (request.filter !== null || terms.some(({ measure }) => ['min', 'max', 'stddev'].includes(measure.kind)))
     return refuse('not-computable');

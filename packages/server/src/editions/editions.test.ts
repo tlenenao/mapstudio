@@ -305,7 +305,10 @@ describeWithDatabase('the frozen editions', () => {
     const [block] = definition.pages[0]?.blocks ?? [];
     if (block?.type === 'kpi') block.data = ownData('figure', { source: INDICATOR.source });
     const someone = await person(definition);
-    expect(await freeze(someone)).toMatchObject({ status: 500, body: { error: 'unreadable' } });
+    expect(await freeze(someone)).toMatchObject({
+      status: 400,
+      body: { error: 'invalid', path: expect.stringMatching(/^\/pages\/0\/blocks\/\d+\/data$/) },
+    });
     expect(asked).toEqual([]);
   });
   test('the infographic and the editions of another person do not exist, nor do those of the bin', async () => {

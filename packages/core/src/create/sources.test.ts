@@ -72,7 +72,7 @@ test('a source is never left out in silence: whoever reads the file must have th
 
 test('nor is the layer of a statistic of the author, that the catalogue does not know', () => {
   const own = { ...chart('one', {}), data: ownData('one') };
-  expect(() => sourcesOf(pageWith(own), [REPAIRS], ZONINGS)).toThrow('own-one@1');
+  expect(() => sourcesOf(pageWith(own), [REPAIRS], ZONINGS)).toThrow('own.one@1');
 });
 
 test('the layers of the zonings that a page reads, and of those above them', () => {

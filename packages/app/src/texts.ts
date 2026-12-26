@@ -583,6 +583,8 @@ export const texts = {
       'spread-not-computable': 'La dispersion ne peut pas être calculée ici. Retirez-la de la demande.',
       'not-normalisable':
         'Cette valeur ne peut pas être rapportée à ce dénominateur. Choisissez une entité, ou un regroupement par entité.',
+      'filter-not-computable':
+        'Un des indicateurs de ce bloc n’a pas le critère du filtre. Changez le filtre, ou retirez cet indicateur.',
       'not-computable': 'Cette demande ne peut pas encore être calculée.',
       // Of a source with a threshold: what to take away.
       'protected-period': `${GUARDED} une seule période pour toute la page. Donnez à ce bloc la période de la page.`,
