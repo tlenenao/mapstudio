@@ -4,7 +4,6 @@ import {
   FEATURES,
   type FilterContext,
   hostOnly,
-  isExact,
   isLayerAddress,
   KINDS,
   type LayerFacts,
@@ -102,7 +101,7 @@ function isFrom({ id, kind, isPicture, shown }: Printed, source: Source): boolea
     // A map may name a service, whose first layer the browser then draws.
     if (canReadAddress(address)) return known.has(markOf(service.slice(0, service.lastIndexOf('/') + 1)));
     // A server says from where it draws: the map may not.
-    return isNamed && isSameKind && !isExact(service) && known.has(markOf(hostOnly(service)));
+    return isNamed && isSameKind && !/server$/.test(service) && known.has(markOf(hostOnly(service)));
   });
 }
 

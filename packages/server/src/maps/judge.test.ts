@@ -9,11 +9,12 @@ import {
   neutralLayer,
   newDefinition,
   newMapBlock,
+  USUAL_BASEMAP,
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { config } from '../testing/service.ts';
 import { createJudge } from './judge.ts';
-import { webMapOf } from './web-map.ts';
+import { createMapReader, webMapOf } from './web-map.ts';
 
 const HOST = 'https://server.example/arcgis/rest/services';
 const [TOOLS, REPAIRS] = [`${HOST}/Tools/FeatureServer/0`, `${HOST}/Repairs/FeatureServer/0`];
@@ -75,6 +76,8 @@ type Given = {
   policies?: Partial<LayerPolicy>[];
   hidden?: string[];
   isAtlas?: boolean;
+  /** What the Portal says of itself. */
+  portal?: object;
   usual?: object;
   now?: string;
   /** The same map, on this page of four with four maps each. */
@@ -107,7 +110,14 @@ async function judged(operationalLayers: unknown[], given: Given = {}, more: obj
     { ...config.deployment, maps: { ...config.deployment.maps, labelFonts: ['Noto Sans'] } },
     () => new Date(given.now ?? '2026-01-15T10:00:00Z'),
   );
-  const seeMap = async (item: string) => webMapOf(item === ITEM ? webMap : (given.usual ?? null));
+  const readPortal = createMapReader({
+    ...{ portalUrl: 'https://portal.example/portal', now: () => new Date() },
+    fetch: async () => Response.json(given.portal),
+  });
+  const seeMap = async (item: string) =>
+    given.portal && item === USUAL_BASEMAP
+      ? readPortal({ username: 'amber' }, 'token', item, { warn() {} })
+      : webMapOf(item === ITEM ? webMap : (given.usual ?? null));
   const template = JSON.stringify({ mapOptions: {}, operationalLayers, ...more });
   try {
     await judge.forExport(
@@ -423,6 +433,21 @@ test('vector tiles whose web map says the item and the style', async () => {
   const other = { ...tiles, styleUrl: STYLE.replace('abc', 'f'.repeat(32)) };
   expect(await judged([other], mapped({ styleUrl: style }))).toBe('other-layer');
   expect(await judged([tiles], mapped({}))).toBe('unknown-source');
+});
+test('the style of the usual background follows the language of the person', async () => {
+  const styled = (item: string, host = 'cdn.example') => ({
+    ...{ id: 'v', type: 'VectorTileLayer', title: 'Topographic' },
+    styleUrl: `https://${host}/sharing/rest/content/items/${item.repeat(32)}/resources/styles/root.json`,
+  });
+  const portal = { defaultVectorBasemap: { baseMapLayers: [styled('a')] } };
+  const given: Given = { webmap: null, source: { from: 'default' }, portal };
+  expect(await judged([styled('a')], given)).toBe('passes');
+  expect(await judged([styled('b')], given)).toBe('passes');
+  expect(await judged([{ ...styled('b'), id: 'other' }], given)).toBe('other-layer');
+  expect(await judged([styled('b', 'else.example')], given)).toBe('other-layer');
+  // Any other map says its own.
+  const webMap = { operationalLayers: [], baseMap: portal.defaultVectorBasemap };
+  expect(await judged([styled('b')], { webMap })).toBe('other-layer');
 });
 test('a picture of a map passes beside a protected layer, and its layer does not', async () => {
   const hidden = [REPAIRS];

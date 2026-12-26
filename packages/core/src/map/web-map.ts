@@ -309,7 +309,7 @@ function filtersOf(layer: Record<string, unknown>, kind: string): [string, strin
 /** A layer whose content is in an item. `own`: the addresses that the map gives beside it. */
 type InItem = { drawn: DrawnLayer; source: Source; item: string; kind: string; own: string[] };
 /** Whether nothing else can stand for it. A WMS draws from other addresses than its own. */
-export const isExact = (service: string) =>
+const isExact = (service: string) =>
   !/^https:/.test(service) || /\/(?:[a-z]+server|items\/[\da-f]{32})$/.test(service);
 const marksOf = (addresses: string[], kind: string, mark: Mark): string[] => {
   const all = addresses.map((address) => serviceOf(address, kind));
@@ -445,8 +445,13 @@ export const picturesIn = (layer: Record<string, unknown>, kind: string): string
 function usualMap(portal: unknown): unknown {
   if (!isObject(portal)) return portal;
   const both = [portal.defaultVectorBasemap, portal.defaultBasemap];
+  // The Portal gives the style in the language of the person, thus another item, that the service does not know.
+  const withHost = (layer: unknown) =>
+    isObject(layer) && typeof layer.styleUrl === 'string'
+      ? { ...layer, hostUrl: hostOnly(layer.styleUrl) }
+      : layer;
   const layersOf = (one: unknown) =>
-    isObject(one) && Array.isArray(one.baseMapLayers) ? one.baseMapLayers : [];
+    isObject(one) && Array.isArray(one.baseMapLayers) ? one.baseMapLayers.map(withHost) : [];
   return { operationalLayers: [], baseMap: { baseMapLayers: both.flatMap(layersOf) } };
 }
 
