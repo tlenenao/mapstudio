@@ -87,7 +87,19 @@ export function createEditions({ database, now, newId }: Pick<Dependencies, 'dat
     return { id, output: trace.output, size };
   }
 
+  const found = async (row: Row) => {
+    const files = await filesOf(database, [row.id]);
+    return { definitionId: row.definition_id, summary: summaryOf(row, files.get(row.id) ?? []) };
+  };
+
   return {
+    /** Whoever has it: the caller checks its infographic. */
+    async at(id: string) {
+      const query = database.selectFrom('editions').select(COLUMNS).where('id', '=', id);
+      const row = await query.executeTakeFirst();
+      return row ? found(row) : null;
+    },
+
     /** The edition with both its files, or nothing. */
     freeze: (edition: NewEdition, document: OpenFile, pdf: OpenFile): Promise<EditionSummary> =>
       database.transaction().execute(async (trx) => {
@@ -145,8 +157,7 @@ export function createEditions({ database, now, newId }: Pick<Dependencies, 'dat
         .where(({ exists }) => exists(reachable(database, user, sql.ref('editions.definition_id'), access)))
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
-      const files = await filesOf(database, [id]);
-      return { definitionId: row.definition_id, summary: summaryOf(row, files.get(id) ?? []) };
+      return found(row);
     },
 
     /** After `find`, which checks the person. */
