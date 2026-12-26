@@ -17,14 +17,20 @@ const KEYS: Record<string, number> = {
 /** The counts, under one cursor for each limit, and a field for each. A gesture, or a key held down, is one change. */
 export function BreaksField({
   bins,
+  hasFailed,
   limits: written,
+  count,
   renderer,
   preview,
   theme,
   onCommit,
 }: {
   bins: readonly Bin[];
+  /** The counts could not be read. */
+  hasFailed: boolean;
   limits: readonly number[];
+  /** Of the limits that there will be: their room is kept until they come. */
+  count: number;
   renderer: Renderer;
   /** The drawing with these limits, which are not kept yet. */
   preview: (limits: readonly number[]) => Renderer | null;
@@ -61,7 +67,15 @@ export function BreaksField({
   };
   return (
     <div className={styles.group}>
-      {bins.length > 0 && (
+      {bins.length === 0 ? (
+        <div className={`${styles.histogram} ${styles.uncounted}`}>
+          {/* As high as the counts. */}
+          <div style={{ aspectRatio: `${SIZE.width} / ${SIZE.height}` }}>
+            {hasFailed && <p>{say.failed}</p>}
+          </div>
+          <div className={styles.scale} />
+        </div>
+      ) : (
         <div className={styles.histogram}>
           <Drawing
             node={drawHistogram(bins, (draft && preview(draft)) ?? renderer, context)}
@@ -113,6 +127,11 @@ export function BreaksField({
             />
           );
         })}
+        {Array.from({ length: Math.max(0, count - limits.length) }, (_, i) => (
+          <div key={`to-come-${i}`} className={styles.toCome}>
+            <NumberField label={say.limit(i + 1)} value={0} min={0} max={0} onCommit={() => {}} />
+          </div>
+        ))}
       </div>
     </div>
   );

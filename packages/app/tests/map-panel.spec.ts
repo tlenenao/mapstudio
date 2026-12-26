@@ -542,6 +542,64 @@ test('the title and the unit of a measure do not go to another one', async ({ pa
   await kept(page, service).toMatchObject({ field: 'area_km2', title: null, unit: null });
 });
 
+test('what comes later does not move the list that the person has open', async ({ page, service, maps }) => {
+  // The idle moments wait until they are let go: the suggestions come in one of them.
+  await page.addInitScript(() => {
+    const waiting = new Map<number, IdleRequestCallback>();
+    const real = window.requestIdleCallback.bind(window);
+    const state = { isHeld: false, last: 1e6 };
+    window.requestIdleCallback = (draw, options) => {
+      if (!state.isHeld) return real(draw, options);
+      waiting.set(++state.last, draw);
+      return state.last;
+    };
+    const cancel = window.cancelIdleCallback.bind(window);
+    window.cancelIdleCallback = (id) => void (waiting.delete(id) || cancel(id));
+    addEventListener('hold-idle', () => {
+      state.isHeld = true;
+    });
+    addEventListener('free-idle', () => {
+      state.isHeld = false;
+      for (const draw of waiting.values()) real(draw);
+      waiting.clear();
+    });
+  });
+  const idle = (name: 'hold-idle' | 'free-idle') =>
+    page.evaluate((name) => void dispatchEvent(new Event(name)), name);
+  const topOf = async (label: string) => (await select(page, label).boundingBox())?.y;
+  service.seed(ID, pageOf(styled(CLASSES, drawn('ratio'))));
+  await open(page);
+  await expect(slider(page, 4)).toBeVisible({ timeout: 20_000 });
+  await idle('hold-idle');
+  await pick(page, 'Champ à montrer', 'Area');
+  await expect(settings(page)).toContainText('Préparation des suggestions…');
+  await select(page, 'Type').click();
+  const type = await topOf('Type');
+  await idle('free-idle');
+  await expect(settings(page)).not.toContainText('Préparation des suggestions…');
+  await page.waitForTimeout(300);
+  expect(await topOf('Type')).toBe(type);
+  const answers = holdZones(maps);
+  await listbox(page).getByRole('option', { name: 'Dégradé de couleurs', exact: true }).click();
+  // The wait is told once it lasts.
+  await select(page, 'Couleurs').click();
+  const palette = await topOf('Couleurs');
+  await expect(settings(page)).toContainText('Calcul…');
+  expect(await topOf('Couleurs')).toBe(palette);
+  answers.release();
+  await expect(settings(page)).not.toContainText('Calcul…');
+  await page.keyboard.press('Escape');
+
+  // The limits of the classes, and their counts.
+  const counts = holdZones(maps);
+  await pick(page, 'Type', 'Classes de couleurs');
+  await select(page, 'Couleurs').click();
+  const under = await topOf('Couleurs');
+  counts.release();
+  await expect(slider(page, 1)).toBeAttached({ timeout: 20_000 });
+  expect(await topOf('Couleurs')).toBe(under);
+});
+
 test('the counts of the values are read again with « Actualiser »', async ({ page, service }) => {
   service.seed(ID, pageOf(styled({ ...CLASSES, field: 'repairs' }, drawn('repairs'))));
   const rows = layerAt(ADDRESSES.zones).features.map(({ attributes }) => attributes);
