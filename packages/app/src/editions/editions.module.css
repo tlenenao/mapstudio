@@ -1,0 +1,52 @@
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ms-space-3);
+
+  & p,
+  & h3 {
+    margin: 0;
+  }
+  & h3 {
+    font-size: var(--ms-text-body);
+  }
+  & button {
+    min-height: 2.75rem;
+  }
+}
+/* In view from the end of a long list too. */
+.news {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: grid;
+  gap: var(--ms-space-2);
+  outline: none;
+  background: var(--ms-color-surface);
+}
+.silent {
+  position: absolute;
+  outline: none;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-2);
+}
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: grid;
+    gap: var(--ms-space-2);
+    padding: var(--ms-space-3) 0;
+    border-top: 1px solid var(--ms-color-line);
+  }
+  & strong {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+}

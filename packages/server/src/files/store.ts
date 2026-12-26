@@ -3,6 +3,7 @@ import type { KeptOutput } from '@mapstudio/core';
 import { type Kysely, type SelectQueryBuilder, sql } from 'kysely';
 import type { Dependencies } from '../app.ts';
 import type { Database } from '../database.ts';
+import { type Person, reachable } from '../definitions/access.ts';
 import { ApiFailure } from '../failure.ts';
 
 // Of all the files of a person, in bytes.
@@ -42,7 +43,7 @@ export type NewFile = {
   job: string | null;
   expiresAt: Date | null;
 };
-export type StoredFile = Pick<NewFile, 'owner' | 'definition' | 'type'> & {
+export type StoredFile = Pick<NewFile, 'owner' | 'definition' | 'edition' | 'type'> & {
   id: string;
   output: string;
   size: number;
@@ -171,10 +172,33 @@ export function createFiles({ database, now, newId }: Pick<Dependencies, 'databa
     };
   }
 
-  /** The caller checks the person: see `routes.ts`. */
-  async function find(id: string): Promise<StoredFile> {
-    const row = await whole(database)
-      .select(['id', 'owner', 'definition_id as definition', 'output', 'type', 'size', 'sha256'])
+  /**
+   * For `user`: their own, or one of an edition of an infographic that they reach. In one statement, so that the time
+   * tells nobody that a file exists. The caller checks the rest: see `routes.ts`.
+   */
+  async function find(id: string, user?: Person): Promise<StoredFile> {
+    let files = whole(database);
+    if (user)
+      files = files.where((where) =>
+        where.or([
+          where('owner', '=', user.username),
+          where.and([
+            where('edition_id', 'is not', null),
+            where.exists(reachable(database, user, sql.ref('files.definition_id'), 'read')),
+          ]),
+        ]),
+      );
+    const row = await files
+      .select([
+        'id',
+        'owner',
+        'definition_id as definition',
+        'edition_id as edition',
+        'output',
+        'type',
+        'size',
+        'sha256',
+      ])
       .where('id', '=', id)
       .executeTakeFirst();
     if (!row) throw new ApiFailure('not-found');

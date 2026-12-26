@@ -1,5 +1,5 @@
 // The export of a page with its maps, against the fake services: what is printed, what is sent, what stops it.
-import { type Block, type ExportRequest, neutralLayer, newDefinition, newMapBlock } from '@mapstudio/core';
+import { type AskedExport, type Block, neutralLayer, newDefinition, newMapBlock } from '@mapstudio/core';
 import { ZONES } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
 import { type AnyLayer, nameLayers } from '../../map/src/facts.ts';
@@ -67,9 +67,9 @@ async function open(page: Page, count: number) {
 }
 /** What the application sends to the export service, which answers at once. */
 async function bodiesOf(page: Page) {
-  const bodies: ExportRequest[] = [];
+  const bodies: AskedExport[] = [];
   await page.route('**/api/definitions/*/exports', (route) => {
-    const body = route.request().postDataJSON() as ExportRequest;
+    const body = route.request().postDataJSON() as AskedExport;
     bodies.push(body);
     return body.output === 'svg'
       ? route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' })
@@ -115,6 +115,16 @@ test('three maps are printed at each export, and the body names no layer', async
     const files = document.files.map(({ base64 }) => atob(base64));
     for (const text of [JSON.stringify({ ...document, files: [] }), ...files])
       expect(text).not.toMatch(/FeatureServer|"token"|token=/i);
+  }
+  // And what each one was printed from, for the service that judges it: neither a token, nor a row, nor a popup.
+  for (const { prints = [] } of bodies) {
+    expect(prints.map(({ block }) => block)).toEqual(NAMES);
+    for (const { template } of prints) {
+      expect(JSON.parse(template).operationalLayers).toContainEqual(
+        expect.objectContaining({ url: ADDRESSES.zones }),
+      );
+      expect(template).not.toMatch(/"token"|token=|"features"|popupInfo/i);
+    }
   }
   await expect(pictures(page)).toHaveCount(3);
 });

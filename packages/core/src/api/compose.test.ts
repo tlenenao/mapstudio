@@ -42,6 +42,13 @@ test.each([
 ])('a page to compose has its figures, and the contours of %s', (_label, results) => {
   expect(paths({ results })).toEqual([]);
 });
+test('takes an image as its bytes, or as a clean drawing', () => {
+  const drawing = { tag: 'svg', attributes: { viewBox: '0 0 1 1' }, children: [] };
+  const bytes = { id: 'logo', type: 'image/png', base64: 'AAAA' };
+  expect(paths({ images: [bytes, { id: 'sign', drawing }] })).toEqual([]);
+  expect(paths({ images: [{ ...bytes, type: 'image/svg+xml' }] })).toEqual(['images.0']);
+  expect(paths({ images: [{ id: 'sign', drawing: { ...drawing, tag: 'script' } }] })).toEqual(['images.0']);
+});
 test.each<[string, object, string]>([
   ['two results for one block', { results: [one, one] }, 'results'],
   ['rows in place of a result', { results: [{ ...one, result: [{ id: 1 }] }] }, 'results.0.result'],
@@ -66,4 +73,16 @@ test.each<[string, object, string]>([
   ],
 ])('refuses %s', (_label, changes, path) => {
   expect(paths(changes)).toContain(path);
+});
+
+test('takes what the maps say of themselves, and nothing else of them', () => {
+  const facts = {
+    ...{ key: 'zones', url: null, title: 'Zones', geometry: 'polygon', nameField: null, problem: null },
+    ...{ fields: [{ name: 'code', alias: 'Code', kind: 'text' }], sublayers: [], visible: true, opacity: 1 },
+  };
+  const seen = { block: 'map', layers: [{ facts, original: null }], attributions: ['IGN'], home: null };
+  const place = { area: { xmin: 1, ymin: 1, xmax: 1, ymax: 1, wkid: 3857 }, shapes: null };
+  expect(paths({ maps: { seen: [seen], place } })).toEqual([]);
+  expect(paths({ maps: { seen: [{ ...seen, rows: [] }], place } })).toEqual(['maps.seen.0']);
+  expect(paths({ maps: { seen: Array(5).fill(seen), place } })).toEqual(['maps.seen']);
 });

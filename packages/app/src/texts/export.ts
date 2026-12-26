@@ -128,6 +128,8 @@ export const exportTexts = {
     invalid: 'MapStudio a refusé cette page. Rechargez l’application ou retirez des blocs, puis réessayez.',
     unauthenticated: 'Votre session a expiré. Reconnectez-vous, puis exportez de nouveau.',
     forbidden: 'Vous n’avez pas le droit de faire cet export. Demandez-le à la personne qui gère MapStudio.',
+    'no-source-access':
+      'Vous ne pouvez pas ouvrir ce fichier : il montre une carte, une donnée protégée ou une couche que vous ne pouvez pas lire, ou que MapStudio n’a pas pu vérifier. Demandez-le à la personne à qui appartient l’infographie.',
     'not-found': 'Cette infographie n’existe plus. Revenez à la bibliothèque.',
     conflict: 'Cette infographie a été modifiée ailleurs. Rechargez l’application, puis réessayez.',
     'in-use': 'Cette infographie sert encore ailleurs. Rechargez l’application, puis réessayez.',

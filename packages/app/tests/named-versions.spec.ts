@@ -73,10 +73,24 @@ test('the menu and the versions work with the keyboard alone, and load on demand
   expect(loaded('VersionsPanel')).toBe(false);
   expect(await small(page.getByRole('menuitem'))).toEqual([]);
   await expectAccessible(page);
-  // One item: the arrows and its letter come back to it.
-  for (const key of ['ArrowDown', 'ArrowUp', 'End', 'v']) {
+  // The arrows go round the items; a letter goes to its own.
+  const editions = page.getByRole('menuitem', { name: 'Éditions' });
+  const model = page.getByRole('menuitem', { name: 'Enregistrer comme modèle…' });
+  for (const [key, reached] of [
+    ...([
+      ['ArrowDown', editions],
+      ['ArrowDown', model],
+      ['ArrowDown', item],
+      ['ArrowUp', model],
+    ] as const),
+    ...([
+      ['Home', item],
+      ['End', model],
+      ['v', item],
+    ] as const),
+  ] as const) {
     await page.keyboard.press(key);
-    await expect(item).toBeFocused();
+    await expect(reached).toBeFocused();
   }
   await page.keyboard.press('Escape');
   await expect(item).toHaveCount(0);

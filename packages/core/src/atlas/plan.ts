@@ -161,13 +161,7 @@ export function planAtlas(
   });
 }
 
-/**
- * What the service cannot repeat yet: several pages, for an atlas has one page for each entity, a web map, or an image
- * that only the author can read. Null: the page can be repeated.
- */
-export const undrawnIn = ({ pages }: Definition): 'pages' | 'map' | 'image' | null => {
-  if (pages.length > 1) return 'pages';
-  const blocks = pages.flatMap((page) => page.blocks);
-  if (blocks.some(({ type }) => type === 'map')) return 'map';
-  return blocks.some((block) => block.type === 'image' && block.asset !== null) ? 'image' : null;
-};
+/** What the service cannot repeat: an atlas has one page for each entity. Null: the page can be repeated. */
+export const undrawnIn = ({ pages }: Definition): 'pages' | null => (pages.length > 1 ? 'pages' : null);
+export const hasMap = ({ pages }: Definition): boolean =>
+  pages.some(({ blocks }) => blocks.some(({ type }) => type === 'map'));
