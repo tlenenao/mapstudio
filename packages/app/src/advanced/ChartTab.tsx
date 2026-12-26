@@ -1,4 +1,4 @@
-import { type BlockOf, type ChartOptions, WITH_AXIS, WITH_ICON, WITH_LABELS } from '@mapstudio/core';
+import { type BlockOf, type ChartOptions, WITH_AXIS, WITH_ICON } from '@mapstudio/core';
 import { Select } from '@mapstudio/ui';
 import { type ReactNode, useId } from 'react';
 import { blockOf } from '../editor/announce.ts';
@@ -9,6 +9,7 @@ import { chartTabTexts as say } from '../texts/chart-tab.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import type { Change } from './AdvancedPanel.tsx';
 import styles from './advanced.module.css';
+import { hasLabels } from './defaults.ts';
 
 const MAX_TITLE = 80;
 
@@ -61,7 +62,7 @@ export function ChartTab({ block, change }: { block: BlockOf<'chart'>; change: C
           />
         </fieldset>
       )}
-      {WITH_LABELS.includes(kind) && (
+      {hasLabels(block) && (
         <Select
           label={say.labels.title}
           value={options.labels}

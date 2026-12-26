@@ -18,7 +18,7 @@ import {
   short,
   write,
 } from './axes.ts';
-import { type Reading, readingOf } from './reading.ts';
+import { type Reading, readingOf, titleWith, withEnds } from './reading.ts';
 
 type Joined = {
   outside: number;
@@ -62,7 +62,9 @@ const unrelated =
     const others = input.others.slice(0, sized ? 2 : 1);
     if (others.length < (sized ? 2 : 1)) return [sized ? 'needs-three-measures' : 'needs-two-measures'];
     if (others.some(({ totalMasked }) => totalMasked)) return ['all-masked'];
-    return join(input, sized).dots.length > 1 ? [] : ['not-enough-points'];
+    const { dots, outside } = join(input, sized);
+    if (dots.length > 1) return [];
+    return [dots.length + outside > 1 ? 'axis-too-short' : 'not-enough-points'];
   };
 const RANKS = ['Premier indicateur', 'Deuxième indicateur', 'Troisième indicateur'];
 const titlesOf = (measures: readonly DataResult[]) =>
@@ -200,7 +202,7 @@ const relation = (sized: boolean) => (input: ChartInput) => {
   const notes = outside > 0 ? [...said, outsideNote(outside)] : said;
   const ends = endsIn(sized ? 'bubble' : 'scatter', input.options);
   const { title } = input.options.axis;
-  if (title) titles[0] = clean(title, 80);
+  if (title) titles[0] = titleWith(clean(title, 80), forX);
   const column = (i: number) => dots.map(({ values }) => values[i] as number);
   const largest = sized ? max(column(2)) : 0;
   const sizes = forSize ? sizesOf(largest, forSize.unit) : [];
@@ -249,7 +251,7 @@ const relation = (sized: boolean) => (input: ChartInput) => {
       const axisY = openAxis(pen, column(1), forY.unit, span, forY.format, false);
       if (!axisY) return null;
       const left = axisY.width + 0.8 * em;
-      const x = axisUnder(pen, column(0), forX, { from: left + pad, to: width - pad }, ends);
+      const x = axisUnder(pen, column(0), withEnds(forX, ends), { from: left + pad, to: width - pad }, ends);
       if (!x) return null;
       const y = (value: number) => bottom - pad - ((value - axisY.low) / (axisY.high - axisY.low)) * span;
 

@@ -18,19 +18,26 @@ export function endsIn(kind: ChartKind, { axis, multiples, annotations }: ChartO
     ? axis
     : null;
 }
+/** Its ends, or its title. */
 export const isAxisIgnored = (kind: ChartKind, options: ChartOptions): boolean =>
-  hasEnds(options.axis) && !endsIn(kind, options);
+  (hasEnds(options.axis) && !endsIn(kind, options)) ||
+  (options.axis.title !== null && (!WITH_AXIS.includes(kind) || (kind === 'line' && options.multiples)));
 export const isOutside = ({ from, to }: Ends, value: number): boolean =>
   (from !== null && value < from) || (to !== null && value > to);
 export const outsideNote = (n: number) => `${n} ${n < 2 ? 'valeur' : 'valeurs'} hors de l’axe`;
 export const unwrittenNote = (n: number) => `${n} ${n < 2 ? 'valeur non écrite' : 'valeurs non écrites'}`;
 
 /** Exactly between these ends, with the ticks of the axis that are inside, or the ends themselves. */
-export function between(axis: Axis, { from, to }: Ends, text: (value: number) => string): Axis | null {
+export function between(
+  axis: Axis,
+  { from, to }: Ends,
+  text: (value: number) => string,
+  measure: (text: string) => number,
+): Axis | null {
   const [low, high] = [from ?? axis.low, to ?? axis.high];
   // Also once added to a number so large that the other end is lost.
   if (!(high > low)) return null;
   const inside = axis.ticks.filter(({ value }) => value >= low && value <= high);
   const ticks = inside.length > 1 ? inside : [low, high].map((value) => ({ value, text: text(value) }));
-  return { ...axis, low, high, ticks };
+  return { ...axis, low, high, ticks, width: Math.max(...ticks.map((tick) => measure(tick.text))) };
 }

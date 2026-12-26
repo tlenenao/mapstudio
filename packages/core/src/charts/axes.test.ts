@@ -79,11 +79,46 @@ test('a scatter: the first indicator is on the axis, and the groups out of it ar
   expect(describeChart('scatter', input)).toContain('1 valeur hors de l’axe.');
   expect(chartProblems('scatter', input)).toEqual(['values-outside']);
 });
-test('the title of the axis takes the place of the unit', () => {
-  const options = withAxis(null, null, { axis: { from: null, to: null, title: 'Réparations par mois' } });
-  const texts = textsOf(draw('line', inputWith({ ...MONTHS, unit: 'objets' }, options)));
-  expect(texts).toContain('Réparations par mois');
-  expect(texts).not.toContain('Unité : objets');
+const titled = (title: string) => withAxis(null, null, { axis: { from: null, to: null, title } });
+test('the title of the axis is written with the unit, once', () => {
+  const result = { ...MONTHS, unit: 'objets' };
+  const texts = (title: string, width = 120) =>
+    textsOf(draw('line', inputWith(result, titled(title)), width)).join('|');
+  expect(texts('Réparations par mois')).toContain('Réparations par mois (objets)');
+  expect(texts('Réparations par mois')).not.toContain('Unité : objets');
+  expect(texts('Réparations (Objets) par mois')).not.toContain('(objets)');
+  expect(texts('Réparations (Objets) par mois')).not.toContain('Unité');
+  // Not cut with the end of a long title.
+  expect(texts('Réparations '.repeat(6).trim(), 60)).toMatch(/….*\|Unité : objets/);
+  const cost = { ...cloud, unit: 'euros' };
+  expect(textsOf(draw('scatter', inputWith(cost, titled('Coût'), others), 120, 90))).toContain(
+    'Coût (euros)',
+  );
+  expect(textsOf(draw('scatter', inputWith(cost, titled('Coût (euros)'), others), 120, 90))).toContain(
+    'Coût (euros)',
+  );
+});
+test('a title that no axis takes is told', () => {
+  expect(chartProblems('bar', inputWith(MONTHS, titled('Coût')))).toEqual(['axis-ignored']);
+  expect(chartProblems('line', inputWith(MONTHS, titled('Coût')))).toEqual([]);
+});
+test('a scatter whose axis leaves one point says that the axis does it', () => {
+  const input = inputWith(cloud, withAxis(90, null), others);
+  expect(chartProblems('scatter', input)).toEqual(['axis-too-short']);
+  expect(textsOf(draw('scatter', input)).join(' ')).toContain('bornes');
+  // Not when there is only one point anyway.
+  const alone = resultOf({ points: groups(10), total: 10 });
+  expect(chartProblems('scatter', inputWith(alone, withAxis(90, null), others))).toEqual([
+    'not-enough-points',
+  ]);
+});
+test('the ends are told as the author wrote them, whatever the decimals of the values', () => {
+  const said = (from: number) => describeChart('line', inputWith(MONTHS, withAxis(from, null)));
+  expect(said(0.4)).toContain('commence à 0,4.');
+  expect(said(50.5)).toContain('commence à 50,5.');
+  // Also beside the axis, when no round value is between its ends.
+  const texts = textsOf(draw('line', inputWith(MONTHS, withAxis(60.4, 60.9))));
+  expect(texts).toEqual(expect.arrayContaining(['60,4', '60,9']));
 });
 test('the mean is not that of what the axis shows', () => {
   const annotations: ChartOptions['annotations'] = [{ kind: 'line', at: 'mean', label: '' }];

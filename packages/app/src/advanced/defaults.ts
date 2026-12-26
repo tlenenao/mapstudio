@@ -6,6 +6,7 @@ import {
   neutralOptions,
   newDefinition,
   newMapBlock,
+  PANELS,
   pageOf,
   WITH_AXIS,
   WITH_ICON,
@@ -25,13 +26,16 @@ export function tabsOf(block: Block | null): readonly Tab[] {
 }
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Small charts write no value. */
+export const hasLabels = ({ kind, options }: Pick<BlockOf<'chart'>, 'kind' | 'options'>): boolean =>
+  WITH_LABELS.includes(kind) && !(options.multiples && PANELS.includes(kind));
 /** What the form uses: the rest waits for a form that does. The ends of an axis that it does not follow are told. */
 const neutralIn = ({ kind, options }: BlockOf<'chart'>) => {
   const { icon, axis, labels } = neutralOptions();
   return {
     ...(WITH_ICON.includes(kind) && { icon }),
     ...((WITH_AXIS.includes(kind) || isAxisIgnored(kind, options)) && { axis }),
-    ...(WITH_LABELS.includes(kind) && { labels }),
+    ...(hasLabels({ kind, options }) && { labels }),
   };
 };
 type Part = { path: string; holder: object; neutral: object };

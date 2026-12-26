@@ -543,6 +543,25 @@ describe('the icon of a chart', () => {
     expect(await detailOf('line')).toBe(texts.blocks.outsideAxis(2));
     expect(await detailOf('bar')).toBe(texts.blocks.axisIgnored);
   });
+  it('tells a mark out of the axis beside the values that are, and beside an icon that did not come', async () => {
+    const annotations = [{ kind: 'line', at: 5, label: 'Objectif' }];
+    const options = { ...neutralOptions(), icon: 'wrench', annotations };
+    const saidOf = async (block: object, data: typeof timed) =>
+      kinds(await composed(definitionOf({ ...ranking(null), ...block } as Block), { d: data }))
+        .filter(([, kind]) => kind === 'annotation' || kind === 'error')
+        .map(([, , detail]) => detail);
+    const axis = { from: 25, to: null, title: null };
+    expect(await saidOf({ kind: 'line', options: { ...options, axis } }, timed)).toEqual([
+      texts.blocks.outsideAxis(2),
+      expect.stringContaining('(Objectif)'),
+    ]);
+    vi.mocked(loadIcon).mockRejectedValueOnce(new Error('offline'));
+    const ignored = { ...options, annotations: [], axis };
+    expect(await saidOf({ options: ignored }, grouped)).toEqual([
+      texts.blocks.axisIgnored,
+      texts.blocks.iconNotLoaded,
+    ]);
+  });
   it('says when its file did not come, and the chart is there without it', async () => {
     vi.mocked(loadIcon).mockRejectedValueOnce(new Error('offline'));
     const { drawing, composition } = await drawn('wrench');

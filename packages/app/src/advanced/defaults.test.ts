@@ -106,6 +106,12 @@ test('an icon waits for a form that draws it, and ends that no form follows can 
   block.kind = 'bar';
   expect(paths()).toEqual(['/options/labels']);
   resetTab(definition, 'chart', 'chart');
+  // Small charts write no value.
+  Object.assign(block.options, { labels: 'none', multiples: true });
+  expect(paths()).toEqual([]);
+  block.kind = 'histogram';
+  expect(paths()).toEqual(['/options/labels']);
+  Object.assign(block.options, { labels: 'auto', multiples: false });
   block.kind = 'donut';
   expect(tabsOf(block)).toEqual(['layout']);
   block.kind = 'pictograms';

@@ -16,7 +16,7 @@ import {
 } from '../scales.ts';
 import type { Drawn } from '../shape.ts';
 import { note } from './axes.ts';
-import { notesOf, type Reading } from './reading.ts';
+import { notesOf, type Reading, titleWith, withEnds } from './reading.ts';
 
 const CROPPED = 'Axe ne partant pas de zéro';
 // Beyond, values written on the line would be noise.
@@ -74,9 +74,12 @@ function draw(
   // Clear of the figure written beside the lowest tick.
   const gap = 0.6 * em;
   const outside = ends ? marks.filter(({ value }) => value !== null && isOutside(ends, value)).length : 0;
+  // Cut, it would lose the unit, which is then written alone.
+  const full = title && titleWith(title, reading);
+  const isWhole = full !== null && pen.measure(full) <= pen.width;
   const items = [
-    ...(title ? [note(shorten(title, pen.width, pen.measure))] : []),
-    ...notesOf(marks, title ? { ...reading, unitName: '' } : reading, false),
+    ...(title ? [note(isWhole ? full : shorten(title, pen.width, pen.measure))] : []),
+    ...notesOf(marks, isWhole ? { ...reading, unitName: '' } : reading, false),
     ...(cropped ? [note(CROPPED)] : []),
     ...(outside > 0 ? [note(outsideNote(outside))] : []),
   ];
@@ -117,9 +120,10 @@ function draw(
       if (!notes) return null;
       top = notes.height + head;
     }
-    const scale = [pen, domain, reading.unit, bottom - top - 0.6 * em, reading.format] as const;
+    const { format } = withEnds(reading, ends);
+    const scale = [pen, domain, reading.unit, bottom - top - 0.6 * em, format] as const;
     axis = axisOf(...scale);
-    if (ends) axis = axis && between(axis, ends, reading.format);
+    if (ends) axis = axis && between(axis, ends, format, pen.measure);
     else if (cropped && (!axis || axis.low <= 0)) axis = endsOf(...scale);
     // An axis that starts from zero after all: the note would be false.
     if (!axis || bottom - top < 2 * lineHeight || (cropped && !ends && axis.low <= 0)) return null;
