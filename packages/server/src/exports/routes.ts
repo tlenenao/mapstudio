@@ -130,11 +130,14 @@ export const exportRoutes =
         // Read from now on: `fetch` empties the body, without an error, of an answer that nobody holds any more.
         return { file: file.values(), size, warnings: exportWarningsOf(headers.get(EXPORT_WARNINGS_HEADER)) };
       if (status === 422) {
-        // Of its answer, only an identifier: its words may come from the file.
+        // Of its answer, only an identifier and one reason that we know: its words may come from the file.
         const answer =
           size > 0 && size <= 1000 ? await response.json().catch(() => null) : await file?.cancel();
         const block = idSchema.safeParse(answer?.block);
-        throw new ApiFailure('map-refused', block.success ? { block: block.data } : {});
+        throw new ApiFailure('map-refused', {
+          ...(block.success && { block: block.data }),
+          ...(answer?.kind === 'too-long' && { kind: 'too-long' }),
+        });
       }
       await file?.cancel();
       // The same page would weigh as much the next time.

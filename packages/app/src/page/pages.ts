@@ -72,13 +72,15 @@ const isToRetry = ({ definition, problems, written }: Composition) =>
 
 /** In the middle of the margin, under the grid. */
 async function folioOn(
-  { definition, layout: { grid } }: Composition,
+  { layout: { grid } }: Composition,
+  // Whole: no block of any page has the name of this one.
+  definition: Definition,
   number: number,
   total: number,
   theme: ComposeInput['theme'],
   measurer: Measurer,
 ): Promise<ComputedBlock> {
-  const { id, role, text } = folioBlock(number, total);
+  const { id, role, text } = folioBlock(definition, number, total);
   const { width: sheet, height: bottom } = FORMATS[definition.parameters.format];
   const width = sheet - 2 * grid.margin;
   const paragraphs = await measurer.freeze({ text, role, width, theme, body: grid.body });
@@ -159,7 +161,7 @@ export async function composePages(
   const drawn = await Promise.all(
     all.map(async (one, i): Promise<ComputedPage> => {
       const { format, blocks } = pageIn(one);
-      const folio = total > 1 ? [await folioOn(one, i + 1, total, theme, measurer)] : [];
+      const folio = total > 1 ? [await folioOn(one, definition, i + 1, total, theme, measurer)] : [];
       const next = { title: titles[i] as string, format, blocks: [...blocks, ...folio] };
       const old = previous?.document.pages.find((page) => same(page, next));
       return old ?? next;

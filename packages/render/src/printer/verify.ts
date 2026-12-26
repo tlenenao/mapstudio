@@ -148,7 +148,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false, at = 0): Count
     // Forms count each time they are drawn: hostile ones may be drawn more often than there are atoms. Each costs
     // something, even an empty one.
     read += source.length + 1000;
-    if (read > MAX_READ) throw tooLong();
+    if (read > MAX_READ) throw tooLong(at);
     if (depth > 100) throw failure(422, 'Drawings nested without end');
     // `fill` and `stroke`: the kind of pattern they paint with, 0 for none. `codeSize`: bytes of a glyph.
     let state = { ...place, width: 1, fill: 0, stroke: 0, size: 0, codeSize: 1, leading: 0 };

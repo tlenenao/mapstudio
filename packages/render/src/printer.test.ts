@@ -11,7 +11,7 @@ import { blackenPdf, pageDrawing } from './printer/black.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
 import { prepare, toPrinterPdf } from './printer.ts';
 import { nextChild } from './testing/child.ts';
-import { documentOf, documentOfPages } from './testing/documents.ts';
+import { blockOf, documentOf, documentOfPages } from './testing/documents.ts';
 import { HEADER, printerPdf, sheetPdf } from './testing/printer-pdf.ts';
 
 const name = PDFName.of;
@@ -322,6 +322,32 @@ test('a page with more open states than any drawing is refused, from its process
   await expect(toPrinterPdf(making, await sheet.save(), document)).rejects.toMatchObject({
     message: expect.stringContaining('too many'),
     statusCode: 422,
+  });
+}, 60_000);
+// Two pages, each with a map of so many characters of drawing.
+async function twoMaps(...lengths: number[]) {
+  const sheet = await PDFDocument.create({ updateMetadata: false });
+  for (const length of lengths) {
+    const one = await sheetPdf({ size, content: '0 0 9 9 re f\n'.repeat(length / 13) });
+    const [page] = await sheet.copyPages(one, [0]);
+    sheet.addPage(page);
+  }
+  const pages = documentOfPages(...lengths.map(() => [])).pages.map((page, i) => ({
+    ...page,
+    blocks: [
+      blockOf({ kind: 'map', files: { pdf: `f${i}`, svg: null }, background: '#dfe7ec' }, { id: `m${i}` }),
+    ],
+  }));
+  return { sheet: await sheet.save(), document: { ...document, pages } };
+}
+test('each page has its own limit: together, two maps may be longer than one', async () => {
+  const { sheet, document } = await twoMaps(13_000_000, 13_000_000);
+  await expect(prepare(sheet, document)).resolves.toMatchObject({ warnings: [] });
+}, 60_000);
+test('the only map of a page that is too long is named', async () => {
+  const { sheet, document } = await twoMaps(13_000, 26_000_000);
+  await expect(prepare(sheet, document)).rejects.toMatchObject({
+    ...{ statusCode: 422, code: 'TOO_LONG', block: 'm1' },
   });
 }, 60_000);
 test('a form drawn too often is refused before Ghostscript, with what to reduce', async () => {

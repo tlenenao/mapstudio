@@ -505,6 +505,10 @@ export const texts = {
       },
       mapRefused:
         'la carte ne peut pas être mise dans le fichier pour l’imprimeur. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, simplifiez-la : retirez ses dégradés, surtout le long des lignes, puis ses transparences, ses tons directs ou des couches.',
+      tooLong:
+        'la carte dessine trop d’objets pour le fichier de l’imprimeur. Retirez-en des couches, ou montrez une zone plus petite. Sinon, choisissez « PDF, pour imprimer et partager ».',
+      tooLongPage:
+        'Une page dessine trop d’objets pour le fichier de l’imprimeur. Dans ses cartes, retirez des couches ou montrez une zone plus petite. Sinon, choisissez « PDF, pour imprimer et partager ».',
       failures: {
         'map-refused':
           'Les cartes de la page, ensemble, sont trop lourdes pour le fichier de l’imprimeur. Retirez leurs dégradés, surtout le long des lignes, ou retirez-en une, puis réessayez.',
