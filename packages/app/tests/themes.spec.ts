@@ -305,12 +305,6 @@ test('what cannot be imported says why', async ({ page, service, skins }) => {
     'Vous n’avez pas accès à cette application',
   );
   await search.fill('');
-  await dialog(page)
-    .getByRole('button', { name: /Brouillon/ })
-    .click();
-  await expect(dialog(page).getByRole('alert').first()).toHaveText(
-    'Publiez d’abord cette application, puis réessayez.',
-  );
   // After an update, the file that reads the themes may be gone.
   const file = /\/assets\/charter-.*\.js/;
   await page.route(file, (route) => route.abort());
@@ -319,6 +313,12 @@ test('what cannot be imported says why', async ({ page, service, skins }) => {
     .click();
   await expect(dialog(page).getByRole('alert').first()).toContainText('Rechargez la page');
   await page.unroute(file);
+  await dialog(page)
+    .getByRole('button', { name: /Brouillon/ })
+    .click();
+  await expect(dialog(page).getByRole('alert').first()).toHaveText(
+    'Publiez d’abord cette application, puis réessayez.',
+  );
   // Without the variables of its base, the import goes on, and tells what is missing.
   await dialog(page)
     .getByRole('button', { name: /Suivi des ateliers/ })
