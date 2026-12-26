@@ -68,7 +68,7 @@ const FAR = 8;
 export const shiftOf = (page: Page, first: string, second: string, moved = 0) =>
   page.evaluate(
     async ([first, second, moved, far]) => {
-      const greyOf = async (base64: string) => {
+      const read = async (base64: string) => {
         const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(base64)]));
         const { width, height } = image;
         const pen = new OffscreenCanvas(width, height).getContext('2d') as OffscreenCanvasRenderingContext2D;
@@ -76,13 +76,9 @@ export const shiftOf = (page: Page, first: string, second: string, moved = 0) =>
         pen.fillRect(0, 0, width, height);
         pen.drawImage(image, 0, 0);
         const { data } = pen.getImageData(0, 0, width, height);
-        const at = (x: number, y: number) => {
-          const i = 4 * (y * width + x);
-          return ((data[i] ?? 0) + (data[i + 1] ?? 0) + (data[i + 2] ?? 0)) / 765;
-        };
-        return { width, height, at };
+        return { width, height, data };
       };
-      const [a, b] = [await greyOf(first), await greyOf(second)];
+      const [a, b] = [await read(first), await read(second)];
       const [width, height] = [Math.min(a.width, b.width), Math.min(a.height, b.height)];
       let best = { x: Number.NaN, y: Number.NaN, differs: Number.POSITIVE_INFINITY };
       for (let dx = -far; dx <= far; dx++)
@@ -90,7 +86,10 @@ export const shiftOf = (page: Page, first: string, second: string, moved = 0) =>
           let [sum, count] = [0, 0];
           for (let y = 2 * far; y < height - 2 * far; y += 2)
             for (let x = 2 * far; x < width - 2 * far; x += 2) {
-              sum += Math.abs(a.at(x, y) - b.at(x + dx - moved, y + dy));
+              const [i, j] = [4 * (y * a.width + x), 4 * ((y + dy) * b.width + x + dx - moved)];
+              // Colour by colour: a grey line on a blue area may be as light as it is.
+              for (let part = 0; part < 3; part++)
+                sum += Math.abs((a.data[i + part] ?? 0) - (b.data[j + part] ?? 0)) / 765;
               count++;
             }
           if (sum / count < best.differs) best = { x: dx, y: dy, differs: sum / count };

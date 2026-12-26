@@ -10,7 +10,7 @@ import { ADDRESSES } from './arcgis/layers.ts';
 import { type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, listbox } from './fixtures.ts';
-import { enter, reach, withOnlyKeys } from './keyboard.ts';
+import { enter, isHere, reach, withOnlyKeys } from './keyboard.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 import { cut, differenceOf, fileOf, HALF_MM, previewOf, shiftOf } from './printed.ts';
 
@@ -43,7 +43,7 @@ const REPAIRS = {
   ...{ url: ADDRESSES.repairs, visibility: true, opacity: 1 },
 };
 const RECT = { x: 20, y: 40, width: 150, height: 110 };
-const pageOf = (webmap: string) => ({
+const pageOf = (webmap: string, rect = RECT) => ({
   ...newDefinition('page-1'),
   title: { mode: 'locked' as const, text: 'Bilan' },
   pages: [
@@ -51,7 +51,7 @@ const pageOf = (webmap: string) => ({
       id: 'page-1',
       blocks: [
         {
-          ...newMapBlock('nord', { mode: 'free', rect: RECT, rotation: 0, z: 1 }, webmap),
+          ...newMapBlock('nord', { mode: 'free', rect, rotation: 0, z: 1 }, webmap),
           alt: 'Carte du nord',
         },
       ],
@@ -80,7 +80,8 @@ async function pick(page: Page, label: string, option: string) {
 const coloursIn = (renderer: unknown): string[] => {
   const found = new Set<string>();
   JSON.stringify(renderer, (key, value) => {
-    if (/color$/i.test(key) && value) found.add(JSON.stringify(value));
+    // The SDK writes the absence of a background as a colour that nothing shows.
+    if (/color$/i.test(key) && value && value[3] !== 0) found.add(JSON.stringify(value));
     return value;
   });
   return [...found].toSorted();
@@ -88,7 +89,7 @@ const coloursIn = (renderer: unknown): string[] => {
 const PIXELS = 0.02;
 // Of the mean colour of a square of 5 mm.
 const INK = 0.15;
-/** `random`: its marks are drawn at random, or as an image. Only their ink can be compared. */
+/** `random`: its marks are drawn at random, or as an image. Only their ink can be compared. `rect`: of its map. */
 const TYPES = [
   { type: 'single', name: 'Symbole unique' },
   { type: 'categories', name: 'Catégories', field: 'Size' },
@@ -96,15 +97,21 @@ const TYPES = [
   { type: 'gradient', name: 'Dégradé de couleurs', field: 'Repairs per 100 bicycles' },
   { type: 'size', name: 'Symboles proportionnels' },
   { type: 'color-size', name: 'Taille et couleur' },
-  // Not `Repairs`: a picture of thousands of points takes a machine without a graphics card seconds to paint.
-  { type: 'dot-density', name: 'Densité de points', field: 'Workshops', random: true },
+  // Smaller: a picture of thousands of points takes a machine without a graphics card seconds to paint.
+  {
+    type: 'dot-density',
+    name: 'Densité de points',
+    field: 'Workshops',
+    random: true,
+    rect: { ...RECT, width: 75, height: 55 },
+  },
   { type: 'heatmap', name: 'Carte de chaleur', layer: 'Repairs', field: 'Parts', random: true },
 ];
-for (const { type, name, layer = 'Zones', field = 'Repairs', random = false } of TYPES)
+for (const { type, name, layer = 'Zones', field = 'Repairs', random = false, rect = RECT } of TYPES)
   test(`${type}: the exported map is the one of the page`, async ({ page, context, service, maps }, info) => {
     const webmap =
       layer === 'Zones' ? WEBMAPS.simple : maps.addWebMap('Points', { operationalLayers: [REPAIRS] });
-    service.seed(ID, pageOf(webmap));
+    service.seed(ID, pageOf(webmap, rect));
     await page.goto(`/e/${ID}`);
     await signIn(page);
     const before = await shownIn(page);
@@ -144,10 +151,10 @@ for (const { type, name, layer = 'Zones', field = 'Repairs', random = false } of
     expect(coloursIn(style).length).toBeGreaterThan(0);
     expect(coloursIn(printed?.layerDefinition?.drawingInfo?.renderer)).toEqual(coloursIn(style));
     expect(printed?.layerDefinition?.drawingInfo?.renderer).toMatchObject({ type: style?.type });
-    const map = await cut(engine, file, RECT);
+    const map = await cut(engine, file, rect);
     const place = { preview: await shiftOf(engine, seen, file), screen: await shiftOf(engine, screen, map) };
     const differs = {
-      preview: await differenceOf(engine, await cut(engine, seen, RECT), map),
+      preview: await differenceOf(engine, await cut(engine, seen, rect), map),
       screen: await differenceOf(engine, screen, map),
       before: await differenceOf(engine, before, map),
     };
@@ -212,15 +219,17 @@ test('from an empty page to the file with the keyboard: map, style, limit, label
     );
   const button = (name: string | RegExp) => settings(page).getByRole('button', { name, exact: true });
   const summary = (name: string) => settings(page).locator('summary', { hasText: name });
-  /** `typed`: the first letters, then the arrow, as with any list of the browser. */
-  const select = async (label: string, option: string, typed = '') => {
+  /** The arrows open the list, then go from one option to the next. */
+  const select = async (label: string, option: string) => {
     const field = settings(page).getByRole('combobox', { name: new RegExp(`(^| )${label}$`) });
     await reach(page, field);
-    await page.keyboard.type(typed);
-    const chosen = () => field.evaluate((list: HTMLSelectElement) => list.selectedOptions[0]?.text ?? '');
-    for (let i = 0; i < 20 && !(await chosen()).startsWith(option); i++)
-      await page.keyboard.press('ArrowDown');
-    expect(await chosen()).toContain(option);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Home');
+    const wanted = field.getByRole('option', { name: option });
+    for (let i = 0; i < 20 && !(await isHere(wanted)); i++) await page.keyboard.press('ArrowDown');
+    await expect(wanted).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(field).toBeFocused();
   };
   const times: Record<string, number> = {};
   const timed = async (name: string, body: () => Promise<unknown>) => {
@@ -242,7 +251,7 @@ test('from an empty page to the file with the keyboard: map, style, limit, label
       await expect(page.locator('[data-map="live"]')).toHaveCount(1, { timeout: 60_000 });
     });
 
-    await select('Champ à montrer', 'Repairs per', 'Repairs');
+    await select('Champ à montrer', 'Repairs per 100 bicycles');
     await reach(page, button('Classes de couleurs 1'));
     await timed('style', async () => {
       await page.keyboard.press('Enter');
