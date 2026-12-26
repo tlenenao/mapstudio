@@ -78,12 +78,7 @@ async function bodiesOf(page: Page) {
   return bodies;
 }
 async function exportAs(page: Page, output?: string) {
-  if (output) {
-    await dialog(page)
-      .getByRole('button', { name: /Fichier/ })
-      .click();
-    await page.getByRole('option', { name: output }).click();
-  }
+  if (output) await dialog(page).getByRole('combobox', { name: 'Fichier' }).selectOption(output);
   const file = page.waitForEvent('download', { timeout: 60_000 });
   await inside(page, 'Exporter').click();
   await file;
