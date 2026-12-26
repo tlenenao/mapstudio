@@ -19,7 +19,7 @@ export const panelTexts = {
   otherField: 'Choisir un autre champ',
   full: 'Cette page contient trop d’éléments pour garder ce changement. Retirez un bloc, puis réessayez.',
   tooManyLayers:
-    'MapStudio garde les réglages de 30 couches au plus par carte, avec celles placées au-dessus. Choisissez une couche plus haute, ou retirez des couches de la carte dans le Portal.',
+    'MapStudio garde les réglages de 30 couches au plus par carte. Annulez un autre réglage, ou retirez une couche ajoutée.',
   dropped: 'Le style demandé n’a pas été appliqué : une autre action est venue avant la fin du calcul.',
   tooLong: (max: number) => `${max} caractères au plus.`,
   applied: (name: string) => `Style appliqué : ${name}`,
@@ -184,6 +184,10 @@ export const panelTexts = {
     confirm: 'Ajouter cette couche',
     checking: 'Vérification de la couche…',
     cancel: 'Annuler',
+    protected: (title: string) =>
+      `Un indicateur masque les petits nombres de « ${title} » : MapStudio ne peut que masquer cette couche. Rien n’a changé.`,
+    unsure: (title: string) =>
+      `MapStudio ne peut pas vérifier que « ${title} » est permise ainsi : elle peut seulement être masquée. Rien n’a changé.`,
     refused: {
       address:
         'Écrivez l’adresse complète de la couche, avec son numéro : https://…/FeatureServer/0. Rien ne doit suivre le numéro.',

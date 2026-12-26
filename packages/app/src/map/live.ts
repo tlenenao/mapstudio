@@ -364,6 +364,15 @@ export function createLive({
       const { webmap, widthMm, heightMm } = entry.wanted;
       return { webmap, widthMm, heightMm, version: entry.version };
     },
+    /** Where a map is by itself, on paper. Null: not known, or its page says where. */
+    homeOf(id: string): MapExtent | null {
+      const { seen, wanted } = entries.get(id) ?? {};
+      // At the origin: it has no layer yet to be framed on.
+      if (!seen?.home || !wanted || wanted.extent !== null || (!seen.home.x && !seen.home.y)) return null;
+      const { x, y, wkid, scale, width, height } = seen.home;
+      const fitting = Math.max(width / wanted.widthMm, height / wanted.heightMm) * 1000;
+      return { x, y, wkid, scale: scale ?? fitting };
+    },
     /** By block. The same one until something changes. */
     all: () => all,
     /** By block, what each map says of itself, once it was open. The same one until something changes. */

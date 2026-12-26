@@ -30,11 +30,32 @@ const same = (a: Source, b: Source) =>
   a.from === b.from && (a.from !== 'item' || (b.from === 'item' && a.item === b.item));
 
 /** What is behind the map. The backgrounds are only asked for once it is unfolded. */
-export const BasemapSection = (props: Props): ReactNode => (
-  <Fold title={say.title}>
-    <BasemapFields {...props} />
-  </Fold>
-);
+export function BasemapSection(props: Props): ReactNode {
+  const { session, block, backdrop } = props;
+  const { settings, portalUrl } = session;
+  const isTrusted = useMemo(
+    () => createTrust([portalUrl, ...settings.trustedUrls, ...settings.publicUrls]),
+    [portalUrl, settings.trustedUrls, settings.publicUrls],
+  );
+  // Not said before it is known.
+  const [hasPrint, setHasPrint] = useState(true);
+  const notes = notesOf(block, backdrop, { local: settings.projection, isTrusted, hasPrint });
+  return (
+    <div>
+      <Fold title={say.title}>
+        <BasemapFields {...props} onPrint={setHasPrint} />
+      </Fold>
+      {/* Folded or not: nobody must learn it from the file. */}
+      <div role="status">
+        {notes.map((note) => (
+          <p key={note} className={note === 'image' ? undefined : styles.alert}>
+            {say.notes[note]}
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function Check({
   label,
@@ -68,26 +89,35 @@ function Check({
   );
 }
 
-function BasemapFields({ session, block, edit, backdrop }: Props): ReactNode {
-  const { settings, portalUrl } = session;
+function BasemapFields({
+  session,
+  block,
+  edit,
+  backdrop,
+  onPrint,
+}: Props & {
+  /** Whether there is a print service. */
+  onPrint: (hasPrint: boolean) => void;
+}): ReactNode {
+  const { settings } = session;
   const { source, opacity, grey } = block.basemap;
   const contents = useMemo(() => contentsOf(session), [session]);
-  const isTrusted = useMemo(
-    () => createTrust([portalUrl, ...settings.trustedUrls, ...settings.publicUrls]),
-    [portalUrl, settings.trustedUrls, settings.publicUrls],
-  );
   const [tries, setTries] = useState(0);
   const [gallery, setGallery] = useState<Gallery | 'lost' | 'failed' | null>(null);
   useEffect(() => {
     const stop = new AbortController();
     setGallery(null);
     contents.readGallery(AbortSignal.any([stop.signal, AbortSignal.timeout(LONGEST)])).then(
-      (found) => stop.signal.aborted || setGallery(found),
+      (found) => {
+        if (stop.signal.aborted) return;
+        setGallery(found);
+        onPrint(found.printUrl !== null);
+      },
       ({ code }: { code?: string }) =>
         stop.signal.aborted || setGallery(code === 'token' ? 'lost' : 'failed'),
     );
     return () => stop.abort();
-  }, [contents, tries]);
+  }, [contents, tries, onPrint]);
   const hasNone = (found: Gallery) => found.problem === 'empty' || found.problem === 'no-group';
   const read = typeof gallery === 'object' ? gallery : null;
 
@@ -117,20 +147,8 @@ function BasemapFields({ session, block, edit, backdrop }: Props): ReactNode {
     same(source, own) ||
     others.some(({ id }) => same(source, { from: 'item', item: id }));
   const { projection: local } = settings;
-  const notes = notesOf(block, backdrop, {
-    ...{ local, isTrusted },
-    // Not said before it is known.
-    hasPrint: read === null || read.printUrl !== null,
-  });
   return (
     <div className={styles.group}>
-      <div role="status">
-        {notes.map((note) => (
-          <p key={note} className={note === 'image' ? undefined : styles.alert}>
-            {say.notes[note]}
-          </p>
-        ))}
-      </div>
       {!isKnown && <p>{say.now[source.from]}</p>}
       <ul className={choices.questions}>
         {block.webmap !== null && choice({ from: 'web-map' }, say.choices['web-map'], '', null)}

@@ -6,7 +6,7 @@ import Portal from '@arcgis/core/portal/Portal.js';
 import { fromJSON } from '@arcgis/core/renderers/support/jsonUtils.js';
 import WebMap from '@arcgis/core/WebMap.js';
 import type { Label, LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
-import { isLayerAddress, labelingInfoOf, rendererSchema, sameExactAddress } from '@mapstudio/core';
+import { inOrder, isLayerAddress, labelingInfoOf, rendererSchema, sameExactAddress } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import {
   type AnyLayer,
@@ -259,18 +259,16 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     // Without its filter, a layer would show too much.
     layer.definitionExpression = where === null ? '1=0' : both.map((sql) => `(${sql})`).join(' AND ') || null;
   }
-  // The settings give the order from the bottom to the top. What they do not name stays under them.
+  // The settings give the order from the bottom to the top. What they do not name stays at its place.
   function sort(state: MapState): void {
     const rank = (layer: AnyLayer) => state.layers.findIndex((setting) => layerOf(setting) === layer);
     const place = (layer: AnyLayer) => originals.get(layer)?.place ?? 0;
     for (const holder of [map as { layers?: unknown }, ...own.filter(({ type }) => type === 'group')]) {
       const layers = holder.layers as { toArray(): AnyLayer[]; reorder(layer: AnyLayer, to: number): void };
-      layers
-        .toArray()
-        .toSorted((a, b) => rank(a) - rank(b) || place(a) - place(b))
-        .forEach((layer, i) => {
-          if (layers.toArray()[i] !== layer) layers.reorder(layer, i);
-        });
+      const asInWebMap = layers.toArray().toSorted((a, b) => place(a) - place(b));
+      inOrder(asInWebMap, rank).forEach((layer, i) => {
+        if (layers.toArray()[i] !== layer) layers.reorder(layer, i);
+      });
     }
   }
   function look({ opacity, grey }: MapState['basemap']): void {

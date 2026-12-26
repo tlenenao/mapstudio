@@ -30,6 +30,7 @@ function liveWith(count: number) {
     lost: new Set<string>(),
     /** By name, what it credits where it is. */
     credits: new Map<string, (state: MapState) => string[]>(),
+    homes: new Map<string, NonNullable<ReturnType<OpenMap['home']>>>(),
     opened: () => [...open.values()],
     most: () => most,
     /** The person starts something, until what it returns is called. */
@@ -80,7 +81,7 @@ function liveWith(count: number) {
       settle: () => void calls.push(`settle ${name}`),
       ...{ original: () => null, printFacts: () => ({}) as never },
       attributions: () => world.credits.get(name)?.(state) ?? [],
-      home: () => null,
+      home: () => world.homes.get(name) ?? null,
       picture: async () => {
         calls.push(`picture ${name}`);
         return new Blob([name]);
@@ -106,6 +107,18 @@ test('the maps of a page become pictures, one after the other, and none stays op
   expect(calls.filter((call) => call.startsWith('open'))).toEqual(['open a', 'open b', 'open c', 'open d']);
   for (const id of ['a', 'b', 'c', 'd']) expect(live.pictureOf(id)).toMatch(/^blob:/);
   expect([most(), opened()]).toEqual([1, []]);
+});
+test('a map says where it is by itself, unless its page says where', async () => {
+  const { live, show, homes } = liveWith(1);
+  await settled();
+  expect(live.homeOf('a')).toBeNull();
+  homes.set('a', { x: 10, y: 20, wkid: 3857, width: 5000, height: 100, scale: null });
+  show('a', { extent: null, widthMm: 100, heightMm: 50 });
+  await settled();
+  expect(live.homeOf('a')).toEqual({ x: 10, y: 20, wkid: 3857, scale: 50_000 });
+  show('a', { extent: EXTENT, widthMm: 100, heightMm: 50 });
+  await settled();
+  expect(live.homeOf('a')).toBeNull();
 });
 test('never more than two live maps, the oldest one becomes a picture', async () => {
   const { live, opened, most } = liveWith(4);

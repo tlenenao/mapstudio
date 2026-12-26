@@ -115,6 +115,7 @@ export function MapPanel(props: Props): ReactNode {
         {...{ session, block, facts, edit, announce }}
         hasReference={said?.backdrop.hasReference ?? false}
         onAdd={setKey}
+        placeOf={() => maps.live.homeOf(block.id)}
       />
       {chosen ? (
         <>

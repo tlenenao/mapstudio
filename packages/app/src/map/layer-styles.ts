@@ -1,16 +1,21 @@
 import {
   type BlockOf,
   type DefinitionError,
+  inOrder,
   isLayerAddress,
   type LayerFacts,
   type LayerSetting,
   layerSettingSchema,
   neutralLayer,
+  type PolicyProblem,
+  policyProblems,
+  protectedLayers,
   sameExactAddress,
 } from '@mapstudio/core';
 import { blockOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
 import { panelTexts } from '../texts/map-panel.ts';
+import type { MapSession } from './open.ts';
 import type { Styles } from './restyle.ts';
 
 type Source = Pick<LayerFacts, 'key' | 'url' | 'sublayers'>;
@@ -26,36 +31,35 @@ export const settingOf = ({ layers }: Pick<BlockOf<'map'>, 'layers'>, layer: Sou
   layers.find((one) => one.key === layer.key && isOf(one, layer)) ?? null;
 
 /**
- * Changes the setting of a layer, made when there is none. The settings say the order of the map, over the layers
- * that have none: those above this one then get theirs too, or it would pass over them.
+ * Changes the setting of a layer, made when there is none. No other layer gets one, nor changes place.
+ * `facts`: as they are now, from the bottom to the top.
  */
 export function changeLayer(
   block: BlockOf<'map'>,
-  facts: readonly Source[],
+  facts: readonly (Source & Pick<LayerFacts, 'group'>)[],
   key: string,
   recipe: (setting: LayerSetting) => void,
 ): void {
-  const at = facts.findIndex((layer) => layer.key === key);
-  const layer = facts[at];
+  const layer = facts.find((one) => one.key === key);
   if (!layer) return;
-  const fresh = (one: Source) => neutralLayer(one.key, addressOf(one));
-  const known = block.layers.findIndex((one) => one.key === key);
-  if (known < 0)
-    block.layers.unshift(
-      ...facts
-        .slice(at)
-        .filter((one) => !block.layers.some((setting) => setting.key === one.key))
-        .map(fresh)
-        .filter((setting) => layerSettingSchema.safeParse(setting).success),
-    );
-  else if (!isOf(block.layers[known] as LayerSetting, layer)) block.layers[known] = fresh(layer);
+  if (!settingOf(block, layer)) {
+    const fresh = neutralLayer(key, addressOf(layer));
+    if (!layerSettingSchema.safeParse(fresh).success) return;
+    const others = block.layers.filter((one) => one.key !== key);
+    const above = siblingsOf(facts, layer.group);
+    const next = above.slice(above.indexOf(layer) + 1).find((one) => settingOf(block, one));
+    const at = others.findIndex((one) => one.key === next?.key);
+    block.layers = others.toSpliced(at < 0 ? others.length : at, 0, fresh);
+  }
   const setting = block.layers.find((one) => one.key === key);
   if (setting) recipe(setting);
 }
 
 /** The layers in the same group, or in none, from the bottom to the top. */
-export const siblingsOf = (facts: readonly LayerFacts[], group: string | undefined): LayerFacts[] =>
-  facts.filter((layer) => layer.group === group);
+export const siblingsOf = <T extends Pick<LayerFacts, 'group'>>(
+  facts: readonly T[],
+  group: string | undefined,
+): T[] => facts.filter((layer) => layer.group === group);
 /** `to`: its place among the layers of its group, from the bottom. */
 export function moveLayer(
   block: BlockOf<'map'>,
@@ -65,10 +69,10 @@ export function moveLayer(
 ): void {
   const keys = siblingsOf(facts, facts.find((layer) => layer.key === key)?.group).map(({ key }) => key);
   const from = keys.indexOf(key);
-  const lowest = keys[Math.min(from, to)];
-  if (from < 0 || from === to || lowest === undefined || to >= keys.length) return;
-  // It and those above it then all have a setting, whose order is that of the map.
-  changeLayer(block, facts, lowest, () => {});
+  if (from < 0 || from === to || to < 0 || to >= keys.length) return;
+  // Those that it passes change place too, and only a setting says a place.
+  for (const passed of keys.slice(Math.min(from, to), Math.max(from, to) + 1))
+    changeLayer(block, facts, passed, () => {});
   const order = keys.toSpliced(from, 1).toSpliced(to, 0, key);
   const places = block.layers.flatMap(({ key }, i) => (order.includes(key) ? [i] : []));
   const sorted = places
@@ -102,13 +106,40 @@ export function layersNow(facts: readonly LayerFacts[], block: Pick<BlockOf<'map
     return setting ? block.layers.indexOf(setting) : -1;
   };
   const inside = (group: string | undefined): LayerFacts[] =>
-    siblingsOf([...known, ...waiting], group)
-      .sort((a, b) => rank(a) - rank(b))
-      .flatMap((layer) => [layer, ...(layer.key === '' ? [] : inside(layer.key))]);
+    inOrder(siblingsOf([...known, ...waiting], group), rank).flatMap((layer) => [
+      layer,
+      ...(layer.key === '' ? [] : inside(layer.key)),
+    ]);
   return inside(undefined).map((layer) =>
     // Without a title, its service says its name.
     layer.title || !layer.added || !layer.url ? layer : { ...layer, title: nameIn(layer.url) },
   );
+}
+
+/**
+ * The first layer whose new setting the service would refuse, and why. As the service does: what does not change, or
+ * only hides a layer, is not judged.
+ */
+export function refusedIn(
+  before: Pick<BlockOf<'map'>, 'layers'>,
+  after: Pick<BlockOf<'map'>, 'layers'>,
+  facts: readonly LayerFacts[],
+  { settings }: Pick<MapSession, 'settings'>,
+): { layer: LayerFacts; kind: PolicyProblem['kind'] } | null {
+  const same = (a: LayerSetting, b: LayerSetting) => JSON.stringify(a) === JSON.stringify(b);
+  const hidden = protectedLayers(settings.indicators);
+  for (const setting of after.layers) {
+    const old = before.layers.find(({ key }) => key === setting.key);
+    const layer = facts.find(({ key }) => key === setting.key);
+    if (!layer || (old && same(setting, old))) continue;
+    if (same(setting, { ...(old ?? neutralLayer(setting.key, setting.url)), visible: false })) continue;
+    const [problem] = policyProblems({ setting, facts: layer }, settings.policies, {
+      ...settings.maps,
+      protectedLayers: hidden,
+    });
+    if (problem) return { layer, kind: problem.kind };
+  }
+  return null;
 }
 
 /** Why a definition refused a change of its map. */

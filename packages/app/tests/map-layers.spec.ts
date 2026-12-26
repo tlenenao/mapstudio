@@ -1,6 +1,8 @@
 // The background and the layers of a selected map, against the fake services.
 import { type BlockOf, type LayerSetting, neutralLayer, newDefinition, newMapBlock } from '@mapstudio/core';
+import { REPAIRS } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
+import { layerAt } from './arcgis/layers.ts';
 import { ADDRESSES, BASEMAPS, type Maps, mapServices, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible, listbox } from './fixtures.ts';
@@ -235,6 +237,106 @@ test('the order changes with the keyboard and by dragging, within a group', asyn
   await expect(settings(page)).toContainText('Le groupe « Movement » est masqué');
 });
 
+// Its web map hides it, over the zones.
+const PROTECTED = {
+  indicators: [
+    { ...REPAIRS, disclosureThreshold: 5, source: { layerUrl: ADDRESSES.repairs, label: 'Repairs' } },
+  ],
+};
+test('beside a protected layer, another one is hidden without a setting for it', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.settings = () => PROTECTED;
+  service.seed(ID, pageOf(block()));
+  await open(page);
+  await button(page, 'Afficher « Zones »').click();
+  await poll(page, () => mapOf(service)?.layers).toEqual([
+    { ...neutralLayer('zones', ADDRESSES.zones), visible: false },
+  ]);
+  await expect(settings(page).getByRole('alert')).toHaveCount(0);
+  // To pass over it would need one.
+  await box(page, 'Modifier la liste des couches').check();
+  await button(page, 'Monter « Zones »').click();
+  await expect(settings(page).getByRole('alert')).toContainText('les petits nombres de « Repairs »');
+  await expect(rows(page).first()).toHaveAccessibleName('Afficher « Repairs »');
+  await poll(page, () => mapOf(service)?.layers.length).toBe(1);
+});
+
+test('a protected layer that the web map hides is not shown, and its rows are not asked for', async ({
+  page,
+  portal,
+  service,
+  maps,
+}) => {
+  portal.settings = () => PROTECTED;
+  service.seed(ID, pageOf(block()));
+  await open(page);
+  const queries = () =>
+    maps.requests.filter(({ url }) => url.startsWith(`${ADDRESSES.repairs}/query`)).length;
+  const before = queries();
+  const eye = button(page, 'Afficher « Repairs »');
+  await eye.click();
+  await expect(settings(page).getByRole('alert')).toContainText('les petits nombres de « Repairs »');
+  await expect(eye).toHaveAttribute('aria-pressed', 'false');
+  await poll(page, () => mapOf(service)?.layers).toEqual([]);
+  expect(queries()).toBe(before);
+});
+
+test('a layer that became protected once it was shown can still be hidden', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.settings = () => PROTECTED;
+  const shown = { ...neutralLayer('repairs', ADDRESSES.repairs), visible: true };
+  service.seed(ID, pageOf(block({ layers: [shown] })));
+  await open(page);
+  await button(page, 'Afficher « Repairs »').click();
+  await poll(page, () => mapOf(service)?.layers).toEqual([{ ...shown, visible: false }]);
+  await button(page, 'Afficher « Repairs »').click();
+  await expect(settings(page).getByRole('alert')).toContainText('les petits nombres de « Repairs »');
+  await poll(page, () => mapOf(service)?.layers).toEqual([{ ...shown, visible: false }]);
+});
+
+test('on a blank map, the order of the layers and a removal do not move the view', async ({
+  page,
+  service,
+  maps,
+}) => {
+  const zones = layerAt(ADDRESSES.zones);
+  const small = maps.addLayer({ ...zones, name: 'Small', features: zones.features.slice(0, 2) });
+  const basemap = { source: { from: 'none' }, opacity: 1, grey: false } as const;
+  const layers = [added('big', ADDRESSES.zones), added('small', small)];
+  service.seed(ID, pageOf(block({ basemap, layers }, null)));
+  await open(page);
+  await box(page, 'Modifier la liste des couches').check();
+  await button(page, 'Descendre « Atlas - Small »').click();
+  await poll(page, () => mapOf(service)?.layers.map(({ key }) => key)).toEqual(['small', 'big']);
+  // Where it was: around the whole of the first layer, and no longer around the first one of now.
+  const xs = zones.features.flatMap(({ geometry }) => ('rings' in geometry ? geometry.rings.flat() : []));
+  const middle = (at: 0 | 1) => (Math.min(...xs.map((p) => p[at])) + Math.max(...xs.map((p) => p[at]))) / 2;
+  const place = mapOf(service)?.extent;
+  expect(place).toMatchObject({ x: expect.closeTo(middle(0), 0), y: expect.closeTo(middle(1), 0) });
+  await button(page, 'Retirer « Atlas - Zones »').click();
+  await poll(page, () => mapOf(service)?.layers.map(({ key }) => key)).toEqual(['small']);
+  expect(mapOf(service)?.extent).toEqual(place);
+  await expect(page.locator('[data-map="live"]')).toHaveCount(1);
+});
+
+test('the background that is printed as an image is told without unfolding anything', async ({
+  page,
+  service,
+}) => {
+  service.seed(
+    ID,
+    pageOf(block({ basemap: { source: { from: 'item', item: BASEMAPS.image }, opacity: 1, grey: false } })),
+  );
+  await open(page);
+  await expect(settings(page).getByText('Ce fond sera imprimé en image.')).toBeVisible();
+});
+
 test('a layer is added from the Portal, filtered on the period of the page, and taken away', async ({
   page,
   service,
@@ -308,17 +410,6 @@ test('a layer of a public server is added, and its server is never told who asks
   const data = 'https://data.example';
   const { origin } = new URL(ADDRESSES.repairs);
   portal.settings = () => ({ publicUrls: [`${data}/server`] });
-  // As the service does for a server of its settings.
-  await page.route(/^http:\/\/127\.0\.0\.1:/, async (route) => {
-    if (route.request().resourceType() !== 'document') return route.fallback();
-    const response = await route.fetch();
-    const headers = response.headers();
-    const policy = headers['content-security-policy']?.replace(
-      "connect-src 'self'",
-      `connect-src 'self' ${data}`,
-    );
-    await route.fulfill({ response, headers: { ...headers, 'content-security-policy': policy ?? '' } });
-  });
   const services = mapServices(new Set(['any']));
   const told: string[] = [];
   let count = 0;

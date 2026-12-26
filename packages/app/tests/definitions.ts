@@ -41,7 +41,17 @@ function serveImage(
 async function answer(front: Front, request: IncomingMessage): Promise<Response> {
   const { service, images, portal, application } = front;
   const { method = 'GET', url = '/' } = request;
-  if (!/^\/api\/(?:definitions|bin|assets)/.test(url)) return fetch(application + url, { method });
+  if (!/^\/api\/(?:definitions|bin|assets)/.test(url)) {
+    const response = await fetch(application + url, { method });
+    const { publicUrls = [] } = portal?.settings() ?? {};
+    const policy = response.headers.get('content-security-policy');
+    if (!policy || publicUrls.length === 0) return response;
+    // As the service does for the servers of its settings.
+    const hosts = ["connect-src 'self'", ...publicUrls.map((address) => new URL(address).origin)].join(' ');
+    const headers = new Headers(response.headers);
+    headers.set('content-security-policy', policy.replace("connect-src 'self'", hosts));
+    return new Response(response.body, { status: response.status, headers });
+  }
   if (portal?.down.service) throw new TypeError('down');
   const headers = new Headers(request.headers as Record<string, string>);
   const token = (headers.get('x-esri-authorization') ?? '').replace(/^Bearer /, '');

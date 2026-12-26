@@ -1,11 +1,19 @@
-import { type BlockOf, DefinitionError, isOn, isShown, type LayerFacts, neutralLayer } from '@mapstudio/core';
+import {
+  type BlockOf,
+  DefinitionError,
+  isOn,
+  isShown,
+  type LayerFacts,
+  type MapExtent,
+  neutralLayer,
+} from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useRef, useState } from 'react';
 import { focusHeading, keepFocus } from '../focus.ts';
 import { mapTexts } from '../texts/map.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import { LayerPicker } from './LayerPicker.tsx';
-import { changeLayer, limitOf, moveLayer, settingOf, siblingsOf } from './layer-styles.ts';
+import { changeLayer, limitOf, moveLayer, refusedIn, settingOf, siblingsOf } from './layer-styles.ts';
 import type { Edit } from './MapPanel.tsx';
 import styles from './map-panel.module.css';
 import type { MapSession } from './open.ts';
@@ -20,6 +28,8 @@ const listOf = (facts: readonly LayerFacts[], group?: string): LayerFacts[] =>
   siblingsOf(facts, group)
     .toReversed()
     .flatMap((layer) => [layer, ...(layer.key === '' ? [] : listOf(facts, layer.key))]);
+
+const firstAdded = ({ layers }: BlockOf<'map'>) => layers.find(({ added }) => added)?.key;
 
 const Eye = ({ isOn }: { isOn: boolean }) => (
   <svg
@@ -45,6 +55,7 @@ export function LayersSection({
   edit,
   announce,
   onAdd,
+  placeOf,
 }: {
   session: MapSession;
   block: BlockOf<'map'>;
@@ -55,6 +66,8 @@ export function LayersSection({
   edit: Edit;
   announce: (text: string) => void;
   onAdd: (key: string) => void;
+  /** Where the map is by itself. Null: something else frames it. */
+  placeOf: () => MapExtent | null;
 }): ReactNode {
   const [isEditing, setEditing] = useState(false);
   const [isAdding, setAdding] = useState(false);
@@ -64,10 +77,27 @@ export function LayersSection({
   const adder = useRef<HTMLButtonElement>(null);
   const nameOf = ({ title, key }: LayerFacts) => title || key;
   const settingIn = (layer: LayerFacts) => settingOf(block, layer);
-  const change: (...given: Parameters<Edit>) => boolean = (...given) => {
+  const change = (label: string, wanted: Parameters<Edit>[1]): boolean => {
     setError('');
+    const place = placeOf();
+    const recipe: typeof wanted = (block) => {
+      const first = firstAdded(block);
+      wanted(block);
+      const next = firstAdded(block);
+      // A blank map is framed on its first added layer: with another one, it stays where the person sees it.
+      if (place && block.extent === 'auto' && block.webmap === null && first && next && first !== next)
+        block.extent = place;
+    };
+    const after = structuredClone(block);
+    recipe(after);
+    const refused = refusedIn(block, after, facts, session);
+    if (refused) {
+      const { layer, kind } = refused;
+      setError((kind === 'protected' ? say.protected : say.unsure)(nameOf(layer)));
+      return false;
+    }
     try {
-      edit(...given);
+      edit(label, recipe);
       return true;
     } catch (error) {
       if (!(error instanceof DefinitionError)) throw error;
@@ -143,8 +173,9 @@ export function LayersSection({
                 onClick={() =>
                   change(isSeen ? steps.hide : steps.show, (block) =>
                     changeLayer(block, facts, key, (setting) => {
-                      // As in the web map: nothing of its own.
-                      setting.visible = isOn(layer, null) === !isSeen ? null : !isSeen;
+                      // Shown as in the web map: nothing of its own. Hidden is always written: that is what a policy
+                      // lets a person do.
+                      setting.visible = isSeen ? false : isOn(layer, null) ? null : true;
                     }),
                   )
                 }
