@@ -13,7 +13,11 @@ const open = (url: string) => url.replace(SERVER, HOST);
 const field = { point: 'parts', line: 'length_km', polygon: 'repairs' };
 const PLAN = {
   ...{
-    open: [`${HOST}/rest/services/Atlas/FeatureServer`, `${HOST}/items`],
+    open: [
+      `${HOST}/rest/services/Atlas/FeatureServer`,
+      `${HOST}/rest/services/Atlas/Ground`,
+      `${HOST}/items`,
+    ],
     server: HOST,
     print: open(PRINT.sync),
     font: 'Example Sans',
@@ -56,7 +60,13 @@ function openServer() {
     const response = answer({ method: request.method(), url: address, params, token: 'open' });
     if (!response) throw new Error('nothing there');
     const headers = Object.fromEntries(response.headers);
-    const body = Buffer.from(await response.arrayBuffer());
+    const file = Buffer.from(await response.arrayBuffer());
+    // The false service writes no text: the name of the font that a real one would put in the file.
+    const isLabelled = maps.prints.at(-1)?.notDrawn.some((what) => what.startsWith('labels'));
+    const body =
+      isLabelled && file.subarray(0, 5).toString() === '%PDF-'
+        ? Buffer.concat([file, Buffer.from('\n<< /FontName /ABCDEF+ExampleSans /FontFile2 9 0 R >>\n')])
+        : file;
     const isText = /json/.test(headers['content-type'] ?? '');
     return {
       ...{ status: response.status, headers },

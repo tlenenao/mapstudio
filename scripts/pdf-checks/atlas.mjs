@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
 import { resolve } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -83,13 +84,16 @@ async function pageOf(document, i, mapPoints) {
 /**
  * Makes an atlas of `count` pages from `page`, and gives its figures. `mapPoints`: of the picture in the map of each
  * page, three bytes each, which nothing packs. `printMs`: how long the map of a page takes, on the real clock.
- * `lot`: how many files are joined at once. `limit`: in seconds.
+ * `lot`: how many files are joined at once. `limit`: in seconds, checks included. A duration over its limit is said, and
+ * fails with `BUDGETS_BLOCKING=1` only, on a machine of our own (ADR-62). A page or a memory that is wrong always fails.
  */
 export async function checkAtlas(
   { page, count, output, folder, limit },
   { lot = MAX_PARTS, mapPoints = 0, printMs = 0, volumes = 1 } = {},
 ) {
   const start = performance.now();
+  const load = () => loadavg()[0].toFixed(0);
+  const before = load();
   const seconds = () => (performance.now() - start) / 1000;
   const printed = Array.from({ length: count }, () => Promise.withResolvers());
   const queue = printed.values();
@@ -99,13 +103,16 @@ export async function checkAtlas(
   for (let i = 0; i < PRINTS; i++) void print();
 
   const files = [];
+  let exporting = 0;
   let beside;
   for (let i = 0; i < count; i++) {
     await printed[i].promise;
     // Another person exports a page in the middle.
     if (i === count / 2) beside = exportOf(page, 'pdf', 'beside');
     const document = await pageOf(page, i, mapPoints);
-    files.push((await exportOf(document, output, `atlas-${count}-${Math.floor(i / EACH)}`)).file);
+    const one = await exportOf(document, output, `atlas-${count}-${Math.floor(i / EACH)}`);
+    files.push(one.file);
+    exporting += one.seconds;
   }
   const made = seconds();
   const joined = await joinAll(files, lot);
@@ -118,12 +125,12 @@ export async function checkAtlas(
     return name;
   });
   const figures = [
-    `${whole.toFixed(0)} s, with ${(whole - made).toFixed(0)} s to join`,
+    `${whole.toFixed(0)} s, with ${exporting.toFixed(0)} s to export and ${(whole - made).toFixed(0)} s to join`,
     `service ${server} MB, renderer ${render} MB`,
     `files of ${joined.map(({ length }) => (length / MB).toFixed(1)).join(' and ')} MB`,
     `another export in ${other.toFixed(1)} s`,
   ].join('; ');
-  assert.ok(server < 300 && render < 1536 && other < 15 && whole < limit, figures);
+  assert.ok(server < 300 && render < 1536, figures);
   assert.equal(joined.length, volumes, figures);
   // Every page is there, in its order, with its words.
   let at = 0;
@@ -136,8 +143,10 @@ export async function checkAtlas(
   if (output === 'pdf-accessible')
     for (const flavour of ['ua1', '2u'])
       for (const { broken } of validate(names, flavour)) assert.deepEqual(broken, []);
-  assert.ok(seconds() < limit, `${seconds().toFixed(0)} s with the checks`);
-  return `${figures}; ${seconds().toFixed(0)} s with the checks`;
+  const isOver = seconds() > limit || other > 15;
+  const all = `${figures}; ${seconds().toFixed(0)} s with the checks; load of the machine ${before} then ${load()}`;
+  assert.ok(!isOver || process.env.BUDGETS_BLOCKING !== '1', `OVER: ${all}`);
+  return isOver ? `OVER: ${all}` : all;
 }
 
 if (import.meta.main) {
