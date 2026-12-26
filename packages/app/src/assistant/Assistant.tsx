@@ -227,7 +227,8 @@ export function Assistant({
         className={blocks.side}
         aria-label={say.title}
         data-panel
-        onKeyDown={(event) => {
+        // On its way down: the fields and the buttons keep it for them.
+        onKeyDownCapture={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing || !(isThinking || isShown)) return;
           clear();
           focusField();

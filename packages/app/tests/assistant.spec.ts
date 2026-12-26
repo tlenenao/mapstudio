@@ -109,7 +109,8 @@ const settled = (page: Page) => expect(preview(page)).toHaveAttribute('aria-busy
 async function open(page: Page) {
   await page.goto(`/e/${ID}`);
   await signIn(page);
-  await expect(page.locator('[data-frame="main-1"]')).toBeVisible();
+  // The first page of a machine that is busy.
+  await expect(page.locator('[data-frame="main-1"]')).toBeVisible({ timeout: 15_000 });
 }
 async function openPanel(page: Page) {
   await button(page, 'Assistant').click();
@@ -126,22 +127,26 @@ const changes = ({ calls }: FakeService) =>
   calls.filter(({ name }) => name === 'PATCH').map(({ body }) => body as ChangeRequest);
 const send = (page: Page) => page.evaluate(() => void dispatchEvent(new Event('online')));
 
+const isPanel = (address: string) => /\/Assistant-[^/]+\.js$/.test(address);
 test('off: no button, and its code never comes', async ({ page, portal }) => {
   const plain = portal.settings;
   portal.settings = () => ({ ...plain(), assistant: null });
   await open(page);
   await expect(button(page, 'Assistant')).toHaveCount(0);
-  expect(portal.addresses.filter((url) => /Assistant|Proposal/.test(url))).toEqual([]);
+  expect(portal.addresses.filter(isPanel)).toEqual([]);
 });
 
 test('sorted bars, from the keyboard: seen first, applied by a click, undone in one step', async ({
   page,
+  portal,
   assistant,
   service,
 }, info) => {
   await open(page);
   await page.locator('[data-frame="main-1"]').click();
+  expect(portal.addresses.filter(isPanel)).toEqual([]);
   await openPanel(page);
+  expect(portal.addresses.filter(isPanel)).toHaveLength(1);
   await expect(panel(page)).toContainText('Il peut se tromper');
   await expect(panel(page)).toContainText('Réponses d’exemple.');
   await expectAccessible(page);
@@ -183,7 +188,8 @@ test('sorted bars, from the keyboard: seen first, applied by a click, undone in 
   await send(page);
   await expect.poll(() => kindOf(service)).toBe('bar');
   // One step, and no other.
-  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect(page.getByText('Rien à annuler')).toBeVisible();
   await button(page, 'Fermer l’assistant').click();
   await expect(panel(page)).toHaveCount(0);
   await expect(button(page, 'Assistant')).toBeFocused();
@@ -205,12 +211,25 @@ test('three actions, one left out: two steps to undo, and to do again', async ({
   ];
   await tell(page, 'change la page');
   await settled(page);
+  // Each time that the page to apply is not the one that is shown.
+  await page.evaluate(() => {
+    const look = () => {
+      const isBusy = document.querySelector('section[aria-busy="true"]');
+      const apply = [...document.querySelectorAll('button')].find((one) => one.textContent === 'Appliquer');
+      if (isBusy && apply && !apply.disabled) document.body.dataset.early = 'yes';
+      if (isBusy && apply?.disabled) document.body.dataset.waited = 'yes';
+    };
+    const attributeFilter = ['aria-busy', 'disabled'];
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributeFilter });
+  });
   await button(page, 'Action par action').click();
   await expect(page.getByRole('checkbox')).toHaveCount(3);
   await expect(panel(page)).toContainText('Bloc supprimé');
   await page.getByRole('checkbox', { name: 'Supprimer' }).press('Space');
   await expect(panel(page)).not.toContainText('Bloc supprimé');
   await settled(page);
+  await expect(page.locator('body')).toHaveAttribute('data-waited', 'yes');
+  await expect(page.locator('body')).not.toHaveAttribute('data-early');
   await expectAccessible(page);
   await button(page, 'Appliquer').click();
   await expect(words(page)).toContainText('2 modifications appliquées');

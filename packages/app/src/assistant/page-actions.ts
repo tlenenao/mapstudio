@@ -9,7 +9,7 @@ import {
   variantsOf,
 } from '@mapstudio/core';
 import { isData } from '../data/bindings.ts';
-import { pageRecipes } from '../panel/PagePanel.tsx';
+import { pageRecipes } from '../panel/recipes.ts';
 import { labels } from '../texts/assistant.ts';
 import { texts } from '../texts.ts';
 import { skinTheme } from '../theme.ts';
