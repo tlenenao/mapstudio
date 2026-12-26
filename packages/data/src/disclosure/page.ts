@@ -7,10 +7,11 @@ import {
   type DataRequest,
   floorOf,
   type Indicator,
-  isGuarded,
   type LayerThreshold,
   layerId,
   mayFilter,
+  mayWriteOn,
+  ofFewRows,
   thresholdsOf,
   withPageThreshold,
 } from '@mapstudio/core';
@@ -145,12 +146,14 @@ export function admit(
 /**
  * Judges the blocks of a page, in their order: the first grouping is that of the page. Gives back what each block
  * asks, with the threshold of the page and the frame that its layer has for all of them: `run` needs both. Null:
- * no threshold, so everything is free. `published`: the thresholds of the whole catalogue.
+ * no threshold, so everything is free. `published`: the thresholds of the whole catalogue. `offered`: its indicators
+ * of today, without which an author may write no statistic.
  */
 export function judgePage<T extends Asked>(
   blocks: readonly (readonly T[])[],
   scope: DataScope,
   published: readonly LayerThreshold[],
+  offered: readonly Indicator[] = [],
 ): ({ asked: (T & { frame: Frame | null })[] } | { reason: Reason })[] {
   const all = blocks.flat();
   const known = [
@@ -171,8 +174,13 @@ export function judgePage<T extends Asked>(
   const judged = blocks.map((block) => {
     const asked = block.map((one) => ({ ...one, indicator: raised[rank++] as Indicator }));
     // Its fields and its groups are those of its author: beside a rule, they would show what it hides.
-    if (block.some(({ own, indicator }) => own && isGuarded(indicator.source.layerUrl, known)))
+    if (block.some(({ own, indicator }) => own && !mayWriteOn(indicator.source.layerUrl, offered, known)))
       return { reason: 'protected-request' as const };
+    for (const { own, indicator, request } of asked) {
+      const few = own ? null : ofFewRows(indicator, request.filter, known);
+      const reason: Reason = few === 'filter' ? 'protected-request' : 'protected-measure';
+      if (few) return { reason };
+    }
     const mine = new Map(frames);
     // One line of a table would hold a zone of one layer, and several of the other.
     const grouped = asked

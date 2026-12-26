@@ -325,9 +325,11 @@ export function AdvancedPanel({
           )}
           {tab === 'data' && isData(block ?? undefined) && (
             <>
-              {!isOwn && (
+              {!isOwn && session && (
                 <OnDemand load={loadData} notLoaded={texts.blocks.notLoaded}>
-                  {({ DataTab }) => <DataTab {...{ block: block as DataBlock, known, change }} />}
+                  {({ DataTab }) => (
+                    <DataTab {...{ block: block as DataBlock, known, settings: session.settings, change }} />
+                  )}
                 </OnDemand>
               )}
               {session && (

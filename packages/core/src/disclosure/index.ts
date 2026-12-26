@@ -3,6 +3,8 @@ export {
   isGuarded,
   type LayerThreshold,
   layerThresholdSchema,
+  mayWriteOn,
+  ofFewRows,
   readersOf,
   thresholdsOf,
   withPageThreshold,

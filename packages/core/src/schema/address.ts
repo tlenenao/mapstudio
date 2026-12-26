@@ -123,6 +123,12 @@ export function sameLayer(a: string, b: string): boolean {
 export const sameTarget = (one: Target, two: Target): boolean =>
   one.service === two.service && (one.layer === null || two.layer === null || one.layer === two.layer);
 
+/** Whether two addresses MAY be of one service, whatever their layers. In doubt, true. The same limits as `sameLayer`. */
+export function sameService(a: string, b: string): boolean {
+  const [one, two] = [targetOf(a), targetOf(b)];
+  return !one || !two || one.service === two.service;
+}
+
 /** One writing for each address of a layer that a map may hold. Null for any other address. */
 export const exactLayer = (address: string): string | null =>
   LAYER.test(address) ? canonical(address) : null;

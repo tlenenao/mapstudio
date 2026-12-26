@@ -262,7 +262,8 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
      * What decides the layers that a map may draw. `indicators`: every version, retired or not, as for the figures:
      * neither retiring one nor publishing another says anything of its small numbers. `isWhole`: false when the last
      * version of one, or one of `refs` (`repairs@3`), is missing or cannot be read: nobody can say what it protects.
-     * An unreadable policy signs nothing: its layer is closed.
+     * An unreadable policy signs nothing: its layer is closed. `offered`: the indicators of the settings. `used`: those
+     * of `refs` that can be read.
      */
     async protection(refs: ReadonlySet<string>, log: FastifyBaseLogger) {
       const pairs = [...refs].map((ref) => ref.split('@'));
@@ -284,7 +285,17 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       const policies = rows
         .filter(({ kind, retired }) => kind === 'layer-policy' && !retired)
         .flatMap((row) => entryOf('layer-policy', row, log).content ?? []);
-      return { indicators: readersOf(versions), policies, isWhole: used.length === refs.size && isRead };
+      const offered = rows
+        .filter(({ kind, retired }) => kind === 'indicator' && !retired)
+        .flatMap((row) => entryOf('indicator', row, log).content ?? []);
+      const named = new Map(
+        used.flatMap((row) => {
+          const { content } = entryOf('indicator', row, log);
+          return content ? [[`${row.id}@${row.version}` as string, content] as const] : [];
+        }),
+      );
+      const isWhole = used.length === refs.size && isRead;
+      return { indicators: readersOf(versions), policies, isWhole, offered, used: named };
     },
 
     /** Whether the entry is retired: publishing does not bring it back. */

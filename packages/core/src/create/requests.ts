@@ -1,5 +1,5 @@
 import type { Question } from '../charts/index.ts';
-import { withPageThreshold } from '../disclosure/threshold.ts';
+import { ofFewRows, thresholdsOf, withPageThreshold } from '../disclosure/threshold.ts';
 import {
   type ChartKind,
   type DataRequest,
@@ -43,6 +43,7 @@ export function usableOf(
     above.add(level);
     level = parentOf(level);
   }
+  const known = [...thresholds, ...thresholdsOf(indicators)];
   const raised = withPageThreshold(
     indicators.map((indicator) => ({ indicator, spread: false })),
     thresholds,
@@ -51,6 +52,7 @@ export function usableOf(
     .filter(
       (indicator) =>
         indicator.subject === subject &&
+        !ofFewRows(indicator, null, known) &&
         (!entity || Object.hasOwn(indicator.entityFields, entity.level)) &&
         (!indicator.date || monthsOf(period) >= MONTHS[indicator.date.finest]),
     )

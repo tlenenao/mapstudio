@@ -1,4 +1,11 @@
-import { type Indicator, layerId, MIN_PROTECTED_SPREAD_ROWS, sameLayer } from '../schema/index.ts';
+import {
+  type DataRequest,
+  type Indicator,
+  layerId,
+  MIN_PROTECTED_SPREAD_ROWS,
+  sameLayer,
+  sameService,
+} from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 
 /** The threshold that the whole catalogue gives to a layer. */
@@ -62,9 +69,39 @@ export function withPageThreshold<T extends Reader>(
   });
 }
 
-/** Whether an indicator hides its small numbers on this layer, or may. In doubt, it does. */
+/**
+ * Whether an indicator hides its small numbers on a layer of this service, or may. In doubt, it does. Of the whole
+ * service: two of its layers may show the same rows, and `MapServer` may number them in another way.
+ */
 export const isGuarded = (layerUrl: string, published: readonly LayerThreshold[]): boolean =>
-  published.some(({ layer }) => sameLayer(layer, layerUrl));
+  published.some(({ layer }) => sameService(layer, layerUrl));
+/**
+ * Whether an author may write a statistic on this layer: that of an indicator that the catalogue offers today without
+ * a threshold, at the very same address, and in a service that has none.
+ */
+export const mayWriteOn = (
+  layerUrl: string,
+  offered: readonly Pick<Indicator, 'source' | 'disclosureThreshold'>[],
+  published: readonly LayerThreshold[],
+): boolean =>
+  offered.some((one) => one.disclosureThreshold === null && one.source.layerUrl === layerUrl) &&
+  !isGuarded(layerUrl, published);
+const OF_FEW: readonly string[] = ['min', 'max', 'stddev'];
+/**
+ * What this asks that tells of a few rows, in a service with a threshold: what a filter leaves out, or the value of a
+ * single row. Null: nothing.
+ */
+export function ofFewRows(
+  { measure, source, references }: Pick<Indicator, 'measure' | 'source' | 'references'>,
+  filter: DataRequest['filter'],
+  published: readonly LayerThreshold[],
+): 'filter' | 'measure' | null {
+  const terms = measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure];
+  const found =
+    filter !== null ? 'filter' : terms.some(({ kind }) => OF_FEW.includes(kind)) ? 'measure' : null;
+  const layers = [source, ...references.map((one) => one.source ?? source)];
+  return found && layers.some(({ layerUrl }) => isGuarded(layerUrl, published)) ? found : null;
+}
 const LEAST = 5;
 /** For a statistic that the catalogue does not know: its layer may show the rows of any other. */
 export const floorOf = (published: readonly LayerThreshold[]): number =>

@@ -24,7 +24,13 @@ const lease = {
   freshToken: async () => ({ token: TOKEN }),
   refresh: async () => ({ token: 'token-renewed' }),
 };
-const settings = { zonings: ZONINGS, projection: 3035, thresholds: [], timeZone: 'Etc/UTC' };
+const settings = {
+  zonings: ZONINGS,
+  projection: 3035,
+  thresholds: [],
+  timeZone: 'Etc/UTC',
+  indicators: [LOCATED],
+};
 const read = (definition: Definition, changes: Partial<ReadDeps> = {}) =>
   readFigures(definition, {
     ...{ lease, settings, trustedUrls: [SERVER], indicators: indicatorsOf(LOCATED, ADDED) },
@@ -89,6 +95,13 @@ test('a statistic of the author is read on a free layer, and never on one with a
   expect(await failureOf(read(pageWith(own), guarded))).toEqual({
     ...{ failure: 'source', block: 'own', code: 'protected-request' },
   });
+  expect(layers.queries()).toHaveLength(before);
+  // Nor on one that the catalogue does not offer: nobody knows whose rows it has.
+  const layerUrl = LOCATED.source.layerUrl.replace(/\d+$/, '9');
+  const beside = { ...kpi('own'), data: ownData('own', { source: { layerUrl, label: 'Suivi' } }) } as Block;
+  expect(await failureOf(read(pageWith(beside)))).toMatchObject({ code: 'protected-request' });
+  const nothing = { settings: { ...settings, indicators: [] } };
+  expect(await failureOf(read(pageWith(own), nothing))).toMatchObject({ code: 'protected-request' });
   expect(layers.queries()).toHaveLength(before);
   // Beside others, it stops them all.
   expect(await failureOf(read(pageWith(kpi('total'), own), guarded))).toMatchObject({ block: 'own' });

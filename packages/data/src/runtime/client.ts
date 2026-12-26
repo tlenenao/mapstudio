@@ -6,6 +6,7 @@ import {
   type Indicator,
   type LayerThreshold,
   neutralRequest,
+  ofFewRows,
   withPageThreshold,
   type ZoneShapes,
   type Zoning,
@@ -690,6 +691,8 @@ export function createDataClient({
           [{ indicator: received, spread: request.spread }],
           thresholds(),
         );
+        const few = ofFewRows(received, request.filter, thresholds());
+        if (few) throw new DataError('refused', few === 'filter' ? 'protected-request' : 'protected-measure');
         const isFree = raised.disclosureThreshold === null;
         const judged = isFree ? null : admit(frame, { indicator: raised, request }, scope);
         if (judged && 'reason' in judged) throw new DataError('refused', judged.reason);

@@ -215,7 +215,7 @@ export function useVersions(session: DataSession, definition: Definition): Reado
 const verdictsOf = (
   asks: readonly (readonly Ask[])[],
   scope: DataScope,
-  thresholds: DataSession['settings']['thresholds'],
+  { thresholds, indicators }: Pick<DataSession['settings'], 'thresholds' | 'indicators'>,
 ) =>
   judgePage(
     asks.map((some) =>
@@ -225,6 +225,7 @@ const verdictsOf = (
     ),
     scope,
     thresholds,
+    indicators,
   );
 export type Protection = Extract<
   keyof typeof texts.data.refusals,
@@ -234,7 +235,7 @@ export type Protection = Extract<
 export function protectedIn(
   definition: Definition,
   indicatorOf: (ref: string) => Indicator | undefined,
-  { timeZone, thresholds }: Pick<DataSession['settings'], 'timeZone' | 'thresholds'>,
+  { timeZone, ...catalogue }: Pick<DataSession['settings'], 'timeZone' | 'thresholds' | 'indicators'>,
 ): ReadonlyMap<string, Protection> {
   const blocks = dataBlocksOf(definition);
   const known = new Map(
@@ -245,7 +246,7 @@ export function protectedIn(
   );
   const scope = { ...definition.parameters, today: todayIn(timeZone).toString(), timeZone };
   const asks = blocks.map((block) => asksOf(block, definition, known));
-  const verdicts = verdictsOf(asks, scope, thresholds);
+  const verdicts = verdictsOf(asks, scope, catalogue);
   return new Map(
     verdicts.flatMap((one, i): [string, Protection][] =>
       'reason' in one ? [[blocks[i]?.id as string, one.reason]] : [],
@@ -264,13 +265,13 @@ function judgedIn(
   definition: Definition,
   versions: ReadonlyMap<string, VersionState>,
   scope: DataScope,
-  thresholds: DataSession['settings']['thresholds'],
+  catalogue: Parameters<typeof verdictsOf>[2],
 ) {
   const all = [...versions];
   const known = new Map(all.flatMap(([ref, one]) => (one.status === 'ready' ? [[ref, one.indicator]] : [])));
   const isWhole = all.every(([, { status }]) => status !== 'loading');
   const asks = blocks.map((block) => asksOf(block, definition, isWhole ? known : new Map()));
-  const verdicts = verdictsOf(asks, scope, thresholds);
+  const verdicts = verdictsOf(asks, scope, catalogue);
   const refused = new Map<string, string>();
   const asked = blocks.flatMap(({ id }, i): Asked[] => {
     const verdict = verdicts[i];
@@ -333,7 +334,10 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   const versions = useVersions(session, definition);
   const blocks = dataBlocksOf(definition);
   const page = { ...definition.parameters, today, timeZone };
-  const { asked, refused } = judgedIn(blocks, definition, versions, page, useThresholds(session));
+  const { asked, refused } = judgedIn(blocks, definition, versions, page, {
+    thresholds: useThresholds(session),
+    indicators: settings.indicators,
+  });
 
   const printOf = (indicator: Dated | undefined) => (indicator ? fingerprintQuery(data, indicator) : null);
   const layers = asked.map(layerOf);

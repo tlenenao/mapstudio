@@ -303,19 +303,64 @@ describeWithDatabase('the policies of the layers', () => {
       return definition;
     };
     await publish(dana, indicator(), 'indicator');
+    const tools = indicator({
+      id: 'tools',
+      source: { layerUrl: TOOLS, label: 'Outils' },
+      disclosureThreshold: null,
+    });
+    await publish(dana, tools, 'indicator');
     const status = async (definition: ReturnType<typeof pageOn>) =>
       (await exported(reader, await open(reader, definition))).status;
     // Without any map too.
     expect(await status(pageOn(REPAIRS, null))).toBe(400);
     expect(await status(pageOn(TOOLS, null))).toBe(200);
-    expect(await status(pageOn('https://maps.example/rest/services/Other/FeatureServer/0', PLAIN_MAP))).toBe(
-      200,
-    );
+    // Not that of an offered indicator, or another way to the rows of a protected one.
+    for (const other of [
+      'https://maps.example/rest/services/Other/FeatureServer/0',
+      TOOLS.replace('Feature', 'Map'),
+      TOOLS.replace(/0$/, '1'),
+      REPAIRS.replace('Feature', 'Map').replace(/0$/, '3'),
+      REPAIRS.replace('Repairs', 'Repairs_view'),
+    ])
+      expect(await status(pageOn(other, null)), other).toBe(400);
     // Its small groups are hidden: the map would show their rows.
     expect((await exported(reader, await open(reader, pageOn(TOOLS, PLAIN_MAP)))).body).toMatchObject({
       error: 'style-refused',
       kind: 'protected',
     });
+    // Retired: no longer offered.
+    await dana('POST', '/api/catalogue/indicator/tools/retire', { base: 1, retired: true });
+    expect(await status(pageOn(TOOLS, null))).toBe(400);
+  });
+  test('a filter or a least value: no export once its service has a threshold, even while it renders', async () => {
+    const pageOn = (ref: string, filter: object | null = null): Definition => {
+      const [page] = withMap(null).pages;
+      const block = structuredClone(kpi(ref));
+      Object.assign(block.data.request, { filter });
+      return { ...withMap(null), pages: [{ ...page, blocks: [block] }] } as never;
+    };
+    const status = async (definition: Definition) =>
+      (await exported(reader, await open(reader, definition))).status;
+    const free = {
+      disclosureThreshold: null,
+      dimensions: [{ id: 'kind', name: 'Genre', field: 'kind', zoning: null }],
+    };
+    const least = { kind: 'min', field: 'price' };
+    await publish(dana, indicator({ ...free, id: 'plain' }), 'indicator');
+    await publish(dana, indicator({ ...free, id: 'least', measure: least }), 'indicator');
+    const rate = { kind: 'rate', numerator: least, denominator: { kind: 'count' }, per: 1 };
+    await publish(dana, indicator({ ...free, id: 'rate', measure: rate }), 'indicator');
+    const conditions = [{ op: 'in', dimension: 'kind', values: ['x'] }];
+    const filtered = pageOn('plain@1', { match: 'all', groups: [{ match: 'all', conditions }] });
+    const few = [filtered, pageOn('least@1'), pageOn('rate@1')];
+    for (const page of few) expect(await status(page)).toBe(200);
+    const beside = { id: 'beside', source: { layerUrl: REPAIRS.replace(/0$/, '4'), label: 'Suivi' } };
+    whileRendering = () => publish(dana, indicator(beside), 'indicator');
+    expect(await status(filtered)).toBe(400);
+    whileRendering = async () => {};
+    await dana('POST', '/api/catalogue/indicator/beside/retire', { base: 1, retired: true });
+    for (const page of few) expect(await status(page)).toBe(400);
+    expect(await status(pageOn('plain@1'))).toBe(200);
   });
   test('a layer compared to a protected one is protected too, until it is signed', async () => {
     const url = await open(reader, withMap(PLAIN_MAP));

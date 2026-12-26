@@ -108,9 +108,9 @@ async function judged(operationalLayers: unknown[], given: Given = {}, more: obj
     ...{ id: 'hidden', name: 'Hidden', disclosureThreshold: 5, references: [], source: { layerUrl } },
   })) as unknown as Indicator[];
   const judge = createJudge(
-    { protection: async () => ({ indicators, policies, isWhole: true }) } as unknown as Parameters<
-      typeof createJudge
-    >[0],
+    {
+      protection: async () => ({ indicators, policies, isWhole: true, offered: [], used: new Map() }),
+    } as unknown as Parameters<typeof createJudge>[0],
     { ...config.deployment, maps: { ...config.deployment.maps, labelFonts: ['Noto Sans'] } },
     () => new Date(given.now ?? '2026-01-15T10:00:00Z'),
   );

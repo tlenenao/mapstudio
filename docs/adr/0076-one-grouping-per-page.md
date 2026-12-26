@@ -10,10 +10,11 @@
   - **Tout le reste est calculé après ce regroupement** : ordre, « Autres », parts, phrases, textes de remplacement.
   - **Un seul seuil par source** : le plus grand de tout le catalogue, et non de la page. Comptent toutes les versions publiées, même retirées, de tous les indicateurs qui lisent la même couche. Un indicateur sans seuil sur une couche protégée est donc protégé. Au moins 7 si une étendue est demandée.
   - **Un zéro incertain n'est pas montré.** Dès que des lignes sont hors liste, un groupe sans aucune ligne est « non disponible » : son code est peut-être écrit autrement. Si aucune zone n'a de ligne, la carte dit que les codes diffèrent.
+  - **Le mode avancé suit une règle plus stricte, pour tout le service.** Dès qu’une couche d’un service a un seuil, versions retirées comprises, sont refusés sur toutes ses couches un filtre de bloc, un minimum, un maximum et un écart type. Une statistique écrite par l’auteur n’est acceptée que sur la couche, à la même adresse, d’un indicateur que le catalogue propose aujourd’hui sans seuil, dans un service qui n’en a aucun ; de ses centiles, elle n’a que la médiane.
 - **Pourquoi cela suffit** : toute valeur montrée est une somme de groupes réunis. Échanger des lignes à l'intérieur d'un groupe réuni ne change ni les coupures ni ce qui est montré. Les tests rejouent la règle sur le vrai code, essaient toutes les petites tables, et trouvent une fuite dès qu'une des conditions est retirée.
 - **Ce que la règle ne couvre pas** :
   - Comparer deux pages, ou la même page à deux dates.
-  - Deux tables jumelles, ou la même couche à deux adresses : ce sont deux sources.
+  - Deux tables jumelles, ou la même couche à deux adresses : ce sont deux sources. Rien ne dit non plus qu’une vue publiée au catalogue sans seuil lit une source qui en a un : donner le même seuil aux vues d’une même source.
   - La somme d'un champ qui vaut 0 ou 1 : c'est un effectif caché, que rien ne signale. Le compter avec une condition.
   - Une moyenne, une somme ou un centile d'un groupe assez grand : une valeur extrême peut s'y deviner.
   - Des groupes réunis disent que l'un des voisins est petit, sans dire lequel ni combien. Un zéro et un « tous » restent montrés.

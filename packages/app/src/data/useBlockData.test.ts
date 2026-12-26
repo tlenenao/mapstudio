@@ -614,7 +614,12 @@ describe('in a page', async () => {
         message: texts.data.refusals['protected-request'],
       });
       expect(tab.run).toHaveBeenCalledTimes(1);
-      tab.show(own({ ...REPAIRS.source, layerUrl: `${REPAIRS.source.layerUrl}7` }));
+      const source = {
+        ...REPAIRS.source,
+        layerUrl: 'https://maps.example/rest/services/Free/FeatureServer/0',
+      };
+      tab.settings.indicators.push({ ...REPAIRS, id: 'free', source });
+      tab.show(own(source));
       await vi.waitFor(() => expect(tab.all().get('b')).toMatchObject({ status: 'ready' }));
       expect(tab.run.mock.calls[1]?.[0]).toMatchObject({ name: 'Prix', disclosureThreshold: 5 });
     });

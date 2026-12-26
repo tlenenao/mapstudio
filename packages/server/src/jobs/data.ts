@@ -41,7 +41,7 @@ export type ReadDeps = {
   lease: Lease;
   /** The only servers that a job asks. */
   trustedUrls: readonly string[];
-  settings: Pick<AppSettings, 'zonings' | 'projection' | 'thresholds' | 'timeZone'>;
+  settings: Pick<AppSettings, 'zonings' | 'projection' | 'thresholds' | 'timeZone' | 'indicators'>;
   /** By reference, those that the blocks name. */
   indicators: ReadonlyMap<string, Indicator>;
   now: Date;
@@ -94,6 +94,7 @@ export async function readFigures(definition: Definition, deps: ReadDeps): Promi
     ),
     page,
     thresholds,
+    settings.indicators,
   );
 
   const answers = new Map<string, Promise<DataResult | null>>();

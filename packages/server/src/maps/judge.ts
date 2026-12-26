@@ -3,14 +3,17 @@ import {
   type Definition,
   type DrawnLayer,
   type FilterContext,
-  isGuarded,
+  type LayerThreshold,
   MAX_MAPS,
+  mayWriteOn,
+  ofFewRows,
   ownIndicatorsOf,
   type Page,
   type PrintTemplate,
   protectedLayers,
   type RefusalKind,
   refSchema,
+  requestsIn,
   type Source,
   USUAL_BASEMAP,
   type WebMap,
@@ -37,6 +40,8 @@ function indicatorsOf(value: unknown, found = new Set<string>()): Set<string> {
 const PRINTED = 'template';
 const WHOLE = { source: { from: 'web-map' }, opacity: 1, grey: false } as const;
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
+// It may be the threshold of any layer.
+const ANY: readonly LayerThreshold[] = [{ layer: '', threshold: 1 }];
 const DAY_MS = 86_400_000;
 
 type Asked = Pick<FastifyRequest, 'log' | 'seeMap'>;
@@ -202,15 +207,26 @@ export function createJudge(
       { isAtlas = false, isAgain = false } = {},
     ): Promise<Set<string>> {
       const own = ownIndicatorsOf(definition);
-      if (own.length > 0) {
-        const { indicators, isWhole } = await catalogue.protection(new Set(), asked.log);
-        if (!isWhole) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
+      const refs = indicatorsOf(definition.pages);
+      if (own.length + refs.size > 0) {
+        const { indicators, isWhole, offered, used } = await catalogue.protection(refs, asked.log);
+        const hasFewRows = (published: readonly LayerThreshold[]) =>
+          requestsIn(definition).some(({ indicator, with: others, filter }) =>
+            [indicator, ...others].some((ref) => {
+              const read = used.get(ref);
+              return read && ofFewRows(read, filter, published) !== null;
+            }),
+          );
+        const isFiltered = requestsIn(definition).some(({ filter }) => filter !== null);
+        if (!isWhole && (own.length > 0 || isFiltered || hasFewRows(ANY)))
+          throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
         const published = protectedLayers(indicators).map(({ url, threshold }) => ({
           layer: url,
           threshold,
         }));
-        if (own.some(({ source }) => isGuarded(source.layerUrl, published)))
+        if (own.some(({ source }) => !mayWriteOn(source.layerUrl, offered, published)))
           throw new ApiFailure('invalid', { reason: 'OWN_STATISTIC' });
+        if (hasFewRows(published)) throw new ApiFailure('invalid', { reason: 'FEW_ROWS' });
       }
       const maps = new Set(mapsOf(definition).map(({ id }) => id));
       if (maps.size === 0) return maps;

@@ -22,6 +22,9 @@ test('offers no layer with a threshold, whoever sets it', () => {
   expect(basesOf({ indicators: [FREE, CLOSED], thresholds: [] })).toEqual([FREE]);
   const thresholds = [{ layer: FREE.source.layerUrl, threshold: 3 }];
   expect(basesOf({ indicators: [FREE, CLOSED], thresholds })).toEqual([]);
+  // Another layer of its service.
+  const beside = [{ layer: FREE.source.layerUrl.replace(/0$/, '3'), threshold: 3 }];
+  expect(basesOf({ indicators: [FREE], thresholds: beside })).toEqual([]);
   // Another indicator of the same layer.
   expect(basesOf({ indicators: [FREE, { ...CLOSED, source: FREE.source }], thresholds: [] })).toEqual([]);
 });
@@ -64,6 +67,6 @@ test('a block takes it without what a layer with a threshold refuses', () => {
       own: true,
     };
     const scope = { period, entity: null, today: '2026-01-15', timeZone: 'Etc/UTC' };
-    expect(judgePage([[asked]], scope, [])).toMatchObject([{ asked: [{}] }]);
+    expect(judgePage([[asked]], scope, [], [FREE])).toMatchObject([{ asked: [{}] }]);
   }
 });
