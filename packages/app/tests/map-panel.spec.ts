@@ -418,8 +418,9 @@ test('is accessible, with every section unfolded, also at 200 %', async ({ page,
   await pick(page, 'Type', 'Classes de couleurs');
   await expect(slider(page, 1)).toBeVisible({ timeout: 15_000 });
   await settings(page).getByText('Réglages avancés').click();
-  for (const name of ['Fond de carte', 'Filtres de la couche', 'Rendu', 'Étiquettes'])
+  for (const name of ['Filtres de la couche', 'Rendu', 'Étiquettes'])
     await settings(page).locator('details details > summary').filter({ hasText: name }).click();
+  await settings(page).locator('summary').filter({ hasText: 'Fond de carte' }).click();
   await expectAccessible(page);
   await page.setViewportSize({ width: 640, height: 400 });
   await expectAccessible(page);

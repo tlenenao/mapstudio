@@ -9,6 +9,8 @@ export type MapSection = {
   /** The chosen one, among `facts`. */
   chosen: LayerFacts;
   policy: LayerPolicy | null;
+  /** Of a field, the most frequent first, among what the filters of now keep. */
+  valuesOf: (field: string, signal: AbortSignal) => Promise<readonly (string | number)[]>;
   /** One step of undo. The setting of the chosen layer, made if there was none. False: there was no room for it. */
   onChange: (label: string, recipe: (layer: LayerSetting) => void) => boolean;
 };

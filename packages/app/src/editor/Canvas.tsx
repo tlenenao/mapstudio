@@ -88,6 +88,7 @@ export function Canvas({
   saving,
   onExportLost,
   maps,
+  projection,
   announce,
 }: {
   store: EditorStore;
@@ -99,6 +100,8 @@ export function Canvas({
   onExportLost: ((isLost: boolean) => void) | undefined;
   // Null until they are loaded.
   maps: PageMaps | null;
+  /** The local one, of the deployment. */
+  projection: number | null;
   announce: (text: string) => void;
 }): ReactNode {
   const definition = useStore(store, ({ history }) => history.definition);
@@ -615,6 +618,7 @@ export function Canvas({
           block={followed(block, pageOf(definition).blocks)}
           extent={composition.extents.get(id)}
           where={composition.wheres.get(id) ?? {}}
+          local={projection}
           background={composition.document.theme.colors.background}
           onDone={() => focus(id)}
         />

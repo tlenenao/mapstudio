@@ -10,7 +10,7 @@ import {
 import { expect, test, vi } from 'vitest';
 import { blockOf } from '../editor/announce.ts';
 import { createEditorStore } from '../editor/store.ts';
-import { changeLayer, createStyles, settingOf } from './layer-styles.ts';
+import { changeLayer, createStyles, layersNow, moveLayer, settingOf } from './layer-styles.ts';
 
 const SERVICE = 'https://portal.example/server/rest/services/A/FeatureServer';
 const layer = (key: string, url: string | null = `${SERVICE}/${key}`): LayerFacts => ({
@@ -78,4 +78,42 @@ test('each choice is one step, an undo is told, and a redo or a choice is not', 
   expect(undone).toHaveBeenCalledOnce();
   expect(styles.get('gone', '3')).toBeNull();
   expect(blockOf(store.getState().history.definition, 'map')?.type).toBe('map');
+});
+
+const at = (key: string, changes: Partial<LayerFacts> = {}) => ({ ...layer(key), ...changes });
+const names = (facts: readonly LayerFacts[]) => facts.map(({ key }) => key);
+
+test('a layer moves among those of its group, and only its map says where it is', () => {
+  const facts = [
+    at('a'),
+    layer('group', null),
+    at('in-1', { group: 'group' }),
+    at('in-2', { group: 'group' }),
+    at('b'),
+  ];
+  const map = block();
+  moveLayer(map, facts, 'a', 1);
+  expect(names(layersNow(facts, map))).toEqual(['group', 'in-1', 'in-2', 'a', 'b']);
+  moveLayer(map, layersNow(facts, map), 'in-2', 0);
+  expect(names(layersNow(facts, map))).toEqual(['group', 'in-2', 'in-1', 'a', 'b']);
+  moveLayer(map, layersNow(facts, map), 'b', 0);
+  expect(names(layersNow(facts, map))).toEqual(['b', 'group', 'in-2', 'in-1', 'a']);
+  const before = structuredClone(map.layers);
+  for (const to of [-1, 3, 0]) moveLayer(map, layersNow(facts, map), 'b', to);
+  moveLayer(map, facts, 'nowhere', 0);
+  expect(map.layers).toEqual(before);
+  // The one at the top needs no setting under it.
+  const other = block();
+  moveLayer(other, facts, 'b', 1);
+  expect(keys(other)).toEqual(['b', 'in-1', 'in-2', 'group']);
+});
+
+test('a layer just added is there before the map draws it, and one just removed is not', () => {
+  const map = block();
+  map.layers.push({ ...neutralLayer('new', `${SERVICE}/7`), added: true });
+  const facts = [at('a'), at('gone', { added: true })];
+  expect(layersNow(facts, map)).toMatchObject([{ key: 'a' }, { key: 'new', title: 'A 7', added: true }]);
+  // As soon as the map knows it, what it says counts.
+  const known = [...facts, at('new', { url: `${SERVICE}/7`, title: 'Seven', added: true })];
+  expect(layersNow(known, map).map(({ title }) => title)).toEqual(['a', 'Seven']);
 });

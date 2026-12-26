@@ -246,6 +246,7 @@ export function EditorScreen({
         <Canvas
           {...{ store, composition, saving, onExportLost, maps, announce }}
           settled={composer.settled}
+          projection={session?.settings.projection ?? null}
         />
       ) : (
         // The other region says what failed.

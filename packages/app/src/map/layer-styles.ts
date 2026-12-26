@@ -1,5 +1,6 @@
 import {
   type BlockOf,
+  type DefinitionError,
   isLayerAddress,
   type LayerFacts,
   type LayerSetting,
@@ -51,6 +52,68 @@ export function changeLayer(
   const setting = block.layers.find((one) => one.key === key);
   if (setting) recipe(setting);
 }
+
+/** The layers in the same group, or in none, from the bottom to the top. */
+export const siblingsOf = (facts: readonly LayerFacts[], group: string | undefined): LayerFacts[] =>
+  facts.filter((layer) => layer.group === group);
+/** `to`: its place among the layers of its group, from the bottom. */
+export function moveLayer(
+  block: BlockOf<'map'>,
+  facts: readonly LayerFacts[],
+  key: string,
+  to: number,
+): void {
+  const keys = siblingsOf(facts, facts.find((layer) => layer.key === key)?.group).map(({ key }) => key);
+  const from = keys.indexOf(key);
+  const lowest = keys[Math.min(from, to)];
+  if (from < 0 || from === to || lowest === undefined || to >= keys.length) return;
+  // It and those above it then all have a setting, whose order is that of the map.
+  changeLayer(block, facts, lowest, () => {});
+  const order = keys.toSpliced(from, 1).toSpliced(to, 0, key);
+  const places = block.layers.flatMap(({ key }, i) => (order.includes(key) ? [i] : []));
+  const sorted = places
+    .map((i) => block.layers[i] as LayerSetting)
+    .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  places.forEach((place, i) => {
+    block.layers[place] = sorted[i] as LayerSetting;
+  });
+}
+
+const nameIn = (url: string) => {
+  const [, service = url, number = ''] = /([^/]+)\/\w+Server\/(\d+)$/i.exec(url) ?? [];
+  return `${service.replaceAll('_', ' ')} ${number}`.trim();
+};
+/** What the map said of its layers, with what was added, removed or moved since, from the bottom to the top. */
+export function layersNow(facts: readonly LayerFacts[], block: Pick<BlockOf<'map'>, 'layers'>): LayerFacts[] {
+  const added = block.layers.filter((setting) => setting.added);
+  const known = facts.filter((layer) => !layer.added || added.some(({ key }) => key === layer.key));
+  const waiting = added.flatMap(({ key, url }): LayerFacts[] =>
+    url === null || known.some((layer) => layer.key === key)
+      ? []
+      : [
+          {
+            ...{ key, url, title: nameIn(url), geometry: null, fields: [], nameField: null, sublayers: [] },
+            ...{ problem: null, added: true },
+          },
+        ],
+  );
+  const rank = (layer: LayerFacts) => {
+    const setting = settingOf(block, layer);
+    return setting ? block.layers.indexOf(setting) : -1;
+  };
+  const inside = (group: string | undefined): LayerFacts[] =>
+    siblingsOf([...known, ...waiting], group)
+      .sort((a, b) => rank(a) - rank(b))
+      .flatMap((layer) => [layer, ...(layer.key === '' ? [] : inside(layer.key))]);
+  return inside(undefined).map((layer) =>
+    // Without a title, its service says its name.
+    layer.title || !layer.added || !layer.url ? layer : { ...layer, title: nameIn(layer.url) },
+  );
+}
+
+/** Why a definition refused a change of its map. */
+export const limitOf = ({ issues }: DefinitionError): string =>
+  issues.some(({ path }) => path.endsWith('/layers')) ? panelTexts.tooManyLayers : panelTexts.full;
 
 /** The styles of the maps of a page, in its definition: each choice is one step of undo. */
 export function createStyles(store: EditorStore, factsOf: (block: string) => readonly LayerFacts[]): Styles {
