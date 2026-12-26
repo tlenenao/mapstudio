@@ -4,6 +4,7 @@ import {
   convert,
   type ExportRequest,
   FORMATS,
+  neutralLayer,
   newDefinition,
   newMapBlock,
 } from '@mapstudio/core';
@@ -83,7 +84,12 @@ test('the printed map takes the place of its picture, once for each opening', as
   service,
   maps,
 }, info) => {
-  service.seed(ID, pageOf(map(WEBMAPS.simple)));
+  const note: Block = {
+    ...OVER,
+    text: [{ kind: 'body', align: 'left', runs: [{ text: 'Une note près de la carte' }] }],
+    placement: { mode: 'free', rect: { x: 30, y: 200, width: 60, height: 12 }, rotation: 0, z: 2 },
+  };
+  service.seed(ID, pageOf(map(WEBMAPS.simple), note));
   await open(page);
   const gate = Promise.withResolvers<void>();
   maps.before = (url) => (/GPServer.*(execute|submitJob)$/.test(url.pathname) ? gate.promise : undefined);
@@ -111,6 +117,8 @@ test('the printed map takes the place of its picture, once for each opening', as
     .getByRole('checkbox', { name: /^Avec les fonds perdus/ })
     .press('Space');
   await expect(marks).toHaveCount(1);
+  // Still read by a screen reader.
+  await expect(sheet.locator('[data-copy]', { hasText: 'Une note près de la carte' })).toHaveCount(1);
   // At least the band of the marks, on both sides.
   const added = (await sheet.locator('> div').evaluate((element) => element.clientWidth)) - before;
   expect(added).toBeGreaterThanOrEqual(Math.floor(convert(14, 'mm', 'px')));
@@ -141,6 +149,34 @@ test('what would fail in the file is read in the frame, before any export', asyn
   await expect(inState(page, 'failed').getByRole('img')).toHaveCount(0);
   expect(maps.prints).toEqual([]);
   await expectAccessible(page);
+});
+
+test('what stops the export is told, though every map is printed', async ({ page, service }) => {
+  const test = { is: 'period', period: { kind: 'year', year: 2024 } } as const;
+  const layers = [{ ...neutralLayer('zones', ADDRESSES.zones), filters: [{ field: 'gone', test }] }];
+  service.seed(ID, pageOf({ ...map(WEBMAPS.simple), layers } as Block));
+  await open(page);
+  await openPreview(page);
+  await expect(inState(page, 'waiting')).toHaveCount(0, { timeout: 30_000 });
+  const status = preview(page).getByRole('status');
+  await expect(status).toContainText('Cette page ne peut pas être exportée ainsi.');
+  await expect(status).toContainText('Zones');
+  await expect(status).not.toContainText('est prêt');
+  await expectAccessible(page);
+});
+
+test('a text under a map stops the export, and the preview says it', async ({ page, service }) => {
+  const above = { ...map(WEBMAPS.simple), id: 'sud' };
+  const placement = { mode: 'free', rect: RECT, rotation: 0, z: 3 } as const;
+  service.seed(ID, pageOf(map(WEBMAPS.simple), OVER, { ...above, placement }));
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(page.locator('[data-map="picture"]')).toHaveCount(2, { timeout: 60_000 });
+  await openPreview(page);
+  await expect(inState(page, 'printed')).toHaveCount(2, { timeout: 60_000 });
+  await expect(preview(page).getByRole('status')).toContainText(
+    'Cette page ne peut pas être exportée ainsi.',
+  );
 });
 
 test('a print that fails is told, and asked again at the next opening', async ({ page, service, maps }) => {

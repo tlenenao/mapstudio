@@ -24,10 +24,10 @@ import {
 } from '@mapstudio/core';
 import type { ZoneExtent } from '@mapstudio/data';
 import type { MapHome } from '@mapstudio/map';
-// Apart: the SDK does not come with it.
 import type { FilterContext } from '@mapstudio/map/where';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { mapTexts } from '../texts/map.ts';
+import { texts } from '../texts.ts';
 import type { BlockProblem } from './compose.ts';
 
 /** What an open map says of itself. Never one of its rows. */
@@ -73,7 +73,6 @@ function around({ xmin, ymin, xmax, ymax, wkid }: Area, frame: Size): MapExtent 
   const rounded = scale > CLOSEST ? Math.ceil(scale / step) * step : CLOSEST;
   return { x: (xmin + xmax) / 2, y: (ymin + ymax) / 2, wkid, scale: rounded };
 }
-
 // Between the map and its credits. Millimetres.
 const GAP = 1;
 const LONGEST_ALT = 2000;
@@ -156,6 +155,10 @@ export async function composeMap(
   const extentFor = (frame: Size) =>
     isLate ? undefined : chosen !== 'auto' || ready?.area ? extentIn(frame) : null;
 
+  // Few maps have filters, and those wait for the SDK, which brings this file. Apart from it: the SDK does not come here.
+  const isFiltered = layers.some(({ filters }) => filters.length > 0);
+  const writer = isFiltered ? await import('@mapstudio/map/where').catch(() => null) : null;
+  if (isFiltered && !writer) problems.push({ kind: 'error', detail: texts.blocks.mapsNotLoaded });
   const where: ComposedMap['where'] = {};
   const periods = new Set<string>();
   const settingOf = (facts: LayerFacts) => layers.find((setting) => isOf(setting, facts)) ?? null;
@@ -185,14 +188,14 @@ export async function composeMap(
       tell('map-fields', say.notFiltered(facts.title));
       continue;
     }
-    // On demand, as few maps have filters. Without its file, the layer is not drawn.
-    const kit = await import('@mapstudio/map/where').catch(() => null);
-    if (!kit) {
-      tell('map-source', mapTexts.layer(facts.title, 'unreachable'));
-      continue;
-    }
+    // Without its condition, the layer stays empty.
+    if (!writer) continue;
     try {
-      where[facts.key] = kit.whereOf(filters, facts.fields, { entity: entity?.code ?? null, period, today });
+      where[facts.key] = writer.whereOf(filters, facts.fields, {
+        entity: entity?.code ?? null,
+        period,
+        today,
+      });
     } catch {
       tell('map-fields', say.badFilter(facts.title));
       continue;
@@ -212,10 +215,12 @@ export async function composeMap(
   const noted = note.length > 0 ? heightOf(note) + GAP : 0;
   // However long they are, half the block stays for the map.
   const size = { width: rect.width, height: Math.max(rect.height - noted, rect.height / 2) };
-  // On demand too.
-  const maker = choice.locator && ready?.shapes ? await import('./locator.ts').catch(() => null) : null;
-  const locator = maker && ready?.shapes ? maker.locatorOf(ready.shapes, ready.entity, theme) : null;
-  if (choice.locator && ready?.shapes && !maker) problems.push({ kind: 'annotation', detail: say.noLocator });
+  let locator: DecorInput['locator'] = null;
+  if (choice.locator && ready?.shapes) {
+    const drawer = await import('./locator.ts').catch(() => null);
+    if (drawer) locator = drawer.locatorOf(ready.shapes, ready.entity, theme);
+    else problems.push({ kind: 'annotation', detail: say.noLocator });
+  }
   const legendsAt = (scale: number) =>
     // Groups, tiles and images have no drawing to tell.
     shown.flatMap((one) => (one.facts.geometry === null ? [] : (legendOf(one, theme, scale) ?? [])));
