@@ -95,11 +95,13 @@ export function buildRender(
   });
   // A page with its figures, already masked, for a job that no browser accompanies.
   app.post('/compose', { bodyLimit: MAX_EXPORT_BYTES }, async (request, reply) => {
+    // As a text from here on, and nothing else of it kept: read, the contours take several times that memory.
     const { success, data } = composeRequestSchema.safeParse(request.body);
     if (!success) throw failure(400, 'Not a page to compose');
+    request.body = undefined;
     const left = new AbortController();
     reply.raw.once('close', () => left.abort(failure(499, 'The client left')));
-    return composePage(browsers, data, left.signal);
+    return composePage(browsers, JSON.stringify(data), left.signal);
   });
   return app;
 }

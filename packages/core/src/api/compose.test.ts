@@ -22,9 +22,17 @@ const paths = (changes: object) =>
     .safeParse({ ...request, ...changes })
     .error?.issues.map(({ path }) => path.join('.')) ?? [];
 
-test('a page to compose has its figures, and the contours of a detailed map', () => {
-  const shapes = { zoning: 'zone', zones: [zone(100_000)] };
-  expect(paths({ results: [one, { ...one, block: 'map', shapes }] })).toEqual([]);
+const map = (block: string, points: number) => ({
+  ...{ ...one, block },
+  shapes: { zoning: 'zone', zones: [zone(points)] },
+});
+const named = 'n'.repeat(2001);
+
+test.each([
+  ['a map of 5 MB', [one, map('map', 300_000)]],
+  ['four maps of 2 MB', ['a', 'b', 'c', 'd'].map((block) => map(block, 115_000))],
+])('a page to compose has its figures, and the contours of %s', (_label, results) => {
+  expect(paths({ results })).toEqual([]);
 });
 test.each<[string, object, string]>([
   ['two results for one block', { results: [one, one] }, 'results'],
@@ -36,7 +44,18 @@ test.each<[string, object, string]>([
     { about: { ...request.about, indicators: [{ ...request.about.indicators[0], source: { url: 'a' } }] } },
     'about.indicators.0',
   ],
-  ['too many points', { results: [{ ...one, shapes: { zoning: 'zone', zones: [zone(400_000)] } }] }, ''],
+  ['too many points', { results: [map('map', 550_000)] }, ''],
+  ['a ring without a point', { results: [map('map', 0)] }, 'results.0.shapes.zones.0.rings.0'],
+  [
+    'the long name of a zone',
+    { results: [{ ...one, shapes: { zoning: 'zone', zones: [{ ...zone(4), name: named }] } }] },
+    'results',
+  ],
+  [
+    'the long name of a source',
+    { results: [{ ...one, result: { ...one.result, source: { ...one.result.source, label: named } } }] },
+    'results',
+  ],
 ])('refuses %s', (_label, changes, path) => {
   expect(paths(changes)).toContain(path);
 });

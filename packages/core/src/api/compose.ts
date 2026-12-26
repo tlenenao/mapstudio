@@ -18,8 +18,11 @@ import { timeZoneSchema } from './envelope.ts';
 
 // Apart from `index.ts`, as in `export.ts`: between the service and the renderer, and the page that it opens.
 
-// The contours of a map are most of them: up to 5 MB for one, as the application reads them.
-const MAX_COMPOSE_VALUES = 1_000_000;
+// The contours of a map are most of them, three for each point: four maps of 2 MB, or one of 5 MB, as the application
+// reads them.
+const MAX_COMPOSE_VALUES = 1_500_000;
+// Of a name, a label or a source: that of the longest text beside the page, in a composed document.
+const MAX_TEXT = 2000;
 
 const zoneShapesSchema = z.strictObject({
   zoning: idSchema,
@@ -28,7 +31,7 @@ const zoneShapesSchema = z.strictObject({
       z.strictObject({
         code: z.string(),
         name: z.string(),
-        rings: z.array(z.array(z.tuple([z.number(), z.number()]))),
+        rings: z.array(z.array(z.tuple([z.number(), z.number()])).min(1)),
       }),
     )
     .max(MAX_ZONES),
@@ -57,11 +60,19 @@ export const composeRequestSchema = z
       timeZone: timeZoneSchema,
       metadata: computedDocumentSchema.out.shape.metadata,
       results: z
-        .array(blockResultSchema)
-        .max(200)
-        .refine((results) => new Set(results.map(({ block }) => block)).size === results.length, {
-          error: 'duplicate block',
-        }),
+        .unknown()
+        .refine((input) => withinLimits(input, MAX_COMPOSE_VALUES, MAX_TEXT), {
+          abort: true,
+          error: 'too long',
+        })
+        .pipe(
+          z
+            .array(blockResultSchema)
+            .max(200)
+            .refine((results) => new Set(results.map(({ block }) => block)).size === results.length, {
+              error: 'duplicate block',
+            }),
+        ),
       // For the texts that the page writes by itself: only what they name.
       about: z.strictObject({
         indicators: z

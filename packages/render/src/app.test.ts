@@ -256,7 +256,9 @@ test('composes a page, for as long as somebody waits for it', async () => {
   vi.mocked(composePage).mockResolvedValue(composed);
   const response = await send(appOf(), page, '/compose');
   expect([response.statusCode, response.json()]).toEqual([200, composed]);
-  expect(composePage).toHaveBeenCalledWith(expect.anything(), page, expect.any(AbortSignal));
+  const [, asked = '', signal] = vi.mocked(composePage).mock.lastCall ?? [];
+  expect(JSON.parse(asked)).toEqual(page);
+  expect(signal).toBeInstanceOf(AbortSignal);
 });
 test('refuses what is not a page to compose, without repeating it', async () => {
   vi.mocked(composePage).mockClear();

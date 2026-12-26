@@ -218,7 +218,7 @@ test('says that it cannot draw, then draws the next document', async ({ page }) 
 });
 
 const composed = async (page: Page, request: ComposeRequest) =>
-  composeResponseSchema.parse(await composeIn(page, composeRequestSchema.parse(request)));
+  composeResponseSchema.parse(await composeIn(page, JSON.stringify(composeRequestSchema.parse(request))));
 const text = (
   role: BlockOf<'text'>['role'],
   slot: 'banner' | 'side' | 'main',

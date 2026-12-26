@@ -15,6 +15,7 @@ import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
 import { comparePictures, crossCheck } from './cross.mjs';
 import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, pictureOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
+import { fourMaps } from './four-maps.mjs';
 import {
   crossesOf,
   gapsOf,
@@ -555,7 +556,7 @@ try {
     return `${Math.round(peak)} MB`;
   });
   // Asked from inside: the renderer is not reachable from here.
-  const composing = async () => {
+  const composing = async (request = composition) => {
     const script = `const chunks = [];
       for await (const chunk of process.stdin) chunks.push(chunk);
       const start = performance.now();
@@ -568,7 +569,7 @@ try {
     const file = resolve(import.meta.dirname, '../../deploy/compose.yaml');
     const node = ['node', '--input-type=module', '-e', script];
     const running = promisify(execFile)('docker', ['compose', '-f', file, 'exec', '-T', 'render', ...node]);
-    running.child.stdin.end(JSON.stringify(composition));
+    running.child.stdin.end(JSON.stringify(request));
     const answer = JSON.parse((await running).stdout);
     assert.deepEqual([answer.status, answer.problems], [200, []]);
     assert.ok(answer.size > 0);
@@ -585,6 +586,18 @@ try {
     assert.ok(peak < 1536, `${Math.round(peak)} MB`);
     return `${Math.round(peak)} MB`;
   });
+  await check(
+    'memory of the renderer, two pages with 8 MB of contours at once',
+    '1536 MB, 20 s',
+    async () => {
+      const request = fourMaps();
+      const seconds = Math.max(...(await Promise.all([composing(request), composing(request)])));
+      const peak = peakOf('render');
+      const figures = `${Math.round(peak)} MB, ${seconds.toFixed(1)} s`;
+      assert.ok(peak < 1536, figures);
+      return figures;
+    },
+  );
   // Ghostscript has no limit of its own.
   const printing = async (document, warnings) => {
     const answers = await twoAtOnce({ ...document, bleed: BLEED }, 'pdf-printer', ['fifth', 'sixth']);

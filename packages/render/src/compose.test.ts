@@ -7,7 +7,8 @@ import { documentOf } from './testing/documents.ts';
 
 afterEach(() => void vi.unstubAllGlobals());
 
-const request = { timeZone: 'UTC' } as ComposeRequest;
+const asked = { timeZone: 'UTC' } as ComposeRequest;
+const request = JSON.stringify(asked);
 const document = documentOf();
 
 // Stands for Chromium and for the page of the application, as in `export-pdf.test.ts`.
@@ -51,7 +52,7 @@ test('composes, draws the page on its background, then takes its picture 480 pix
   const { signal } = new AbortController();
   expect(await composePage(browsers, request, signal)).toEqual({ document, problems: [], thumbnail: 'AAAA' });
   expect(seen).toEqual([
-    ['asked', request],
+    ['asked', asked],
     ['drawn', document],
     ['picture', document.theme.colors.background],
   ]);
