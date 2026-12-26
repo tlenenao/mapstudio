@@ -98,6 +98,8 @@ export const texts = {
     conflictEmpty:
       'Cette infographie a été modifiée ailleurs depuis votre dernière visite. Voici ce que cet appareil a gardé.',
     rejectedText: 'Le service refuse vos dernières modifications.',
+    styleRefusedText:
+      'Une carte montre une couche d’une façon que son gestionnaire ne permet pas, ou une couche que MapStudio n’a pas pu vérifier. Changez son style ou ses étiquettes, ou retirez-la, pour enregistrer vos dernières modifications.',
     rejectedEmpty:
       'Le service n’ouvre plus cette infographie, peut-être supprimée. Voici ce que cet appareil a gardé.',
     kept: 'Elles sont conservées sur cet appareil.',
@@ -133,7 +135,7 @@ export const texts = {
     copyMeans:
       'La copie contient tout ce que vous voyez, sauf une carte que MapStudio refuse. La version enregistrée ne change pas.',
     styleRefused:
-      'Une carte est refusée : une de ses couches est montrée d’une façon que son gestionnaire ne permet pas, ou MapStudio n’a pas pu la vérifier. Reprenez la version enregistrée. Ensuite, choisissez un autre style ou retirez la couche ; si la carte est trop grande, retirez-en des couches dans le Portal.',
+      'Une carte est refusée : une de ses couches est montrée d’une façon que son gestionnaire ne permet pas, ou MapStudio n’a pas pu la vérifier. Annulez pour changer son style ou ses étiquettes, ou retirer la couche : l’enregistrement reprendra. Si la carte est trop grande, retirez-en des couches dans le Portal. Vous pouvez aussi reprendre la version enregistrée.',
     onlyCopy:
       'Cette infographie a été supprimée ailleurs : votre version est la seule qui reste. La copie contient tout ce que vous voyez, sauf une carte que MapStudio refuse.',
     reading: 'Lecture de la version enregistrée…',

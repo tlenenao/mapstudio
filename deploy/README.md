@@ -105,6 +105,8 @@ services:
       - /chemin/indicators.json:/etc/mapstudio/indicators.json:ro
 ```
 
+Le service ne lit ces fichiers qu'à son démarrage. Après chaque changement, recréer le conteneur avec les mêmes fichiers de composition, `up --detach --force-recreate --no-deps server` : un simple `restart` peut échouer, car beaucoup d'éditeurs remplacent le fichier monté.
+
 `DEPLOYMENT_FILE` porte ce que le catalogue ne porte pas : les zonages, les licences proposées et celle par défaut, la projection des petites cartes (son numéro ArcGIS), la charte et le réglage des cartes (`maps`). Ce fichier n'a pas de versions : quand les infographies utiliseront les dénominateurs d'un zonage, en changer un ici changera aussi celles qui existent. Partir de [`deployment.example.json`](deployment.example.json), qui décrit un atelier fictif. Chaque partie est facultative. Une erreur arrête le service au démarrage et le journal dit où elle est : `DEPLOYMENT_FILE: invalid at zonings.0.parent.zoning: no such zoning`.
 
 `maps` a quatre parties :
@@ -113,7 +115,7 @@ services:
 | --- | --- |
 | `printUrl` | l'adresse du service d'impression, qui doit être sous l'une des adresses de `TRUSTED_URLS` : il reçoit le jeton de la personne. `null` : celui de l'organisation |
 | `basemap` | l'identifiant de la carte web dont le fond est proposé d'abord. `null` : aucun |
-| `labelFonts` | les polices des étiquettes, installées sur le serveur d'impression **et** servies au navigateur. Vide : pas d'étiquettes |
+| `labelFonts` | les polices des étiquettes, installées sur le serveur d'impression **et** servies au navigateur. L'image avec les cartes sert `"Noto Sans"`, à écrire ainsi, et aucune autre. Vide : pas d'étiquettes |
 | `freeColors` | `true` : chacun choisit ses couleurs, et peut écrire un style à la main pour une couche sans règle |
 
 `PRINTER_ICC_FILE` est le profil ICC, en quatre encres, que demande l'imprimeur. Vide, le PDF pour un imprimeur utilise FOGRA39 (papier couché). C'est un chemin dans le conteneur du **rendu** :

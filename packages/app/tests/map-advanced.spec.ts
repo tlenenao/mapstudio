@@ -15,7 +15,7 @@ import {
   type Renderer,
 } from '@mapstudio/core';
 import { WAIT_TIME } from '@mapstudio/data/testing';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 // @ts-expect-error: a script, without types.
 import { glyphFiles } from '../../../scripts/glyphs.mjs';
 import { layerAt } from './arcgis/layers.ts';
@@ -214,9 +214,7 @@ for (const [shape, address] of [
     await expectAccessible(page);
     // Larger on the screen, the map still fills its block: the background, over the features, up to the left edge.
     await page.getByRole('button', { name: /^Taille réelle/ }).click();
-    await expect
-      .poll(async () => isWarm(page, (await map.screenshot()).toString('base64')), { timeout: 20_000 })
-      .toBe(true);
+    await expect.poll(() => isWarmAtTheEdge(page, map), { timeout: 20_000 }).toBe(true);
     const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)' });
     await undo.click();
     await undo.click();
@@ -410,8 +408,20 @@ test('nothing of it opens on a protected layer', async ({ page, service, portal 
     await expect(settings(page).locator('summary', { hasText: name })).toHaveCount(0);
 });
 
-/** The height of what has this colour, in pixels. */
 /** The background of the web map is of a warm grey, and the frame around it of a cold one. */
+async function isWarmAtTheEdge(page: Page, map: Locator) {
+  // The map is higher than the window: only what is between the bars is a map.
+  const [box, desk] = await Promise.all([
+    map.boundingBox(),
+    page.getByRole('region', { name: 'Page', exact: true }).boundingBox(),
+  ]);
+  if (!box || !desk) return false;
+  const y = Math.max(box.y, desk.y);
+  const height = Math.min(box.y + box.height, desk.y + desk.height) - y;
+  // Some of it is under a feature.
+  const clip = { x: box.x + 6, y, width: 1, height };
+  return isWarm(page, (await page.screenshot({ clip })).toString('base64'));
+}
 const isWarm = (page: Page, image: string) =>
   page.evaluate(async (data) => {
     const picture = new Image();
@@ -419,9 +429,12 @@ const isWarm = (page: Page, image: string) =>
     await picture.decode();
     const pen = new OffscreenCanvas(picture.width, picture.height).getContext('2d');
     pen?.drawImage(picture, 0, 0);
-    const [red = 0, , blue = 0] = pen?.getImageData(6, picture.height * 0.23, 1, 1).data ?? [];
-    return red > blue;
+    const { data: pixels = [] } = pen?.getImageData(0, 0, 1, picture.height) ?? {};
+    return Array.from({ length: picture.height }, (_, i) => i * 4).some(
+      (at) => (pixels[at] ?? 0) > (pixels[at + 2] ?? 0),
+    );
   }, image);
+/** The height of what has this colour, in pixels. */
 const heightOf = (page: Page, image: string) =>
   page.evaluate(async (data) => {
     const picture = new Image();
