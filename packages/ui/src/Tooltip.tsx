@@ -19,6 +19,13 @@ const STAY = 500;
 let isWarmUntil = 0;
 // One at a time.
 let closeCurrent: (() => void) | null = null;
+// A button that comes under a still pointer, while the person works with the keyboard, is not pointed at.
+let isPointing = true;
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', () => (isPointing = false), true);
+  for (const type of ['pointerdown', 'pointermove'])
+    document.addEventListener(type, () => (isPointing = true), true);
+}
 
 // Not the one of React Aria, as heavy as the rest of the bar: the browser places this one itself, above everything. It
 // comes and goes as the other did.
@@ -85,6 +92,7 @@ export function Tooltip({
       {cloneElement(children, {
         ...(isOpen && { 'aria-describedby': id }),
         onHoverStart: ({ target }) => {
+          if (!isPointing) return;
           button.current = target;
           enter();
         },
