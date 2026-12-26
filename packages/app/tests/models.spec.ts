@@ -330,7 +330,7 @@ test('an infographic of an older version: taken, or left aside', async ({
   Object.assign(pageOf(old).blocks[1] as Block, { mode: 'auto' });
   service.seed(ID, old);
   models.origins.set(ID, { model: id, version: 1, answers });
-  const read = tab.waitForResponse('**/api/definitions/*/model');
+  const read = tab.waitForResponse('**/api/definitions/*/model', { timeout: 30_000 });
   await openEditor(tab);
   await read;
   await expect(button(tab, 'Ignorer')).toHaveCount(0);

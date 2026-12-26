@@ -12,9 +12,11 @@ const problem = (kind: string, detail = '') => ({ block: 'one', kind, detail });
 
 test('each problem is told once, as a sentence', () => {
   const problems = [problem('too-long'), { ...problem('too-long'), block: 'two' }, problem('other-entity')];
+  problems.push(problem('lost-image'));
   expect(toldOf(item({ problems }))).toEqual([
     'Le texte est trop long pour son cadre. Raccourcissez-le, ou agrandissez le bloc.',
     say.otherEntity,
+    say.lostImage,
   ]);
 });
 test('a kind that is not known here is still told', () => {

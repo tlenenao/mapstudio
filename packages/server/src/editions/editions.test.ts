@@ -230,6 +230,30 @@ describeWithDatabase('the frozen editions', () => {
     const document = await get(someone.username, `/api/files/${body.files[0].id}`);
     expect(document.payload).toBe(JSON.stringify(documentOf()));
   });
+  test('asked again with the identifier that its application chose, it is the same one', async () => {
+    const [someone, other] = [await person(), await person()];
+    const chosen = randomUUID();
+    const ask = ({ call, url }: typeof someone, id = chosen) =>
+      call('POST', `${url}/editions?id=${id}`, requestOf());
+    await publish();
+    const made = await ask(someone);
+    expect(made).toMatchObject({ status: 201, body: { id: chosen } });
+    // Even once the page changed, and with nothing left for today: it is there already.
+    expect((await someone.call('PATCH', someone.url, retitle('Autre', 1))).status).toBe(200);
+    await sql`insert into audit (at, actor, action, detail)
+      select ${new Date(clock.now)}::timestamptz, ${someone.username}, 'export', '{}' from generate_series(1, 60)`.execute(
+      database,
+    );
+    expect(await ask(someone)).toMatchObject({ status: 200, body: made.body });
+    expect(asked).toHaveLength(1);
+    expect((await left(someone.username)).editions).toEqual([{ id: chosen }]);
+    // Nobody else takes it, nor learns anything of it.
+    const refused = await ask(other);
+    expect(refused).toMatchObject({ status: 400, body: { error: 'invalid' } });
+    expect(JSON.stringify(refused.body)).not.toContain('secret');
+    expect((await ask(other, 'not-one' as typeof chosen)).status).toBe(400);
+    expect(await left(other.username)).toEqual(NOTHING);
+  });
   test('never changes, not even in the database', async () => {
     const someone = await person();
     const { body } = await freeze(someone);

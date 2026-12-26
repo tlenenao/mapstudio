@@ -4,7 +4,7 @@ Trois conteneurs : le service, le rendu et PostgreSQL. Il faut Docker 28 ou plus
 
 ## Installer
 
-Toutes les commandes se lancent depuis la racine du dépôt.
+Toutes les commandes se lancent depuis la racine du dépôt. Avant d'installer, [`docs/real-portal.md`](../docs/real-portal.md) permet d'essayer en quelques minutes le Portal lui-même : application, durées, couches et impression. Pour les premières semaines d'usage, voir [`docs/pilot.md`](../docs/pilot.md).
 
 1. **Déclarer l'application dans le Portal** : ajouter un élément « Application », puis l'enregistrer. Son adresse de redirection est l'adresse publique de MapStudio suivie de `/auth/callback`, par exemple `https://mapstudio.example/auth/callback`. L'identifiant obtenu va dans `OAUTH_CLIENT_ID` ; le secret ne sert pas.
 2. **Créer les deux groupes** de personnes qui publient (voir « Catalogue »). Sans `ADMIN_GROUP_ID` ni `DATA_GROUP_ID`, personne ne peut remplir le catalogue.
@@ -200,7 +200,7 @@ Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes
 
 ## Travaux longs
 
-Une série de pages ou un export lourd se fait dans le service, sans navigateur ouvert. Sans `JOBS_KEY`, cette fonction est coupée : les routes répondent `jobs-off` et l'application ne la propose pas. **Cette version sait garder l'accord d'une personne, mais ne sait encore faire aucun travail long : même avec la clé, l'application ne propose rien.** Créer la clé, 32 octets au hasard :
+Une série de pages ou un export lourd se fait dans le service, sans navigateur ouvert. Sans `JOBS_KEY`, cette fonction est coupée : les routes répondent `jobs-off` et l'application ne la propose pas. **Cette version ne connaît qu'un travail long : l'atlas**, une page répétée pour chaque entité choisie. Créer la clé, 32 octets au hasard :
 
 ```sh
 node -p 'require("node:crypto").randomBytes(32).toString("base64")'
@@ -216,7 +216,7 @@ Chaque travail reçoit du Portal son propre accord, distinct de la session du na
 2. **Durée.** Le service demande un accord de 130 minutes. Si l'organisation limite les jetons de rafraîchissement à moins de 2 heures, ou si le Portal ne dit pas la durée accordée, chaque travail est refusé avec cette raison.
 3. **Journaux du proxy.** Le Portal passe un code dans l'adresse de retour. Le proxy ne doit garder la chaîne de requête d'aucune des deux adresses de retour, `/auth/callback` et `/api/jobs/return`. L'exemple de « Proxy inverse » le fait déjà ; le journal d'erreurs de nginx y est coupé pour ces deux adresses, car il écrit la ligne de requête entière quand le service ne répond pas.
 
-Le jeton d'un travail est fermé par la clé dans la table `job_grants`, et effacé dès que le travail se termine. Il n'est **pas révoqué** auprès du Portal : il reste valable jusqu'à sa date, 130 minutes au plus, et le dernier jeton d'accès 30 minutes. Si le Portal ne répond pas, un travail attend 20 minutes, puis échoue. **Rien de tout cela n'a encore été essayé avec un Portal réel.**
+Le jeton d'un travail est fermé par la clé dans la table `job_grants`, et effacé dès que le travail se termine. Il n'est **pas révoqué** auprès du Portal : il reste valable jusqu'à sa date, 130 minutes au plus, et le dernier jeton d'accès 30 minutes. Si le Portal ne répond pas, un travail attend 20 minutes, puis échoue. **Rien de tout cela n'a encore été essayé avec un Portal réel** : [`docs/real-portal.md`](../docs/real-portal.md) dit comment le vérifier avant d'activer la fonction.
 
 Un travail au plus par personne, deux en même temps dans tout le service, deux heures au plus chacun à partir de l'accord. Si le service s'arrête proprement, ses travaux reprennent au démarrage. S'il est tué, ils reprennent une minute après son dernier signe de vie ; tués trois fois, ils sont déclarés perdus. Un travail terminé est effacé après 90 jours, avec les fichiers qu'il a faits. Ce qu'un travail annulé ou échoué avait commencé est effacé aussitôt.
 

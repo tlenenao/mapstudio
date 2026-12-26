@@ -60,6 +60,7 @@ export const seriesTexts = {
     failures,
     failed: 'Elle n’a pas été faite. Relancez-la.',
     otherEntity: 'Un texte écrit à la main nomme l’entité de l’infographie d’origine.',
+    lostImage: 'Une image a disparu. Ouvrez l’infographie, puis remplacez-la.',
     otherProblem: 'Un bloc est à vérifier.',
     open: 'Ouvrir',
     openOne: (name: string) => `Ouvrir ${name}`,

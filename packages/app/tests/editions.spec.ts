@@ -270,8 +270,9 @@ test('an answer that is lost never makes two editions', async ({ page, service }
   const download = page.waitForEvent('download');
   await button(freezing(page), 'Réessayer').press('Enter');
   await download;
-  await expect(frozen(page, 'Bilan')).toBeVisible();
-  expect(posts(service)).toHaveLength(1);
+  await expect(page.getByText(/^L’édition « Bilan » avait déjà été faite/)).toBeVisible();
+  // Asked twice with one identifier.
+  expect(posts(service)).toHaveLength(2);
   expect(service.editions).toHaveLength(1);
 });
 
@@ -301,7 +302,7 @@ test('two pages with their maps: the steps are told, and another try does not pr
   service.fate = () => 'served';
   const download = page.waitForEvent('download');
   const freeze = page.waitForRequest(
-    (request) => /editions$/.test(request.url()) && request.method() === 'POST',
+    (request) => /editions\?id=/.test(request.url()) && request.method() === 'POST',
   );
   await button(freezing(page), 'Réessayer').press('Enter');
   // As for an export: the service judges what its maps were printed from.

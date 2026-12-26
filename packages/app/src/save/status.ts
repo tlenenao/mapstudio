@@ -1,7 +1,7 @@
 import type { SyncState } from '../persistence/sync.ts';
 import type { SaveView } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
-import { causeOf } from './cause.tsx';
+import { causeOf, isGone } from './cause.tsx';
 import { momentOf } from './moment.ts';
 
 const say = texts.save;
@@ -13,10 +13,6 @@ export const isAtRisk = ({ unwritten, warnings }: SyncState): boolean =>
 /** What a page that only reads could not write, it never will. */
 export const isKept = (state: SyncState): boolean =>
   !isAtRisk(state) && !(state.readOnly && state.unwritten > 0);
-
-/** Once open. Deleted elsewhere: what is shown exists only here. */
-export const isGone = ({ failure, state }: SaveView): boolean =>
-  failure === 'not-found' || state.failure === 'not-found';
 
 export function stateText(view: SaveView | null, now: Date): string {
   if (!view || view.phase === 'opening') return say.opening;

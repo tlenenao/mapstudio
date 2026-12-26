@@ -675,6 +675,22 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
     },
   ],
   [
+    '/refresh',
+    'what is to refresh',
+    async ({ page, service }) => {
+      await enter(page, '/refresh');
+      await says(page, 'Rien à actualiser pour le moment.');
+      await check(page, 'nothing is due');
+      seed(service);
+      service.refreshes.push({
+        ...{ id: ID, title: 'Bilan', every: 'month', lastEdition: null, isRolling: true },
+      });
+      await page.reload();
+      await says(page, /^Aucune édition avant celle-ci/);
+      await check(page, 'a first draft');
+    },
+  ],
+  [
     '/a-propos',
     'the page about the application',
     async ({ page }) => {

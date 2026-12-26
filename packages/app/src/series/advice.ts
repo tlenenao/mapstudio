@@ -11,10 +11,10 @@ export function toldOf({ state, failure, problems }: SeriesItem): string[] {
   if (state === 'failed') return [(failure && say.failures[failure]) || say.failed];
   if (state !== 'review') return [];
   // Written by the service, perhaps of another version: a kind that is not known here has no advice.
-  const told = problems.map(({ kind, ...problem }) =>
-    kind === 'other-entity'
-      ? say.otherEntity
-      : sentence(adviceOf({ ...problem, kind: kind as BlockProblem['kind'] }) ?? '') || say.otherProblem,
-  );
+  const told = problems.map(({ kind, ...problem }) => {
+    if (kind === 'other-entity') return say.otherEntity;
+    if (kind === 'lost-image') return say.lostImage;
+    return sentence(adviceOf({ ...problem, kind: kind as BlockProblem['kind'] }) ?? '') || say.otherProblem;
+  });
   return [...new Set(told)];
 }
