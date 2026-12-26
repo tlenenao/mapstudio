@@ -18,6 +18,7 @@ export default defineConfig({
   // The development machine is shared; CI runners are not.
   ...(process.env.CI ? {} : { workers: 1 }),
   use: {
+    screenshot: 'only-on-failure',
     browserName: 'chromium',
     baseURL: `http://127.0.0.1:${port}`,
     locale: 'fr-FR',
