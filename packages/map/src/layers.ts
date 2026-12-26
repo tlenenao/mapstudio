@@ -28,6 +28,8 @@ export type Sheet = {
   backgroundFacts(): LayerFacts[];
   printFacts(): PrintFacts;
   original(key: string): unknown;
+  /** Another text when the web map is saved with anything else: a filter, a label, a place. */
+  written: string;
   /** Why the background is not there, or not whole. */
   backgroundProblem(): MapError | null;
   /** The layer that is still loading. */
@@ -55,6 +57,12 @@ type WrittenMap = {
 /** A web map as its portal gives it: the SDK leaves out what it cannot read, and says it in its log only. */
 export const writtenOf = (map: SdkMap): WrittenMap =>
   (map as { resourceInfo?: WrittenMap }).resourceInfo ?? {};
+// ponytail: 32 bits, so one change out of four billion is missed. A digest of the browser if that is too many.
+const fingerprint = (text: string): string => {
+  let sum = 0;
+  for (let i = 0; i < text.length; i++) sum = (Math.imul(sum, 31) + text.charCodeAt(i)) | 0;
+  return `${text.length} ${sum}`;
+};
 // What a view asks for to draw. Its other requests are optional, or a layer fails with them.
 const DRAWING = /\/(query|export|exportImage|tile\/.+)$/i;
 const hasFields = (layer: AnyLayer, renderer: unknown) =>
@@ -93,6 +101,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const top = map.layers as unknown as Iterable<AnyLayer>;
   const own = childrenOf(top);
   const { operationalLayers } = writtenOf(map);
+  // Not itself: some hold their drawings.
+  const written = fingerprint(JSON.stringify(writtenOf(map)));
   // The SDK gives another name to a layer whose kind it does not know, and may keep a number as it is.
   for (const layer of own) {
     const { id, title } = (layer.type === 'unknown' && layer.resourceInfo) || {};
@@ -358,7 +368,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     [...(map.basemap?.baseLayers ?? []), ...(map.basemap?.referenceLayers ?? [])] as AnyLayer[];
 
   return {
-    ...{ map, prepare, failed },
+    ...{ map, prepare, failed, written },
     fit(next) {
       if (next === ratio) return;
       ratio = next;

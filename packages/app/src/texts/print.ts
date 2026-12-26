@@ -1,7 +1,9 @@
 import type { PolicyProblem, PrintProblemKind } from '@mapstudio/core';
 
 const layer = (title: string) => `la couche « ${title || 'sans nom'} »`;
-const megabytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} Mo`;
+// Never rounded down: it would say that a map as heavy as the limit is too heavy.
+const megabytes = (bytes: number) =>
+  `${(Math.ceil((bytes / 1024 / 1024) * 10) / 10).toLocaleString('fr')} Mo`;
 // After the name of the layer. What is told here cannot be printed as the screen shows it.
 const lost = {
   'layer-type': 'est d’un type que l’impression ne connaît pas',
@@ -69,10 +71,15 @@ export const printTexts = {
   background: 'le fond de carte',
   noService:
     'aucun service d’impression de confiance n’est réglé. Demandez à la personne qui gère MapStudio d’en choisir un.',
-  changed: 'cette carte a changé dans le Portal depuis son ouverture. Regardez-la, puis exportez de nouveau.',
+  changed:
+    'cette carte a changé dans le Portal depuis son ouverture. La page vient de l’actualiser : regardez-la, puis exportez de nouveau.',
+  moving:
+    'cette carte a encore changé pendant son impression. Attendez qu’elle ne bouge plus, puis exportez de nouveau.',
+  /** Of a map whose legend, or scale, is under a later map. */
+  around:
+    'sa légende, son échelle ou ses mentions sont sous une autre carte, et passeraient dessus dans le fichier. Écartez les deux cartes, ou changez l’ordre des blocs.',
   failed: (problem: string, title: string | null) =>
     title === null ? problem : `${problem} Couche en cause : « ${title || 'sans nom'} ».`,
-  tooHeavy: (total: number, heaviest: string) =>
-    `les cartes pèsent ${megabytes(total)} ensemble, plus que les 40 Mo permis. Les plus lourdes : ${heaviest}. Donnez-leur un fond vectoriel, ou retirez leur fond.`,
-  weight: (name: string, bytes: number) => `${name} (${megabytes(bytes)})`,
+  tooHeavy: (bytes: number, most: number) =>
+    `cette carte pèse ${megabytes(bytes)} une fois imprimée, plus que les ${megabytes(most)} permis. Donnez-lui un fond vectoriel, retirez son fond, ou réduisez son cadre.`,
 };
