@@ -5,6 +5,7 @@ import {
   describeMap,
   drawDecor,
   type Entity,
+  fittingScale,
   formatRange,
   groundFactor,
   isShown,
@@ -24,7 +25,6 @@ import {
 } from '@mapstudio/core';
 import type { ZoneExtent } from '@mapstudio/data';
 import type { MapHome } from '@mapstudio/map';
-import { fittingScale } from '@mapstudio/map/state';
 import type { FilterContext } from '@mapstudio/map/where';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { mapTexts } from '../texts/map.ts';

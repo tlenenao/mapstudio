@@ -1,7 +1,6 @@
 import type { LayerFacts, MapExtent } from '@mapstudio/core';
-import { convert } from '@mapstudio/core';
+import { convert, fittingScale } from '@mapstudio/core';
 import type { MapState, OpenMap, openMap } from '@mapstudio/map';
-import { fittingScale } from '@mapstudio/map/state';
 import type { SeenMap } from '../page/maps.ts';
 import { type MapProblem, mapTexts } from '../texts/map.ts';
 import type { Calm } from './calm.ts';
