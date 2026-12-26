@@ -13,7 +13,6 @@ import { momentOf, useNow } from '../save/moment.ts';
 import type { Session } from '../session.ts';
 import { editionsTexts as say } from '../texts/editions.ts';
 import { exportTexts } from '../texts/export.ts';
-import { texts } from '../texts.ts';
 import styles from './editions.module.css';
 
 type Task = keyof typeof say.failed | 'make';
