@@ -142,14 +142,16 @@ const saved = (service: FakeService, id: string) => {
   return block.placement;
 };
 
+// The page itself: the thumbnails under it, once there are several, hold blocks too.
+const SHEET = 'section[aria-label="Page"]';
 /** All these blocks, with the real values of their data. */
 const shows = (count: number) =>
-  `main${BLOCKS.slice(0, count)
+  `main ${SHEET}${BLOCKS.slice(0, count)
     .map(({ id, type }) => `:has([data-block="${id}"] ${type === 'text' ? '[data-line]' : '[role="img"]'})`)
     .join('')}`;
 const wholePageIn = (year: number, not: number) =>
   `main:has([data-block] [aria-label*="année ${year}."], [data-block] [aria-label*="année ${year},"]):not(:has([aria-label*="année ${not}"]))`;
-const block = (page: Page, id: string) => page.locator(`[data-block="${id}"]`);
+const block = (page: Page, id: string) => page.locator(`${SHEET} [data-block="${id}"]`);
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 const drawings = (page: Page, name: RegExp) => page.locator('[data-block]').getByRole('img', { name });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -168,7 +170,7 @@ async function openEditor(page: Page, count: number): Promise<void> {
   await untilShown(page, shows(count));
   await expect(button(page, 'Chiffre clé')).toBeVisible();
   // Of several pages, each one has its number too.
-  await expect(page.locator('[data-block]:not([data-block^="folio-"])')).toHaveCount(count);
+  await expect(page.locator(`${SHEET} [data-block]:not([data-block^="folio-"])`)).toHaveCount(count);
   await isSaved(page);
   await calm(page);
 }
@@ -366,7 +368,7 @@ for (const pages of [1, 4]) {
     seed(service, 30, ID, 'Bilan', pages);
     await openEditor(page, 30);
     await frame(page, 'chart-0').click();
-    const moved = '[data-block="chart-0"]';
+    const moved = `${SHEET} [data-block="chart-0"]`;
     const place = () => block(page, 'chart-0').getAttribute('style');
     const first = await place();
     // Each step changes the place or the size, so that a press without effect is seen.
