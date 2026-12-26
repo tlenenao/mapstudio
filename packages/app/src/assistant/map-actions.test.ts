@@ -381,6 +381,95 @@ describe('a step changes only what its words say', () => {
     const faded = toolsOf({ ...answered(), seen: new Map([['map', seenOf([{ ...ZONES, opacity: 0.4 }])]]) });
     expect(layerIn(applied(HALF, CLASSED, faded).after)?.opacity).toBe(1);
   });
+  // The same symbols, whose colours are already seen through.
+  const through = (alpha: number, only: number) => {
+    const style = structuredClone(own.style);
+    if (style.renderer.type !== 'classBreaks') throw new Error('no classes');
+    style.renderer.classBreakInfos.slice(0, only).forEach(({ symbol }) => {
+      if (symbol.color) symbol.color[3] = alpha;
+    });
+    return style;
+  };
+  const allThrough = (alpha: number) => {
+    const { renderer, ...style } = own.style;
+    const json = JSON.stringify(renderer).replace(/(\[\d+,\d+,\d+,)255\]/g, `$1${alpha}]`);
+    return { ...style, renderer: JSON.parse(json) };
+  };
+  const to = (opacity: number) => set({ set: 'opacity', to: opacity });
+  const original = (json: unknown, facts: Partial<LayerFacts> = {}) => {
+    const seen = seenOf([{ ...ZONES, ...facts }]);
+    return toolsOf({
+      ...answered(),
+      seen: new Map([['map', { ...seen, layers: seen.layers.map((one) => ({ ...one, original: json })) }]]),
+    });
+  };
+  const simple = (fill: number, line: number) => ({
+    type: 'simple',
+    symbol: { type: 'esriSFS', color: [9, 9, 9, fill], outline: { type: 'esriSLS', color: [0, 0, 0, line] } },
+  });
+  it('the opacity of symbols that are already seen through counts', () => {
+    const expert = pageWith({
+      layers: [{ ...own, style: { ...allThrough(127), spec: null, edited: true } }],
+    });
+    for (const [base, tools] of [
+      [expert, toolsOf(answered())],
+      [pageWith(), original(simple(128, 128))],
+      // A fill that is not drawn changes nothing.
+      [pageWith(), original({ ...simple(128, 128), defaultSymbol: { color: [0, 0, 0, 0] } })],
+    ] as const) {
+      const { label, after } = applied(to(0.25), base, tools);
+      expect(label).toContain('75 %');
+      expect(layerIn(after)?.opacity).toBeCloseTo(0.5, 2);
+      // Already so.
+      expect(refusal(HALF, base, tools)).toEqual({ refused: 'impossible' });
+      const faded = pageWith({
+        layers: [{ ...(layerIn(base) ?? neutralLayer('zones', ZONES.url)), opacity: 0.2 }],
+      });
+      expect(layerIn(applied(HALF, faded, tools).after)?.opacity).toBeCloseTo(1, 2);
+      // The layer cannot be more opaque than its symbols.
+      const why = sentence(mapReasons.ownOpacity('Quartiers'));
+      expect(refusal(to(0.8), base, tools)).toMatchObject({ refused: 'map', why });
+    }
+  });
+  it('is refused when the symbols are not all seen through alike', () => {
+    const why = sentence(mapReasons.ownOpacity('Quartiers'));
+    const byField = { ...simple(255, 255), visualVariables: [{ type: 'transparencyInfo', field: 'ratio' }] };
+    const mixed = { ...simple(128, 255), defaultSymbol: { color: [9, 9, 9, 255] } };
+    for (const json of [mixed, byField])
+      expect(refusal(HALF, pageWith(), original(json))).toMatchObject({ refused: 'map', why });
+    expect(layerIn(applied(HALF, pageWith(), original(simple(0, 255))).after)?.opacity).toBe(0.5);
+    // The new symbols count from 0 to 100.
+    const cim = { type: 'CIMSymbolReference', symbol: { symbolLayers: [{ color: [9, 9, 9, 100] }] } };
+    const tools = original({ type: 'simple', symbol: cim });
+    expect(layerIn(applied(HALF, pageWith(), tools).after)?.opacity).toBe(0.5);
+  });
+  it('is drawn again when symbols of ours were retouched so', () => {
+    const base = pageWith({ layers: [{ ...own, style: { ...through(128, 1), edited: true } }] });
+    const { after, notes } = applied(HALF, base, toolsOf(answered()));
+    expect(layerIn(after)?.style).toMatchObject({ edited: false, spec: { opacity: 0.5 } });
+    expect(notes).toContain(mapNotes.retouched);
+  });
+  it('the opacity of the groups of the layer counts', () => {
+    const inGroup = original(null, { above: 0.5, opacity: 0.5 });
+    expect(layerIn(applied(to(0.25), pageWith(), inGroup).after)?.opacity).toBe(0.5);
+    expect(layerIn(applied(to(0.25), CLASSED, inGroup).after)?.style?.spec?.opacity).toBe(0.5);
+    for (const base of [pageWith(), CLASSED])
+      expect(refusal(to(0.8), base, inGroup)).toMatchObject({
+        why: sentence(mapReasons.ownOpacity('Quartiers')),
+      });
+  });
+  it('opaque after another field: the layer is opaque again', () => {
+    const { steps, definition } = stepsOf([HALF, set({ set: 'field', to: 'ratio' }), to(1)], pageWith(), {
+      ...toolsOf(answered()),
+      idOf: () => 'new',
+    });
+    expect(steps.every(isApplied)).toBe(true);
+    expect(layerIn(definition)).toMatchObject({
+      opacity: 1,
+      style: { spec: { opacity: 1, field: 'ratio' } },
+    });
+    expect(refusal(to(1), CLASSED, toolsOf(answered()))).toEqual({ refused: 'impossible' });
+  });
   it.each<StyleChange>([
     { set: 'palette', to: 'blue' },
     { set: 'palette', to: 'sequential' },
@@ -438,7 +527,15 @@ describe('a step changes only what its words say', () => {
   it('a filter tells that the classes stay those of before, and which filter it replaces', () => {
     const over = filterOn('ratio', { is: 'between', from: 50, to: null });
     const first = applied(over, CLASSED, toolsOf());
-    expect(first.notes).toEqual([mapNotes.unfiltered]);
+    expect(first.notes).toEqual([mapNotes.unfiltered(false, false)]);
+    // True whatever the next step does, and it names only the button that is there.
+    expect(first.notes?.[0]).toMatch(/^Cette étape seule .* « Actualiser »/);
+    const notesWith = (spec: StyleSpec, edited = false) =>
+      applied(over, pageWith({ layers: [{ ...own, style: { ...own.style, spec, edited } }] }), toolsOf())
+        .notes;
+    expect(notesWith({ ...classed, breaks: 'fixed' })).toEqual([mapNotes.unfiltered(true, false)]);
+    expect(mapNotes.unfiltered(true, false)).not.toContain('Actualiser');
+    expect(notesWith(classed, true)?.join()).toContain(panelTexts.settings.refreshErase);
     expect(first.label).not.toContain('à la place');
     // Nothing is computed from the values.
     for (const base of [pageWith(), pageWith({ layers: [styled(neutralSpec('single'))] })])
