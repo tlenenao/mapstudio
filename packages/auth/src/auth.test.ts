@@ -533,7 +533,10 @@ test('the stored session is only touched in one place', () => {
   const store = 'packages/auth/src/token-store.ts';
   // session.ts hands window.sessionStorage to createAuth.
   expect(naming(/sessionStorage|mapstudio\.session/).sort()).toEqual(['packages/app/src/session.ts', store]);
-  expect(naming(/localStorage/)).toEqual([]);
+  // Never the session (ADR-15): only the draft of a page that goes away, which knows of no token.
+  const draft = 'packages/app/src/persistence/draft.ts';
+  expect(naming(/localStorage/)).toEqual([draft]);
+  expect(naming(/token|session/i)).not.toContain(draft);
 });
 
 test('the held token is given as long as it works, and never renews anything', async () => {
