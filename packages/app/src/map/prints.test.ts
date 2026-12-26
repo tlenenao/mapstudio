@@ -162,7 +162,7 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
     wheres.set(id, where);
     show();
   };
-  return Object.assign(world, { live, prints, compose, change });
+  return Object.assign(world, { live, prints, compose, change, settings });
 }
 /** By any version of an indicator, even if the last one hides nothing. */
 const protects = (name: string): Partial<AppSettings> => ({
@@ -589,6 +589,22 @@ test('a preview under way is kept while its map stays the same, and given up onc
   expect(namesOf(page)).toBe('aaaa');
   held.resolve();
   await expect(last).rejects.toThrow('abort');
+});
+test('a layer that becomes protected stops the preview that is kept, or under way', async () => {
+  const page = pageWith(['a']);
+  await settled();
+  const kept = new Map();
+  const preview = () => page.prints.preview(page.compose(), 'a', never, kept);
+  const gate = Promise.withResolvers<void>();
+  page.gate = gate.promise;
+  const first = preview();
+  await vi.waitFor(() => expect(namesOf(page)).toBe('a'));
+  Object.assign(page.settings, protects('a'));
+  await expect(preview()).resolves.toHaveProperty('failed');
+  gate.resolve();
+  await first;
+  await expect(preview()).resolves.toHaveProperty('failed');
+  expect(namesOf(page)).toBe('a');
 });
 test('an export prints a map once, though another one changes meanwhile', async () => {
   const page = pageWith(['a', 'b']);

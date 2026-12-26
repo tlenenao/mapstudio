@@ -1,7 +1,7 @@
-import { type ReactNode, useRef } from 'react';
-import { TextField as AriaTextField, FieldError, Input, Label, Text } from 'react-aria-components/TextField';
+import { type ReactNode, useId, useRef } from 'react';
 import styles from './TextField.module.css';
 
+/** The one of the browser, as for `Select`. */
 export function TextField({
   label,
   value,
@@ -16,7 +16,7 @@ export function TextField({
   onChange: (value: string) => void;
   onCommit?: () => void;
   error?: string | null;
-  // Empty when it may come later: one that is added is not tied to the field.
+  // Empty when it may come later.
   description?: string;
   type?: 'text' | 'date';
 }): ReactNode {
@@ -27,35 +27,47 @@ export function TextField({
     edited.current = false;
     onCommit?.();
   };
+  const id = useId();
+  const described = [description !== undefined && `${id}-description`, error && `${id}-error`].filter(
+    Boolean,
+  );
   return (
-    <AriaTextField
-      type={type}
-      value={value}
-      onChange={(next) => {
-        edited.current = true;
-        onChange(next);
-      }}
-      className={`${styles.field}`}
-      isInvalid={Boolean(error)}
-      validationBehavior="aria"
-      onBlur={commit}
-      onKeyDown={(event) => {
-        // While a character is being composed, Enter only accepts it.
-        if (event.key === 'Enter' && !event.nativeEvent.isComposing) commit();
-        // React Aria keeps every key heard here: the dialog around would not close.
-        if (event.key === 'Escape') event.continuePropagation();
-      }}
-    >
-      <Label className={`${styles.label}`}>{label}</Label>
-      <Input className={`${styles.input}`} />
+    <div className={styles.field}>
+      <label htmlFor={id} className={styles.label}>
+        {label}
+      </label>
+      <input
+        id={id}
+        type={type}
+        value={value}
+        onChange={({ target }) => {
+          edited.current = true;
+          onChange(target.value);
+        }}
+        className={styles.input}
+        {...(error && { 'aria-invalid': true })}
+        {...(described.length > 0 && { 'aria-describedby': described.join(' ') })}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          // While a character is being composed, Enter only accepts it.
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) commit();
+          // What is typed is for the field alone: elsewhere, Delete or an arrow would act on the page. But Escape closes
+          // the dialog around it.
+          if (event.key !== 'Escape') event.stopPropagation();
+        }}
+      />
       {description !== undefined && (
-        <Text slot="description" className={`${styles.description}`}>
+        <span id={`${id}-description`} className={styles.description}>
           {description}
-        </Text>
+        </span>
       )}
       <div aria-live="polite">
-        <FieldError className={`${styles.error}`}>{error}</FieldError>
+        {error && (
+          <span id={`${id}-error`} className={styles.error}>
+            {error}
+          </span>
+        )}
       </div>
-    </AriaTextField>
+    </div>
   );
 }

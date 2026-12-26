@@ -94,7 +94,7 @@ for (const [size, viewport] of [
       await expect(bubble(page)).toHaveAccessibleName('Visite guidée, étape 2 sur 5');
       await expect(page.locator('h1:not([inert] h1)')).toBeFocused();
       await expect(page.getByRole('status').filter({ hasText: 'étape 2 sur 5' })).toHaveCount(1);
-      await expect(page.getByText('3 points de départ sont prêts.')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText('4 points de départ sont prêts.')).toBeVisible({ timeout: 15_000 });
       // The last choice can be seen whole, above the bubble.
       const last = page.getByRole('button', { name: /^Choisir «/ }).last();
       await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
@@ -252,7 +252,7 @@ async function openEditor(page: Page): Promise<void> {
     .click();
   await button(page, 'Suivant').click();
   await page.getByRole('link', { name: 'Suivant', exact: true }).click();
-  await expect(page.getByText('3 points de départ sont prêts.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('4 points de départ sont prêts.')).toBeVisible({ timeout: 15_000 });
   await page
     .getByRole('button', { name: /^Choisir «/ })
     .first()
