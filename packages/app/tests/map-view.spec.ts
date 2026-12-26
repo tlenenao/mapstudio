@@ -236,7 +236,8 @@ test('of three states at once, only the last one is drawn', async ({ page, maps 
   expect(await view.update(...next)).toEqual(['AbortError', 'AbortError', 'done']);
   expect(maps.requests.slice(asked)).toEqual([]);
   expect(await shareOf(page, GREEN)).toBeGreaterThan(0.3);
-  expect((await view.layers()).map(({ key }) => key)).toEqual(['repairs', 'zones']);
+  // As in the web map: a setting alone does not move its layer over the others.
+  expect((await view.layers()).map(({ key }) => key)).toEqual(['zones', 'repairs']);
 });
 
 const ITEM = `${PORTAL}/sharing/rest/content/items/${'c'.repeat(32)}/data`;

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { noticeListSchema } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
-import { startService } from '../testing/service.ts';
+import { startService, titled } from '../testing/service.ts';
 import { notify } from './store.ts';
 
 describeWithDatabase('the notifications', () => {
@@ -25,9 +25,67 @@ describeWithDatabase('the notifications', () => {
     const detail = { failure: 'too-many-rows' };
     await notify(database, { id: second, person: 'amber', kind: 'job-failed', target, detail, at: at(2) });
     expect(await listOf('amber')).toEqual([
-      { id: second, kind: 'job-failed', target, detail, createdAt: at(2).toISOString(), read: false },
-      { id: first, kind: 'job-done', target: null, detail: {}, createdAt: at(1).toISOString(), read: false },
+      {
+        id: second,
+        kind: 'job-failed',
+        target,
+        detail,
+        createdAt: at(2).toISOString(),
+        read: false,
+        result: null,
+      },
+      {
+        id: first,
+        kind: 'job-done',
+        target: null,
+        detail: {},
+        createdAt: at(1).toISOString(),
+        read: false,
+        result: null,
+      },
     ]);
+  });
+  test('tells the title and the file of a job, as long as they are there', async () => {
+    const { id: definition } = (
+      await service.as('nora')('POST', '/api/definitions', { definition: titled('Vélos'), layout: null })
+    ).body;
+    const [job, file] = [randomUUID(), randomUUID()];
+    const run = { kind: 'atlas' as const, plan: '{}', done: 1, total: 1, created_at: at(0), ended_at: at(1) };
+    await database
+      .insertInto('jobs')
+      .values({
+        id: job,
+        author: 'nora',
+        state: 'done',
+        title: 'Vélos',
+        result: JSON.stringify({ file }),
+        ...run,
+      })
+      .execute();
+    await notify(database, { id: randomUUID(), person: 'nora', kind: 'job-done', target: job, at: at(2) });
+    const resultOf = async () => (await listOf('nora'))[0]?.result;
+    expect(await resultOf()).toEqual({ title: 'Vélos', file: null });
+    const kept = { output: 'pdf', type: 'application/pdf', size: 1, edition_id: null, job_id: job };
+    await database
+      .insertInto('files')
+      .values({
+        ...{ id: file, owner: 'nora', definition_id: definition, sha256: 'a'.repeat(64), ...kept },
+        ...{ created_at: at(1), expires_at: new Date(service.clock.now + 60_000) },
+      })
+      .execute();
+    expect(await resultOf()).toEqual({ title: 'Vélos', file });
+    // As the file itself: not while its infographic is in the bin.
+    await service.as('nora')('DELETE', `/api/definitions/${definition}`);
+    expect(await resultOf()).toEqual({ title: 'Vélos', file: null });
+    await service.as('nora')('POST', `/api/bin/${definition}/restore`);
+    expect(await resultOf()).toEqual({ title: 'Vélos', file });
+    service.clock.now += 60_000;
+    expect(await resultOf()).toEqual({ title: 'Vélos', file: null });
+    // That of someone else tells nothing.
+    await notify(database, { id: randomUUID(), person: 'otto', kind: 'job-done', target: job, at: at(2) });
+    expect((await listOf('otto'))[0]?.result).toBeNull();
+    await database.deleteFrom('jobs').where('id', '=', job).execute();
+    expect(await resultOf()).toBeNull();
   });
   test('is read once: its date does not move', async () => {
     const id = await give('lena');

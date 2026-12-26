@@ -80,7 +80,7 @@ export function createAssets({
       if (ids.length === 0) return;
       await sql`insert into definition_assets (definition_id, asset_id)
         select ${definition}::uuid, id from assets where owner = ${user.username} and id = any(${ids}::uuid[])
-        on conflict do nothing`.execute(db);
+        order by id on conflict do nothing`.execute(db);
     },
 
     /** The same image gives the same identifier. */

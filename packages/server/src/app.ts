@@ -37,6 +37,7 @@ import { createQuotas } from './quotas/store.ts';
 import { createSecurity, serializers } from './security.ts';
 import { styleRoutes } from './styles/routes.ts';
 import { createStyles } from './styles/store.ts';
+import { remember, transferRoutes } from './transfer.ts';
 
 type Check = () => Promise<void>;
 
@@ -137,6 +138,8 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
         const assistant = config.assistant && {
           provider: config.assistant.provider === 'simulated' ? ('simulated' as const) : ('model' as const),
         };
+        // Every opening of the application passes here: this person can be given the contents of another.
+        await remember(dependencies.database, user);
         const offered = await catalogue.offered(log);
         const ownSkins = await catalogue.ownSkins(user, log);
         return {
@@ -171,6 +174,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       auditRoutes(api, dependencies.database);
       noticeRoutes(api, dependencies);
       binRoutes(api, createBin(dependencies));
+      transferRoutes(api, dependencies, grants ? (trx, job) => grants.destroy(trx, job) : eraseGrant);
       if (!grants) {
         const left = createJobs({ ...dependencies, destroy: eraseGrant });
         let retry: NodeJS.Timeout | undefined;

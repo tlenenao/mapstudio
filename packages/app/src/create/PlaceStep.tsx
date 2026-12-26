@@ -2,7 +2,7 @@ import { type AppSettings, formatRange, resolvePeriod } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
 import { Button, Select } from '@mapstudio/ui';
 import { type ReactNode, useMemo } from 'react';
-import { todayIn } from '../data/useBlockData.ts';
+import { todayIn } from '../data/today.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import { createTexts as say } from '../texts/create.ts';
 import { sentence, texts } from '../texts.ts';

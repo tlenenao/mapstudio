@@ -1,4 +1,5 @@
 import { sentence } from '../texts.ts';
+import { outputs } from './outputs.ts';
 
 /** Of the export of a page: not in the first files of the other screens. */
 export const exportTexts = {
@@ -10,13 +11,7 @@ export const exportTexts = {
   notLoaded: 'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
   title: 'Exporter la page',
   output: 'Fichier',
-  outputs: {
-    pdf: 'PDF, pour imprimer et partager',
-    'pdf-accessible': 'PDF accessible et d’archive, pour les lecteurs d’écran',
-    'pdf-printer': 'PDF pour un imprimeur, en quatre encres',
-    png: 'PNG, une image',
-    svg: 'SVG, un dessin vectoriel',
-  },
+  outputs,
   onPage: (page: number, problem: string) => `Page ${page}. ${sentence(problem)}`,
   onlyPage: (page: number) =>
     `Ce fichier contient seulement la page ${page}, celle qui est affichée. Pour toutes les pages, choisissez un PDF.`,

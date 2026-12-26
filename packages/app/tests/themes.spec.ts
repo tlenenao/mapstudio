@@ -519,7 +519,7 @@ test('the charter of the organisation is written with its logo, and new infograp
   await page.goto('/');
   await signIn(page);
   await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
-  await expect(page.getByRole('tab')).toHaveText(['Habillages', 'Politiques des couches']);
+  await expect(page.getByRole('tab')).toHaveText(['Habillages', 'Politiques des couches', 'Exploitation']);
   await button(page, 'Écrire la charte de l’organisation').click();
   await expect(page.getByText('Identifiant').locator('..')).toContainText('charter');
   const accent = page.getByRole('textbox', { name: 'Accent' });

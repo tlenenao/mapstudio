@@ -30,6 +30,7 @@ import { texts } from '../texts.ts';
 import { type Ask, asksOf, type BlockData, dataBlocksOf, type Loaded, shownIn } from './bindings.ts';
 import { messageOf } from './messages.ts';
 import type { DataSession } from './open.ts';
+import { todayIn } from './today.ts';
 
 export type { BlockData } from './bindings.ts';
 
@@ -111,9 +112,6 @@ const onVisibility = (changed: () => void) => {
   document.addEventListener('visibilitychange', changed);
   return () => document.removeEventListener('visibilitychange', changed);
 };
-
-export const todayIn = (timeZone: string): Temporal.PlainDate =>
-  Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate();
 
 const refsIn = (definition: Definition) =>
   dataBlocksOf(definition).flatMap(({ data }) =>

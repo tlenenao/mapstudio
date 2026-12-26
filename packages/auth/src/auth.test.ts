@@ -535,8 +535,10 @@ test('the stored session is only touched in one place', () => {
   expect(naming(/sessionStorage|mapstudio\.session/).sort()).toEqual(['packages/app/src/session.ts', store]);
   // Never the session (ADR-15): only the draft of a page that goes away, which knows of no token.
   const draft = 'packages/app/src/persistence/draft.ts';
-  expect(naming(/localStorage/)).toEqual([draft]);
-  expect(naming(/token|session/i)).not.toContain(draft);
+  // And whether a person has seen the guided tour: a mark, and no more.
+  const tour = 'packages/app/src/onboarding/tour.ts';
+  expect(naming(/localStorage/).sort()).toEqual([tour, draft]);
+  for (const file of [tour, draft]) expect(naming(/token|session/i)).not.toContain(file);
 });
 
 test('the held token is given as long as it works, and never renews anything', async () => {

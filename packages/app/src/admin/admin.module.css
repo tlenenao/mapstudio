@@ -18,6 +18,7 @@
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--ms-space-2);
   border-bottom: 1px solid var(--ms-color-line);
 
@@ -147,6 +148,21 @@
   & > div:first-child {
     flex: 1 1 20rem;
     min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.lines {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ms-text-small);
+
+  & :is(th, td) {
+    padding: var(--ms-space-2);
+    border-bottom: 1px solid var(--ms-color-line);
+    text-align: left;
+    vertical-align: top;
+    /* Never wider than the window. */
     overflow-wrap: anywhere;
   }
 }

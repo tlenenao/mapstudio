@@ -148,9 +148,9 @@ export const labels = {
   pagePeriod: (period: Period) => `Période de la page : ${periodText(period)}`,
   pageEntity: 'Changer l’entité de la page',
   noPageEntity: 'Ne plus limiter la page à une entité',
-  // `missing`: the angle that was asked for, and that this subject cannot have.
-  create: (subject: string, angle: Angle, missing: Angle | null) =>
-    `Remplacer toute la page, textes compris, par « ${subject} » : ${angles[angle]}${missing ? ` (« ${angles[missing]} » n’est pas possible pour ce thème)` : ''}`,
+  // `missing`: the angle that was asked for, and that this subject cannot have. `isOfSeveral`: the document has other pages.
+  create: (subject: string, angle: Angle, missing: Angle | null, isOfSeveral: boolean) =>
+    `Remplacer toute la page, textes compris, par « ${subject} » : ${angles[angle]}${isOfSeveral ? ', avec la période, l’entité et le format du document' : ''}${missing ? ` (« ${angles[missing]} » n’est pas possible pour ce thème)` : ''}`,
   andOthers: (label: string, count: number) =>
     `${label}, et ${count > 1 ? `${count} autres changements` : 'un autre changement'}`,
   several: (count: number) => `${count} changements de l’assistant`,

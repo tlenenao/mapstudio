@@ -26,7 +26,7 @@ function clientOf(answers: Record<string, unknown>) {
 }
 const notice = (more: object) => ({
   ...{ id: NOTICE, kind: 'job-failed', target: JOB, detail: { failure: 'switched-off' } },
-  ...{ createdAt: at, read: false, ...more },
+  ...{ createdAt: at, read: false, result: null, ...more },
 });
 
 describe('the long jobs of a person', () => {
