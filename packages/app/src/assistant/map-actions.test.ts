@@ -30,7 +30,7 @@ import { createStyles } from '../map/layer-styles.ts';
 import type { Shown } from '../map/live.ts';
 import { createRestyle } from '../map/restyle.ts';
 import type { SeenMap } from '../page/maps.ts';
-import { mapReasons } from '../texts/assistant-maps.ts';
+import { mapNotes, mapReasons } from '../texts/assistant-maps.ts';
 import { libraryTexts } from '../texts/map-library.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import { printTexts } from '../texts/print.ts';
@@ -356,4 +356,121 @@ it.each<[MapAction, string]>([
   [{ do: 'set-basemap', block: 'map', source: null, grey: true }, mapReasons.basemap],
 ])('$do is not done yet, and the person is told where to do it', (action, why) => {
   expect(refusal(action, CLASSED, toolsOf())).toMatchObject({ refused: 'map', why: sentence(why) });
+});
+
+describe('a step changes only what its words say', () => {
+  const HALF = set({ set: 'opacity', to: 0.5 });
+  const layerIn = (definition: Definition) => mapIn(definition).layers[0];
+  const own = styled(classed);
+  const retouched = (spec: StyleSpec | null = classed, opacity: number | null = null) =>
+    pageWith({ layers: [{ ...own, opacity, style: { ...own.style, spec, edited: true } }] });
+
+  it('the opacity of a style that is not ours leaves it as it is', () => {
+    // That of the web map, one written by hand, and one retouched by hand.
+    for (const base of [pageWith(), retouched(null), retouched()]) {
+      const { after, notes } = applied(HALF, base, toolsOf(answered()));
+      expect(layerIn(after)?.opacity).toBe(0.5);
+      expect(layerIn(after)?.style).toEqual(layerIn(base)?.style ?? null);
+      expect(notes).toEqual([]);
+    }
+  });
+  it('the opacity that is told is the one that is seen', () => {
+    const base = pageWith({ layers: [{ ...own, opacity: 0.4 }] });
+    const { after } = applied(HALF, base, toolsOf(answered()));
+    expect(layerIn(after)).toMatchObject({ opacity: 1, style: { spec: { opacity: 0.5 } } });
+    const faded = toolsOf({ ...answered(), seen: new Map([['map', seenOf([{ ...ZONES, opacity: 0.4 }])]]) });
+    expect(layerIn(applied(HALF, CLASSED, faded).after)?.opacity).toBe(1);
+  });
+  it.each<StyleChange>([
+    { set: 'palette', to: 'blue' },
+    { set: 'palette', to: 'sequential' },
+    { set: 'reversed', to: true },
+    { set: 'classes', to: 4 },
+  ])('$set, on a style that is not ours, is refused', (change) => {
+    const why = sentence(mapReasons.ownStyle('Quartiers'));
+    for (const base of [pageWith(), retouched(null)])
+      expect(refusal(set(change), base, toolsOf(answered()))).toMatchObject({ refused: 'map', why });
+  });
+  it('another field takes the place of a style that is not ours, and says so', () => {
+    const field = set({ set: 'field', to: 'ratio' });
+    for (const base of [pageWith(), retouched(null)])
+      expect(applied(field, base, toolsOf(answered())).notes).toContain(mapNotes.replaced);
+    expect(
+      applied(field, pageWith({ layers: [styled(neutralSpec('single'))] }), toolsOf(answered())).notes,
+    ).not.toContain(mapNotes.replaced);
+  });
+  it('what erases symbols retouched by hand says so', () => {
+    const faded = retouched({ ...classed, opacity: 0.8 });
+    for (const [action, base] of [
+      [set({ set: 'reversed', to: true }), retouched()],
+      [QUANTILES, retouched()],
+      [GREY, retouched()],
+      [HALF, faded],
+    ] as const) {
+      expect(applied(action, base, toolsOf(answered())).notes).toContain(mapNotes.retouched);
+      expect(applied(action, CLASSED, toolsOf(answered())).notes).not.toContain(mapNotes.retouched);
+    }
+  });
+  it('black and white leaves no colour of a symbol retouched by hand', () => {
+    const grey = applied(GREY, CLASSED, toolsOf(answered())).after;
+    const [layer] = mapIn(grey).layers;
+    const renderer = layer?.style?.renderer;
+    if (!layer?.style || renderer?.type !== 'classBreaks') throw new Error('no classes');
+    const [first, ...others] = renderer.classBreakInfos;
+    if (!first) throw new Error('no class');
+    const red = { ...first, symbol: { ...first.symbol, color: [255, 0, 0, 255] } };
+    const base = pageWith({
+      ...{ basemap: mapIn(grey).basemap },
+      layers: [
+        {
+          ...layer,
+          style: {
+            ...layer.style,
+            edited: true,
+            renderer: { ...renderer, classBreakInfos: [red, ...others] },
+          },
+        },
+      ] as BlockOf<'map'>['layers'],
+    });
+    const { after } = applied(GREY, base, toolsOf(answered(null)));
+    expect(layerIn(after)?.style).toMatchObject({ edited: false, renderer });
+  });
+  it('a filter tells that the classes stay those of before, and which filter it replaces', () => {
+    const over = filterOn('ratio', { is: 'between', from: 50, to: null });
+    const first = applied(over, CLASSED, toolsOf());
+    expect(first.notes).toEqual([mapNotes.unfiltered]);
+    expect(first.label).not.toContain('à la place');
+    // Nothing is computed from the values.
+    for (const base of [pageWith(), pageWith({ layers: [styled(neutralSpec('single'))] })])
+      expect(applied(over, base, toolsOf()).notes).toEqual([]);
+    const next = applied(filterOn('ratio', { is: 'between', from: 20, to: null }), first.after, toolsOf());
+    expect(next.label).toMatch(/à partir de 20, à la place de : .*à partir de 50$/);
+    const year = (year: number) => filterOn('done', { is: 'period', period: { kind: 'year', year } });
+    const old = applied(year(2023), CLASSED, toolsOf()).after;
+    expect(applied(year(2024), old, toolsOf()).label).toMatch(/2024, à la place de : .*2023$/);
+  });
+});
+
+describe('the map changes during the proposal', () => {
+  const run = (base: Definition, tools: Tools) =>
+    stepsOf([QUANTILES, set({ set: 'reversed', to: true })], base, { ...tools, idOf: () => 'new' });
+  it('the steps are done again on its new settings, whose statistics are asked for', () => {
+    const maps = answered();
+    run(CLASSED, toolsOf(maps));
+    const filters: LayerFilter[] = [{ field: 'kind', test: { is: 'one-of', values: ['vélo'] } }];
+    const { steps, definition } = run(pageWith({ layers: [{ ...styled(classed), filters }] }), toolsOf(maps));
+    expect(steps.every(isApplied)).toBe(true);
+    expect(mapIn(definition).layers[0]?.filters).toEqual(filters);
+    const asked = maps.answerTo.mock.calls.map(([question]) => question.filters);
+    expect(asked[0]).toEqual([]);
+    expect(asked.at(-1)).toEqual(filters);
+  });
+  it('nothing is applied to a layer or a map that went away', () => {
+    const gone = toolsOf({ ...answered(), seen: new Map([['map', seenOf([ROADS])]]) });
+    const { steps, definition } = run(CLASSED, gone);
+    expect(steps.some(isApplied)).toBe(false);
+    expect(definition).toEqual(CLASSED);
+    const page = definitionOf();
+    expect(run(page, toolsOf(answered())).steps).toMatchObject([{ refused: 'gone' }, { refused: 'gone' }]);
+  });
 });

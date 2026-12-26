@@ -39,8 +39,17 @@ export const mapReasons = {
     'l’assistant ne change pas encore les étiquettes. Affichez-les ou masquez-les dans les réglages avancés de la carte.',
   ownColors: (layer: string) =>
     `la couche « ${layer} » garde ses couleurs d’origine, que MapStudio ne sait pas passer en gris. Choisissez-lui d’abord un style, ou masquez-la.`,
+  ownStyle: (layer: string) =>
+    `la couche « ${layer} » a un style que MapStudio ne sait pas refaire. Choisissez-lui d’abord un type de carte ou un champ.`,
   fixedColors: (layer: string) =>
     `les couleurs de la couche « ${layer} » sont imposées : elle ne peut pas passer en gris.`,
+};
+
+/** What a step does beside what its label says. */
+export const mapNotes = {
+  retouched: 'Des symboles ont été retouchés à la main. Cette étape efface ces retouches.',
+  replaced: 'Le style d’origine de la couche est remplacé.',
+  unfiltered: `Le style garde les valeurs calculées avant ce filtre. « ${panelTexts.settings.refresh} », dans les réglages de la carte, les recalcule.`,
 };
 
 /** As `labels` of the assistant. */
@@ -48,9 +57,11 @@ export const mapLabels = {
   style: (layer: string, change: StyleChange, nameOf: (field: string) => string) =>
     `Couche « ${layer} » : ${styleText(change, nameOf)}`,
   useStyle: (layer: string, style: string) => `Couche « ${layer} » : style « ${style} »`,
-  // `period`: always this one, and not that of the page.
-  filter: (layer: string, what: string, period: Period | null) =>
-    `Filtrer la couche « ${layer} », ${period ? periodText(period) : what}`,
+  // `replaced`: the filter that goes away.
+  filter: (layer: string, what: string, replaced: string | null) =>
+    `Filtrer la couche « ${layer} », ${what}${replaced === null ? '' : `, à la place de : ${replaced}`}`,
+  // Always this one, and not that of the page.
+  period: (period: Period) => periodText(period),
   inGrey: (map: string) => `Passer « ${map} » en noir et blanc`,
   basemap: (map: string) => `Changer le fond de « ${map} »`,
   labels: (map: string) => `Changer les étiquettes de « ${map} »`,
