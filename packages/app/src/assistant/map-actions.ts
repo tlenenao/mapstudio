@@ -200,13 +200,14 @@ function shareOf(drawing: unknown): number | null {
   const shares = new Set<number>();
   const read = (json: unknown, most: number): void => {
     if (typeof json !== 'object' || json === null) return;
-    const { type, color } = json as { type?: unknown; color?: unknown };
+    const { type, color, style } = json as { type?: unknown; color?: unknown; style?: unknown };
     // A picture hides what is under it. The transparency by a field is never one for all.
     if (type === 'esriPMS' || type === 'esriPFS') shares.add(1);
     if (type === 'transparencyInfo') shares.add(Number.NaN).add(1);
     const own = typeof type === 'string' && type.startsWith('CIM') ? 100 : most;
     // What is not drawn at all stays so.
-    const isDrawn = Array.isArray(color) && color.length === 4 && color[3] > 0;
+    const isNull = style === 'esriSFSNull' || style === 'esriSLSNull';
+    const isDrawn = !isNull && Array.isArray(color) && color.length === 4 && color[3] > 0;
     if (isDrawn) shares.add(color[3] / own);
     // The inside of an area says how much is seen through it, not its outline.
     for (const [name, value] of Object.entries(json)) if (!isDrawn || name !== 'outline') read(value, own);
@@ -260,7 +261,17 @@ export const MAP_APPLIERS: Appliers = {
           ? null
           : stepOn(definition, at, label, [{ at, recipe: fade(next) }]);
       }
-      if (!old || !(to <= 1)) return refusalOf(label, mapReasons.ownOpacity(title));
+      if (!old || !(to <= 1)) {
+        // Another style stays in its group, and symbols that differ do so at any transparency.
+        const ways = [to <= 1 && ('style' as const), (old || share) && ('less' as const)];
+        return refusalOf(
+          label,
+          mapReasons.ownOpacity(
+            title,
+            ways.filter((way) => !!way),
+          ),
+        );
+      }
       change = { ...change, to };
       isStale = style?.edited === true;
     }

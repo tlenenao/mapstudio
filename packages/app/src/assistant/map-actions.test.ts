@@ -427,21 +427,42 @@ describe('a step changes only what its words say', () => {
       });
       expect(layerIn(applied(HALF, faded, tools).after)?.opacity).toBeCloseTo(1, 2);
       // The layer cannot be more opaque than its symbols.
-      const why = sentence(mapReasons.ownOpacity('Quartiers'));
+      const why = sentence(mapReasons.ownOpacity('Quartiers', ['style', 'less']));
+      expect(why).toContain('transparence plus forte');
       expect(refusal(to(0.8), base, tools)).toMatchObject({ refused: 'map', why });
     }
   });
   it('is refused when the symbols are not all seen through alike', () => {
-    const why = sentence(mapReasons.ownOpacity('Quartiers'));
+    // No other transparency would do.
+    const why = sentence(mapReasons.ownOpacity('Quartiers', ['style']));
+    expect(why).not.toContain('plus forte');
     const byField = { ...simple(255, 255), visualVariables: [{ type: 'transparencyInfo', field: 'ratio' }] };
     const mixed = { ...simple(128, 255), defaultSymbol: { color: [9, 9, 9, 255] } };
     for (const json of [mixed, byField])
-      expect(refusal(HALF, pageWith(), original(json))).toMatchObject({ refused: 'map', why });
+      for (const share of [0.5, 0.1])
+        expect(refusal(to(share), pageWith(), original(json))).toMatchObject({ refused: 'map', why });
+    // The advice works.
+    const typed = applied(set({ set: 'type', to: 'single' }), pageWith(), original(mixed));
+    expect(layerIn(applied(HALF, typed.after, original(mixed)).after)?.style?.spec?.opacity).toBe(0.5);
     expect(layerIn(applied(HALF, pageWith(), original(simple(0, 255))).after)?.opacity).toBe(0.5);
     // The new symbols count from 0 to 100.
     const cim = { type: 'CIMSymbolReference', symbol: { symbolLayers: [{ color: [9, 9, 9, 100] }] } };
     const tools = original({ type: 'simple', symbol: cim });
     expect(layerIn(applied(HALF, pageWith(), tools).after)?.opacity).toBe(0.5);
+  });
+  it('an area without inside is seen through as much as its outline', () => {
+    const { type, symbol } = simple(255, 128);
+    for (const alpha of [0, 128, 255]) {
+      const empty = { ...symbol, style: 'esriSFSNull', color: [9, 9, 9, alpha] };
+      const tools = original({ type, symbol: empty });
+      expect(refusal(HALF, pageWith(), tools)).toEqual({ refused: 'impossible' });
+      expect(layerIn(applied(to(0.25), pageWith(), tools).after)?.opacity).toBeCloseTo(0.5, 2);
+    }
+    // Nor does an outline that is not drawn count.
+    const { outline } = symbol;
+    const inside = { ...symbol, style: 'esriSFSNull', outline: { ...outline, style: 'esriSLSNull' } };
+    const mixed = original({ type, symbol: { ...symbol, color: [9, 9, 9, 128] }, defaultSymbol: inside });
+    expect(refusal(HALF, pageWith(), mixed)).toEqual({ refused: 'impossible' });
   });
   it('is drawn again when symbols of ours were retouched so', () => {
     const base = pageWith({ layers: [{ ...own, style: { ...through(128, 1), edited: true } }] });
@@ -453,10 +474,17 @@ describe('a step changes only what its words say', () => {
     const inGroup = original(null, { above: 0.5, opacity: 0.5 });
     expect(layerIn(applied(to(0.25), pageWith(), inGroup).after)?.opacity).toBe(0.5);
     expect(layerIn(applied(to(0.25), CLASSED, inGroup).after)?.style?.spec?.opacity).toBe(0.5);
+    // Another style would stay in the group.
     for (const base of [pageWith(), CLASSED])
       expect(refusal(to(0.8), base, inGroup)).toMatchObject({
-        why: sentence(mapReasons.ownOpacity('Quartiers')),
+        why: sentence(mapReasons.ownOpacity('Quartiers', ['less'])),
       });
+    const mixed = { ...simple(128, 255), defaultSymbol: { color: [9, 9, 9, 255] } };
+    const why = sentence(mapReasons.ownOpacity('Quartiers', []));
+    expect(refusal(to(0.8), pageWith(), original(mixed, { above: 0.5, opacity: 0.5 }))).toMatchObject({
+      why,
+    });
+    expect(why).toMatch(/obtenue\.$/);
   });
   it('opaque after another field: the layer is opaque again', () => {
     const { steps, definition } = stepsOf([HALF, set({ set: 'field', to: 'ratio' }), to(1)], pageWith(), {

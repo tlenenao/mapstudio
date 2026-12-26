@@ -41,8 +41,12 @@ export const mapReasons = {
     `la couche « ${layer} » garde ses couleurs d’origine, que MapStudio ne sait pas passer en gris. Choisissez-lui d’abord un style, ou masquez-la.`,
   ownStyle: (layer: string) =>
     `la couche « ${layer} » a un style que MapStudio ne sait pas refaire. Choisissez-lui d’abord un type de carte ou un champ.`,
-  ownOpacity: (layer: string) =>
-    `les symboles ou le groupe de la couche « ${layer} » ont déjà leur propre transparence : celle-ci ne peut pas être obtenue. Choisissez d’abord un type de carte ou un champ, ou une transparence plus forte.`,
+  // `ways`: those that would work. `less`: less opaque.
+  ownOpacity: (layer: string, ways: readonly ('style' | 'less')[]) => {
+    const words = { style: 'd’abord un type de carte ou un champ', less: 'une transparence plus forte' };
+    const advice = ways.length > 0 ? ` Choisissez ${ways.map((way) => words[way]).join(', ou ')}.` : '';
+    return `les symboles ou le groupe de la couche « ${layer} » ont déjà leur propre transparence : celle-ci ne peut pas être obtenue.${advice}`;
+  },
   fixedColors: (layer: string) =>
     `les couleurs de la couche « ${layer} » sont imposées : elle ne peut pas passer en gris.`,
 };
