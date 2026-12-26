@@ -6,8 +6,9 @@ import { failure } from './failure.ts';
 import { pdfToPng, pngSheet } from './png.ts';
 import type { PrinterResult } from './printer.ts';
 
+// Four A4 pages are twice an A3 one.
 const exportTimeout = (document: ComputedDocument): number =>
-  formatOf(document).id.startsWith('a3') ? 60_000 : 15_000;
+  document.pages.length > 1 || formatOf(document).id.startsWith('a3') ? 60_000 : 15_000;
 
 /** One place and one timeout for the whole file. `signal` cancels it, even while it waits for its turn. */
 function make<File>(
@@ -35,10 +36,10 @@ function make<File>(
         // Otherwise the page itself is slow, and to remove a map would not help.
         const late = (error as { statusCode?: number }).statusCode === 504;
         const slowMaps = performance.now() - printedAt > timeoutMs / 2;
-        const maps = document.pages[0]?.blocks.filter(
-          ({ content }) => content.kind === 'map' && content.files.pdf !== null,
-        );
-        if (late && slowMaps && maps?.length)
+        const maps = document.pages
+          .flatMap(({ blocks }) => blocks)
+          .filter(({ content }) => content.kind === 'map' && content.files.pdf !== null);
+        if (late && slowMaps && maps.length)
           throw Object.assign(failure(422, 'The maps take too long'), {
             block: maps.length === 1 ? maps[0]?.id : undefined,
           });

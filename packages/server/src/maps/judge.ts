@@ -27,12 +27,11 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     definition: Definition,
     isFresh: boolean,
   ): Promise<Rules & { isWhole: boolean }> {
-    const items = new Set(
-      // It bounds what one request asks of the Portal: for each page, 4 maps and 4 basemaps, with 10 items each.
-      definition.pages
-        .flatMap((page) => itemsOf({ ...definition, pages: [page] }, maps).slice(0, MAX_MAPS))
-        .flatMap(({ items }) => items),
+    // It bounds what one request asks of the Portal: for each page, 4 maps and 4 basemaps, with 10 items each.
+    const shown = definition.pages.flatMap((page) =>
+      itemsOf({ ...definition, pages: [page] }, maps).slice(0, MAX_MAPS),
     );
+    const items = new Set(shown.flatMap(({ items }) => items));
     const seeing = Promise.all([...items].map(async (item) => [item, await seeMap(item, isFresh)] as const));
     const [{ policies, indicators, isWhole }, seen] = await Promise.all([
       catalogue.protection(indicatorsOf(definition.pages), log),

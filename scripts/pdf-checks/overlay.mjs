@@ -17,31 +17,38 @@ const OPTIONS = { turned: { layers: true, rotate: 90, box: [-100, 250], crop: tr
 /** The document, with a file for each of its maps. `make` gives another file than the usual one. */
 export async function withMaps(document, make = ({ id, rect }) => mapPdf({ ...rect, ...OPTIONS[id] })) {
   const files = [];
-  const blocks = [];
-  for (const block of document.pages[0].blocks) {
-    if (block.content.kind !== 'map') {
-      blocks.push(block);
-      continue;
+  const pages = [];
+  for (const page of document.pages) {
+    const blocks = [];
+    for (const block of page.blocks) {
+      if (block.content.kind !== 'map') {
+        blocks.push(block);
+        continue;
+      }
+      const { id } = block;
+      const base64 = Buffer.from(await make(block)).toString('base64');
+      files.push({ id, type: 'application/pdf', base64 });
+      blocks.push({ ...block, content: { ...block.content, files: { pdf: id, svg: null } } });
     }
-    const { id } = block;
-    const base64 = Buffer.from(await make(block)).toString('base64');
-    files.push({ id, type: 'application/pdf', base64 });
-    blocks.push({ ...block, content: { ...block.content, files: { pdf: id, svg: null } } });
+    pages.push({ ...page, blocks });
   }
-  return { ...document, files, pages: [{ ...document.pages[0], blocks }] };
+  return { ...document, files, pages };
 }
 
 /** The document, with a drawing for each of its maps, beside the files that it has. */
 export function withDrawings(document, make = ({ id, rect }) => mapSvg({ ...rect, ...OPTIONS[id] })) {
   const files = [...document.files];
-  const blocks = document.pages[0].blocks.map((block) => {
+  const drawn = (block) => {
     if (block.content.kind !== 'map') return block;
     const svg = `${block.id}-svg`;
     files.push({ id: svg, type: 'image/svg+xml', base64: Buffer.from(make(block)).toString('base64') });
     return { ...block, content: { ...block.content, files: { ...block.content.files, svg } } };
-  });
-  return { ...document, files, pages: [{ ...document.pages[0], blocks }] };
+  };
+  const pages = document.pages.map((page) => ({ ...page, blocks: page.blocks.map(drawn) }));
+  return { ...document, files, pages };
 }
+/** The document with only one of its pages, from 0: what the checks of a page compare. */
+export const onlyPage = (document, at) => ({ ...document, pages: [document.pages[at]] });
 /** A map of so many bytes, all in small elements: what weighs the most in a browser. */
 export function heavySvg(rect, bytes) {
   const [start, end] = mapSvg(rect).split('<g ');

@@ -77,8 +77,9 @@ function fit({ style }: HTMLElement, { widthMm, heightMm }: Place, zoom: number)
 
 export type Live = ReturnType<typeof createLive>;
 /**
- * The maps of a page: at most two are live, those that the person chose last, and the others are pictures. One thing is
- * done at a time, and only when the person has finished what they are doing.
+ * The maps of a page: at most two are live, those that the person chose last, and the others are pictures. One that is
+ * opened for its picture counts too: it takes the place of the older of the two. One thing is done at a time, and only
+ * when the person has finished what they are doing.
  */
 export function createLive({
   maps,
@@ -91,8 +92,10 @@ export function createLive({
 }) {
   const closed = new AbortController();
   const entries = new Map<string, Entry>();
+  // What was said by the maps of the page that was left: it is composed without them, and they come back.
+  const left = new Map<string, Pick<Entry, 'seen' | 'spot'> & { webmap: string | null }>();
   const listeners = new Set<() => void>();
-  const borrowers: Job[] = [];
+  const borrowers: { id: string; work: Job }[] = [];
   // The last one chosen is the last one.
   let active: string[] = [];
   let mover: { id: string } | null = null;
@@ -109,7 +112,9 @@ export function createLive({
   let seen: ReadonlyMap<string, SeenMap> = new Map();
   const notify = () => {
     all = new Map([...entries].map(([id, { shown }]) => [id, shown]));
-    const now = new Map([...entries].flatMap(([id, { seen }]) => (seen ? [[id, seen] as const] : [])));
+    const now = new Map(
+      [...left, ...entries].flatMap(([id, { seen }]) => (seen ? [[id, seen] as const] : [])),
+    );
     if (now.size !== seen.size || [...now].some(([id, one]) => seen.get(id) !== one)) seen = now;
     for (const listener of listeners) listener();
   };
@@ -281,16 +286,29 @@ export function createLive({
     // The last one chosen comes first.
     const chosen = entries.get(active.findLast((id) => !isSettled(id)) ?? '');
     if (chosen) return draw(chosen);
+    // Before another one is opened, the older of the two live maps becomes a picture. Never the one that moves.
+    const [oldest] = active.length === MOST ? active : [];
+    const older = oldest !== undefined && entries.get(oldest);
+    const isFull = known.filter(({ map }) => map).length === MOST;
+    const withRoom = (job: Job): Job =>
+      older && isFull
+        ? () => {
+            active = active.filter((id) => id !== older.id);
+            return retire(older)();
+          }
+        : job;
     const [borrower] = borrowers;
-    if (borrower)
-      return () => {
+    if (borrower) {
+      const job = () => {
         borrowers.shift();
-        return borrower();
+        return borrower.work();
       };
+      return entries.get(borrower.id)?.map ? job : withRoom(job);
+    }
     const next = known.find(
       (entry) => !active.includes(entry.id) && ![entry.failed, entry.pictured].includes(keyOf(entry)),
     );
-    return next ? takePicture(next) : null;
+    return next ? withRoom(takePicture(next)) : null;
   }
   async function work(): Promise<void> {
     // Never over before `running` is set.
@@ -325,6 +343,7 @@ export function createLive({
     if (!places || !wanted) {
       if (!entry) return;
       entries.delete(id);
+      left.set(id, { seen: entry.seen, spot: entry.spot, webmap: entry.wanted.webmap });
       active = active.filter((other) => other !== id);
       if (doing?.entry === entry) doing.stop.abort();
       shut(entry);
@@ -346,12 +365,20 @@ export function createLive({
         entry.seen = null;
         notify();
       }
-    } else
+    } else {
+      const before = left.get(id);
+      const isSame = before?.webmap === wanted.webmap;
+      left.delete(id);
       entries.set(id, {
-        ...{ id, places, wanted, zoom, shown: NOTHING, seen: null, isStale: false, spot: '' },
+        ...{ id, places, wanted, zoom, shown: NOTHING },
+        // Of before it is opened again.
+        ...{ seen: isSame ? before.seen : null, spot: isSame ? before.spot : '', isStale: isSame },
         ...{ pictured: null, drawn: null, failed: null, map: null },
         ...{ version: ++versions, drawnVersion: 0 },
       });
+      // Another web map: what was said would lie.
+      if (before?.seen && !isSame) notify();
+    }
     void run();
   }
   async function activate(id: string): Promise<void> {
@@ -477,7 +504,7 @@ export function createLive({
           : borrow(entry.places.picture, entry.wanted, closed.signal, (opened) => use(opened, version))
         ).then(resolve, reject);
       };
-      borrowers.push(work);
+      borrowers.push({ id, work });
       void run();
       return promise;
     },

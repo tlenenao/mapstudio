@@ -4,7 +4,6 @@ import {
   type LayerFacts,
   neutralLayer,
   type PolicyProblem,
-  pageOf,
   policyProblems,
   printableProblems,
   protectedLayers,
@@ -60,9 +59,11 @@ export function mapProblems(
   return all.filter(({ detail }, i) => i === all.findIndex((other) => other.detail === detail));
 }
 
-/** Of all the maps of a page. One that has not said what it holds yet is waited for by the print. */
+/** Of all the maps of the pages. One that has not said what it holds yet is waited for by the print. */
 export const pageProblems = ({ definition, maps }: Composition, settings: CheckSettings): BlockProblem[] =>
-  pageOf(definition).blocks.flatMap((block) => {
-    const seen = block.type === 'map' && maps?.get(block.id);
-    return seen ? mapProblems(block, seen, settings) : [];
-  });
+  definition.pages
+    .flatMap(({ blocks }) => blocks)
+    .flatMap((block) => {
+      const seen = block.type === 'map' && maps?.get(block.id);
+      return seen ? mapProblems(block, seen, settings) : [];
+    });

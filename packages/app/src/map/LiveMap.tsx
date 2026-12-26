@@ -64,7 +64,8 @@ export function LiveMap({
         zoom,
       );
   });
-  useEffect(() => () => live.show(id, null), [live, id]);
+  // Before the same block is shown elsewhere in the same render: it would go with this one.
+  useLayoutEffect(() => () => live.show(id, null), [live, id]);
   // Before the page undoes something: a move that still slides is not in the history yet.
   useEffect(() => {
     if (!isMoving) return;

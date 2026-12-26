@@ -25,6 +25,7 @@ import {
   heavySvg,
   isMap,
   manyMaps,
+  onlyPage,
   withDrawings,
   withMaps,
 } from './overlay.mjs';
@@ -81,18 +82,19 @@ async function post(who, path, body, type = 'application/json') {
 }
 // One export at a time for each person: two at once are those of two people.
 // The others share the rest: 30 exports a day are for one person.
-// A file shows only the maps of its infographic, four at most: one infographic for each person and set of maps.
+// A file shows only the maps of its infographic, four at most in each page: one infographic for each person and set of maps.
 const ids = {};
 async function idFor(who, document) {
-  const maps = document.pages.flatMap(({ blocks }) =>
+  const maps = document.pages.map(({ blocks }) =>
     blocks.filter(({ content }) => content.kind === 'map').map(({ id }) => id),
   );
-  const key = [who, ...maps].join();
+  const key = JSON.stringify([who, maps]);
   if (!ids[key]) {
-    const blocks = maps.map((id, order) =>
-      newMapBlock(id, { mode: 'grid', slot: 'main', order, span: null }),
-    );
-    const definition = { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] };
+    const pages = maps.map((all, i) => ({
+      id: `page-${i + 1}`,
+      blocks: all.map((id, order) => newMapBlock(id, { mode: 'grid', slot: 'main', order, span: null })),
+    }));
+    const definition = { ...newDefinition('page-1'), pages };
     const { file } = await post(who, '/definitions', JSON.stringify({ definition, layout: null }));
     ids[key] = JSON.parse(file).id;
   }
@@ -129,6 +131,7 @@ try {
     references: { heavy, ...references },
     varied,
     raw,
+    report,
   } = await readReferences(browser, 21068, { seed: 4, count: 12 });
   const names = Object.keys(references);
   const files = {};
@@ -262,12 +265,15 @@ try {
     return `${count} refused`;
   });
 
-  /** In a picture drawn by Ghostscript, at 1200 dpi. `margin`: millimetres around the format, in inks. */
-  async function checkCrosses(file, margin) {
+  /**
+   * In a picture drawn by Ghostscript, at 1200 dpi. `margin`: millimetres around the format, in inks. `at`: the page,
+   * from 0, and the only one of `document`.
+   */
+  async function checkCrosses(file, margin, document = references.maps, at = 0) {
     const dpi = 1200;
     // Without smoothing. In a file: Ghostscript goes back and forth in a PDF.
     const command = `cat > /tmp/maps.pdf && gs -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m -r${dpi} \
-      -sOutputFile=- /tmp/maps.pdf; rm /tmp/maps.pdf`;
+      -dFirstPage=${at + 1} -dLastPage=${at + 1} -sOutputFile=- /tmp/maps.pdf; rm /tmp/maps.pdf`;
     const container = compose('ps', '--quiet', 'render');
     // Not `execFileSync`: other checks go on in the meantime.
     const drawing = promisify(execFile)('docker', ['exec', '-i', container, 'sh', '-c', command], {
@@ -277,7 +283,7 @@ try {
     drawing.child.stdin.end(file);
     const { stdout: picture } = await drawing;
     const pixels = (questions) => pixelsOf(picture, questions);
-    let crosses = crossesOf(references.maps).filter(({ forbidden }) => !forbidden);
+    let crosses = crossesOf(document).filter(({ forbidden }) => !forbidden);
     if (margin > 0) {
       crosses = crosses.map((cross) => ({ ...cross, x: cross.x + margin, y: cross.y + margin }));
       // Inks do not give the same colour back: the one in the middle of each cross, which must then have its shape.
@@ -408,9 +414,91 @@ try {
   await check('maps: distance of the crosses in the PDF for a printer', '0.1 mm', () =>
     checkCrosses(readFileSync(resolve(forPrinter, 'maps.pdf')), MARGIN),
   );
+  // Then read by tags.mjs and by verapdf.mjs.
+  const read = resolve(folder, 'accessible');
+  mkdirSync(read, { recursive: true });
+  /** What tags.mjs needs, too. */
+  const writeAccessible = (name, file, document) => {
+    writeFileSync(resolve(read, `${name}.pdf`), file);
+    writeFileSync(resolve(read, `${name}.json`), JSON.stringify(document));
+    copyFileSync(resolve(import.meta.dirname, `tags/${name}.tags.txt`), resolve(read, `${name}.tags.txt`));
+  };
+  // By the same program and the same profile as the renderer, but from the standard file.
+  const inInks = async (pdf) => {
+    const profile = '/app/packages/render/assets/ISOcoated_v2_bas.ICC';
+    const options = [
+      ...['-q', '-dSAFER', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite', '-dAutoRotatePages=/None'],
+      ...['-sColorConversionStrategy=CMYK', '-sProcessColorModel=DeviceCMYK'],
+      ...[`--permit-file-read=${profile}`, `-sOutputICCProfile=${profile}`, '-o', '-', '-'],
+    ];
+    const run = ['compose', '-f', composeFile, 'run', '--rm', '--no-deps', '-T', 'render', 'gs', ...options];
+    // Not `execFileSync`: other checks go on in the meantime.
+    const converting = promisify(execFile)('docker', run, { encoding: 'buffer', maxBuffer: 2 ** 28 });
+    converting.child.stdin.end(pdf);
+    return (await converting).stdout;
+  };
+  const comparePages = async (standard, accessible, printer, at) =>
+    comparePictures({
+      standard: await pictureOf(standard, 0, at),
+      inked: await pictureOf(await inInks(standard), 0, at),
+      accessible: await pictureOf(accessible, 0, at),
+      printer: await pictureOf(printer, MARGIN, at),
+    });
+  await check('report: the three files, page by page', 'as the document, map within 0.1 mm', async () => {
+    const document = { ...withDrawings(report), bleed: BLEED };
+    const made = {};
+    for (const output of ['pdf', 'pdf-accessible', 'pdf-printer'])
+      made[output] = await exportOf(document, output, 'ninth');
+    const [standard, forReaders, printer] = Object.values(made).map(({ file }) => file);
+    writeFileSync(resolve(folder, 'report.pdf'), standard);
+    writeAccessible('report', forReaders, document);
+    writeFileSync(resolve(forPrinter, 'report.pdf'), printer);
+    writeFileSync(resolve(forPrinter, 'report-standard.pdf'), standard);
+    writeFileSync(resolve(forPrinter, 'report.json'), JSON.stringify(document));
+    assert.equal(made['pdf-printer'].warnings, null);
+    const all = [];
+    for (const at of document.pages.keys()) {
+      const page = onlyPage(document, at);
+      const files = {
+        standard: await readPdf(standard, at),
+        accessible: await readPdf(forReaders, at),
+        printer: await readPdf(printer, at),
+      };
+      const maps = page.pages[0].blocks.filter(isMap);
+      for (const { pages, labels } of Object.values(files)) {
+        assert.equal(pages, document.pages.length);
+        // One for each map, and on no other page.
+        assert.equal(labels.length, maps.length, `page ${at + 1}`);
+      }
+      const { lines, gaps } = crossCheck(page, { ...files, printer: trimmed(files.printer) });
+      await comparePages(standard, forReaders, printer, at);
+      all.push(`page ${at + 1}: ${lines} lines, ${Math.max(...Object.values(gaps)).toFixed(3)} mm`);
+    }
+    for (const [file, margin] of [
+      [standard, 0],
+      [forReaders, 0],
+      [printer, MARGIN],
+    ])
+      all.push(await checkCrosses(file, margin, onlyPage(document, 1), 1));
+    const seconds = Object.values(made).map((one) => one.seconds.toFixed(1));
+    return `${all.join('; ')}; ${seconds.join(' + ')} s`;
+  });
+  await check('report: the PNG of page 2', '2480 x 3508, its map', async () => {
+    const { file } = await exportOf(onlyPage(report, 1), 'png', 'ninth');
+    writeFileSync(resolve(folder, 'report-page-2.png'), file);
+    const { width, height } = await pixelsOf(file, []);
+    assert.deepEqual([width, height], [2480, 3508]);
+    const crosses = crossesOf(onlyPage(report, 1)).map(({ x, y, ...cross }) => ({
+      ...{ ...cross, x: x - 0.2, y: y - 0.2, width: 0.4, height: 0.4 },
+    }));
+    assert.deepEqual(await wrongColours(crosses, file), []);
+    // The two others would be missing without a word.
+    await assert.rejects(exportOf(report, 'png', 'ninth'), { message: /^HTTP 400/ });
+    return `${width} x ${height}, ${crosses.length} crosses`;
+  });
   // Where the real engine and the sources of the renderer are.
   await check('the inks, the boxes and the marks, by printer.mjs', 'all its checks', () => {
-    const program = ['node', '/app/scripts/pdf-checks/printer.mjs', '/files', ...names];
+    const program = ['node', '/app/scripts/pdf-checks/printer.mjs', '/files', ...names, 'report'];
     const volumes = [`${import.meta.dirname}:/app/scripts/pdf-checks:ro`, `${forPrinter}:/files`];
     const options = volumes.flatMap((volume) => ['--volume', volume]);
     try {
@@ -423,9 +511,6 @@ try {
     }
   });
 
-  // Then read by tags.mjs and by verapdf.mjs.
-  const read = resolve(folder, 'accessible');
-  mkdirSync(read, { recursive: true });
   writeFileSync(resolve(read, 'raw.pdf'), raw);
   const accessible = {};
   for (const name of names)
@@ -436,12 +521,7 @@ try {
         const document = documents[name];
         const { file } = await exportOf(document, 'pdf-accessible', 'fourth');
         accessible[name] = file;
-        writeFileSync(resolve(read, `${name}.pdf`), file);
-        writeFileSync(resolve(read, `${name}.json`), JSON.stringify(document));
-        copyFileSync(
-          resolve(import.meta.dirname, `tags/${name}.tags.txt`),
-          resolve(read, `${name}.tags.txt`),
-        );
+        writeAccessible(name, file, document);
         const operators = await operatorsOf(file);
         assert.deepEqual(
           operators.filter((operator) => /^paint(?!FormXObject)/.test(operator)),
@@ -457,27 +537,6 @@ try {
         return `${operators.length} operators, ${Math.round(file.length / 1024)} KB`;
       },
     );
-  // By the same program and the same profile as the renderer, but from the standard file.
-  const inInks = async (pdf) => {
-    const profile = '/app/packages/render/assets/ISOcoated_v2_bas.ICC';
-    const options = [
-      ...['-q', '-dSAFER', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite', '-dAutoRotatePages=/None'],
-      ...['-sColorConversionStrategy=CMYK', '-sProcessColorModel=DeviceCMYK'],
-      ...[`--permit-file-read=${profile}`, `-sOutputICCProfile=${profile}`, '-o', '-', '-'],
-    ];
-    const run = ['compose', '-f', composeFile, 'run', '--rm', '--no-deps', '-T', 'render', 'gs', ...options];
-    // Not `execFileSync`: other checks go on in the meantime.
-    const converting = promisify(execFile)('docker', run, { encoding: 'buffer', maxBuffer: 2 ** 28 });
-    converting.child.stdin.end(pdf);
-    return (await converting).stdout;
-  };
-  const checkPictures = async (standard, accessible, printer) =>
-    comparePictures({
-      standard: await pictureOf(standard),
-      inked: await pictureOf(await inInks(standard)),
-      accessible: await pictureOf(accessible),
-      printer: await pictureOf(printer, MARGIN),
-    });
   for (const name of names)
     await check(
       `${name}: the same page in the three files`,
@@ -486,11 +545,8 @@ try {
         assert.deepEqual(Object.keys(three[name]).sort(), ['accessible', 'printer', 'standard']);
         assert.equal(JSON.stringify(documents[name]), sent[name], 'not the same document');
         const { lines, gaps } = crossCheck(documents[name], three[name]);
-        await checkPictures(
-          files[name].pdf,
-          accessible[name],
-          readFileSync(resolve(forPrinter, `${name}.pdf`)),
-        );
+        const printer = readFileSync(resolve(forPrinter, `${name}.pdf`));
+        await comparePages(files[name].pdf, accessible[name], printer);
         const figures = Object.entries(gaps).map(([file, gap]) => `${file} ${gap.toFixed(3)} mm`);
         return `${lines} lines, ${figures.join(', ')} at most`;
       },
@@ -524,7 +580,7 @@ try {
           });
           const seconds = Object.values(made).map((one) => one.seconds.toFixed(1));
           const figures = Object.entries(gaps).map(([file, gap]) => `${file} ${gap.toFixed(3)} mm`);
-          await checkPictures(made.pdf.file, made['pdf-accessible'].file, made['pdf-printer'].file);
+          await comparePages(made.pdf.file, made['pdf-accessible'].file, made['pdf-printer'].file);
           return `${blocks.length} blocks, ${lines} lines, ${figures.join(', ')}; ${seconds.join(' + ')} s`;
         },
       );
@@ -759,6 +815,35 @@ try {
   await check('memory, two A3 for a printer with four maps of 6 MB at once', PRINTER_LIMITS, () =>
     printing(four, null),
   );
+  // Four pages of A4, each with its quarter of the 40 MB of a body.
+  const quarters = await withMaps(
+    {
+      ...references.a4,
+      pages: Array.from({ length: 4 }, (_, i) => ({
+        ...references.a4.pages[0],
+        title: `Page ${i + 1}`,
+        blocks: references.a4.pages[0].blocks.map((block) => ({
+          ...block,
+          id: block.id === 'map' ? `many-${i}` : `${block.id}-${i}`,
+        })),
+      })),
+    },
+    ({ rect }) => heavyMap(rect, 2.5e6, true),
+  );
+  for (const output of ['pdf', 'pdf-printer'])
+    await check(
+      `memory, two ${output} of 4 pages of A4 with 40 MB of maps at once`,
+      PRINTER_LIMITS,
+      async () => {
+        const answers = await twoAtOnce({ ...quarters, bleed: BLEED }, output, ['ninth', 'tenth']);
+        const [server, render] = ['server', 'render'].map((service) => Math.round(peakOf(service)));
+        const seconds = Math.max(...answers.map((answer) => answer.seconds));
+        const { pages } = await readPdf(answers[0].file);
+        const figures = `service ${server} MB, renderer ${render} MB, ${seconds.toFixed(1)} s, ${pages} pages`;
+        assert.ok(server < 300 && render < 1536 && seconds < 60 && pages === 4, figures);
+        return figures;
+      },
+    );
   // A joining takes the place of an export: there is never more than one beside it.
   await check(
     'memory, the heaviest files joined beside an A3 for a printer with 40 MB of maps',

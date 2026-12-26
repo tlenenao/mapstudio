@@ -1,12 +1,5 @@
 // What can be done to a table typed on the page. Without the screen, for the dialog and the settings.
-import {
-  type Definition,
-  neutralOptions,
-  pageOf,
-  sizeOfTable,
-  type TypedTable,
-  withinLimits,
-} from '@mapstudio/core';
+import { type Definition, neutralOptions, sizeOfTable, type TypedTable, withinLimits } from '@mapstudio/core';
 import type { DataBlock } from '../data/bindings.ts';
 import { importTexts as say } from '../texts/import.ts';
 import { type Cell, headerOf, isStorable, MAX_COLUMNS, MAX_ROWS, numberOf } from './cells.ts';
@@ -132,8 +125,10 @@ export function pasteAt(
 }
 
 const boundTo = (definition: Definition, table: string) =>
-  pageOf(definition).blocks.flatMap((block) =>
-    'data' in block && block.data.from === 'table' && block.data.table === table ? [block.data] : [],
+  definition.pages.flatMap(({ blocks }) =>
+    blocks.flatMap((block) =>
+      'data' in block && block.data.from === 'table' && block.data.table === table ? [block.data] : [],
+    ),
   );
 export const isUsed = (definition: Definition, table: string): boolean =>
   boundTo(definition, table).length > 0;

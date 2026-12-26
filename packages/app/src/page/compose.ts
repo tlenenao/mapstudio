@@ -83,6 +83,9 @@ export type ComposeInput = {
   place?: EntityPlace | null;
   // The current day there, for the filters of the maps. Absent: that of the metadata.
   today?: string;
+  // From `composePages`, what a page takes from the others: its list of them and the notes, by role, and the data
+  // that its sources cite too.
+  others?: { texts: Partial<Record<TextRole, RichText>>; cited: readonly DataResult[] };
 };
 /** A map that takes the extent of another one, with it. */
 export function followed(block: BlockOf<'map'>, blocks: readonly Block[]): BlockOf<'map'> {
@@ -94,6 +97,8 @@ export function followed(block: BlockOf<'map'>, blocks: readonly Block[]): Block
 export const decorIdOf = (map: string): string => `${map}-decor`;
 export type BlockProblem = {
   block: string;
+  // The number of its page, from 1. Absent when there is only one.
+  page?: number;
   kind:
     | 'too-long'
     | 'unplaced'
@@ -145,6 +150,9 @@ export type Composition = {
   // What was composed: the one of the editor may already be newer.
   definition: Definition;
   document: ComputedDocument;
+  // Of each page.
+  layouts: readonly PageLayout[];
+  // Of the first one, which the editor shows.
   layout: PageLayout;
   problems: readonly BlockProblem[];
   // What the page has to say, the best first. None without an automatic text.
@@ -254,8 +262,10 @@ async function layOut(
 }
 
 // By value: neither the identity of a block of the definition nor that of a new drawing says that it changed.
-function same(a: unknown, b: unknown): boolean {
+export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
+  if (a instanceof Map && b instanceof Map)
+    return a.size === b.size && [...a].every(([key, value]) => b.has(key) && same(value, b.get(key)));
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   const [from, to] = [a as Record<string, unknown>, b as Record<string, unknown>];
   const keys = Object.keys(from);
@@ -303,7 +313,7 @@ function isCut(content: ComputedBlock['content'], name: string): boolean {
 // A table typed on the page gives no fact.
 const isAsked = (block: Block): block is DataBlock => isData(block) && block.data.from === 'catalogue';
 /** Of all that a block shows: its other indicators and its reference may come from elsewhere. */
-function resultsOf(data: BlockData | null): DataResult[] {
+export function resultsOf(data: BlockData | null | undefined): DataResult[] {
   const { result, others = [], reference } = shownIn(data) ?? {};
   return [result, ...others, reference].flatMap((one) => one ?? []);
 }
@@ -364,7 +374,7 @@ function dataProblem(
 }
 
 // As long as the schema allows, without half a character.
-const cutTo = (text: string, length: number) =>
+export const cutTo = (text: string, length: number) =>
   text
     .slice(0, length)
     .replace(/[\uD800-\uDBFF]$/, '')
@@ -383,7 +393,7 @@ function originOf(
 }
 
 // Of the file. Automatic, that of the page: its first main title.
-function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): string {
+export function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): string {
   if (title.mode !== 'auto') return title.text;
   const main = blocks
     .flatMap(({ content }) => (content.kind === 'text' ? content.paragraphs : []))
@@ -393,12 +403,42 @@ function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): strin
   return main ? cutTo(main, 200) : title.text;
 }
 
+/** What the blocks of sources of a page say. */
+export const citedIn = (page: Page, blocks: readonly ComputedBlock[]): string[] => {
+  const ids = page.blocks.flatMap((block) =>
+    block.type === 'text' && block.role === 'sources' ? [block.id] : [],
+  );
+  return blocks.flatMap(({ id, content }) =>
+    ids.includes(id) && content.kind === 'text' ? [letters(textOf(content.paragraphs))] : [],
+  );
+};
+// ponytail: a label found inside a longer one counts as cited. Compare whole entries if that hides a source.
+export const isCited = (label: string, cited: readonly string[]): boolean =>
+  cited.some((text) => text.includes(letters(label)));
+
 export async function compose(
   input: ComposeInput,
   measurer: Measurer,
   previous: Composition | null,
 ): Promise<Composition> {
-  const { definition, theme, results, metadata, timeZone, about } = input;
+  const { pages } = input.definition;
+  const isAlone =
+    pages.length === 1 &&
+    !pageOf(input.definition).blocks.some(
+      (block) => block.type === 'text' && (block.role === 'summary' || block.role === 'method'),
+    );
+  if (isAlone) return composePage(input, measurer, previous);
+  // On demand: most documents have one page.
+  return (await import('./pages.ts')).composePages(input, measurer, previous);
+}
+
+/** The first page, as if it was the only one. */
+export async function composePage(
+  input: ComposeInput,
+  measurer: Measurer,
+  previous: Composition | null,
+): Promise<Composition> {
+  const { definition, theme, results, metadata, timeZone, about, others } = input;
   // A block of data without an entry has not been asked for yet.
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
@@ -417,7 +457,7 @@ export async function compose(
   const inTurn = slotAfterSlot(written);
   const shownData = inTurn.flatMap((block) => resultsOf(dataOf(block)));
   const sources = sourcesText(
-    shownData,
+    others ? [...shownData, ...others.cited] : shownData,
     timeZone,
     [about?.licences.find(({ id }) => id === licenceId)?.name, note].flatMap((one) => one || []),
   );
@@ -430,7 +470,11 @@ export async function compose(
   const layOutWith = async (texts: AutoTexts['texts']) => {
     // The definition does not hold these texts: they come with the data.
     const textOf = (block: BlockOf<'text'>) =>
-      isAutoSources(block) ? sources : isAutoText(block) ? (texts.get(block.id)?.text ?? []) : block.text;
+      isAutoSources(block)
+        ? sources
+        : isAutoText(block)
+          ? (texts.get(block.id)?.text ?? [])
+          : (others?.texts[block.role] ?? block.text);
     const page: Page = {
       ...written,
       blocks: written.blocks.map((block) =>
@@ -559,12 +603,8 @@ export async function compose(
       );
   }
 
-  // ponytail: a label found inside a longer one counts as cited. Compare whole entries if that hides a source.
-  const cited = computed.flatMap(({ block, shown: { content } }) =>
-    block.type === 'text' && block.role === 'sources' && content.kind === 'text'
-      ? [letters(textOf(content.paragraphs))]
-      : [],
-  );
+  const blocks = computed.map(({ shown }) => shown);
+  const cited = citedIn(written, blocks);
   const problems: BlockProblem[] = [
     ...layout.unplaced.map((block) => ({ block, kind: 'unplaced' as const, detail: '' })),
     ...layout.overflowing.map((block) => ({ block, kind: 'too-long' as const, detail: '' })),
@@ -598,9 +638,13 @@ export async function compose(
     // Without data yet: a source that nobody can name.
     const labels = new Set(resultsOf(data).map(({ source }) => source.label));
     for (const label of labels.size > 0 ? labels : [''])
-      if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
+      if (!isCited(label, cited)) add('missing-source', label);
   }
-  const blocks = computed.map(({ shown }) => shown);
+  // Not in the definition either: for who opens one of them to write it.
+  const listed = written.blocks.flatMap((block) => {
+    const text = block.type === 'text' ? others?.texts[block.role] : undefined;
+    return text ? [[block.id, { text }] as const] : [];
+  });
   const title = titleOf(definition, blocks);
   const drawn = { title, format: definition.parameters.format, blocks };
   const { conflicts } = layersOf(drawn);
@@ -619,10 +663,11 @@ export async function compose(
       files: drawer?.files() ?? [],
       metadata: { ...metadata, ...originOf(shownData) },
     },
+    layouts: [layout],
     layout,
     problems,
     facts: now.facts,
-    written: now.texts,
+    written: others ? new Map([...now.texts, ...listed]) : now.texts,
     isWaiting,
     ...{ extents, wheres, decors, maps },
   };

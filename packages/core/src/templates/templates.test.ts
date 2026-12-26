@@ -16,7 +16,7 @@ import {
   type SlotId,
   slotIdSchema,
 } from '../schema/index.ts';
-import { changeTemplate, EVEN_GRID, slotFor, TEMPLATES, templateIn, templateOf } from './index.ts';
+import { bodyOf, changeTemplate, EVEN_GRID, slotFor, TEMPLATES, templateIn, templateOf } from './index.ts';
 
 const of = (id: string) => {
   const template = templateOf(`${id}@1`);
@@ -273,6 +273,19 @@ test('from any template to any other, no block is lost, and one step goes back',
       if (from.ref !== ref) expect((pageOf(next).blocks[2] as Block).placement).toMatchObject({ span: null });
       if (from.ref !== ref) expect(undo(history, info('c2')).history.definition).toEqual(saved);
     }
+});
+test('every page takes the new template, and its larger text', () => {
+  const [first, second] = [
+    definitionOf([block('figure', 'f'), block('title', 't')]),
+    definitionOf([block('figure', 'g'), block('title', 'u')]),
+  ];
+  const definition = { ...first, pages: [pageOf(first), { ...pageOf(second), id: 'page-2' }] };
+  changeTemplate(definition, 'overview@1');
+  expect(slotsIn(pageOf(definition, 1))).toEqual({ g: 'hero', u: 'banner' });
+  const figure = definitionOf([], 'figure@1');
+  const both = { ...figure, pages: [...figure.pages, { id: 'page-2', blocks: [block('takeaways', 'w')] }] };
+  const grid = gridOf('a4-portrait', 'standard');
+  expect(bodyOf(both, 'w', grid)).toBeGreaterThan(grid.body);
 });
 test('the same template, or one that is gone, changes nothing', () => {
   const start = definitionOf(typical(of('map').wants), 'map@1');

@@ -127,8 +127,10 @@ test('never more than two live maps, the oldest one becomes a picture', async ()
   for (const id of ['a', 'b', 'c']) await live.activate(id);
   expect(opened()).toEqual(['b', 'c']);
   expect(live.pictureOf('a')).not.toBeNull();
-  // The two, and the one that is being photographed.
-  expect(most()).toBeLessThanOrEqual(3);
+  // One that is opened for its picture counts too.
+  await settled();
+  expect(most()).toBe(2);
+  expect(live.pictureOf('d')).not.toBeNull();
 });
 test('a gesture stops what is next, not what has begun', async () => {
   const { live, show, calls, gesture, gates } = liveWith(2);
@@ -465,4 +467,34 @@ test('a style changed keeps the picture before until the next one, another place
   // Other data: under the name of another entity, it would lie.
   show('a', { layers: [style], where: { z: '1=1' } });
   expect(live.pictureOf('a')).toBeNull();
+});
+test('the map of a page that is left keeps what it said, for the page is still composed and exported', async () => {
+  const { live, places, show } = liveWith(1);
+  await settled();
+  const seen = live.seen().get('a');
+  expect(seen).toBeDefined();
+  live.show('a', null);
+  expect(live.seen().get('a')).toBe(seen);
+  show('a');
+  expect(live.seen().get('a')).toBe(seen);
+  await settled();
+  expect(live.pictureOf('a')).not.toBeNull();
+  // Changed from elsewhere to another web map: what was said would lie.
+  live.show('a', null);
+  live.show('a', places, place('z'.repeat(32)), 1);
+  expect(live.seen().has('a')).toBe(false);
+});
+test('with two live maps, another part of the application that borrows a third one takes the place of the oldest', async () => {
+  const { live, opened, most } = liveWith(3);
+  await settled();
+  for (const id of ['a', 'b']) await live.activate(id);
+  await live.move('b');
+  expect(opened()).toEqual(['a', 'b']);
+  await live.withMap('c', async (map) => map.extent());
+  await settled();
+  expect(most()).toBe(2);
+  expect(opened()).toEqual(['b']);
+  expect(live.moving()).toBe('b');
+  expect(live.shownOf('a')).toMatchObject({ isLive: false, problem: null });
+  expect(live.pictureOf('a')).not.toBeNull();
 });

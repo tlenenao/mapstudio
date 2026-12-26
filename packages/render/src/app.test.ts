@@ -1,14 +1,17 @@
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MAX_FILE_BYTES } from '@mapstudio/core';
+import { PDFDocument } from 'pdf-lib';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { buildRender } from './app.ts';
-import type { Browsers } from './browsers.ts';
+import type { Browsers, Making } from './browsers.ts';
 import { exportFile, exportPrinterFile } from './export.ts';
 import { failure } from './failure.ts';
+import { MAX_JOINED_BYTES, MAX_PARTS } from './join.ts';
 import { documentOf } from './testing/documents.ts';
 
 vi.mock('./export.ts', () => ({ exportFile: vi.fn(), exportPrinterFile: vi.fn() }));
@@ -210,6 +213,10 @@ test('a map that is refused is named by its block only, and its reason is in the
   const { logger, log } = logged();
   const response = await send(appOf(undefined, logger), { output: 'pdf', document: documentOf() });
   expect([response.statusCode, response.json()]).toEqual([422, { statusCode: 422, block: '4f' }]);
+  // One more reason, that the person must hear.
+  vi.mocked(exportFile).mockRejectedValue(Object.assign(refused, { code: 'TOO_LONG' }));
+  const long = await send(appOf(undefined, logger), { output: 'pdf', document: documentOf() });
+  expect(long.json()).toEqual({ statusCode: 422, block: '4f', kind: 'too-long' });
   expect(log()).toContain('Map 4f: damaged');
   // The words of a parser can hold a piece of the file.
   expect(log()).not.toContain('secret');
@@ -236,4 +243,116 @@ test('a client that leaves stops the export, which is no failure', async () => {
   await vi.waitFor(() => expect(signal.aborted).toBe(true));
   await app.close();
   expect(log()).not.toContain('"level":50');
+});
+
+async function pdfOf(title: string): Promise<Buffer> {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(title);
+  pdf.addPage([100, 100]);
+  return Buffer.from(await pdf.save());
+}
+// A place, and how many were taken.
+function joinOf() {
+  const make = vi.fn(<T>(file: (making: Making) => Promise<T>) =>
+    file({ signal: AbortSignal.timeout(30_000) } as Making),
+  );
+  const app = buildRender({ ...browsersOf(), make: make as Browsers['make'] }, appDir);
+  const post = (payload: Buffer, headers: Record<string, string>) =>
+    app.inject({
+      ...{ method: 'POST', url: '/join', payload },
+      headers: { 'content-type': 'application/octet-stream', 'x-title': titled('Été'), ...headers },
+    });
+  return { app, make, post };
+}
+const titled = (title: string) => Buffer.from(title).toString('base64url');
+test('joins the files of the body, with their title', async () => {
+  const parts = [await pdfOf('Un'), await pdfOf('Deux')];
+  const lengths = parts.map(({ length }) => length).join();
+  const { post } = joinOf();
+  const response = await post(Buffer.concat(parts), { 'x-lengths': lengths });
+  expect(response.statusCode).toBe(200);
+  const joined = await PDFDocument.load(response.rawPayload);
+  expect([joined.getPageCount(), joined.getTitle()]).toEqual([2, 'Été']);
+});
+test.each([
+  ['no length', {}],
+  ['a length of nothing', { 'x-lengths': '10,0' }],
+  ['a negative length', { 'x-lengths': '11,-1' }],
+  ['an empty length', { 'x-lengths': '10,' }],
+  ['a wrong sum', { 'x-lengths': '4,5' }],
+  ['another number', { 'x-lengths': '1e1' }],
+  ['no title', { 'x-lengths': '10', 'x-title': '' }],
+  ['a title in clear', { 'x-lengths': '10', 'x-title': 'a b!' }],
+  ['a title that is not UTF-8', { 'x-lengths': '10', 'x-title': '_w' }],
+  ['too long a title', { 'x-lengths': '10', 'x-title': titled('a'.repeat(201)) }],
+])('refuses to join with %s, before it takes a place', async (_label, headers) => {
+  const { make, post } = joinOf();
+  expect((await post(Buffer.alloc(10), headers as Record<string, string>)).statusCode).toBe(400);
+  expect(make).not.toHaveBeenCalled();
+});
+test('refuses too many files, or too heavy ones, before a byte of the body', async () => {
+  const { app, make, post } = joinOf();
+  const many = await post(Buffer.alloc(MAX_PARTS + 1), {
+    'x-lengths': Array(MAX_PARTS + 1)
+      .fill(1)
+      .join(),
+  });
+  expect(many.statusCode).toBe(413);
+  // Nothing is sent but the head: the answer comes all the same.
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  const size = String(MAX_JOINED_BYTES + 1);
+  const asking = request({
+    ...{ host: '127.0.0.1', port, path: '/join', method: 'POST' },
+    headers: {
+      ...{ 'content-type': 'application/octet-stream', 'content-length': size },
+      ...{ 'x-lengths': size, 'x-title': titled('Un') },
+    },
+  });
+  asking.on('error', () => {});
+  asking.flushHeaders();
+  const [answer] = await once(asking, 'response');
+  expect(answer.statusCode).toBe(413);
+  asking.destroy();
+  await app.close();
+  expect(make).not.toHaveBeenCalled();
+});
+test('a client that leaves in the middle of its files frees the place', async () => {
+  const { app, make } = joinOf();
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  const leaving = request({
+    ...{ host: '127.0.0.1', port, path: '/join', method: 'POST' },
+    headers: {
+      ...{ 'content-type': 'application/octet-stream', 'content-length': '1000' },
+      ...{ 'x-lengths': '1000', 'x-title': titled('Un') },
+    },
+  });
+  leaving.on('error', () => {});
+  leaving.write(Buffer.alloc(10));
+  await vi.waitFor(() => expect(make).toHaveBeenCalled());
+  leaving.destroy();
+  await expect(make.mock.results[0]?.value).rejects.toBeDefined();
+  await app.close();
+});
+test('files that come too slowly are told so, on a connection that is still open', async () => {
+  const stop = new AbortController();
+  const make = <T>(file: (making: Making) => Promise<T>) => file({ signal: stop.signal } as Making);
+  const app = buildRender({ ...browsersOf(), make: make as Browsers['make'] }, appDir);
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  const slow = request({
+    ...{ host: '127.0.0.1', port, path: '/join', method: 'POST' },
+    headers: {
+      ...{ 'content-type': 'application/octet-stream', 'content-length': '1000' },
+      ...{ 'x-lengths': '1000', 'x-title': titled('Un') },
+    },
+  });
+  slow.on('error', () => {});
+  slow.write(Buffer.alloc(10));
+  setTimeout(() => stop.abort(failure(504, 'The export took too long')), 200);
+  const [answer] = await once(slow, 'response');
+  expect(answer.statusCode).toBe(504);
+  slow.destroy();
+  await app.close();
 });

@@ -151,6 +151,29 @@ test('what would fail in the file is read in the frame, before any export', asyn
   await expectAccessible(page);
 });
 
+test('every page is there, and what stops a page that was never shown is told with its number', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, {
+    ...pageOf(),
+    pages: [
+      { id: 'page-1', blocks: [map(WEBMAPS.simple)] },
+      { id: 'page-2', blocks: [{ ...map(WEBMAPS.blend), id: 'sud', alt: 'Carte du sud' }] },
+    ],
+  });
+  await open(page);
+  await openPreview(page);
+  await expect(preview(page).getByRole('group', { name: /^Page \d sur 2$/ })).toHaveCount(2);
+  await expect(inState(page, 'printed')).toHaveCount(1, { timeout: 60_000 });
+  await expect(inState(page, 'failed')).toHaveCount(1, { timeout: 60_000 });
+  await expect(preview(page).getByRole('status')).toContainText(/Page 2\. .*mélange de couleurs/);
+  await expect(preview(page).getByRole('status')).not.toContainText('Page 1.');
+  expect(maps.prints).toHaveLength(1);
+  await expectAccessible(page);
+});
+
 test('what stops the export is told, though every map is printed', async ({ page, service }) => {
   const test = { is: 'period', period: { kind: 'year', year: 2024 } } as const;
   const layers = [{ ...neutralLayer('zones', ADDRESSES.zones), filters: [{ field: 'gone', test }] }];

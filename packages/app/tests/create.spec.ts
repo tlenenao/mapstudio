@@ -80,6 +80,40 @@ test('four clicks lead from a subject to an infographic open in the editor', asy
   await expectNoLeak(page, portal);
 });
 
+test('an infographic of the first steps takes a second page, which is saved with the first', async ({
+  page,
+  portal,
+  service,
+}) => {
+  openWorkshop(portal);
+  await open(page, AT_VARIANTS);
+  await ready(page);
+  await variants(page)
+    .nth(1)
+    .getByRole('button', { name: /^Choisir/ })
+    .click();
+  await button(page, 'Ajouter une page').click();
+  await expect(page.getByRole('option', { name: 'Page 2', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Titre', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
+  await page.keyboard.type('La suite');
+  await page.keyboard.press('Escape');
+  const pages = () => [...service.definitions.values()].flatMap(({ definition }) => definition.pages);
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => void dispatchEvent(new Event('online')));
+      return JSON.stringify(pages()[1]?.blocks);
+    })
+    .toContain('La suite');
+  expect(pages()).toHaveLength(2);
+  expect(pages()[0]?.blocks.length).toBeGreaterThan(2);
+  await page.getByRole('option').first().click();
+  await expect(page.getByRole('main')).toContainText('+11,1');
+});
+
 test('the keyboard is enough', async ({ page, portal, service }) => {
   openWorkshop(portal);
   await open(page);

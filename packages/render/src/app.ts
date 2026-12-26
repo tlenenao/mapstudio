@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import {
   EXPORT_WARNINGS_HEADER,
@@ -6,16 +7,44 @@ import {
   MAX_FILE_BYTES,
   securityHeaders,
 } from '@mapstudio/core';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyServerOptions } from 'fastify';
 import type { Browsers } from './browsers.ts';
 import { exportFile, exportPrinterFile } from './export.ts';
 import { failure, tooLarge } from './failure.ts';
 import { readFonts } from './files.ts';
+import { joinFiles, readParts } from './join.ts';
+import { TOO_LONG } from './printer/black.ts';
 import { documentToSvg } from './svg.ts';
 
 const TIMEOUT_MS = 2000;
 // Each check prints. A good answer serves for this time, so that callers cannot keep Chromium busy.
 const REUSE_MS = 3000;
+
+// Of the parts, end to end in the body: "1234,5678".
+function lengthsOf(told: unknown, size: string | undefined): number[] {
+  const lengths = typeof told === 'string' && /^\d+(,\d+)*$/.test(told) ? told.split(',').map(Number) : [];
+  // `size` is what Node lets in, no more and no less.
+  if (lengths.length === 0 || lengths.includes(0) || lengths.reduce((a, b) => a + b, 0) !== Number(size))
+    throw failure(400, 'Not the lengths of the body');
+  return lengths;
+}
+// A header holds neither an accent nor a line break: in base64url.
+function titleOf(told: unknown): string {
+  try {
+    const bytes = Uint8Array.fromBase64(String(told), { alphabet: 'base64url' });
+    const title = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (title.length > 0 && title.length <= 200) return title;
+  } catch {
+    // Neither base64url nor UTF-8.
+  }
+  throw failure(400, 'Not a title');
+}
+/** 499, as nginx: nobody reads it, and it is no failure of the renderer. */
+function leavingOf(reply: FastifyReply): AbortSignal {
+  const left = new AbortController();
+  reply.raw.once('close', () => left.abort(failure(499, 'The client left')));
+  return left.signal;
+}
 
 /**
  * `appDir`: the build of the application, whose page `/render` is opened by Chromium. `profile`: the ICC profile of the
@@ -32,12 +61,14 @@ export function buildRender(
   app.addHook('onRequest', async (_request, reply) => void reply.headers(headers));
   // The status is the whole answer: a message can hold the words of Playwright, of Ghostscript or of the document.
   app.setErrorHandler((error, request, reply) => {
-    const { statusCode = 500, block } = error as { statusCode?: number; block?: string };
+    const { statusCode = 500, block, code } = error as { statusCode?: number; block?: string; code?: string };
     if (statusCode >= 500) request.log.error({ err: error }, 'request failed');
     // A map: our own words. Those of the parser, in `cause`, can hold a piece of the file.
     if (statusCode === 413) request.log.warn({ reason: (error as Error).message }, 'file refused');
     if (statusCode === 422) request.log.warn({ reason: (error as Error).message }, 'map refused');
-    return reply.code(statusCode).send({ statusCode, block });
+    return reply
+      .code(statusCode)
+      .send({ statusCode, block, kind: code === TOO_LONG ? 'too-long' : undefined });
   });
 
   async function check(): Promise<boolean> {
@@ -79,16 +110,26 @@ export function buildRender(
     if (!success) throw failure(400, 'Not a document');
     const { output, document, block } = data;
     if (output === 'svg') return documentToSvg(document, await readFonts(), block);
-    const left = new AbortController();
-    // 499, as nginx: nobody reads it, and it is no failure of the renderer.
-    reply.raw.once('close', () => left.abort(failure(499, 'The client left')));
+    const left = leavingOf(reply);
     reply.type('application/octet-stream');
     const { pdf, warnings } =
       output === 'pdf-printer'
-        ? await exportPrinterFile(browsers, document, left.signal, profile)
-        : { pdf: await exportFile(browsers, document, output, left.signal), warnings: [] };
+        ? await exportPrinterFile(browsers, document, left, profile)
+        : { pdf: await exportFile(browsers, document, output, left), warnings: [] };
     if (pdf.length > MAX_FILE_BYTES) throw tooLarge();
     if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
+    return pdf;
+  });
+
+  // The body as it comes: nothing of it is held before the checks, and a place.
+  app.addContentTypeParser('application/octet-stream', (_request, body, done) => done(null, body));
+  app.post<{ Body: Readable }>('/join', async ({ headers, body }, reply) => {
+    const lengths = lengthsOf(headers['x-lengths'], headers['content-length']);
+    const title = titleOf(headers['x-title']);
+    const read = (signal: AbortSignal) => readParts(body, lengths, signal);
+    const pdf = await joinFiles(browsers, lengths, read, title, leavingOf(reply));
+    if (pdf.length > MAX_FILE_BYTES) throw tooLarge();
+    reply.type('application/octet-stream');
     return pdf;
   });
   return app;

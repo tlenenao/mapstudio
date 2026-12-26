@@ -113,6 +113,12 @@ test('a map that is already named is not looked for', async () => {
   await expect(exportPrinterPdf(makingOf(), documentWith('one', '4f'))).rejects.toBe(refused);
   expect(sheets).toEqual([]);
 });
+test('a page too long to convert is refused at once: with fewer maps, it would only take longer', async () => {
+  const long = Object.assign(failure(422, 'too long'), { code: 'TOO_LONG' });
+  const sheets = convertWhen(() => long);
+  await expect(exportPrinterPdf(makingOf(), documentWith('one', 'two'))).rejects.toBe(long);
+  expect(sheets).toHaveLength(1);
+});
 test('a file that is too large blames no map: the service says what to do', async () => {
   const large = failure(413, 'too large');
   const sheets = convertWhen(() => large);

@@ -72,6 +72,8 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/page/locator.ts': {},
     'src/map/MapPanel.tsx': { imports: ['index.html'] },
     'src/icons/data.json': {},
+    'src/themes/SkinForm.tsx': { imports: ['index.html'] },
+    'src/themes/ThemeImport.tsx': { imports: ['index.html'] },
     ...changes,
   };
   const dist = mkdtempSync(join(tmpdir(), 'weights-'));

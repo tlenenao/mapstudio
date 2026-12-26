@@ -119,6 +119,40 @@ test('three maps are printed at each export, and the body names no layer', async
   await expect(pictures(page)).toHaveCount(3);
 });
 
+test('a page that was never shown is exported with its maps, and lets them go', async ({
+  page,
+  service,
+  maps,
+}) => {
+  const [first, second] = [map(WEBMAPS.simple, 0), map(WEBMAPS.simple, 1)];
+  service.seed(ID, {
+    ...pageOf(),
+    pages: [
+      { id: 'page-1', blocks: [first] },
+      { id: 'page-2', blocks: [second] },
+    ],
+  });
+  const bodies = await bodiesOf(page);
+  await open(page, 1);
+  await exportAs(page);
+  expect(maps.prints).toHaveLength(2);
+  const { pages, files } = bodies[0]?.document ?? { pages: [], files: [] };
+  expect(files.map(({ id }) => id)).toEqual(['map-1', 'map-2']);
+  const fileIn = (blocks: (typeof pages)[number]['blocks'] = []) =>
+    blocks.flatMap(({ content }) => (content.kind === 'map' ? [content.files.pdf] : []));
+  expect(pages.map(({ blocks }) => fileIn(blocks))).toEqual([['map-1'], ['map-2']]);
+  // Its credits are there too, as on the screen.
+  expect(pages[1]?.blocks.map(({ id }) => id)).toContain('centre-decor');
+  await inside(page, 'Fermer').click();
+  await expect(page.locator('[data-map]')).toHaveCount(1);
+  // The page shown from the dialog, which had its maps: they stay.
+  await page.getByRole('button', { name: 'Exporter…', exact: true }).click();
+  await expect(page.locator('[data-map="picture"]')).toHaveCount(2, { timeout: 60_000 });
+  await page.getByRole('region', { name: 'Pages', exact: true }).getByRole('option').nth(1).click();
+  await expect(page.locator('[data-block="centre"] [data-map="picture"]')).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('[data-map="picture"]')).toHaveCount(2, { timeout: 60_000 });
+});
+
 test('a failed map is named, and another try prints the page', async ({ page, service, maps }) => {
   service.seed(ID, pageOf(WEBMAPS.simple, WEBMAPS.simple));
   const bodies = await bodiesOf(page);

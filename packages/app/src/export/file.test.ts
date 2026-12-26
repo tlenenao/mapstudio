@@ -27,6 +27,10 @@ test('the name ends with the kind of the file', () => {
   const outputs = ['pdf', 'pdf-accessible', 'png', 'svg'] as const;
   expect(outputs.map((output) => fileNameOf('a', output))).toEqual(['a.pdf', 'a.pdf', 'a.png', 'a.svg']);
 });
+test('the only page of a file is told, even after a long title', () => {
+  expect(fileNameOf('Bilan', 'png', 2)).toBe('Bilan-page-2.png');
+  expect(fileNameOf('a'.repeat(500), 'svg', 10)).toBe(`${'a'.repeat(60)}-page-10.svg`);
+});
 test('a long title is cut, never in the middle of a character', () => {
   const bytes = (name: string) => new TextEncoder().encode(name).length;
   const name = fileNameOf('📊'.repeat(500), 'svg');

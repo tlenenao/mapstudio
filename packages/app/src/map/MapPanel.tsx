@@ -461,19 +461,6 @@ function LayerPanel({
           </StyleFields>
         </>
       )}
-      <Select
-        label={say.legend.place}
-        value={block.decor.legend}
-        options={(['below', 'right', 'none'] as const).map((place) => ({
-          value: place,
-          label: say.legend.places[place],
-        }))}
-        onChange={(place) =>
-          edit(say.steps.legend, (block) => {
-            block.decor.legend = place;
-          })
-        }
-      />
       <details>
         <summary>{say.advanced.title}</summary>
         <div className={styles.group}>

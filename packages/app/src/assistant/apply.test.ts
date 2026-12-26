@@ -63,6 +63,7 @@ function toolsOf(changes: Partial<Tools> = {}): Tools {
     settings: { indicators, subjects: [], zonings: [], skins: [...SKINS], timeZone: 'UTC', thresholds: [] },
     entities: new Map([['e1', ZONE_A]]),
     facts: new Map(),
+    page: 0,
     versions,
     newId: () => `new-${++count}`,
     settle: ({ definition }) => definition,
@@ -521,7 +522,7 @@ describe('a pictogram, an image, a shape or a QR code', () => {
   });
   it('tells the assistant its type and its slot, never what it holds', () => {
     const { context } = contextOf({
-      ...{ definition: page, selection: [], request: 'Range la page', can: APPLIED },
+      ...{ definition: page, page: 0, selection: [], request: 'Range la page', can: APPLIED },
       settings: { subjects: [], indicators, skins: [] },
       ...{ entities: [], templates: [], kinds: [], facts: [] },
     });
@@ -727,5 +728,27 @@ describe('labels', () => {
       if (block?.type === 'text') block.text = [{ kind: 'body', align: 'left', runs: [{ text: hidden }] }];
     });
     expect(labelOf({ do: 'remove', blocks: ['text-1'] }, blank)).toBe('Supprimer « texte »');
+  });
+});
+
+describe('with several pages', () => {
+  const pages = parseDefinition({
+    ...base,
+    pages: [
+      base.pages[0],
+      { id: 'page-2', blocks: [at(dataBlock('chart', 'second-1', REPAIRS), 'main', 0)] },
+      { id: 'page-3', blocks: [textBlock('third-1', 'banner', 0)] },
+    ],
+  });
+  const onSecond = toolsOf({ page: 1 });
+  test.each<Action>([
+    { do: 'add-data', as: 'chart', indicator: 'repairs@1', slot: 'main', kind: null },
+    { do: 'add-text', role: 'body' },
+    { do: 'remove', blocks: ['second-1'] },
+    { do: 'set-chart', block: 'second-1', kind: 'line' },
+  ])('%j: on the page shown, and the others stay', (action) => {
+    const next = edited(pages, applied(action, pages, onSecond).recipe);
+    expect(next.pages[1]).not.toEqual(pages.pages[1]);
+    expect([next.pages[0], next.pages[2]]).toEqual([pages.pages[0], pages.pages[2]]);
   });
 });

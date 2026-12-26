@@ -1,11 +1,4 @@
-import {
-  type AppSettings,
-  type BlockOf,
-  type ComputedDocument,
-  type ExportOutput,
-  pageOf,
-  type Rect,
-} from '@mapstudio/core';
+import type { AppSettings, BlockOf, ComputedDocument, ExportOutput, Rect } from '@mapstudio/core';
 import type { OpenMap, printMap } from '@mapstudio/map';
 import { nameOf } from '../editor/announce.ts';
 import { fileOf } from '../export/preflight.ts';
@@ -43,7 +36,7 @@ const LATE = { late: true } as const;
 
 type Files = ReadonlyMap<string, ComputedDocument['files'][number]>;
 const mapsOf = ({ definition }: Composition) =>
-  pageOf(definition).blocks.filter(({ type }) => type === 'map');
+  definition.pages.flatMap(({ blocks }) => blocks.filter(({ type }) => type === 'map'));
 /** The document with these files, by block, in place of the frames of the maps. */
 function withFiles({ document }: Composition, files: Files): ComputedDocument {
   const { background } = document.theme.colors;
@@ -57,7 +50,7 @@ function withFiles({ document }: Composition, files: Files): ComputedDocument {
       return { ...block, content: { kind: 'map' as const, files: names, background } };
     }),
   }));
-  return { ...document, pages, files: [...files.values()] };
+  return { ...document, pages, files: [...document.files, ...files.values()] };
 }
 /** What lies over a map and under a later one: the file could not show it. */
 function overlaps(composition: Composition): BlockProblem[] {
@@ -65,23 +58,23 @@ function overlaps(composition: Composition): BlockProblem[] {
   // As they will be.
   const type = 'application/pdf' as const;
   const files = new Map(maps.map(({ id }) => [id, { id, type, base64: '' }]));
-  const [page] = withFiles(composition, files).pages;
-  if (!page) return [];
-  const found: BlockProblem[] = [];
   const isMap = new Set(maps.map(({ id }) => id));
   const mapOf = new Map(maps.map(({ id }) => [decorIdOf(id), id]));
-  for (const id of layersOf(page).conflicts)
-    if (!mapOf.has(id)) found.push({ block: id, kind: 'map-overlap', detail: '' });
-  // What is around a map is over all of them in the file. It draws in a few places of its block only.
-  for (const [i, block] of page.blocks.entries()) {
-    const map = mapOf.get(block.id);
-    if (map === undefined) continue;
-    const boxes = composition.decors?.get(map) ?? [{ ...block.rect, x: 0, y: 0 }];
-    const later = page.blocks.slice(i + 1).filter(({ id }) => isMap.has(id));
-    if (boxes.some((box) => later.some((other) => covers(partOf(block, box), shapeOf(other)))))
-      found.push({ block: map, kind: 'map-overlap', detail: printTexts.around });
-  }
-  return found;
+  return withFiles(composition, files).pages.flatMap((page) => {
+    const found: BlockProblem[] = [];
+    for (const id of layersOf(page).conflicts)
+      if (!mapOf.has(id)) found.push({ block: id, kind: 'map-overlap', detail: '' });
+    // What is around a map is over all of them in the file. It draws in a few places of its block only.
+    for (const [i, block] of page.blocks.entries()) {
+      const map = mapOf.get(block.id);
+      if (map === undefined) continue;
+      const boxes = composition.decors?.get(map) ?? [{ ...block.rect, x: 0, y: 0 }];
+      const later = page.blocks.slice(i + 1).filter(({ id }) => isMap.has(id));
+      if (boxes.some((box) => later.some((other) => covers(partOf(block, box), shapeOf(other)))))
+        found.push({ block: map, kind: 'map-overlap', detail: printTexts.around });
+    }
+    return found;
+  });
 }
 
 /** Runs this in the first of the places that is free. */
@@ -102,7 +95,7 @@ function inTurn<T>(locks: Pick<LockManager, 'request'>, signal: AbortSignal, wor
 }
 
 export type Prints = ReturnType<typeof createPrints>;
-/** The files of the maps of a page, for its export. */
+/** The files of the maps of the pages, for their export. */
 export function createPrints({
   live,
   settings,
@@ -119,7 +112,7 @@ export function createPrints({
 }) {
   /** The state that the page shows for a map. Undefined: the map is still to be drawn, or the page to be composed. */
   function stateOf({ definition, extents, wheres, maps }: Composition, id: string, rect: Rect) {
-    const { blocks } = pageOf(definition);
+    const blocks = definition.pages.flatMap(({ blocks }) => blocks);
     const block = blocks.find((one): one is BlockOf<'map'> => one.id === id && one.type === 'map');
     const seen = maps?.get(id);
     if (!block || !seen || live.seen().get(id) !== seen) return;
@@ -210,7 +203,7 @@ export function createPrints({
       signal: AbortSignal,
       kept: KeptPrints,
     ): Promise<Outcome> {
-      const block = composition.document.pages[0]?.blocks.find((one) => one.id === id);
+      const block = composition.document.pages.flatMap(({ blocks }) => blocks).find((one) => one.id === id);
       return block ? printOne(composition, { id, rect: block.rect, format: 'png' }, signal, kept) : LATE;
     },
     /** The same document, with the file of each map. Rejects only once cancelled. `onStep`: from the first map, 1.

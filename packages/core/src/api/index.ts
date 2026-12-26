@@ -154,8 +154,9 @@ export const apiErrorSchema = z.strictObject({
   path: z.string().optional(),
   revision: revisionSchema.optional(),
   block: idSchema.optional(),
-  // With `style-refused` only: why, and the key of the layer in its web map, if there is one.
+  // Why, with `style-refused`, and with `map-refused` if it is `too-long`.
   kind: refusalKindSchema.optional(),
+  // With `style-refused` only: the key of the layer in its web map, if there is one.
   layer: z.string().max(100).optional(),
 });
 export type ApiError = z.infer<typeof apiErrorSchema>;

@@ -19,6 +19,8 @@ import { type Applied, applierOf, type ListTools, type Refused, toolsAt } from '
 import { indicatorOf, type Names, named } from './names.ts';
 import type { Keys, Look } from './turns.ts';
 
+// Of all the pages: the period or the entity changes them all.
+const blocksIn = ({ pages }: Definition): Block[] => pages.flatMap(({ blocks }) => blocks);
 type Results = ReadonlyMap<string, BlockData>;
 
 /** `off`: the person left it out. */
@@ -62,7 +64,7 @@ export type Marks = {
 };
 export function marksOf(base: Definition, { steps, definition }: Steps): Marks {
   const [before, after] = [base, definition].map(
-    (one) => new Map(pageOf(one).blocks.map((b) => [b.id, b])),
+    (one) => new Map(blocksIn(one).map((block) => [block.id, block])),
   ) as [Map<string, Block>, Map<string, Block>];
   const touched = new Set(steps.filter(isApplied).flatMap(({ blocks }) => blocks));
   const shown = [...after.keys()].flatMap((id): [string, 'added' | 'changed'][] => {
@@ -90,12 +92,12 @@ export function changesOf(
   names: Names,
 ): readonly FigureChange[] {
   const { shown } = marksOf(base, after);
-  const blocks = new Map(pageOf(base).blocks.map((block) => [block.id, block]));
+  const blocks = new Map(blocksIn(base).map((block) => [block.id, block]));
   const resultOf = (from: Results, id: string) => {
     const data = from.get(id);
     return data?.status === 'ready' ? data.loaded.result : null;
   };
-  return pageOf(after.definition).blocks.flatMap((block): FigureChange[] => {
+  return blocksIn(after.definition).flatMap((block): FigureChange[] => {
     if (!isData(block) || shown.get(block.id) !== 'changed') return [];
     const [old, next] = [resultOf(results.before, block.id), resultOf(results.after, block.id)];
     if (!old || !next) return [];
@@ -111,12 +113,12 @@ export function changesOf(
 }
 
 export const isLoading = (definition: Definition, results: Results): boolean =>
-  pageOf(definition).blocks.some(
+  blocksIn(definition).some(
     (block) => isData(block) && (results.get(block.id)?.status ?? 'loading') === 'loading',
   );
 /** What the page says in the place of the data, or beside them. */
 export const missingOf = (definition: Definition, results: Results, names: Names): readonly string[] =>
-  pageOf(definition).blocks.flatMap((block) => {
+  blocksIn(definition).flatMap((block) => {
     const data = results.get(block.id);
     const isMissing = data?.status === 'error' || (data?.status === 'ready' && data.failed);
     return isMissing ? [named(block, names)] : [];
