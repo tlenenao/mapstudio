@@ -27,14 +27,17 @@ test('every package is named after its folder and exports its source', () => {
   const more: Record<string, string[]> = {
     ...{ auth: ['testing'], core: ['schema', 'testing'], data: ['testing'] },
   };
+  // `where`: the filters of the maps, which the page writes without the SDK that the index of this package brings.
+  const alone: Record<string, Record<string, string>> = { map: { './where': './src/where.ts' } };
   for (const name of names) {
     const { name: named, exports } = JSON.parse(read(`packages/${name}/package.json`));
     expect(named).toBe(`@mapstudio/${name}`);
     expect(exports, name).toEqual(
-      more[name]
+      more[name] || alone[name]
         ? {
             '.': './src/index.ts',
-            ...Object.fromEntries(more[name].map((part) => [`./${part}`, `./src/${part}/index.ts`])),
+            ...Object.fromEntries((more[name] ?? []).map((part) => [`./${part}`, `./src/${part}/index.ts`])),
+            ...alone[name],
           }
         : './src/index.ts',
     );
