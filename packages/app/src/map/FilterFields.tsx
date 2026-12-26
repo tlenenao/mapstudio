@@ -36,7 +36,7 @@ export function testOf(is: Test['is'], kind: Kind, { values, from, to }: Typed):
   const numbers = all.map(numberIn);
   return numbers.includes(null) ? say.wrongNumber : { is, values: numbers as number[] };
 }
-function wordsOf({ field, test }: LayerFilter, fields: LayerFacts['fields']): string {
+export function wordsOf({ field, test }: LayerFilter, fields: LayerFacts['fields']): string {
   const name = fields.find((one) => one.name === field)?.alias || field;
   const written = (value: number | null) => (value === null ? null : decimal(value));
   const what =
