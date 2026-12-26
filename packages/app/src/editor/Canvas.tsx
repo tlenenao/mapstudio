@@ -40,6 +40,7 @@ import { blockOf, nameOf, placeOf } from './announce.ts';
 import styles from './editor.module.css';
 import { dropTarget, type Point, type Tracking, track } from './gesture.ts';
 import { type Command, commandOf, runCommand, type ZoomTo } from './keyboard.ts';
+import type { Asking, Palette as PaletteComponent } from './Palette.tsx';
 import { clampFree, clampSpan, moveBlock, moveFreeBlock, resizeBlock, spanOf } from './placement.ts';
 import type { EditorStore } from './store.ts';
 
@@ -70,6 +71,8 @@ type Step = {
 
 // On demand: it weighs more than the page.
 const loadTextEditor = () => import('../blocks/TextEditor.tsx');
+const loadPalette = () => import('./Palette.tsx');
+const loadAsking = () => import('../assistant/command.ts');
 const loadExportDialog = () => import('../export/ExportDialog.tsx');
 
 function hide(marks: Element) {
@@ -97,6 +100,7 @@ export function Canvas({
   onExportLost,
   maps,
   announce,
+  onAsk,
 }: {
   store: EditorStore;
   composition: Composition;
@@ -109,6 +113,8 @@ export function Canvas({
   // Null until they are loaded.
   maps: PageMaps | null;
   announce: (text: string) => void;
+  // A request to the assistant. Undefined: it is off.
+  onAsk: ((request: string) => void) | undefined;
 }): ReactNode {
   const definition = useStore(store, ({ history }) => history.definition);
   const selection = useStore(store, (state) => state.selection);
@@ -294,7 +300,7 @@ export function Canvas({
     return store.subscribe((state, before) => {
       if (state.history !== before.history)
         ages.current.of.set(state.history.definition, ++ages.current.last);
-      if (state.readOnly || state.history !== before.history) gesture.current?.cancel();
+      if (state.readOnly || state.isHeld || state.history !== before.history) gesture.current?.cancel();
       if (state.readOnly && before.editing !== null) announce(texts.editor.announce.readOnly);
       if (state.editing !== null && state.editing !== before.editing) startTyping();
     });
@@ -541,6 +547,42 @@ export function Canvas({
     [store, announce, onExportLost, ExportDialog],
   );
 
+  // While it is open.
+  const [palette, setPalette] = useState<{
+    Palette: typeof PaletteComponent;
+    asking: Asking | null;
+  } | null>(null);
+  const openPalette = useRef(() => {});
+  openPalette.current = () => {
+    if (store.getState().isHeld) return announce(texts.editor.announce.held);
+    Promise.all([loadPalette(), onAsk && loadAsking()]).then(
+      ([{ Palette }, assistant]) => {
+        const { selection, history, isHeld } = store.getState();
+        // A proposal came while it was loading.
+        if (isHeld) return announce(texts.editor.announce.held);
+        const names = selection.flatMap((id) => {
+          const block = blockOf(history.definition, id);
+          return block ? [nameOf(block)] : [];
+        });
+        setPalette({ Palette, asking: (onAsk && assistant?.askingOf(names, onAsk)) ?? null });
+      },
+      () => announce(texts.editor.menuNotLoaded),
+    );
+  };
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      const { ctrlKey, metaKey, altKey, shiftKey, key, target } = event;
+      if (!(ctrlKey || metaKey) || altKey || shiftKey || key.toLowerCase() !== 'k') return;
+      // The browser would search the web.
+      event.preventDefault();
+      if (!(target as Element).closest('dialog, [role="dialog"], [role="alertdialog"]'))
+        openPalette.current();
+    };
+    // Before the fields, which keep their keys.
+    addEventListener('keydown', press, true);
+    return () => removeEventListener('keydown', press, true);
+  }, []);
+
   const typed = TextEditor && editing;
   const invitation = composition.problems.some(({ kind }) => kind === 'error')
     ? texts.blocks.noFacts
@@ -680,6 +722,18 @@ export function Canvas({
   return (
     <>
       {toolbar}
+      {palette && (
+        <palette.Palette
+          context={{
+            store,
+            run: (command) => run(command, true),
+            zoom: zoomBy,
+            openExport: saving && openExport,
+          }}
+          asking={palette.asking}
+          onClose={() => setPalette(null)}
+        />
+      )}
       {ExportDialog && saving && (
         <ExportDialog
           // Another choice starts again.

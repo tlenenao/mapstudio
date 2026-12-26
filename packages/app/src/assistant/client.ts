@@ -1,5 +1,5 @@
 import { turnEventSchema } from '@mapstudio/core';
-import { ApiFailure, type SignedRequest } from '../persistence/api.ts';
+import { ApiFailure, codeOf, type SignedRequest } from '../persistence/api.ts';
 import type { Ask } from './turns.ts';
 
 // The longest answer is some 100 KB in JSON; the rest is for its words, sent in small pieces.
@@ -20,11 +20,19 @@ async function* linesOf(body: ReadableStream<Uint8Array>): AsyncGenerator<string
   yield rest + decoder.decode();
 }
 
+/** The service takes one call at a time, and may not know yet that the one before was stopped. */
+export const BUSY_MS = 1500;
 /** Asks the service. Rejects when the answer is not whole, or not from the service. */
 export const createAsk =
   (request: SignedRequest): Ask =>
   async (turn, onSay, signal) => {
-    const { body } = await request('POST', '/api/assistant/turns', { body: turn, signal });
+    const send = () => request('POST', '/api/assistant/turns', { body: turn, signal });
+    const { body } = await send().catch(async (error) => {
+      if (codeOf(error) !== 'busy') throw error;
+      await new Promise((resolve) => setTimeout(resolve, BUSY_MS));
+      signal.throwIfAborted();
+      return send();
+    });
     if (!body) throw new ApiFailure('unavailable');
     // Leaving the loop, in any way, closes the connection.
     for await (const line of linesOf(body)) {
