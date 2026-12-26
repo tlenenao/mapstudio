@@ -188,6 +188,20 @@ test.each<[boolean, string, Rect]>([
   expect(bleedOf(blockOf(rect, MAP), FORMAT, 3)).toEqual([]);
   expect(stopsAtEdge(blockOf(rect, MAP), FORMAT, 3)).toBe(expected);
 });
+test.each<[boolean, number, Rect]>([
+  [true, 5, { x: 0, y: 100, width: 120, height: 40 }],
+  [true, -1, { x: -2, y: 100, width: 120, height: 40 }],
+  [true, 45, { x: 187, y: 100, width: 20, height: 20 }],
+  // Its top crosses the page within the bleed, its corners being further.
+  [true, 0.3, { x: -10, y: -1, width: 230, height: 40 }],
+  // Beyond the bleed, or away from the edge.
+  [false, 5, { x: -6, y: 100, width: 120, height: 40 }],
+  [false, 5, { x: 20, y: 100, width: 120, height: 40 }],
+])('%j: a plain area turned askew cannot go on, by %d degrees', (expected, rotation, rect) => {
+  const block = { ...plain(0, 0, 0, 0), rect, rotation };
+  expect(bleedOf(block, FORMAT, 3)).toEqual([]);
+  expect(stopsAtEdge(block, FORMAT, 3)).toBe(expected);
+});
 test('a text has no background: nothing stops at the edge', () => {
   const text = blockOf({ x: 0, y: 0, width: 40, height: 20 }, { kind: 'text', paragraphs: [] });
   expect(bleedOf(text, FORMAT, 3)).toEqual([]);
