@@ -32,12 +32,12 @@ const MATRIX: Record<string, readonly [boolean, boolean, boolean, boolean, boole
   'POST /api/definitions/:id/copy': /*                        */ [yes, yes, yes, no, no],
   'GET /api/definitions/:id/assets/:asset': /*                */ [yes, yes, yes, no, no],
   'POST /api/definitions/:id/exports': /*                     */ [yes, yes, yes, no, no],
-  // Figures and files made with the rights of the owner: they do not go with the shares.
-  'GET /api/definitions/:id/editions': /*                     */ [yes, no, no, no, no],
+  // Made with the rights of the owner. This edition reads no layer: the others are in editions/readers.test.ts.
+  'GET /api/definitions/:id/editions': /*                     */ [yes, yes, yes, no, no],
   'POST /api/definitions/:id/editions': /*                    */ [yes, no, no, no, no],
-  'GET /api/editions/:id': /*                                 */ [yes, no, no, no, no],
+  'GET /api/editions/:id': /*                                 */ [yes, yes, yes, no, no],
   'POST /api/editions/:id/files': /*                          */ [yes, no, no, no, no],
-  'GET /api/files/:id': /*                                    */ [yes, no, no, no, no],
+  'GET /api/files/:id': /*                                    */ [yes, yes, yes, no, no],
   'POST /api/jobs': /*                                        */ [yes, no, no, no, no],
   'POST /api/bin/:id/restore': /*                             */ [yes, no, no, no, no],
   'DELETE /api/bin/:id': /*                                   */ [yes, no, no, no, no],

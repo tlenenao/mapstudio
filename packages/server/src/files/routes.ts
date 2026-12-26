@@ -30,17 +30,14 @@ export function fileRoutes(
       }, TAKING_MS);
       raw.once('close', () => clearTimeout(timer));
     }
-    const { owner, definition, edition, type, size } = await files.find(id);
-    // One of an infographic in the bin does not exist.
+    // A copy of an export does not tell its layers: that of another person does not exist, even if the infographic is
+    // shared with them.
+    const { definition, edition, type, size } = await files.find(id, user);
+    // Nor does one of an infographic in the bin.
     if (definition && edition) {
       const opens = await readers(request, definition, edition);
       if (!opens(edition)) throw new ApiFailure('no-source-access');
-    } else {
-      // A copy of an export does not tell its layers: that of another person does not exist, even if the infographic
-      // is shared with them.
-      if (owner !== user.username) throw new ApiFailure('not-found');
-      if (definition) await store.requireAccess(user, definition, 'own');
-    }
+    } else if (definition) await store.requireAccess(user, definition, 'own');
     return (
       reply
         .type(type)

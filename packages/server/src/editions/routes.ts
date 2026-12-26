@@ -83,8 +83,8 @@ function requireBlocks(definition: Definition, results: EditionResults): void {
 }
 
 /**
- * Made by the owner alone, whose rights computed the figures. The others read what `createReaders` opens. Within the routes of the exports,
- * whose parser gives each body as it came.
+ * Made by the owner alone, whose rights computed the figures. The others read what `createReaders` opens. Within the
+ * routes of the exports, whose parser gives each body as it came.
  */
 export function editionRoutes(
   app: FastifyInstance,
