@@ -5,6 +5,7 @@ import {
   type DataResult,
   type Definition,
   type Indicator,
+  indicatorOfOwn,
   MAX_SHAPES,
   neutralRequest,
   withPageThreshold,
@@ -120,6 +121,19 @@ const refsIn = (definition: Definition) =>
       ? []
       : [...(data.from === 'own' ? [] : [data.request.indicator]), ...data.request.with],
   );
+// The same object for the same block: the settings render again at each new one.
+const written = new WeakMap<object, VersionState>();
+const ownVersions = (definition: Definition) =>
+  dataBlocksOf(definition).flatMap(({ data }): [string, VersionState][] => {
+    if (data.from !== 'own') return [];
+    const { indicator: ref } = data.request;
+    const state = written.get(data) ?? {
+      ...{ status: 'ready', retired: false, isRaised: false },
+      indicator: indicatorOfOwn(ref, data.indicator),
+    };
+    written.set(data, state);
+    return [[ref, state]];
+  });
 
 // Another opening, or an export, may have read them again.
 const useThresholds = ({ subscribe, settings }: DataSession) =>
@@ -175,8 +189,9 @@ export function useVersions(session: DataSession, definition: Definition): Reado
       };
     }),
   );
-  const now = new Map(
-    refs.map((ref, i): [string, VersionState] => {
+  const now = new Map([
+    ...ownVersions(definition),
+    ...refs.map((ref, i): [string, VersionState] => {
       const indicator = offered[i];
       if (indicator) return [ref, { status: 'ready', indicator, retired: false, isRaised: false }];
       const { data, error } = read[i] ?? {};
@@ -189,7 +204,7 @@ export function useVersions(session: DataSession, definition: Definition): Reado
         return [ref, { status: 'error', message: texts.data.unknownIndicator, isLasting: true }];
       return [ref, error ? { status: 'error', message: messageOf(error) } : { status: 'loading' }];
     }),
-  );
+  ]);
   // The same Map when nothing changed: the settings render again at each new one.
   const [held, setHeld] = useState(now);
   if (held.size === now.size && [...now].every(([ref, state]) => shallow(held.get(ref), state))) return held;

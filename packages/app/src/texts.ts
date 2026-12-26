@@ -346,6 +346,7 @@ export const texts = {
       drawnBy:
         'Dessinée par les formes «\u00a0Barres avec référence\u00a0» et «\u00a0Barres avec objectif\u00a0».',
       gone: 'Indicateur supprimé',
+      own: (name: string) => `Statistique propre : ${name}`,
       unread: 'Indicateur non lu',
       numbered: (name: string, version: number) => `${name} (version ${version})`,
       older: (name: string, version: number) => `${name} (version ${version}, ancienne)`,
@@ -620,6 +621,8 @@ export const texts = {
     typed: (label: string, day: string) => `Source : ${label} (donnée saisie, ${day}).`,
     // Not of all its rows.
     filtered: (name: string) => `Chiffres filtrés : ${name}`,
+    // Not in the catalogue.
+    own: (name: string) => `Statistique propre à cette infographie : ${name}`,
   },
   notFound: { title: 'Page introuvable', home: 'Revenir à la bibliothèque' },
 } as const;

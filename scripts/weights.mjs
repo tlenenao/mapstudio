@@ -237,6 +237,13 @@ const budgets = [
     modules: ['src/advanced/data/FilterFields.tsx'],
     with: [...editor, 'src/advanced/AdvancedPanel.tsx'],
   },
+  // In the same tab: the statistic that the author writes.
+  {
+    screen: 'panel of the advanced mode, statistic',
+    limit: 5,
+    modules: ['src/advanced/data/OwnMeasure.tsx'],
+    with: [...editor, 'src/advanced/AdvancedPanel.tsx', 'src/advanced/data/FilterFields.tsx'],
+  },
   // Several blocks: to select, to align and to copy them.
   {
     screen: 'advanced mode, several blocks',

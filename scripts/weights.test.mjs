@@ -82,6 +82,7 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/advanced/AdvancedPanel.tsx': { imports: ['index.html'] },
     'src/advanced/ChartTab.tsx': { imports: ['index.html'] },
     'src/advanced/data/FilterFields.tsx': { imports: ['index.html'] },
+    'src/advanced/data/OwnMeasure.tsx': { imports: ['index.html'] },
     'src/editor/ManyLayer.tsx': { imports: ['index.html'] },
     'src/editor/ArrangeBar.tsx': { imports: ['index.html'] },
     'src/editor/Palette.tsx': { imports: ['index.html'] },

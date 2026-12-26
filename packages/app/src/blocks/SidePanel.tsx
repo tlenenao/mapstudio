@@ -642,6 +642,7 @@ export function SidePanel({
                   block={block ?? null}
                   licences={{ licences, defaultLicence }}
                   known={{ versions, results }}
+                  session={session ?? null}
                 />
               )}
             </OnDemand>

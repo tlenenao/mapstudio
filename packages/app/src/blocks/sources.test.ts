@@ -52,6 +52,13 @@ test('writes the days of the configured time zone', () => {
   expect(read(late, 'Europe/Berlin')[0]).toContain('3 janvier 2025');
   expect(read(late, 'Etc/UTC')[0]).toContain('2 janvier 2025');
 });
+test('says which figures are not of the catalogue', () => {
+  const own = { source: source('Pièces', null), name: 'Prix', indicator: 'own.one@1' };
+  const lines = sourcesText([own, { source: source('A', null), name: 'B', indicator: 'b@1' }], 'Etc/UTC');
+  expect(lines.at(-1)?.runs.map(({ text }) => text)).toEqual([
+    'Statistique propre à cette infographie : Prix.',
+  ]);
+});
 test('no source gives no text', () => {
   expect(sourcesText([], 'Etc/UTC')).toEqual([]);
 });

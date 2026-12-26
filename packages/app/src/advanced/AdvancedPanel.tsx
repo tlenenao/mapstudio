@@ -14,6 +14,7 @@ import {
 import { Button, Select } from '@mapstudio/ui';
 import { Fragment, type KeyboardEvent, type ReactNode, useId, useState } from 'react';
 import { type DataBlock, isData } from '../data/bindings.ts';
+import type { DataSession } from '../data/open.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import { PlacementFields } from '../editor/PlacementFields.tsx';
 import type { EditorStore } from '../editor/store.ts';
@@ -126,6 +127,7 @@ function MapTab({
 
 const loadChart = () => import('./ChartTab.tsx');
 const loadData = () => import('./data/FilterFields.tsx');
+const loadOwn = () => import('./data/OwnMeasure.tsx');
 
 // A cell that is thinner holds nothing.
 const MIN_CELL = 3;
@@ -224,6 +226,7 @@ export function AdvancedPanel({
   licences,
   layout,
   known,
+  session,
   announce,
 }: {
   store: EditorStore;
@@ -235,6 +238,7 @@ export function AdvancedPanel({
   licences: Licences;
   layout: PageLayout | undefined;
   known: Known;
+  session: Pick<DataSession, 'settings' | 'data'> | null;
   announce: (text: string) => void;
 }): ReactNode {
   const id = useId();
@@ -245,6 +249,7 @@ export function AdvancedPanel({
   // Of the fields: a new one forgets what was typed and refused.
   const [round, setRound] = useState(0);
   const target = block?.id ?? null;
+  const isOwn = isData(block ?? undefined) && (block as DataBlock).data.from === 'own';
   const { change } = store.getState();
   const name = say.tabs[tab];
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -319,9 +324,18 @@ export function AdvancedPanel({
             />
           )}
           {tab === 'data' && isData(block ?? undefined) && (
-            <OnDemand load={loadData} notLoaded={texts.blocks.notLoaded}>
-              {({ DataTab }) => <DataTab {...{ block: block as DataBlock, known, change }} />}
-            </OnDemand>
+            <>
+              {!isOwn && (
+                <OnDemand load={loadData} notLoaded={texts.blocks.notLoaded}>
+                  {({ DataTab }) => <DataTab {...{ block: block as DataBlock, known, change }} />}
+                </OnDemand>
+              )}
+              {session && (
+                <OnDemand load={loadOwn} notLoaded={texts.blocks.notLoaded}>
+                  {({ OwnMeasure }) => <OwnMeasure {...{ block: block as DataBlock, session, change }} />}
+                </OnDemand>
+              )}
+            </>
           )}
           {tab === 'chart' && block?.type === 'chart' && (
             <OnDemand load={loadChart} notLoaded={texts.blocks.notLoaded}>
@@ -346,8 +360,10 @@ export function AdvancedPanel({
             </>
           )}
         </Fragment>
-        {/* « Remettre dans la grille » does it for a block. */}
-        {!(tab === 'layout' && block) && <Button onPress={reset}>{say.reset}</Button>}
+        {/* « Remettre dans la grille » does it for a block, and the choice of an indicator for its own statistic. */}
+        {!(tab === 'layout' && block) && !(tab === 'data' && isOwn) && (
+          <Button onPress={reset}>{say.reset}</Button>
+        )}
       </div>
     </section>
   );

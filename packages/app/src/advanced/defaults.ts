@@ -24,8 +24,8 @@ export function tabsOf(block: Block | null): readonly Tab[] {
   if (block.type === 'map') return ['layout', 'map'];
   return [
     'layout',
-    // A typed table and a statistic of the author have no filter.
-    ...(isData(block) && block.data.from === 'catalogue' ? ['data' as const] : []),
+    // Nothing to compute in a typed table.
+    ...(isData(block) && block.data.from !== 'table' ? ['data' as const] : []),
     ...(block.type === 'chart' && Object.keys(neutralIn(block)).length > 0 ? ['chart' as const] : []),
   ];
 }
@@ -80,6 +80,8 @@ export function advancedPaths(definition: Definition, tab: Tab, id: string | nul
   const block = targetOf(definition, id);
   if (block === undefined) return [];
   if (tab === 'layout' && block) return block.placement.mode === 'free' ? ['/placement'] : [];
+  // It gives way to an indicator, chosen in the settings of the block.
+  if (tab === 'data' && block && isData(block) && block.data.from === 'own') return ['/data'];
   return partsOf(definition, tab, block, page).flatMap(changedIn);
 }
 /** Of all its tabs. */

@@ -9,8 +9,10 @@ import {
 } from '@mapstudio/core';
 import { REPAIRS } from '@mapstudio/data/testing';
 import { expect, test } from 'vitest';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { dataBlock, emptyText } from '../blocks/data-blocks.ts';
 import { objectBlock } from '../blocks/objects.ts';
+import type { DataBlock } from '../data/bindings.ts';
 import { guide } from '../examples/guide.ts';
 import { comparison, keyFigures, poster } from '../examples/repairs.ts';
 import { advancedPaths, countOf, resetTab, tabsOf } from './defaults.ts';
@@ -123,4 +125,12 @@ test('an icon waits for a form that draws it, and ends that no form follows can 
 test('the examples count nothing', () => {
   for (const example of [guide(), keyFigures(), comparison(), poster()])
     expect(countOf(parseDefinition(example), null)).toBe(0);
+});
+
+test('a statistic of the author counts for one, and has its tab', () => {
+  const definition = newDefinition('page-1');
+  const block = { ...dataBlock('chart', 'one', REPAIRS), data: ownData('one') } as DataBlock;
+  pageOf(definition).blocks.push(block);
+  expect(tabsOf(block)).toContain('data');
+  expect(advancedPaths(definition, 'data', 'one')).toEqual(['/data']);
 });
