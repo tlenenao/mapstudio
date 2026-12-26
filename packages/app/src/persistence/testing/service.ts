@@ -2,6 +2,7 @@ import {
   type Access,
   type ApiError,
   applyPatches,
+  BIN_DAYS,
   type ChangeRequest,
   changeRequestSchema,
   createRequestSchema,
@@ -64,7 +65,7 @@ class Refusal extends Error {
 /** The rules of `packages/server/src/definitions/store.ts`, in memory, behind `fetch`. */
 export function createFakeService() {
   const definitions = new Map<string, Stored>();
-  const bin = new Map<string, Stored>();
+  const bin = new Map<string, Stored & { deletedAt: string; editions: number }>();
   const calls: Call[] = [];
   /** The patches stored, one entry for each revision. */
   const log: { id: string; tab: string; patches: JsonPatch[] }[] = [];
@@ -162,6 +163,23 @@ export function createFakeService() {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return all.filter(({ updatedAt }, index) => index < PAGE || updatedAt === all[PAGE - 1]?.updatedAt);
   }
+  function binned(id: string) {
+    const stored = bin.get(id);
+    if (!stored) throw new Refusal(404, { error: 'not-found' });
+    return stored;
+  }
+  const listBin = (before: string | null) =>
+    [...bin]
+      .map(([id, { definition, deletedAt, editions }]) => {
+        const purgedAt = new Date(Date.parse(deletedAt) + BIN_DAYS * 86_400_000).toISOString();
+        return {
+          ...{ id, title: definition.title.text, format: definition.parameters.format, deletedAt, editions },
+          purgedAt: editions > 0 ? null : purgedAt,
+        };
+      })
+      .filter(({ deletedAt }) => before === null || deletedAt < before)
+      .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
+      .slice(0, PAGE);
   function serve(
     name: string,
     id: string,
@@ -172,10 +190,16 @@ export function createFakeService() {
   ): [number, unknown] {
     if (name === 'GET /') return [200, { items: list(query) }];
     if (name === 'POST restore') {
-      const stored = bin.get(id);
-      if (!stored) throw new Refusal(404, { error: 'not-found' });
+      const { deletedAt: _, editions: __, ...stored } = binned(id);
       bin.delete(id);
       definitions.set(id, stored);
+      return [204, null];
+    }
+    if (name === 'GET bin') return [200, { items: listBin(query.get('before')) }];
+    if (name === 'DELETE bin') {
+      if (binned(id).editions > 0 && query.get('editions') !== 'delete')
+        throw new Refusal(409, { error: 'in-use' });
+      bin.delete(id);
       return [204, null];
     }
     if (name === 'GET shares') return [200, { shares: mine(id, 'own').shares }];
@@ -202,7 +226,7 @@ export function createFakeService() {
     }
     if (name === 'GET') return [200, recordOf(id)];
     if (name === 'DELETE') {
-      bin.set(id, mine(id, 'own'));
+      bin.set(id, { ...mine(id, 'own'), deletedAt: now(), editions: 0 });
       definitions.delete(id);
       return [204, null];
     }
@@ -239,6 +263,7 @@ export function createFakeService() {
 
   const service = {
     definitions,
+    bin,
     calls,
     log,
     seed,
@@ -265,11 +290,10 @@ export function createFakeService() {
         /^\/api\/(?:definitions|bin)(?:\/([^/?]+))?(?:\/(lock|copy|restore|shares|versions))?(?:\/([^/?]+))?/.exec(
           input,
         ) ?? [];
-      // To restore one is the only thing sent to it.
-      const part = version ? 'version' : group;
+      const part = version ? 'version' : (group ?? (input.startsWith('/api/bin') ? 'bin' : undefined));
       const query = new URL(input, 'http://service.example').searchParams;
       const headers = new Headers(init.headers);
-      const name = [init.method, id ? part : '/'].filter(Boolean).join(' ');
+      const name = [init.method, id || part ? part : '/'].filter(Boolean).join(' ');
       const body = typeof init.body === 'string' ? JSON.parse(init.body) : null;
       const call = { name, tab: headers.get('x-tab') ?? '', body, init };
       calls.push(call);

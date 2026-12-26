@@ -31,7 +31,8 @@ export async function simulateJobs(context: BrowserContext, portal: Portal): Pro
       jobs.job = { ...(jobs.job ?? running), step: null, endedAt: at, ...more } as JobView;
       const kind = more.state === 'done' ? 'job-done' : 'job-failed';
       const notice = { id: crypto.randomUUID(), kind, target: jobs.job.id, detail: {}, createdAt: at };
-      jobs.notices.unshift({ ...notice, read: false });
+      const result = { title: jobs.job.title, file: jobs.job.result?.file ?? null };
+      jobs.notices.unshift({ ...notice, read: false, result });
     },
   };
   const isActive = () => !!jobs.job && ['prepared', 'queued', 'running'].includes(jobs.job.state);
