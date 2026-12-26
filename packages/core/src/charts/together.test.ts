@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
-import { chartKindSchema } from '../schema/index.ts';
+import { chartKindSchema, neutralOptions, type SvgNode } from '../schema/index.ts';
 import { renderChart, renderTable } from './chart.ts';
 import { describeChart, describeTable } from './describe.ts';
 import { chartProblems, inputOf, loadTable, prepareCharts } from './registry.ts';
+import type { ChartInput } from './shape.ts';
 import { contextOf, resultOf, textsOf } from './testing/index.ts';
 
 const DECOR = { bars: false, arrows: false, heat: false, sparkline: false };
@@ -52,4 +53,46 @@ test.each([
   expect(seen.size).toBeGreaterThanOrEqual(10);
   expect(seen).toContain('scatter');
   expect(wrong).toEqual([]);
+});
+
+// One of its members is what the page puts forward.
+test.each([4, 12])('no form puts a group forward without its name, beside %d others', async (n) => {
+  await prepareCharts(chartKindSchema.options, true);
+  const label = 'Émeraude et Indigo ensemble';
+  const measure = (name: string, by: number) => {
+    const rest = Array.from({ length: n }, (_, i) => ({
+      key: `A${i}`,
+      label: `Secteur ${i}`,
+      value: 14 + ((i * by) % 83),
+    }));
+    const points = [...rest, { key: 'G1', label, value: 55, members: ['G1', 'G2'] }];
+    return { ...resultOf({ points, total: null }), name };
+  };
+  const others = [measure('Deux', 37), measure('Trois', 23)];
+  const [plain, lit] = [null, 'G2'].map((highlight) =>
+    inputOf(measure('Un', 57), { others, options: { ...neutralOptions(), highlight } }),
+  ) as [ChartInput, ChartInput];
+  const wrong: string[] = [];
+  let shown = 0;
+  for (const kind of chartKindSchema.options) {
+    if (chartProblems(kind, lit).length > 0) continue;
+    for (const [width, height, body] of SIZES) {
+      const [before, after] = [plain, lit].map((input) =>
+        renderChart(kind, input, contextOf(width, height, body)),
+      );
+      if (JSON.stringify(before) === JSON.stringify(after)) continue;
+      shown++;
+      // No drawing at all says nothing false.
+      if (!/ensemble|trop petit/.test(textsOf(after as SvgNode).join(' ')))
+        wrong.push(`${kind} ${width} × ${height}, ${body}`);
+    }
+  }
+  expect(shown).toBeGreaterThan(50);
+  expect(wrong).toEqual([]);
+  for (const kind of ['scatter', 'bubble'] as const) {
+    expect(describeChart(kind, lit)).toContain(
+      `Le groupe à mettre en avant est réuni à d’autres : ${label}.`,
+    );
+    expect(describeChart(kind, plain)).not.toContain('mettre en avant');
+  }
 });
