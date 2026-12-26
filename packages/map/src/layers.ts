@@ -15,8 +15,11 @@ import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './s
 /** A map of the SDK with the settings of a state. The web map is never saved. */
 export type Sheet = {
   map: SdkMap;
-  /** Loads what a state needs, and changes nothing. What it returns applies it, at once and whole. */
-  prepare(state: MapState, signal: AbortSignal): Promise<() => void>;
+  /**
+   * Loads what a state needs, and changes nothing. What it returns applies it, at once and whole. `silent`: goes on
+   * without a background that is not there yet.
+   */
+  prepare(state: MapState, signal: AbortSignal, silent: AbortSignal): Promise<() => void>;
   /**
    * The ranges of scales are those of the paper, and a view has another scale at another zoom. `ratio`: from the first
    * to the second.
@@ -28,6 +31,12 @@ export type Sheet = {
   printFacts(): PrintFacts;
   /** The drawing of a layer in its web map or its service. A symbol that is not one of ours is a picture. */
   original(key: string): unknown;
+  /** Once `original` has all the pictures that can be drawn. */
+  symbols(): Promise<void>;
+  /** Those of the background. */
+  bases(): AnyLayer[];
+  /** Its server does not answer: the map goes on without it. */
+  dropBackground(): void;
   /** Why the background is not there, or not whole. */
   backgroundProblem(): MapError | null;
   /** The layer that is still loading. */
@@ -57,6 +66,16 @@ export const writtenOf = (map: SdkMap): WrittenMap =>
   (map as { resourceInfo?: WrittenMap }).resourceInfo ?? {};
 // What a view asks for to draw. Its other requests are optional, or a layer fails with them.
 const DRAWING = /\/(query|export|exportImage|tile\/.+)$/i;
+// Of a legend. Later, its pictures come after the map.
+const PATIENCE = 5000;
+const wait = (delay: number) => new Promise<void>((resolve) => setTimeout(resolve, delay));
+const aborted = (signal: AbortSignal) =>
+  new Promise<never>((_, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop, { once: true });
+  });
+const NO_ANSWER = new MapError('unreachable', null, 'background');
 const hasFields = (layer: AnyLayer, renderer: unknown) =>
   fieldsOf(renderer).every((field) => fieldIn(layer, field));
 
@@ -65,12 +84,12 @@ async function backgroundOf({ basemap }: MapState, own: Basemap | null, signal: 
   const { source } = basemap;
   if (source.from === 'none') return null;
   if (source.from === 'web-map') return own;
-  if (source.from === 'item') return new Basemap({ portalItem: { id: source.item } }).load({ signal });
+  if (source.from === 'item') return new Basemap({ portalItem: { id: source.item } });
   const portal = await Portal.getDefault().load({ signal });
   const { useVectorBasemaps, defaultVectorBasemap, defaultBasemap } = portal;
   const found = (useVectorBasemaps && defaultVectorBasemap) || defaultBasemap;
   // Another map would destroy that of the portal with its own.
-  return found ? found.clone().load({ signal }) : null;
+  return found?.clone() ?? null;
 }
 
 export async function openSheet(state: MapState, signal: AbortSignal): Promise<Sheet> {
@@ -89,6 +108,8 @@ export async function openSheet(state: MapState, signal: AbortSignal): Promise<S
   }
 }
 
+const layersOf = (basemap: Basemap | null | undefined) =>
+  [...(basemap?.baseLayers ?? []), ...(basemap?.referenceLayers ?? [])] as AnyLayer[];
 function createSheet(map: SdkMap, first: MapState): Sheet {
   const top = map.layers as unknown as Iterable<AnyLayer>;
   const own = childrenOf(top);
@@ -103,8 +124,10 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   );
   const ownBackground = map.basemap ?? null;
   const originals = new Map<AnyLayer, Original>();
-  // Their renderers, once a legend can read them.
+  // Their renderers, once a legend can read them, and the work that makes them so.
   const readable = new WeakMap<AnyLayer, unknown>();
+  const drawings = new Map<AnyLayer, Promise<void>>();
+  const closed = new AbortController();
   const added = new Map<string, AnyLayer>();
   const failed = new Map<unknown, unknown>();
   // The requests that a view made for a layer, and that failed: it draws what it has, and says nothing.
@@ -233,13 +256,31 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     }
   }
 
-  async function prepare(state: MapState, signal: AbortSignal): Promise<() => void> {
-    // The first ones, before the view draws them: once only, and never with another drawing.
-    if (!loaded) {
-      // With the layers and not after them, which costs seconds on a slow server. The view tells its failure.
-      if (state.basemap.source.from === 'web-map') ownBackground?.load().catch(() => {});
-      await loadAll(own, signal);
+  /** With its layers, whose opacity and effect are only known then. The view tells those that fail. */
+  async function loadBackground(state: MapState, signal: AbortSignal): Promise<Basemap | null> {
+    const found = await backgroundOf(state, ownBackground, signal);
+    try {
+      await found?.load({ signal });
+      if (found) await loadAll(layersOf(found), signal);
+    } catch (error) {
+      if (found !== ownBackground) found?.destroy();
+      throw error;
     }
+    return found;
+  }
+  /** Not given up with a state: the next one needs it too. */
+  function drawSymbols(layer: AnyLayer): Promise<void> {
+    const known = drawings.get(layer);
+    if (known) return known;
+    const renderer = originals.get(layer)?.renderer ?? layer.renderer;
+    const work = withPictures(renderer?.toJSON(), closed.signal).then(
+      (read) => void readable.set(layer, read),
+    );
+    drawings.set(layer, work);
+    return work;
+  }
+
+  async function prepare(state: MapState, signal: AbortSignal, silent: AbortSignal): Promise<() => void> {
     const changes = differences(applied, state);
     const has = (kind: (typeof changes)[number]['kind']) => changes.some((change) => change.kind === kind);
     const wanted = state.layers.filter((setting) => setting.added);
@@ -257,22 +298,29 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     const fresh = [...next.values()].filter((layer) => added.get(layer.id) !== layer);
     let background: Basemap | null | undefined;
     let problem: unknown = null;
+    // With the layers and not after them, which costs seconds on a slow server.
+    const loading = (!loaded || has('basemap')) && loadBackground(state, AbortSignal.any([signal, silent]));
     const discard = () => {
-      for (const layer of fresh) layer.destroy();
+      for (const layer of fresh) {
+        drawings.delete(layer);
+        layer.destroy();
+      }
       if (background !== ownBackground) background?.destroy();
     };
     try {
       await Promise.all([
-        loadAll(fresh, signal),
-        has('basemap') &&
-          backgroundOf(state, ownBackground, signal).then(
+        // The first ones, before the view draws them: once only, and never with another drawing.
+        loadAll(loaded ? fresh : [...own, ...fresh], signal),
+        loading &&
+          Promise.race([loading, aborted(silent)]).then(
             (found) => {
               background = found;
             },
             (error) => {
-              if (signal.aborted || mapError(error).code === 'session-lost') throw error;
+              const { code } = mapError(error);
+              if (signal.aborted || code === 'session-lost' || code === 'sdk-missing') throw error;
               background = null;
-              problem = error;
+              problem = silent.aborted ? NO_ANSWER : error;
             },
           ),
       ]);
@@ -280,13 +328,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
         state.layers.find(({ key }) => key === layer.id)?.visible ??
         originals.get(layer)?.visible ??
         layer.visible;
-      await Promise.all(
-        [...own, ...next.values()].map(async (layer) => {
-          if (layer.type !== 'feature' || readable.has(layer) || !shownNow(layer)) return;
-          const renderer = originals.get(layer)?.renderer ?? layer.renderer;
-          if (renderer) readable.set(layer, await withPictures(renderer.toJSON(), signal));
-        }),
-      );
+      const read = [...own, ...next.values()].filter((layer) => layer.type === 'feature' && shownNow(layer));
+      await Promise.race([Promise.all(read.map(drawSymbols)), wait(PATIENCE), aborted(signal)]);
       signal.throwIfAborted();
     } catch (error) {
       discard();
@@ -306,6 +349,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
         if (next.get(key) === layer) continue;
         map.remove(layer as never);
         ranges.delete(layer);
+        drawings.delete(layer);
         layer.destroy();
       }
       added.clear();
@@ -371,11 +415,10 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     return layer.visible && (!parent || !originals.has(parent) || shown(parent));
   };
   const all = () => childrenOf(map.layers as unknown as Iterable<AnyLayer>);
-  const basesOf = () =>
-    [...(map.basemap?.baseLayers ?? []), ...(map.basemap?.referenceLayers ?? [])] as AnyLayer[];
+  const basesOf = () => layersOf(map.basemap);
 
   return {
-    ...{ map, prepare, failed },
+    ...{ map, prepare, failed, bases: basesOf },
     fit(next) {
       if (next === ratio) return;
       ratio = next;
@@ -416,6 +459,15 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       const layer = added.get(key) ?? own.find(({ id }) => id === key);
       return (layer && (readable.get(layer) ?? originals.get(layer)?.renderer?.toJSON())) ?? null;
     },
+    async symbols() {
+      await Promise.all(drawings.values());
+    },
+    dropBackground() {
+      const old = map.basemap;
+      map.basemap = null as never;
+      if (old !== ownBackground) old?.destroy();
+      backgroundError = NO_ANSWER;
+    },
     backgroundProblem() {
       const errors = [backgroundError, ...basesOf().map((layer) => layer.loadError ?? failed.get(layer))];
       const error = errors.find(Boolean);
@@ -425,6 +477,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       all().find((layer) => [layer, ...picturesOf(layer)].some(({ loadStatus }) => loadStatus === 'loading'))
         ?.id ?? null,
     destroy() {
+      closed.abort();
       stopListening();
       map.destroy();
       ownBackground?.destroy();

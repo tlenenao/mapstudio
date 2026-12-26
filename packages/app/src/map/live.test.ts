@@ -70,7 +70,12 @@ function liveWith(count: number) {
       hasBackground: () => true,
       isLost: () => world.lost.has(name),
       settle: () => void calls.push(`settle ${name}`),
-      ...{ original: () => null, printFacts: () => ({}) as never, attributions: () => [] },
+      ...{
+        original: () => null,
+        symbols: async () => {},
+        printFacts: () => ({}) as never,
+        attributions: () => [],
+      },
       picture: async () => {
         calls.push(`picture ${name}`);
         return new Blob([name]);

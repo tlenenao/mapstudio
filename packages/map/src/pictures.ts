@@ -1,6 +1,7 @@
 // The symbols of a legend that MapStudio does not draw itself: those of ArcGIS Pro (CIM), and pictures. The SDK draws
 // them, as on the map, and only their dots leave this package.
 import esriRequest from '@arcgis/core/request.js';
+import type CIMSymbol from '@arcgis/core/symbols/CIMSymbol.js';
 import { convertToCIMSymbol } from '@arcgis/core/symbols/support/cimConversionUtils.js';
 import { getCIMSymbolSize, scaleCIMSymbolTo } from '@arcgis/core/symbols/support/cimSymbolUtils.js';
 import { fromJSON } from '@arcgis/core/symbols/support/jsonUtils.js';
@@ -15,8 +16,8 @@ const isOurs = ({ type, style }: Json) =>
 const LINE = 26;
 const AREA = { width: 18, height: 10.5 };
 const LARGEST = (MAX_PICTURE_SIDE * 72) / PICTURE_DOTS;
-// The map draws with these files too: one that does not come is not waited for.
-const PATIENCE = 5000;
+// The map draws with these files too: one that does not come is not waited for longer than the map.
+const LONGEST_FILE = 40_000;
 const MOST = 50;
 
 /**
@@ -45,11 +46,13 @@ async function whole(value: unknown, signal: AbortSignal): Promise<unknown> {
   return copy;
 }
 
-async function drawn(json: Json, signal: AbortSignal): Promise<SymbolPicture> {
+type Ready = { symbol: CIMSymbol; isPoint: boolean; isLine: boolean; width: number; height: number };
+/** `width` and `height`: on the map, in points. */
+async function read(json: Json, signal: AbortSignal): Promise<Ready> {
   // Beside its place on the map, a picture would be beside its label too.
   const centred = json.type === 'esriPMS' ? { ...json, xoffset: 0, yoffset: 0 } : json;
-  const read = fromJSON((await whole(centred, signal)) as never);
-  const symbol = read?.type === 'cim' ? read : convertToCIMSymbol(read as never);
+  const own = fromJSON((await whole(centred, signal)) as never);
+  const symbol = own?.type === 'cim' ? own : convertToCIMSymbol(own as never);
   const { symbol: cim, primitiveOverrides } = symbol.data as unknown as {
     symbol: { type: string; effects?: unknown[]; symbolLayers: Json[] };
     primitiveOverrides?: unknown[];
@@ -58,22 +61,27 @@ async function drawn(json: Json, signal: AbortSignal): Promise<SymbolPicture> {
   if (primitiveOverrides?.length || cim.effects?.length)
     throw new Error('another drawing than that of the map');
   const isPoint = cim.type === 'CIMPointSymbol';
-  if (!isPoint && cim.type !== 'CIMLineSymbol' && cim.type !== 'CIMPolygonSymbol') throw new Error(cim.type);
-  const own = (await renderPreviewHTML(symbol)) as HTMLImageElement;
-  // Points: the SDK gives CSS pixels.
-  const [width, height] = [0.75 * own.width, 0.75 * own.height];
+  const isLine = cim.type === 'CIMLineSymbol';
+  if (!isPoint && !isLine && cim.type !== 'CIMPolygonSymbol') throw new Error(cim.type);
+  const preview = (await renderPreviewHTML(symbol)) as HTMLImageElement;
+  // The SDK gives CSS pixels.
+  return { symbol, isPoint, isLine, width: 0.75 * preview.width, height: 0.75 * preview.height };
+}
+/** `share`: of its size on the map. */
+async function drawn(
+  { symbol, isPoint, isLine, width, height }: Ready,
+  share: number,
+): Promise<SymbolPicture> {
   let size = AREA;
-  if (cim.type === 'CIMLineSymbol') size = { width: LINE, height: Math.min(height, LARGEST) };
-  if (isPoint) {
-    const share = Math.min(1, LARGEST / Math.max(width, height));
-    size = { width: share * width, height: share * height };
-  }
+  if (isLine) size = { width: LINE, height: share * height };
+  if (isPoint) size = { width: share * width, height: share * height };
   // The SDK draws for the screen.
   const zoom = PICTURE_DOTS / 96 / window.devicePixelRatio;
   if (!isPoint) {
+    const cim = symbol.data.symbol as unknown as { symbolLayers: Json[] };
     // It scales by the widest line: without any, the hatching of an area would keep its size.
     cim.symbolLayers.push({ type: 'CIMSolidStroke', enable: false, width: 1, color: [0, 0, 0, 255] });
-    scaleCIMSymbolTo(symbol, zoom * getCIMSymbolSize(symbol));
+    scaleCIMSymbolTo(symbol, (isLine ? share : 1) * zoom * getCIMSymbolSize(symbol));
   }
   const large = { width: zoom * size.width, height: zoom * size.height };
   const image = (await renderPreviewHTML(symbol, {
@@ -91,7 +99,10 @@ async function drawn(json: Json, signal: AbortSignal): Promise<SymbolPicture> {
   return { type: 'picture', columns, rows, pixels: new Uint8Array(data).toBase64() };
 }
 
-/** The renderer of a layer, with the picture of each symbol that is not one of ours. One that fails stays as it is. */
+/**
+ * The renderer of a layer, with the picture of each symbol that is not one of ours. One that fails stays as it is. When
+ * one is too large for a legend, all are smaller, ours too: a legend tells a class by its size.
+ */
 export async function withPictures(renderer: unknown, signal: AbortSignal): Promise<unknown> {
   const symbols = new Map<string, Json>();
   // Several values may share a symbol, and the SDK writes the classes twice.
@@ -101,20 +112,38 @@ export async function withPictures(renderer: unknown, signal: AbortSignal): Prom
     return Object.fromEntries(
       Object.entries(value).map(([key, child]) => {
         if (!/^(symbol|defaultSymbol)$/.test(key) || !isObject(child)) return [key, each(child, change)];
-        return [key, isOurs(child) ? child : change(child)];
+        return [key, change(child)];
       }),
     );
   };
-  each(renderer, (symbol) => symbols.set(JSON.stringify(symbol), symbol));
+  each(renderer, (symbol) => isOurs(symbol) || symbols.set(JSON.stringify(symbol), symbol));
   // More than a legend reads: nothing would be told of them.
   if (symbols.size === 0 || symbols.size > MOST) return renderer;
-  const limit = AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)]);
-  const pictures = new Map<string, SymbolPicture>();
-  await Promise.all(
-    [...symbols].map(async ([key, symbol]) => {
-      const picture = await drawn(symbol, limit).catch(() => null);
-      if (picture) pictures.set(key, picture);
-    }),
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(LONGEST_FILE)]);
+  /** Without those that fail. */
+  const all = async <From, To>(from: Map<string, From>, change: (one: From) => Promise<To>) => {
+    const to = new Map<string, To>();
+    await Promise.all(
+      [...from].map(([key, one]) =>
+        change(one).then(
+          (made) => to.set(key, made),
+          () => {},
+        ),
+      ),
+    );
+    return to;
+  };
+  const ready = await all(symbols, (symbol) => read(symbol, limit));
+  const sizes = [...ready.values()].flatMap(({ isPoint, isLine, width, height }) =>
+    isPoint ? [width, height] : isLine ? [height] : [],
   );
-  return each(renderer, (symbol) => pictures.get(JSON.stringify(symbol)) ?? symbol);
+  const share = Math.min(1, LARGEST / Math.max(...sizes, 1));
+  const pictures = await all(ready, (one) => drawn(one, share));
+  const smaller = (symbol: Json, name: string) =>
+    typeof symbol[name] === 'number' ? { ...symbol, [name]: share * symbol[name] } : symbol;
+  return each(renderer, (symbol) => {
+    if (symbol.type === 'esriSMS' && isOurs(symbol)) return smaller(symbol, 'size');
+    if (symbol.type === 'esriSLS') return smaller(symbol, 'width');
+    return pictures.get(JSON.stringify(symbol)) ?? symbol;
+  });
 }

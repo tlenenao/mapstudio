@@ -68,6 +68,8 @@ const svgAttributesSchema = z
           abort,
         },
       ),
+    // Of an image: the part that is seen, from its corner. Lines along its dots only.
+    'clip-path': text(/^path\('[MHVZ\d., ]*'\)$/),
   })
   .partial();
 export type SvgTag = z.infer<typeof svgTagSchema>;

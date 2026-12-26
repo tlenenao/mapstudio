@@ -363,6 +363,35 @@ test('a background that cannot be read leaves the layers', async ({ page }) => {
   expect(await shareOf(page, RED)).toBeGreaterThan(0.3);
   expect((await view.told()).map(([, layer]) => layer)).toContain(null);
 });
+test('the background is asked with the layers, and has its opacity and its grey once loaded', async ({
+  page,
+  maps,
+}) => {
+  const view = await begin(page);
+  const held = Promise.withResolvers<void>();
+  const asked: string[] = [];
+  maps.before = (url) => {
+    asked.push(url.pathname);
+    return url.pathname.endsWith('/FeatureServer/0') ? held.promise : undefined;
+  };
+  const look = { opacity: 0.5, grey: true };
+  const opened = view.open({ ...STATE, extent: CLOSE, basemap: { ...STATE.basemap, ...look } });
+  await expect.poll(() => asked.some((path) => path.endsWith('/VectorTileServer'))).toBe(true);
+  held.resolve();
+  expect(await opened).toBe('done');
+  expect(await view.looks()).toEqual([{ opacity: 0.5, effect: 'grayscale(100%)', loaded: true }]);
+});
+for (const [name, pattern] of [
+  ['service', '**/Ground/VectorTileServer?*'],
+  ['tiles', '**/Ground/VectorTileServer/tile/**'],
+] as const)
+  test(`a background whose ${name} never answers leaves the layers, and is said`, async ({ page }) => {
+    await page.context().route(pattern, () => {});
+    const view = await begin(page);
+    expect(await view.open({ ...STATE, extent: CLOSE, layers: [drawn(RED)] })).toBe('done');
+    expect(await shareOf(page, RED)).toBeGreaterThan(0.3);
+    expect(await view.told()).toContainEqual(['unreachable', null]);
+  });
 test('a map without a true scale is refused', async ({ page }) => {
   const view = await begin(page);
   const refused = { code: 'unsupported', layer: null };
@@ -661,6 +690,66 @@ test('a legend gets the picture of a symbol that only the SDK draws', async ({ p
     ...{ foreign: 'esriPMS', broken: 'esriPMS', ours: 'esriSFS' },
   });
   expect(asked.filter((url) => url.includes('elsewhere'))).toEqual([]);
+});
+const SLOW = `${IMAGE_TILES}/slow.png`;
+/** A layer with one symbol by class. */
+const classed = (symbols: Record<string, object>, changes: object = {}) => ({
+  ...{ ...ZONES_LAYER, ...changes },
+  layerDefinition: {
+    drawingInfo: {
+      renderer: {
+        ...{ type: 'uniqueValue', field1: 'name' },
+        uniqueValueInfos: Object.entries(symbols).map(([value, symbol]) => ({ value, label: value, symbol })),
+      },
+    },
+  },
+});
+const sizesIn = async (view: Remote) => {
+  type Info = { symbol: { type: string; columns?: number; size?: number } };
+  const { uniqueValueInfos } = (await view.original('zones')) as { uniqueValueInfos: Info[] };
+  return uniqueValueInfos.map(({ symbol }) => symbol.columns ?? symbol.size ?? symbol.type);
+};
+async function slowly(page: Page, delay: number) {
+  await page.context().route(`${SLOW}*`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    const headers = { 'access-control-allow-origin': '*' };
+    await route.fulfill({ headers, contentType: 'image/png', body: png(RED, 9) }).catch(() => {});
+  });
+}
+test('symbols too large for a legend keep their proportions', async ({ page, maps }) => {
+  const view = await begin(page);
+  const imageData = png(RED, 9).toString('base64');
+  const picture = (size: number) => ({
+    ...{ type: 'esriPMS', width: size, height: size, contentType: 'image/png', imageData },
+  });
+  const ours = { type: 'esriSMS', style: 'esriSMSCircle', size: 30, color: [...RED, 255] };
+  const symbols = { a: picture(15), b: picture(30), c: picture(60), ours };
+  const webmap = maps.addWebMap('Large', { operationalLayers: [classed(symbols)] });
+  await view.open({ ...STATE, webmap, extent: CLOSE });
+  expect(await sizesIn(view)).toEqual([31, 63, 125, 15]);
+});
+test('a legend given up while it is drawn is drawn by the next state', async ({ page, maps }) => {
+  await slowly(page, 1500);
+  const view = await begin(page);
+  const icon = { a: { type: 'esriPMS', width: 9, height: 9, url: SLOW } };
+  const operationalLayers = [classed(icon, { visibility: false })];
+  const state = { ...STATE, webmap: maps.addWebMap('Icons', { operationalLayers }), extent: CLOSE };
+  await view.open(state);
+  const seen = { ...state, layers: [{ ...neutralLayer('zones', zones), visible: true }] };
+  const basemap: MapState['basemap'] = { ...NO_BASEMAP, source: { from: 'item', item: BASEMAPS.image } };
+  expect(await view.replace(seen, { ...seen, basemap }, 600)).toEqual(['AbortError', 'done']);
+  expect(await sizesIn(view)).toEqual([38]);
+});
+test('a slow picture does not hold the map, and comes in the legend later', async ({ page, maps }) => {
+  await slowly(page, 9000);
+  const view = await begin(page);
+  const icon = { a: { type: 'esriPMS', width: 9, height: 9, url: SLOW } };
+  const webmap = maps.addWebMap('Icons', { operationalLayers: [classed(icon)] });
+  // The view draws the icon of the map itself with the same file.
+  const hidden = { ...neutralLayer('zones', zones), opacity: 0 };
+  await view.open({ ...STATE, webmap, extent: CLOSE, layers: [hidden] });
+  await view.symbols();
+  expect(await sizesIn(view)).toEqual([38]);
 });
 test('a range of scales is that of the paper, at any zoom', async ({ page, maps }) => {
   const view = await begin(page, [90, 60]);

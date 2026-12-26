@@ -69,6 +69,13 @@ test('a picture is laid at its size, mixed with the page', () => {
   }
   // 300 dots per inch.
   expect([width, height]).toEqual([expect.closeTo(0.169, 3), expect.closeTo(0.085, 3)]);
+  // The empty dot is cut: over a coloured shape, its white would be seen.
+  const clip = image?.attributes['clip-path'];
+  expect(clip).toBe("path('M0,0H0.085V0.085H0Z')");
+  for (const other of ["path('M0,0')url(#a)", 'url(#a)', "path('M0,0');fill:url(#a)"])
+    expect(
+      svgNodeSchema.safeParse({ ...image, attributes: { ...image?.attributes, 'clip-path': other } }).success,
+    ).toBe(false);
   const png = Buffer.from(href.split(',')[1] as string, 'base64');
   const size = png.readUInt32BE(33);
   expect(png.toString('latin1', 37, 41)).toBe('IDAT');
