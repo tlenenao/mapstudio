@@ -7,7 +7,15 @@ import WebMap from '@arcgis/core/WebMap.js';
 import type { LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
 import { isLayerAddress, rendererSchema, sameExactAddress } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
-import { type AnyLayer, addressOf, factsOf, isEmptyDrawing, type Original, printFactsOf } from './facts.ts';
+import {
+  type AnyLayer,
+  addressOf,
+  factsOf,
+  isEmptyDrawing,
+  nameLayers,
+  type Original,
+  printFactsOf,
+} from './facts.ts';
 import { onAnswer, tell } from './session.ts';
 import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './state.ts';
 
@@ -103,11 +111,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const { operationalLayers } = writtenOf(map);
   // Not itself: some hold their drawings.
   const written = fingerprint(JSON.stringify(writtenOf(map)));
-  // The SDK gives another name to a layer whose kind it does not know, and may keep a number as it is.
-  for (const layer of own) {
-    const { id, title } = (layer.type === 'unknown' && layer.resourceInfo) || {};
-    Object.assign(layer, { id: String(id ?? layer.id) }, typeof title === 'string' && { title });
-  }
+  nameLayers(own, writtenIn(operationalLayers));
   const lost = writtenIn(operationalLayers).filter(
     ({ id }) => id != null && !own.some((layer) => layer.id === String(id)),
   );
@@ -392,7 +396,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       }
       return known;
     },
-    backgroundFacts: () => basesOf().map((layer) => factsOf(layer, layer.id, undefined, [], null)),
+    backgroundFacts: () => basesOf().map((layer, i) => factsOf(layer, String(i), undefined, [], null)),
     printFacts() {
       const bases = basesOf();
       return {
