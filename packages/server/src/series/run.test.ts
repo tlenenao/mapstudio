@@ -198,7 +198,9 @@ describeWithDatabase('the series of an infographic', () => {
     compose = async () => {
       most = Math.max(most, ++now);
       const before = calls.length;
-      await new Promise((done) => setTimeout(done, 40));
+      // Not longer than what is waited for, whatever else the machine does.
+      for (let i = 0; i < 50 && calls.length === before; i++)
+        await new Promise((done) => setTimeout(done, 20));
       seen.push(calls.length - before);
       now--;
       return {};
