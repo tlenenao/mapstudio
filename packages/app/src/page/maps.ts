@@ -18,6 +18,7 @@ import {
   resolvePeriod,
   type SvgNode,
   sameExactAddress,
+  sameProjection,
   type ZoneShapes,
 } from '@mapstudio/core';
 import type { ZoneExtent } from '@mapstudio/data';
@@ -233,6 +234,10 @@ export async function composeMap(
         mapTexts.layer(facts.title, facts.problem),
       );
     if (filters.length === 0 || (facts.problem && facts.fields.length === 0)) continue;
+    if (!(facts.isFiltered ?? facts.geometry !== null)) {
+      tell('map-fields', say.notFiltered(facts.title));
+      continue;
+    }
     try {
       where[facts.key] = whereOf(filters, facts.fields, { entity: entity?.code ?? null, period, today });
     } catch {
@@ -246,6 +251,8 @@ export async function composeMap(
   }
   const shows = isLate ? null : extentIn(rect);
   const bare = { rect, decor: null, alt: null, extent: extentFor(rect), shows, where, problems };
+  if (shows && insets.some(({ extent }) => !sameProjection(shows, extent)))
+    problems.push({ kind: 'annotation', detail: say.noInset });
   if (!seen || !shows) return bare;
 
   const note = await measurer.freeze({ text: credits, role: 'note', width: rect.width, theme, body });

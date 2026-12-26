@@ -8,6 +8,8 @@ export type LayerFacts = {
   geometry: 'point' | 'line' | 'polygon' | null;
   fields: readonly { name: string; alias: string; kind: 'number' | 'text' | 'date' | 'other' }[];
   nameField: string | null;
+  // Whether its rows can be filtered. Absent: whenever it has a geometry.
+  isFiltered?: boolean;
   // Addresses of the layers that a map image draws: the leaves, never a group, whose number says nothing of what it
   // holds. Null if one of them is not known for sure: the whole service is then judged.
   // A group given as the layer itself has its leaves too, or null: never empty, which would say a feature layer.

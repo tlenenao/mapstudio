@@ -37,6 +37,10 @@ export const mapTexts = {
     period: (names: string) => `Période : ${names}.`,
     badFilter: (title: string) =>
       `La couche « ${title || 'sans nom'} » n’est pas affichée : un champ de son filtre n’existe plus, ou n’est pas du bon type. Changez ce filtre.`,
+    notFiltered: (title: string) =>
+      `La couche « ${title || 'sans nom'} » est affichée en entier : MapStudio ne sait pas filtrer ce type de couche. Retirez son filtre, ou masquez la couche.`,
+    noInset:
+      'Le cadre d’une carte en encart manque : les deux cartes n’ont pas la même projection. Déplacez-les toutes les deux ; si cela ne suffit pas, choisissez deux cartes de même projection.',
     noRoom:
       'Le cadre est trop petit : une partie de la légende, l’échelle, le nord ou la carte de localisation manque. Agrandissez le bloc.',
     placeFailed: 'La carte n’a pas pu être cadrée sur le territoire de la page : il n’a pas été lu.',
