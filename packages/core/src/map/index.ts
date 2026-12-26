@@ -4,3 +4,4 @@ export * from './ground.ts';
 export * from './layer.ts';
 export { type Legend, type LegendEntry, legendOf } from './legend.ts';
 export { scaleBar } from './scale-bar.ts';
+export * from './web-map.ts';

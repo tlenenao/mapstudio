@@ -70,6 +70,13 @@ describeWithDatabase('the policies of the layers', () => {
     });
   const retire = (id: string, base: number, retired: boolean) =>
     ada('POST', `/api/catalogue/layer-policy/${id}/retire`, { base, retired });
+  /** Saved before what the catalogue says now, and opened by its owner. */
+  async function saved(definition: Definition): Promise<string> {
+    const url = await open(reader);
+    await sql`update definitions set definition = ${JSON.stringify(definition)}::jsonb
+      where id = ${url.split('/').at(-1)}::uuid`.execute(database);
+    return url;
+  }
   const drawn = {
     ...{ id: 'map-1', rect: { x: 0, y: 0, width: 10, height: 10 }, rotation: 0, alt: null },
     content: { kind: 'map', files: { pdf: null, svg: null }, background: '#ffffff' },
@@ -165,6 +172,27 @@ describeWithDatabase('the policies of the layers', () => {
     expect((await reader('PATCH', url, plain)).body).toEqual({ revision: 2 });
     expect((await reader('PATCH', url, addMap(PLAIN_MAP, 1))).status).toBe(409);
   });
+  test('a new infographic is judged as a change is, and a map already saved is not judged again', async () => {
+    const create = (definition: Definition, more: object = {}) =>
+      reader('POST', '/api/definitions', { definition, layout: null, ...more });
+    const [secret, plain] = [withMap(SECRET_MAP), withMap(PLAIN_MAP)];
+    const from = (await create(secret)).body.id;
+    await publish(dana, indicator(), 'indicator');
+    expect(await create(secret)).toMatchObject(refused({ kind: 'protected', layer: 'one' }));
+    expect((await create(plain)).status).toBe(201);
+    // What a tab shows after a conflict, kept in a copy: its work must not be lost.
+    expect((await create({ ...secret, ...titled('Copie'), pages: secret.pages }, { from })).status).toBe(201);
+    expect((await reader('POST', `/api/definitions/${from}/copy`)).status).toBe(201);
+    // Only what is there already, and only for whom may read it.
+    const other = (await create(plain)).body.id;
+    expect((await create(secret, { from: other })).status).toBe(422);
+    const others = { definition: secret, layout: null, from };
+    expect((await dana('POST', '/api/definitions', others)).status).toBe(422);
+    // Not seen, it loses no work: the export judges it.
+    service.clock.now += 10 * 60_000;
+    portal.item = async () => new Response(null, { status: 503 });
+    expect((await create(secret)).status).toBe(201);
+  });
   test('a policy that came later stops the export, not the typing', async () => {
     const { body } = await reader('POST', '/api/definitions', {
       definition: withMap(SECRET_MAP),
@@ -205,12 +233,10 @@ describeWithDatabase('the policies of the layers', () => {
         },
       },
     });
-    const made = async (ref: string) => {
+    const made = (ref: string) => {
       const definition = withMap(SECRET_MAP);
       definition.pages[0]?.blocks.push(kpi(ref) as never);
-      const { status, body } = await reader('POST', '/api/definitions', { definition, layout: null });
-      expect(status).toBe(201);
-      return `/api/definitions/${body.id}`;
+      return saved(definition);
     };
     expect((await exported(reader, await made('repairs@2'))).status).toBe(200);
     // Nobody can say what a version that is not there protects.
@@ -241,7 +267,7 @@ describeWithDatabase('the policies of the layers', () => {
   });
   test('retiring an indicator does not open its layer', async () => {
     await publish(dana, indicator(), 'indicator');
-    const url = await open(reader, withMap(SECRET_MAP));
+    const url = await saved(withMap(SECRET_MAP));
     await dana('POST', '/api/catalogue/indicator/repairs/retire', { base: 1, retired: true });
     expect(await exported(reader, url)).toEqual(refused({ kind: 'protected', layer: 'one' }));
     // Its signature is still to review.
@@ -274,7 +300,7 @@ describeWithDatabase('the policies of the layers', () => {
   test('the maps are judged before the body is read: none waits for the Portal', async () => {
     const alloc = vi.spyOn(Buffer, 'allocUnsafeSlow');
     await publish(dana, indicator(), 'indicator');
-    const url = await open(reader, withMap(SECRET_MAP));
+    const url = await saved(withMap(SECRET_MAP));
     // Not JSON: a service that had read it would say so.
     const { statusCode } = await service.app.inject({
       ...{ method: 'POST', url: `${url}/exports`, payload: 'x'.repeat(100_003) },
@@ -308,13 +334,11 @@ describeWithDatabase('the policies of the layers', () => {
     const empty = [{ ...block(null), id: 'empty' }];
     expect((await reader('PATCH', url, retitle('', 2, { patches: patches(empty) }))).status).toBe(200);
 
-    // Written before this limit, or copied.
-    const { body } = await reader('POST', '/api/definitions', {
-      definition: { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: maps(0, 6) }] },
-      layout: null,
-    });
-    const old = `/api/definitions/${body.id}`;
-    await reader('PUT', `${old}/lock`, {});
+    // A new page has the same limit. One written before it is kept.
+    const six = { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: maps(0, 6) }] };
+    const made = await reader('POST', '/api/definitions', { definition: six, layout: null });
+    expect(made).toMatchObject({ status: 422, body: fifth });
+    const old = await saved(six);
     asked = 0;
     expect(await exported(reader, old)).toMatchObject({ status: 422, body: { ...fifth, block: 'map-4' } });
     expect(asked).toBe(0);

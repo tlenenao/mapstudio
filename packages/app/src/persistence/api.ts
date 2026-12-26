@@ -37,7 +37,8 @@ export type ListQuery = { before?: string; scope?: 'mine' | 'shared'; search?: s
 export type ApiClient = {
   /** `signal`: the answer is no longer wanted. */
   list(query?: ListQuery, signal?: AbortSignal): Promise<DefinitionSummary[]>;
-  create(definition: Definition, layout: FrozenLayout | null): Promise<DefinitionRecord>;
+  /** `from`: the infographic that it is a copy of. The maps that are there already are not judged again. */
+  create(definition: Definition, layout: FrozenLayout | null, from?: string): Promise<DefinitionRecord>;
   read(id: string): Promise<DefinitionRecord>;
   /** `keepalive`: goes on after the page has closed. The browser then takes 64 KB at most. */
   change(id: string, request: ChangeRequest, options?: { keepalive?: boolean }): Promise<ChangeResponse>;
@@ -207,7 +208,8 @@ export function createApiClient(deps: RequestDeps): ApiClient {
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
     },
-    create: (definition, layout) => ask(definitionRecordSchema, 'POST', '', { body: { definition, layout } }),
+    create: (definition, layout, from) =>
+      ask(definitionRecordSchema, 'POST', '', { body: { definition, layout, from } }),
     read: (id) => ask(definitionRecordSchema, 'GET', `/${id}`),
     change: (id, request, options) =>
       ask(changeResponseSchema, 'PATCH', `/${id}`, { body: request, ...options }),

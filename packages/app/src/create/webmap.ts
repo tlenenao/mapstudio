@@ -1,64 +1,66 @@
-import { type AppSettings, neutralLayer, policyProblems, protectedLayers } from '@mapstudio/core';
-import { createPortalClient, type PortalClient } from '@mapstudio/data';
+import {
+  type AppSettings,
+  createScale,
+  protectedLayers,
+  type RefusalKind,
+  readAtOnce,
+  seeWebMap,
+  type WebMap,
+  WebMapError,
+  webMapProblems,
+} from '@mapstudio/core';
+import { createPortalClient, DataError, type PortalClient } from '@mapstudio/data';
 import type { DataSession } from '../data/open.ts';
 
-type Rules = Pick<AppSettings, 'indicators' | 'policies' | 'maps'>;
-type Json = Record<string, unknown>;
-const isObject = (value: unknown): value is Json =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const objects = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isObject) : []);
+/** `title`: of a web map that can start a page. */
+export type Checked = { title: string } | { refused: 'protected' | 'unknown' | 'too-large' | 'unread' };
+type Client = Pick<PortalClient, 'item' | 'itemData'>;
 
-// Links, pictures and drawings: no row is read from there.
-const DRAWN = /^(popupInfo|drawingInfo|featureSet|templates|types|charts|thumbnailUrl)$/;
-/** The addresses that a layer reads. */
-function addressesIn(value: unknown, key = ''): string[] {
-  if (typeof value === 'string') return /url$/i.test(key) && value.trim() !== '' ? [value.trim()] : [];
-  if (typeof value !== 'object' || value === null || DRAWN.test(key)) return [];
-  return Object.entries(value).flatMap(([name, one]) => addressesIn(one, Array.isArray(value) ? key : name));
+/** Null: too large to be read. */
+async function see({ item, itemData }: Client, id: string, signal: AbortSignal): Promise<WebMap | null> {
+  const ask: Parameters<typeof seeWebMap>[0]['ask'] = async (path, read) => {
+    const [, , one = '', isData] = path.split('/');
+    const answer = isData
+      ? // Not an object: nothing is there, or nothing that a map can hold.
+        itemData(one, signal).catch((error) =>
+          error instanceof DataError && error.code === 'unexpected' ? null : Promise.reject(error),
+        )
+      : item(one, signal);
+    const data = await answer;
+    createScale()(new TextEncoder().encode(JSON.stringify(data)));
+    return readAtOnce(read(data));
+  };
+  const isNotShown = (error: unknown) =>
+    error instanceof DataError && ['denied', 'query', 'unexpected'].includes(error.code);
+  try {
+    return await seeWebMap({ ask, now: () => performance.now(), isNotShown }, id);
+  } catch (error) {
+    if (error instanceof WebMapError && error.code === 'MAP_TOO_LARGE') return null;
+    throw error;
+  }
 }
-const layersIn = (layers: unknown): Json[] =>
-  objects(layers).flatMap((layer) => (layer.layerType === 'GroupLayer' ? layersIn(layer.layers) : [layer]));
+const reasonOf = (kind: RefusalKind) =>
+  kind === 'protected' ? kind : kind === 'map-too-large' ? 'too-large' : 'unknown';
 
 /**
- * Whether a web map draws a layer whose small numbers an indicator hides, or one that nobody can tell from it.
- * ponytail: from the addresses that the map writes. What is in another item is refused as unknown, and the service
- * judges the whole map again before a file is made.
+ * Before a page shows it: anybody can forge an address, and a map of the Portal may draw what is hidden here. Read
+ * and judged as the service does before it makes a file.
  */
-export function isProtected(
-  data: Json,
-  { indicators, policies, maps: { freeColors, labelFonts } }: Rules,
-): boolean {
-  const hidden = protectedLayers(indicators);
-  if (hidden.length === 0) return false;
-  const { baseMap } = data;
-  const layers = [
-    ...layersIn(data.operationalLayers),
-    ...layersIn(isObject(baseMap) ? baseMap.baseMapLayers : []),
-  ];
-  return layers.some((layer) => {
-    // Prepared tiles, not rows.
-    if (layer.layerType === 'VectorTileLayer') return false;
-    const found = addressesIn(layer).map((url) => url.replace(/(\/MapServer)\/\d+\/*$/i, '$1'));
-    const isElsewhere = found.length === 0 && Boolean(layer.itemId);
-    const facts = { url: null, sublayers: isElsewhere ? null : found };
-    const limits = { freeColors, labelFonts, protectedLayers: hidden };
-    return policyProblems({ setting: neutralLayer('', null), facts }, policies, limits).length > 0;
-  });
-}
-
-/** `title`: of a web map that can start a page. */
-export type Checked = { title: string } | { refused: 'protected' | 'unread' };
-/** Before a page shows it: anybody can forge an address, and a map of the Portal may draw what is hidden here. */
 export async function checkWebmap(
-  { item, itemData }: Pick<PortalClient, 'item' | 'itemData'>,
+  client: Client,
   id: string,
-  rules: Rules,
+  { indicators, policies, maps }: Pick<AppSettings, 'indicators' | 'policies' | 'maps'>,
   signal: AbortSignal,
 ): Promise<Checked> {
   try {
-    const [{ title, type }, data] = await Promise.all([item(id, signal), itemData(id, signal)]);
-    if (type !== 'Web Map' || !Array.isArray(data.operationalLayers)) return { refused: 'unread' };
-    return isProtected(data, rules) ? { refused: 'protected' } : { title: String(title ?? '') };
+    const [{ title, type }, map] = await Promise.all([client.item(id, signal), see(client, id, signal)]);
+    if (type !== 'Web Map') return { refused: 'unread' };
+    const drawn = map ? [...map.layers, ...map.basemap] : 'map-too-large';
+    const settings = { ...maps, protectedLayers: protectedLayers(indicators) };
+    const kinds = [...webMapProblems(drawn, policies, settings)].map(({ kind }) => reasonOf(kind));
+    // The surest reason first.
+    const refused = kinds.find((kind) => kind === 'protected') ?? kinds[0];
+    return refused ? { refused } : { title: String(title ?? '') };
   } catch {
     return { refused: 'unread' };
   }

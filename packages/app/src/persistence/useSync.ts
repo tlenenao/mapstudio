@@ -108,6 +108,26 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     set({ phase: 'opening' });
     await sync.discard();
   }
+  /** Without what the service refuses in it: lines can be cut again, and a map chosen again, not the work. */
+  async function copyOf(shown: Definition, kept: FrozenLayout | null): Promise<string> {
+    try {
+      return (await deps.api.create(shown, kept, id)).id;
+    } catch (error) {
+      if (!(error instanceof ApiFailure)) throw error;
+      const { code, block } = error;
+      if (kept && (code === 'invalid' || code === 'too-large')) return copyOf(shown, null);
+      if (
+        code !== 'style-refused' ||
+        !shown.pages.some(({ blocks }) => blocks.some((one) => one.id === block))
+      )
+        throw error;
+      const pages = shown.pages.map((page) => ({
+        ...page,
+        blocks: page.blocks.filter((one) => one.id !== block),
+      }));
+      return copyOf({ ...shown, pages }, null);
+    }
+  }
   async function close(): Promise<void> {
     const { pending, readOnly, status, unwritten } = sync.getState();
     // Offline, `sync.close()` tries once more: enough for what this device keeps.
@@ -141,12 +161,7 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
       if (!definition) throw new ApiFailure('invalid');
       const shown = definition;
       const kept = lines ?? view.content?.layout ?? null;
-      const { id: copy } = await deps.api.create(shown, kept).catch((error) => {
-        // Refused for its lines, perhaps: they can be cut again, the work cannot be done again.
-        const refused = error.code === 'invalid' || error.code === 'too-large';
-        if (!kept || !refused) throw error;
-        return deps.api.create(shown, null);
-      });
+      const copy = await copyOf(shown, kept);
       const { status } = sync.getState();
       if (status === 'conflict' || status === 'rejected') await discard();
       return copy;

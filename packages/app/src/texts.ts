@@ -129,11 +129,12 @@ export const texts = {
     keepTitle: 'Garder votre version ?',
     keep: 'Garder ma version',
     notLoaded: 'Les choix possibles n’ont pas pu être chargés. Vérifiez votre connexion, puis réessayez.',
-    copyMeans: 'La copie contient tout ce que vous voyez. La version enregistrée ne change pas.',
+    copyMeans:
+      'La copie contient tout ce que vous voyez, sauf une carte que MapStudio refuse. La version enregistrée ne change pas.',
     styleRefused:
       'Une carte est refusée : une de ses couches est montrée d’une façon que son gestionnaire ne permet pas, ou MapStudio n’a pas pu la vérifier. Reprenez la version enregistrée. Ensuite, choisissez un autre style ou retirez la couche ; si la carte est trop grande, retirez-en des couches dans le Portal.',
     onlyCopy:
-      'Cette infographie a été supprimée ailleurs : votre version est la seule qui reste. La copie contient tout ce que vous voyez.',
+      'Cette infographie a été supprimée ailleurs : votre version est la seule qui reste. La copie contient tout ce que vous voyez, sauf une carte que MapStudio refuse.',
     reading: 'Lecture de la version enregistrée…',
     notReverted: (cause: string) =>
       `La version enregistrée n’a pas pu être lue : ${cause}. Votre version reste ici.`,

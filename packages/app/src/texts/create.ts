@@ -54,7 +54,11 @@ export const createTexts = {
     chosen: (title: string) => `Carte choisie : ${title || 'sans titre'}.`,
     refused: {
       protected:
-        'Cette carte n’est pas reprise : elle montre une couche dont les petits nombres sont protégés, ou une source qui ne peut pas être vérifiée.',
+        'Cette carte n’est pas reprise : elle montre une couche dont les petits nombres sont protégés. Choisissez-en une autre, ou continuez sans elle.',
+      unknown:
+        'Cette carte n’est pas reprise : MapStudio ne peut pas vérifier une de ses couches, qui montre peut-être des petits nombres protégés. Dans le Portal, retirez cette couche, ou choisissez une autre carte.',
+      'too-large':
+        'Cette carte n’est pas reprise : elle est trop grande pour être vérifiée. Dans le Portal, retirez-en des couches ou des dessins, ou choisissez une autre carte.',
       unread:
         'Cette carte n’est pas reprise : le Portal ne la donne pas. Choisissez-la de nouveau, ou continuez sans elle.',
     },
