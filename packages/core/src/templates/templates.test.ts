@@ -21,6 +21,7 @@ import { newMapBlock } from '../style/neutral.ts';
 import {
   bodyOf,
   changeTemplate,
+  DOSSIER_TEMPLATE,
   EVEN_GRID,
   MAP_TEMPLATES,
   slotFor,
@@ -319,7 +320,10 @@ test('every page takes the new template, and its larger text', () => {
   expect(bodyOf(both, 'w', grid)).toBeGreaterThan(grid.body);
 });
 test('a page with a map is offered the templates made for it, and always the one that it has', () => {
-  const refs = (definition: Definition) => templatesFor(definition).map(({ ref }) => ref);
+  const refs = (definition: Definition) =>
+    templatesFor(definition)
+      .filter(({ pages }) => !pages)
+      .map(({ ref }) => ref);
   const map = newMapBlock('m', { mode: 'grid', slot: 'main', order: 0, span: null });
   const first = TEMPLATES.map(({ ref }) => ref);
   expect(refs(definitionOf([]))).toEqual(first);
@@ -339,6 +343,38 @@ test('a page with a map is offered the templates made for it, and always the one
     'map@1',
     'report@1',
   ]);
+});
+test('the template of several pages: offered on A4, or where it is already', () => {
+  const isOffered = (ref: string, format: FormatId) =>
+    templatesFor(definitionOf([], ref, format)).includes(DOSSIER_TEMPLATE);
+  for (const format of formatIdSchema.options)
+    expect(isOffered('grid@2', format), format).toBe(format.startsWith('a4'));
+  expect(isOffered(DOSSIER_TEMPLATE.ref, 'banner')).toBe(true);
+  expect(templateOf('dossier@1')).toBe(DOSSIER_TEMPLATE);
+  expect(TEMPLATES).not.toContain(DOSSIER_TEMPLATE);
+});
+test('the template of several pages: every page of its own content fits, at every density', () => {
+  for (const format of DOSSIER_TEMPLATE.formats ?? [])
+    for (const wants of DOSSIER_TEMPLATE.pages ?? [])
+      for (const density of densitySchema.options) {
+        const page = pageOf(definitionOf(typical(wants), 'dossier@1', format));
+        const { rects, unplaced } = layoutPage(page, DOSSIER_TEMPLATE, format, density, () => 0);
+        expect([Object.keys(rects).length, unplaced]).toEqual([page.blocks.length, []]);
+      }
+});
+test('the template of several pages: every page takes it, and none is lost with another one', () => {
+  const start = definitionOf([], 'dossier@1');
+  start.pages = (DOSSIER_TEMPLATE.pages ?? []).map((wants, i) => ({
+    id: `page-${i + 1}`,
+    blocks: typical(wants).map((one) => ({ ...one, id: `${i}-${one.id}` })),
+  }));
+  start.pages.push({ id: 'page-4', blocks: [block('note', 'last')] });
+  const ids = ({ pages }: Definition) => pages.map(({ blocks }) => blocks.map(({ id }) => id).sort());
+  const before = ids(start);
+  for (const ref of ['overview@1', 'dossier@1', 'grid@2']) {
+    changeTemplate(start, ref);
+    expect(ids(start)).toEqual(before);
+  }
 });
 test('the same template, or one that is gone, changes nothing', () => {
   const start = definitionOf(typical(of('map').wants), 'map@1');

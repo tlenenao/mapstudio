@@ -17,8 +17,9 @@ const variants = (page: Page) =>
     .getByRole('main')
     .getByRole('listitem')
     .filter({ has: button(page, /^Choisir/) });
-const ready = (page: Page) =>
-  expect(page.getByRole('status')).toHaveText('3 points de départ sont prêts.', { timeout: 15_000 });
+// Three pages, and a document of several pages on paper.
+const ready = (page: Page, count = 4) =>
+  expect(page.getByRole('status')).toHaveText(`${count} points de départ sont prêts.`, { timeout: 15_000 });
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 async function open(page: Page, address = '/new'): Promise<void> {
@@ -56,7 +57,7 @@ test('four clicks lead from a subject to an infographic open in the editor', asy
   await link(page, 'Suivant').click();
   await expect(heading(page)).toHaveText('Choisissez un point de départ');
   await ready(page);
-  await expect(drawn(page)).toHaveCount(3);
+  await expect(drawn(page)).toHaveCount(4);
   await expectAccessible(page);
 
   const second = variants(page).nth(1);
@@ -143,7 +144,7 @@ test('the keyboard is enough', async ({ page, portal, service }) => {
   await expect(heading(page)).toBeFocused();
   await enter(link(page, /Diapositive/));
   await expect(heading(page)).toBeFocused();
-  await ready(page);
+  await ready(page, 3);
   await enter(button(page, /^Choisir/).last());
   await expect(button(page, 'Exporter…')).toBeVisible();
   const [definition] = [...service.definitions.values()].map(({ definition }) => definition);
@@ -190,7 +191,7 @@ test('another format is composed from what is there', async ({ page, portal }) =
   await link(page, 'Support').click();
   await expect(link(page, 'Suivant')).toBeVisible();
   await link(page, /Carré/).click();
-  await ready(page);
+  await ready(page, 3);
   await expect(drawn(page)).toHaveCount(3);
   const box = await drawn(page).first().boundingBox();
   expect((box?.width ?? 0) / (box?.height ?? 1)).toBeCloseTo(1, 1);
@@ -246,11 +247,11 @@ test.describe('a refused layer', () => {
     );
     portal.tables[OTHER] = null;
   };
-  test('leaves the three pages usable', async ({ page, portal }) => {
+  test('leaves every page usable', async ({ page, portal }) => {
     apart(portal, PARTS.id);
     await open(page, AT_VARIANTS);
     await ready(page);
-    await expect(drawn(page)).toHaveCount(3);
+    await expect(drawn(page)).toHaveCount(4);
     for (const choose of await button(page, /^Choisir/).all()) await expect(choose).toBeEnabled();
     await expect(page.getByText(/^Non disponible : le chiffre principal/)).toHaveCount(0);
     await expectAccessible(page);
@@ -360,7 +361,7 @@ for (const cut of [0, 3000])
     await context.setOffline(false);
     await button(page, 'Réessayer').click();
     await ready(page);
-    await expect(drawn(page)).toHaveCount(3);
+    await expect(drawn(page)).toHaveCount(4);
     // Nor is a page drawn without its style.
     const unread = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')]

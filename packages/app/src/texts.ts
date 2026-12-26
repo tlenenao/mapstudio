@@ -472,6 +472,7 @@ export const texts = {
       place: 'Une grande carte, deux chiffres',
       reference: 'Un document complet',
     } satisfies Record<Angle, string>,
+    dossier: 'Trois pages : l’essentiel, le détail, puis les valeurs',
     grid: 'La mise en page de départ',
     templateHint: 'Changer de gabarit garde tous vos blocs et les replace. « Annuler » revient en arrière.',
     goneTemplate:

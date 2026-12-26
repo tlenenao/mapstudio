@@ -17,7 +17,6 @@ import {
   neutralOptions,
   newDefinition,
   type Period,
-  pageOf,
   type RichText,
   type SlotId,
   type Subject,
@@ -60,10 +59,19 @@ const MAX_INDICATORS = 6;
 const MAX_REQUESTS = 8;
 // Of the second and the third variant, that the ones before do not ask for: 16 in all.
 const MAX_MORE = 4;
+const MAX_ALL = MAX_REQUESTS + 2 * MAX_MORE;
 
 // Its identifier and its rank come last, once the blocks of the slot are known.
 type Made = { slot: SlotId; block: Block; role: Role | null };
-type Draft = { angle: Angle; template: Template; made: Made[]; asked: ReadonlySet<string> };
+type Draft = {
+  angle: Angle;
+  template: Template;
+  pages: Made[][];
+  asked: ReadonlySet<string>;
+};
+const wantsOf = ({ pages, wants }: Template) => pages ?? [wants];
+// Those of the pages after the first one, which says what the document is about.
+const PAGE_TITLES = ['Le détail', 'Les valeurs et la méthode'];
 
 const base = {
   id: '',
@@ -72,6 +80,7 @@ const base = {
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
 } as const;
 const textBlock = (role: TextRole, text: RichText = []): Block => ({ ...base, type: 'text', role, text });
+const paragraph = (text: string): RichText => [{ kind: 'body', align: 'left', runs: [{ text }] }];
 const figure = (data: DataBinding) =>
   ({ type: 'kpi', kind: 'figure', target: null, data, label: null }) as const;
 /** Before the data are there. The forms that are not loaded are not offered; bars always are. */
@@ -101,10 +110,14 @@ function plainBlock({ block, optional }: Want, hero: Indicator, subject: Subject
     case 'subtitle':
     case 'takeaways':
     case 'sources':
+    case 'summary':
+    case 'method':
       return textBlock(block);
+    case 'standfirst':
+      return subject.description.trim() ? textBlock(block, paragraph(subject.description)) : null;
     case 'note': {
       const text = `${hero.name}\u00a0: ${hero.definition}`;
-      return textBlock(block, [{ kind: 'body', align: 'left', runs: [{ text }] }]);
+      return textBlock(block, paragraph(text));
     }
     case 'pictogram': {
       const { icon, name } = hero.icon === null ? subject : hero;
@@ -131,10 +144,13 @@ function fill(
   const { entity } = choice;
   const asked = new Set<string>();
   const used = new Set<string>();
+  const charted = new Set<string>();
   // By layer with a threshold.
   const frames = new Map<string, Frame>();
-  let fresh = elsewhere.size === 0 ? MAX_REQUESTS : MAX_MORE;
-  const slots = template.wants.map((want) => ({ want, made: [] as Made[] }));
+  let fresh = elsewhere.size === 0 ? MAX_REQUESTS : Math.min(MAX_MORE, MAX_ALL - elsewhere.size);
+  const slots = wantsOf(template).flatMap((wants, page) =>
+    wants.map((want) => ({ want, page, made: [] as Made[] })),
+  );
 
   function takeData(
     type: 'figure' | 'chart' | 'table',
@@ -145,13 +161,20 @@ function fill(
     // One figure stands out, not two.
     const isHero = ({ made }: (typeof slots)[number]) =>
       made.some((one) => one.slot === 'hero' && one.block.type === 'kpi');
-    if (type === 'figure' && slot === 'hero' && slots.some(isHero)) return null;
+    if (type === 'figure' && slot === 'hero' && !template.pages && slots.some(isHero)) return null;
     for (const indicator of indicators) {
       const request = askFor(question, indicator, choice);
       if (!request) continue;
       const key = JSON.stringify(request);
       const isNew = !elsewhere.has(key);
-      if (asked.has(key) || asked.size >= MAX_REQUESTS || (isNew && fresh === 0)) continue;
+      // The last page gives the values of the charts, and asks for nothing more if it can.
+      const isAnnex = type === 'table' && !!template.pages && asked.has(key);
+      if (template.pages && type === 'table' && optional && !isAnnex) continue;
+      if (!isAnnex && (asked.has(key) || asked.size >= MAX_REQUESTS || (isNew && fresh === 0))) continue;
+      // And no other one draws the same groups of the same indicator.
+      const { groupBy } = request;
+      const drawn = JSON.stringify([indicator.id, 'dimension' in groupBy ? groupBy.dimension : groupBy.kind]);
+      if (template.pages && type === 'chart' && charted.has(drawn)) continue;
       if (!used.has(indicator.id) && used.size >= MAX_INDICATORS) continue;
       if (indicator.disclosureThreshold !== null) {
         const layer = layerId(indicator.source.layerUrl);
@@ -159,9 +182,10 @@ function fill(
         if (!frame) continue;
         frames.set(layer, frame);
       }
-      if (isNew) fresh--;
+      if (isNew && !isAnnex) fresh--;
       asked.add(key);
       used.add(indicator.id);
+      if (type === 'chart') charted.add(drawn);
       const highlight = isAmongPeers(request, indicator, entity) ? (entity?.code ?? null) : null;
       const block = dataBlock(type, question, request, highlight);
       return { slot, block, role: { question, optional } };
@@ -174,6 +198,10 @@ function fill(
       takeData(type, first, want, optional) ??
       // A map without zones is sorted bars.
       (first === 'where' ? takeData(type, 'who-leads', want, optional) : null) ??
+      // The first of several pages has a chart, even without a date.
+      (template.pages && first === 'over-time'
+        ? (takeData(type, 'what-share', want, optional) ?? takeData(type, 'who-leads', want, optional))
+        : null) ??
       // A page about change is nothing without its curve.
       (optional || (template.angle === 'change' && first === 'over-time')
         ? null
@@ -210,15 +238,18 @@ function fill(
     }
   }
   return {
-    draft: { angle: template.angle, template, made: slots.flatMap(({ made }) => made), asked },
+    draft: {
+      ...{ angle: template.angle, template, asked },
+      pages: wantsOf(template).map((_, i) => slots.flatMap(({ page, made }) => (page === i ? made : []))),
+    },
     complete: required.every(({ made }) => made.length > 0),
   };
 }
 
 // What the data blocks show, whatever the number of groups and the comparison.
-const gistOf = ({ made }: Draft): ReadonlySet<string> =>
+const gistOf = ({ pages }: Draft): ReadonlySet<string> =>
   new Set(
-    made.flatMap(({ block }) => {
+    pages.flat().flatMap(({ block }) => {
       if (!('data' in block) || block.data.from !== 'catalogue') return [];
       const { indicator, groupBy, splitBy, reference } = block.data.request;
       const by = [groupBy, splitBy].map((one) => (one?.kind === 'dimension' ? one.dimension : one?.kind));
@@ -244,7 +275,8 @@ function draftsOf(
   // Only if no template can be filled.
   let partial: Draft | null = null;
   // The last one: the versions before are only kept for the pages that use them.
-  const templateFor = (angle: Angle) => catalogue.templates.findLast((one) => one.angle === angle);
+  const templateFor = (angle: Angle) =>
+    catalogue.templates.findLast((one) => one.angle === angle && !one.pages);
   const isMapped = (angle: Angle) => templateFor(angle)?.wants.some(({ block }) => block === 'map') ?? false;
   const usual = anglesOf(indicators, catalogue.zonings, choice.entity);
   // The map that the person chose is what they want to see: the pages that show it come first.
@@ -264,27 +296,40 @@ function draftsOf(
     for (const key of draft.asked) asked.add(key);
     if (drafts.length === MAX_VARIANTS) break;
   }
+  // The same data in more detail, after those that tell them in one page.
+  const report = catalogue.templates.find(({ pages }) => pages);
+  if (report && drafts.length > 0) {
+    const { draft, complete } = fill(report, indicators, subject, choice, asked);
+    if (complete) drafts.push(draft);
+  }
   return (drafts.length > 0 || !partial ? drafts : [partial]).map((draft) => ({ subject, draft }));
 }
 
-function variantOf({ angle, template, made }: Draft, subject: Subject, choice: Choice): Variant {
+function variantOf({ angle, template, pages: drafted }: Draft, subject: Subject, choice: Choice): Variant {
   const slots = template.slots(choice.format);
   const exists = (slot: SlotId) => slots[slot].cols > 0 && slots[slot].rows > 0;
-  const kept = made.filter(({ slot }) => exists(slot));
+  const pages = drafted.map((made) => made.filter(({ slot }) => exists(slot)));
   // A page always says where its data come from.
-  if (!kept.some(({ block }) => block.type === 'text' && block.role === 'sources')) {
+  if (!pages.flat().some(({ block }) => block.type === 'text' && block.role === 'sources')) {
     const slot = (['footer', 'side'] as const).find(exists) ?? 'main';
-    kept.push({ slot, block: textBlock('sources'), role: null });
+    pages.at(-1)?.push({ slot, block: textBlock('sources'), role: null });
   }
-  const ranks = new Map<SlotId, number>();
   const wants: Record<string, Role> = {};
-  const blocks = kept.map(({ slot, block, role }): Block => {
-    const order = ranks.get(slot) ?? 0;
-    ranks.set(slot, order + 1);
-    const id = `${slot}-${order + 1}`;
-    if (role) wants[id] = role;
-    return { ...block, id, placement: { mode: 'grid', slot, order, span: null } };
-  });
+  const blocksOf = (made: readonly Made[], page: number) => {
+    const ranks = new Map<SlotId, number>();
+    const own = PAGE_TITLES[page - 1];
+    return made.map(({ slot, block, role }): Block => {
+      const order = ranks.get(slot) ?? 0;
+      ranks.set(slot, order + 1);
+      const id = `${page > 0 ? `${page + 1}-` : ''}${slot}-${order + 1}`;
+      if (role) wants[id] = role;
+      const isNamed = own && block.type === 'text' && block.role === 'title';
+      const placed = { id, placement: { mode: 'grid', slot, order, span: null } } as const;
+      return isNamed
+        ? { ...block, ...placed, mode: 'locked', text: paragraph(own) }
+        : { ...block, ...placed };
+    });
+  };
   const definition = newDefinition('page-1', choice.format);
   const { entity, period } = choice;
   definition.title.text = subject.name;
@@ -294,17 +339,21 @@ function variantOf({ angle, template, made }: Draft, subject: Subject, choice: C
     period: { ...period },
   });
   definition.template.ref = template.ref;
-  pageOf(definition).blocks = blocks;
+  definition.pages = pages.map((made, i) => ({ id: `page-${i + 1}`, blocks: blocksOf(made, i) }));
   return { angle, template: template.ref, definition, wants };
 }
 
-/** Up to three pages that tell different things, the best first. None: the subject has nothing to show here. */
+/** Up to three pages that tell different things, the best first, then the document of several pages. None: the subject has nothing to show here. */
 export const variantsOf = (choice: Choice, catalogue: Catalogue): Variant[] =>
-  draftsOf(choice, catalogue).map(({ subject, draft }) => variantOf(draft, subject, choice));
+  draftsOf(choice, catalogue)
+    .filter(({ draft: { template } }) => template.formats?.includes(choice.format) ?? true)
+    .map(({ subject, draft }) => variantOf(draft, subject, choice));
 
 /** What the variants ask for in any format, without doubles: the key figures first. */
 export function asksFor(choice: Omit<Choice, 'format'>, catalogue: Catalogue): DataRequest[] {
-  const blocks = draftsOf(choice, catalogue).flatMap(({ draft }) => draft.made.map(({ block }) => block));
+  const blocks = draftsOf(choice, catalogue).flatMap(({ draft }) =>
+    draft.pages.flat().map(({ block }) => block),
+  );
   const requestsOf = (figures: boolean) =>
     blocks.flatMap((block): [string, DataRequest][] =>
       'data' in block && block.data.from === 'catalogue' && (block.type === 'kpi') === figures
@@ -335,11 +384,12 @@ function barsOf(block: Block): string | null {
 }
 
 /**
- * The page once every answer is there, by identifier of block; one that is missing has failed. Await
+ * The pages once every answer is there, by identifier of block; one that is missing has failed. Await
  * `prepareCharts` before, with every form: only the loaded ones are chosen. The requests stay the same.
  */
 export function settle({ definition, wants }: Variant, results: ReadonlyMap<string, ChartInput>): Definition {
-  const figures = pageOf(definition).blocks.flatMap((block) =>
+  const all = definition.pages.flatMap(({ blocks }) => blocks);
+  const figures = all.flatMap((block) =>
     block.type === 'kpi' && block.data.from === 'catalogue' ? [block.data.request.indicator] : [],
   );
   const settled = (block: Block): Block | null => {
@@ -362,8 +412,11 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     const { id, mode, alt, placement, data } = block;
     return { id, mode, alt, placement, ...figure(data) };
   };
-  const page = pageOf(definition);
-  const blocks = page.blocks.flatMap((block) => settled(block) ?? []);
+  const pages = definition.pages.map((page) => ({
+    ...page,
+    blocks: page.blocks.flatMap((block) => settled(block) ?? []),
+  }));
+  const blocks = pages.flatMap((page) => page.blocks);
   // A map without contours became bars, as the chart beside it.
   const repeats = (block: Block) => {
     const role = Object.hasOwn(wants, block.id) ? wants[block.id] : undefined;
@@ -371,7 +424,10 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     if (!role?.optional || role.question !== 'where' || bars === null) return false;
     return blocks.some((other) => other !== block && barsOf(other) === bars);
   };
-  return { ...definition, pages: [{ ...page, blocks: blocks.filter((block) => !repeats(block)) }] };
+  return {
+    ...definition,
+    pages: pages.map((page) => ({ ...page, blocks: page.blocks.filter((block) => !repeats(block)) })),
+  };
 }
 
 /** `today` is not needed: the last whole period is found again each time the page is opened. */
