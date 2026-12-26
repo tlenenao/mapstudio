@@ -106,6 +106,15 @@ const budgets = [
     modules: ['src/editor/ActionsMenu.tsx', 'src/versions/VersionsPanel.tsx'],
     with: editor,
   },
+  // The list of the editions, then the pages of one.
+  {
+    screen: 'editions',
+    limit: 25,
+    modules: ['src/editor/ActionsMenu.tsx', 'src/editions/EditionsPanel.tsx'],
+    with: editor,
+  },
+  // Its dialog, with that of the export.
+  { screen: 'new edition', limit: 25, modules: ['src/editions/FreezeDialog.tsx'], with: editor },
   // The panel of the atlas, then the agreement.
   {
     screen: 'atlas',

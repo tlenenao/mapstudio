@@ -7,6 +7,7 @@ import type { DataSession } from '../data/open.ts';
 import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
 import { Account } from '../editor/Account.tsx';
 import { ActionsButton } from '../editor/ActionsButton.tsx';
+import type { Freeze } from '../editor/Canvas.tsx';
 import { EditorScreen } from '../editor/EditorScreen.tsx';
 import styles from '../editor/editor.module.css';
 import { createEditorStore } from '../editor/store.ts';
@@ -35,6 +36,7 @@ const Page = memo(function Page({
   data,
   account,
   onExportLost,
+  freeze,
 }: {
   id: string;
   saving: Saving;
@@ -44,6 +46,7 @@ const Page = memo(function Page({
   data: DataSession;
   account: ReactNode;
   onExportLost: (isLost: boolean) => void;
+  freeze: Freeze;
 }) {
   const [store] = useState(() => {
     const created = createEditorStore(content.definition, {
@@ -86,6 +89,7 @@ const Page = memo(function Page({
       account={account}
       saving={saving}
       onExportLost={onExportLost}
+      freeze={freeze}
       onComposed={onComposed}
     />
   );
@@ -104,6 +108,8 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
   const account = useMemo(() => <Account auth={auth} isKept={kept} />, [auth, kept]);
   // Said here: this outlives the page, and the dialog that went with it.
   const [isExportLost, setExportLost] = useState(false);
+  const [isAsked, setIsAsked] = useState(false);
+  const freeze = useMemo(() => ({ isAsked, onOpened: () => setIsAsked(false) }), [isAsked]);
   // The service says the same of an infographic to read only, for who asks to write, and of one that does not exist.
   const [unread, setUnread] = useState<string | null>(null);
   const isRefused = view?.phase === 'failed' ? view.failure === 'not-found' : !!view && isGone(view);
@@ -129,7 +135,9 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
           onMessageClosed={() => setExportLost(false)}
         />
         {/* Not in the page: a restoration opens it again, and its panel must stay to undo it. */}
-        {saving && view?.content && <ActionsButton key={id} id={id} session={session} saving={saving} />}
+        {saving && view?.content && (
+          <ActionsButton key={id} {...{ id, session, saving }} onFreeze={() => setIsAsked(true)} />
+        )}
       </div>
       {saving && view?.content && data && skin.isReady ? (
         <Page
@@ -142,6 +150,7 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
           data={data}
           account={account}
           onExportLost={setExportLost}
+          freeze={freeze}
         />
       ) : (
         <main className={styles.screen}>

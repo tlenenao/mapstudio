@@ -13,7 +13,7 @@ import {
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { KeptPrints, Prints } from '../map/prints.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
-import { ApiFailure, type ExportedFile, type FailureCode } from '../persistence/api.ts';
+import { ApiFailure, type ExportedFile, type FailureCode, mayBeCreated } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.tsx';
 import { isGone } from '../save/status.ts';
@@ -202,8 +202,9 @@ export default function ExportDialog({
   const [failure, setFailure] = useState('');
   // The map to blame for this failure.
   const [refused, setRefused] = useState<string | null>(null);
-  // Of a map: only when another try may do better.
+  // Of a map or of an edition: only when another try may do better.
   const [mayRetry, setMayRetry] = useState(false);
+  const ofFreeze = useRef<KeptPrints>(new Map());
 
   // The block selected from here last: the closing goes back to it.
   const selected = useRef<HTMLElement | null>(null);
@@ -330,8 +331,8 @@ export default function ExportDialog({
     setIsRunning(true);
     setMessage('');
     setFailure('');
-    // Of this export only: another one prints its maps again.
-    const kept: KeptPrints = new Map();
+    // Of this export only: another one prints its maps again. An edition that failed is tried again with those it has.
+    const kept: KeptPrints = freezing ? ofFreeze.current : new Map();
     try {
       const isRaised = await renew?.().catch(({ code }) => (code === 'session-lost' ? code : 'unread'));
       if (stop.signal.aborted) return;
@@ -395,7 +396,8 @@ export default function ExportDialog({
           return end(stop, { failed: whyNotSaved(now) });
       }
       const isLong = prints && document.files.length > 0;
-      setMessage(freezing?.running ?? (isLong ? `${printTexts.steps.file} ${say.running}` : say.running));
+      const words = freezing?.running ?? say.running;
+      setMessage(isLong ? `${printTexts.steps.file} ${words}` : words);
       const { definition } = file;
       const [first] = definition.pages;
       // Not that shown now: it may have moved.
@@ -426,7 +428,8 @@ export default function ExportDialog({
       end(stop, { said: said.join(' ') });
     } catch (error) {
       const own = freezing?.failureOf(error);
-      if (own) return end(stop, { failed: own });
+      const retry = freezing !== undefined && mayBeCreated(error);
+      if (own) return end(stop, { failed: own, retry });
       if (!(error instanceof ApiFailure)) return end(stop, { failed: say.notMade });
       const { code, block, kind } = error;
       const printer: Partial<Record<FailureCode, string>> =
@@ -441,7 +444,7 @@ export default function ExportDialog({
             : output === 'pdf-printer'
               ? say.printer[kind === 'too-long' ? 'tooLong' : 'mapRefused']
               : say.problems.mapRefused;
-      end(stop, { failed, block });
+      end(stop, { failed, block, retry });
     }
   }
 
@@ -486,14 +489,16 @@ export default function ExportDialog({
         <Banner
           tone="error"
           action={
-            refused !== null && (
+            (refused !== null || mayRetry) && (
               <>
-                <Button
-                  aria-label={say.selectOne(nameIn(definition, refused))}
-                  onPress={() => select(refused)}
-                >
-                  {say.select}
-                </Button>
+                {refused !== null && (
+                  <Button
+                    aria-label={say.selectOne(nameIn(definition, refused))}
+                    onPress={() => select(refused)}
+                  >
+                    {say.select}
+                  </Button>
+                )}
                 {mayRetry && (
                   <Button
                     onPress={() => {
