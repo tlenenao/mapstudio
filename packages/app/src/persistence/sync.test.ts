@@ -621,6 +621,41 @@ test.each([
   expect(service.find(ID).definition.pages[0]?.blocks.map(({ id }) => id)).toEqual(['b', 'a']);
   expect(again.sync.getState().status).toBe(status);
 });
+/** A tab whose page is gone before the service hears of its last change, and of its lock. */
+async function goneTooSoon() {
+  const tab = await edited('a');
+  tab.kill();
+  return { tab, isGone: async (other: string) => other === tab.id };
+}
+test('the lock of a page that is gone is given back in its name, and its change is taken back', async () => {
+  const { tab, isGone } = await goneTooSoon();
+  service.calls.length = 0;
+  const next = openTab(service, { isGone });
+  expect(await next.sync.open()).toMatchObject({ definition: { title: { text: 'a' } }, recovered: 1 });
+  await settle();
+  expect(service.calls.slice(0, 3).map(({ name, tab }) => [name, tab])).toEqual([
+    ['PUT lock', next.id],
+    ['DELETE lock', tab.id],
+    ['PUT lock', next.id],
+  ]);
+  expect(next.sync.getState()).toMatchObject({ status: 'saved', readOnly: false, pending: 0 });
+  expect(title()).toBe('a');
+});
+test('the lock of another device stays, although the last page here is gone', async () => {
+  const { isGone } = await goneTooSoon();
+  service.find(ID).lock = { tab: 'elsewhere', expires: Date.now() + 1e6 };
+  const next = openTab(service, { isGone });
+  await next.sync.open();
+  expect(next.sync.getState()).toMatchObject({ status: 'locked', readOnly: true });
+  expect(service.find(ID).lock?.tab).toBe('elsewhere');
+});
+test('the lock of a page still open stays', async () => {
+  const tab = await edited('a');
+  const next = openTab(service);
+  await next.sync.open();
+  expect(next.sync.getState().status).toBe('locked');
+  expect(service.find(ID).lock?.tab).toBe(tab.id);
+});
 // Found by the random runs. Under one identifier for both, the first tab took `b` for stored.
 test('two tabs send the same draft, and one has a change more that is written nowhere', async () => {
   const drafts = spy();
