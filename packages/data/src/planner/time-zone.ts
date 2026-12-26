@@ -1,20 +1,12 @@
 /** The names of Windows, each with that of Temporal. */
 export type Zones = Readonly<Record<string, string>>;
 // Most layers have no other name of Windows.
-const USUAL: Zones = { UTC: 'Etc/UTC' };
+export const USUAL: Zones = { UTC: 'Etc/UTC' };
 
-const nameOf = (reference: unknown): unknown => {
+export const nameOf = (reference: unknown): unknown => {
   const { timeZone, timeZoneIANA } = (reference ?? {}) as Record<string, unknown>;
   return timeZoneIANA ?? timeZone;
 };
-/** Those that the names of a layer ask for. The whole table comes on demand: it may fail. */
-export async function zonesFor(references: readonly unknown[]): Promise<Zones> {
-  const isOther = (name: unknown) =>
-    typeof name === 'string' && !name.includes('/') && !Object.hasOwn(USUAL, name);
-  if (!references.map(nameOf).some(isOther)) return USUAL;
-  return (await import('./windows-zones.json', { with: { type: 'json' } })).default;
-}
-
 /**
  * Time zone of the dates of a layer, for Temporal. ArcGIS names it as Windows does, or null for UTC.
  * Without summer time, the zone becomes its fixed standard offset. Null: a name we do not know.
