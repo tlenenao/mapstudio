@@ -11,6 +11,7 @@ import {
   undo,
 } from '@mapstudio/core';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { hasMark, setMark } from '../onboarding/tour.ts';
 import { pageAfter } from './pages.ts';
 
 export type EditorState = {
@@ -56,13 +57,6 @@ export type EditorDeps = {
 export type EditorStore = StoreApi<EditorState & EditorActions>;
 
 const ADVANCED = 'mapstudio:advanced';
-const isAdvancedKept = () => {
-  try {
-    return localStorage.getItem(ADVANCED) !== null;
-  } catch {
-    return false;
-  }
-};
 
 export function createEditorStore(definition: Definition, deps: EditorDeps): EditorStore {
   return createStore<EditorState & EditorActions>()((set, get) => {
@@ -95,7 +89,7 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
       editing: null,
       readOnly: false,
       isHeld: false,
-      isAdvanced: isAdvancedKept(),
+      isAdvanced: hasMark(ADVANCED),
       change(label, recipe, mergeKey, author = deps.author) {
         const { readOnly, isHeld } = get();
         if (readOnly) return;
@@ -129,12 +123,7 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
       setReadOnly: (readOnly) => set({ readOnly, ...(readOnly && { editing: null }) }),
       setAdvanced(isAdvanced) {
         set({ isAdvanced });
-        try {
-          if (isAdvanced) localStorage.setItem(ADVANCED, '1');
-          else localStorage.removeItem(ADVANCED);
-        } catch {
-          // Refused by the browser: closed again at the next load.
-        }
+        setMark(ADVANCED, isAdvanced);
       },
       setHeld(isHeld) {
         set({ isHeld, ...(isHeld && { editing: null }) });

@@ -12,8 +12,8 @@ import {
   tooHeavyMap,
 } from '@mapstudio/core';
 import { type BlockProblem, type Composition, decorIdOf } from '../page/compose.ts';
-import { stopsAtEdge } from '../page/edges.ts';
 import { covers, shapeOf } from '../page/layers.ts';
+import { stopsAtEdge } from '../page/stops.ts';
 
 const WARNINGS: readonly BlockProblem['kind'][] = PAGE_WARNINGS;
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.

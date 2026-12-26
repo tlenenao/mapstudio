@@ -66,11 +66,14 @@ test('a block leaves the grid where it was, over the others, and the grid closes
   const before = definition();
   const seen = layoutOf(before).rects.a as Rect;
   run('a', { kind: 'detach' });
-  expect(free('a')).toMatchObject({ rotation: 0, z: 5 });
+  // Its slot and its density still say how large it is written.
+  expect(free('a')).toMatchObject({ rotation: 0, z: 5, slot: 'main', density: 'standard' });
   expect(near(free('a').rect)).toEqual(near(seen));
   expect(placement('b')).toMatchObject({ order: 0 });
   expect(steps()).toBe(1);
-  expect(announce).toHaveBeenLastCalledWith('Bloc Texte a détaché de la grille');
+  expect(announce).toHaveBeenLastCalledWith(
+    'Bloc Texte a détaché de la grille. Il sera lu après les blocs de la grille',
+  );
   store.getState().undo();
   expect(definition()).toEqual(before);
 });
@@ -104,7 +107,7 @@ test('it can go last in a slot, or into an empty one', () => {
   expect(blockOf(definition, 'f')?.placement).toMatchObject({ slot: 'main', order: 1 });
   expect(blockOf(definition, 'g')?.placement).toMatchObject({ slot: 'side', order: 0 });
   // What is already there does not move.
-  detachBlock(definition, 'missing', { x: 0, y: 0, width: 1, height: 1 });
+  detachBlock(definition, 'missing', { x: 0, y: 0, width: 1, height: 1 }, 'airy');
   attachBlock(definition, 'a', 'side', 0);
   expect(blockOf(definition, 'a')?.placement).toMatchObject({ slot: 'main', order: 0 });
 });
@@ -118,7 +121,7 @@ test('a corner is pulled, the other one stays', () => {
   expect(drag('f', 'e', [60, 30], [5, 0], { alt: true })?.at).toEqual({ x: 5, y: 20, width: 60, height: 25 });
   // Never turned over, nor larger than a page can hold.
   expect(drag('f', 'e', [60, 30], [-500, 0])?.at.width).toBe(5);
-  expect(drag('f', 'e', [60, 30], [3000, 0])).toBeNull();
+  expect(drag('f', 'e', [60, 30], [3000, 0])?.at.width).toBeCloseTo(400, 1);
 });
 test('a map keeps its proportions, unless Shift is held; the others do the contrary', () => {
   const { drag } = setup(freeBlock('f', 10, 20), map);
@@ -183,6 +186,17 @@ test('blocks are stacked, with ranks from 0', () => {
   expect(ranks()).toEqual([1, 0, 2]);
   run('a', { kind: 'stack', to: 'front' });
   expect(steps()).toBe(2);
+});
+test('placed on a larger page, it is changed from where it is seen', () => {
+  // Shown at 190: its centre is on the edge of the page.
+  const { drag, free, run } = setup(freeBlock('f', 340, 20));
+  expect(drag('f', 'w', [190, 30], [-10, 0])?.at).toEqual({ x: 180, y: 20, width: 50, height: 20 });
+  // Narrower, its centre would leave the page: the other side does not move for that.
+  const kept = drag('f', 'w', [190, 30], [30, 0])?.at as Rect;
+  expect(kept.x + kept.width).toBeCloseTo(230, 1);
+  expect(drag('f', 'turn', [210, 10], [20, 20])).toMatchObject({ rotation: 90, at: { x: 190 } });
+  run('f', { kind: 'resize', dx: -1, dy: 0 });
+  expect(free('f').rect).toEqual({ x: 190, y: 20, width: 39, height: 20 });
 });
 test('at least half of it stays on the page', () => {
   const definition = definitionOf(freeBlock('f', 10, 20));

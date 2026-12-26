@@ -3,6 +3,7 @@ import {
   type Block,
   blocksOfSlot,
   type Definition,
+  type Density,
   type Handle,
   type PageLayout,
   type Rect,
@@ -30,7 +31,12 @@ const written = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const hundredth = (value: number) => Math.round(value * 100) / 100;
 
 /** From the grid, where it is seen, over all the others. */
-export function detachBlock(draft: Definition, id: string, { x, y, width, height }: Rect): void {
+export function detachBlock(
+  draft: Definition,
+  id: string,
+  { x, y, width, height }: Rect,
+  density: Density,
+): void {
   const block = blockOf(draft, id);
   if (block?.placement.mode !== 'grid') return;
   const page = pageWith(draft, id);
@@ -38,11 +44,10 @@ export function detachBlock(draft: Definition, id: string, { x, y, width, height
   const ranks = page.blocks.map(({ placement }) => (placement.mode === 'free' ? placement.z : -1));
   block.placement = {
     mode: 'free',
-    slot: null,
-    density: null,
     rect: { x: hundredth(x), y: hundredth(y), width: hundredth(width), height: hundredth(height) },
     rotation: 0,
     z: Math.min(Math.max(...ranks) + 1, MAX_Z),
+    ...{ slot, density },
   };
   renumber(blocksOfSlot(page, slot));
 }
@@ -74,6 +79,30 @@ const normal = (degrees: number) => hundredth(180 - ((((180 - degrees) % 360) + 
 const turned = (degrees: number) => says.turned(written.format(degrees), Math.abs(degrees) < 2);
 const sizeOf = (block: Block, { width, height }: Rect) =>
   says.size(nameOf(block), written.format(width), written.format(height));
+
+/** Its centre cannot leave the page, and the opposite side stays: the pull stops there. */
+function resized(
+  definition: Definition,
+  from: { rect: Rect; rotation: number },
+  handle: Handle,
+  by: { dx: number; dy: number },
+  options: Parameters<typeof resizeTurned>[3],
+): Rect {
+  const at = (share: number) => resizeTurned(from, handle, { dx: by.dx * share, dy: by.dy * share }, options);
+  const isInside = (rect: Rect) => {
+    const { x, y } = clampFree(definition, rect);
+    return Math.hypot(x - rect.x, y - rect.y) < 0.01;
+  };
+  const wanted = at(1);
+  if (isInside(wanted)) return wanted;
+  let [least, most] = [0, 1];
+  while (most - least > 1e-5) {
+    const half = (least + most) / 2;
+    if (isInside(at(half))) least = half;
+    else most = half;
+  }
+  return at(least);
+}
 
 type Writing = { store: EditorStore; announce: (text: string) => void };
 
@@ -108,8 +137,10 @@ export function stepOf(
   { store, announce }: Writing,
 ): { at: Rect; rotation: number; marks: readonly Rect[]; write: () => void } | null {
   if (block.placement.mode !== 'free') return null;
-  const { rect, rotation } = block.placement;
   const { change, history } = store.getState();
+  const { definition } = history;
+  const { rotation } = block.placement;
+  const rect = clampFree(definition, block.placement.rect);
   const { id } = block;
   if (kind === 'turn') {
     // From where it was taken, which is not quite its middle.
@@ -124,14 +155,14 @@ export function stepOf(
       },
     };
   }
-  const resized = resizeTurned(
+  const at = resized(
+    definition,
     { rect, rotation },
     kind,
     { dx: by.x, dy: by.y },
     { keepRatio: keepsRatio(block) !== shift, fromCentre: alt, min: MIN_MM },
   );
-  if (Math.max(resized.width, resized.height) > MAX_MM) return null;
-  const at = clampFree(history.definition, resized);
+  if (Math.max(at.width, at.height) > MAX_MM) return null;
   return {
     ...{ at, rotation, marks: [] },
     write: () => {
@@ -155,12 +186,13 @@ export function runFree(
   if (command.kind === 'detach') {
     const rect = Object.hasOwn(layout.rects, id) ? layout.rects[id] : undefined;
     if (!rect || placement.mode !== 'grid') return;
-    change(actions.detach, (draft) => detachBlock(draft, id, rect));
+    change(actions.detach, (draft) => detachBlock(draft, id, rect, layout.density));
     announce(says.detached(nameOf(block)));
     return;
   }
   if (placement.mode !== 'free') return;
-  const { rect, rotation } = placement;
+  const { rotation } = placement;
+  const rect = clampFree(definition, placement.rect);
   const page = pageWith(definition, id);
   switch (command.kind) {
     case 'attach': {
@@ -200,7 +232,7 @@ export function runFree(
         dy: dx * Math.sin(angle) + dy * Math.cos(angle),
       };
       const options = { keepRatio: keepsRatio(block), fromCentre: false, min: MIN_MM };
-      const next = resizeTurned({ rect, rotation }, dx === 0 ? 's' : 'e', by, options);
+      const next = resized(definition, { rect, rotation }, dx === 0 ? 's' : 'e', by, options);
       if (Math.max(next.width, next.height) <= MAX_MM)
         change(texts.editor.actions.resize, (draft) => setFree(draft, id, { rect: next }), `resize-${id}`);
       const now = blockOf(store.getState().history.definition, id)?.placement;

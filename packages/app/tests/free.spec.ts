@@ -49,7 +49,20 @@ const settled = (page: Page) =>
     return composition?.document as ComputedDocument;
   });
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
-const handle = (page: Page, id: string, kind: string) => frame(page, id).locator(`[data-handle="${kind}"]`);
+// They are there for the block selected only.
+const handle = (page: Page, id: string, kind: string) =>
+  page.locator(`section:has([data-frame="${id}"][aria-pressed="true"]) [data-handle="${kind}"]`);
+/** What a press on the middle of the handle would take. */
+const hit = async (page: Page, id: string, kind: string) => {
+  const { x, y } = await middle(handle(page, id, kind));
+  return page.evaluate(
+    ([x, y]) => {
+      const found = document.elementFromPoint(x, y) as HTMLElement | null;
+      return found?.dataset.handle ?? found?.dataset.frame ?? found?.tagName;
+    },
+    [x, y] as const,
+  );
+};
 const status = (page: Page) => page.getByRole('status').first();
 const middle = async (target: Locator) => {
   const box = await target.boundingBox();
@@ -123,8 +136,7 @@ test('a block leaves the grid without moving, then goes back, from the settings 
   await page.keyboard.press('Control+z');
   expect(await placementOf(page, 'note')).toMatchObject({
     mode: 'free',
-    slot: null,
-    density: null,
+    slot: 'side',
     rotation: 30,
     rect: { width: 60.5 },
   });
@@ -151,6 +163,78 @@ test('the opposite corner of a turned block does not move while another is pulle
   expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(0.5);
   expect((await placementOf(page, 'badge')).rect.width).toBeGreaterThan(60);
   expect(await steps(page)).toBe(2);
+});
+
+const KINDS = ['nw', 'ne', 'se', 'sw', 'turn'];
+test('the handles of a block under another one answer, turned or not', async ({ page }) => {
+  await open(page);
+  await place(page, 'badge', { rect: { x: 50, y: 95, width: 90, height: 70 }, z: 1 });
+  for (const rotation of [0, 10]) {
+    await place(page, 'band', { rect: { x: 60, y: 110, width: 60, height: 40 }, rotation });
+    await settled(page);
+    await frame(page, 'band').focus();
+    await expect(handle(page, 'band', 'se')).toBeVisible();
+    for (const kind of KINDS) expect(await hit(page, 'band', kind)).toBe(kind);
+  }
+  const { width } = (await placementOf(page, 'band')).rect;
+  await pull(page, handle(page, 'band', 'se'), 20, 0);
+  await page.mouse.up();
+  expect((await placementOf(page, 'band')).rect.width).toBeGreaterThan(width);
+  await expect(frame(page, 'band')).toBeFocused();
+  await expect(frame(page, 'band')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the handles of a block at an edge are reached, and the page scrolls no more for them', async ({
+  page,
+}) => {
+  await open(page);
+  const room = () =>
+    page.evaluate(() => {
+      const view = document.querySelector('section:has(> div [data-frame])') as HTMLElement;
+      return [view.scrollWidth, view.scrollHeight, view.clientWidth];
+    });
+  // Larger than the window too, where nothing is around the page but its margin.
+  for (const isLarge of [false, true]) {
+    if (isLarge) await page.getByRole('button', { name: 'Agrandir' }).click({ clickCount: 3 });
+    await frame(page, 'intro').focus();
+    const before = await room();
+    for (const [x, y, rotation] of [
+      [60, 0, 0],
+      [190, 100, 0],
+      [-20, 285, 20],
+      [190, -6, 90],
+    ] as const) {
+      await place(page, 'badge', { rect: { x, y, width: 40, height: 24 }, rotation });
+      await settled(page);
+      await frame(page, 'badge').focus();
+      for (const kind of KINDS) {
+        await handle(page, 'badge', kind).scrollIntoViewIfNeeded();
+        expect(await hit(page, 'badge', kind)).toBe(kind);
+      }
+      expect(await room()).toEqual(before);
+      await frame(page, 'intro').focus();
+    }
+  }
+});
+
+test('placed on a larger page, a block is changed from where it is seen', async ({ page }) => {
+  await open(page);
+  await place(page, 'badge', { rect: { x: 340, y: 60, width: 60, height: 40 } });
+  await settled(page);
+  await frame(page, 'badge').click({ position: { x: 5, y: 5 } });
+  await advanced(page).click();
+  await expect(field(page, 'Distance du bord gauche')).toHaveValue('180');
+  const right = async () => {
+    const box = await frame(page, 'badge').boundingBox();
+    return (box?.x ?? 0) + (box?.width ?? 0);
+  };
+  const before = await right();
+  await pull(page, handle(page, 'badge', 'sw'), -20, 0);
+  expect(await right()).toBeCloseTo(before, 0);
+  await page.mouse.up();
+  await settled(page);
+  expect(await right()).toBeCloseTo(before, 0);
+  expect((await placementOf(page, 'badge')).rect.x).toBeLessThan(180);
 });
 
 test('the round handle turns a block, by 15 degrees while Shift is held; Escape writes nothing', async ({
@@ -250,6 +334,49 @@ test('four detached blocks, on the screen and in a PDF', async ({ page }) => {
   const angles = (await textsIn(pdf)).map(({ angle }) => Math.round(angle) + 0);
   expect(angles).toEqual(expect.arrayContaining([-8, 12, 0]));
   if (process.env.SHOTS) await writeFile(`${process.env.SHOTS}/quatre-blocs.pdf`, pdf);
+});
+
+test('a block is exported as it was once it has left the grid', async ({ page }) => {
+  await open(page);
+  await frame(page, 'note').click();
+  await advanced(page).click();
+  const fonts = await readFonts();
+  const ids = ['delay', 'intro', 'repairs', 'note'];
+  const before = await settled(page);
+  const after: ComputedDocument[] = [];
+  for (const id of ids) {
+    await frame(page, id).click();
+    await page.getByRole('button', { name: 'Détacher de la grille' }).click();
+    after.push(await settled(page));
+    expect(await placementOf(page, id)).toMatchObject({ mode: 'free' });
+    await page.keyboard.press('Control+z');
+    await settled(page);
+  }
+  await page.goto('/render');
+  const making = {
+    signal: new AbortController().signal,
+    open: <T>(use: (page: Page) => Promise<T>) => use(page),
+  };
+  // The others take its place in the grid: it alone is compared, at its place.
+  const alone = (document: ComputedDocument, id: string) => ({
+    ...document,
+    pages: document.pages.map((one) => ({ ...one, blocks: one.blocks.filter((block) => block.id === id) })),
+  });
+  const NUMBER = /-?\d+(\.\d+)?(e-\d+)?/g;
+  for (const [i, id] of ids.entries()) {
+    const files = [before, after[i] as ComputedDocument].map((document) => alone(document, id));
+    const [grid, free] = files.map((document) => documentToSvg(document, fonts)) as [string, string];
+    expect(free.replace(NUMBER, '#'), id).toBe(grid.replace(NUMBER, '#'));
+    const numbers = free.match(NUMBER) ?? [];
+    // The place is written in hundredths of a millimetre.
+    const far = (grid.match(NUMBER) ?? []).filter(
+      (one, at) => Math.abs(Number(one) - Number(numbers[at])) > 0.02,
+    );
+    expect(far, id).toEqual([]);
+    const texts: unknown[] = [];
+    for (const file of files) texts.push(await textsIn(await exportPdf(making, file, 'standard')));
+    expect(texts[1], id).toEqual(texts[0]);
+  }
 });
 
 test.describe('the images during a gesture', () => {

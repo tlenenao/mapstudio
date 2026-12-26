@@ -20,7 +20,7 @@ type Plain = Area & { corners: [top: number, bottom: number] };
 type Sides = [top: number, right: number, bottom: number, left: number];
 
 // Millimetres, too little to be seen.
-const TOLERANCE = 0.1;
+export const TOLERANCE = 0.1;
 // Around a shape, so that the thinnest line has an area.
 const REACH = 0.15;
 
@@ -109,13 +109,4 @@ export function missingOf(
     const out = beyond[(side + turns) % 4] ?? 0;
     return out >= -TOLERANCE && out < bleed ? bleed - out : 0;
   }) as Sides;
-}
-
-/** Whether something that is seen stops at the edge of the page, where `bleedOf` (bleed.ts) cannot continue it. */
-export function stopsAtEdge(block: ComputedBlock, format: ComputedPage['format'], bleed: number): boolean {
-  const { width, height } = block.rect;
-  const shapes = ['map', 'image'].includes(block.content.kind)
-    ? [{ x: 0, y: 0, width, height }]
-    : paintedBy(block).others;
-  return shapes.some((area) => missingOf(block, area, format, bleed).some((missing) => missing > TOLERANCE));
 }

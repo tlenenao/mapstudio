@@ -5,6 +5,7 @@ import { texts } from '../texts.ts';
 import { blockOf, nameOf, placeOf } from './announce.ts';
 import { alone } from './pages.ts';
 import {
+  clampFree,
   clampSpan,
   moveFreeBlock,
   pageWith,
@@ -169,7 +170,7 @@ export function runCommand(
       change(actions.move, (draft) => stepBlock(draft, block.id, dx + dy > 0 ? 1 : -1));
     } else {
       const step = command.far ? 10 : 1;
-      const { x, y } = placement.rect;
+      const { x, y } = clampFree(definition, placement.rect);
       change(
         actions.move,
         (draft) => moveFreeBlock(draft, block.id, x + dx * step, y + dy * step),
