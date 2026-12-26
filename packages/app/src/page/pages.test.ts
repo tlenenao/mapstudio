@@ -11,8 +11,11 @@ import {
   type Indicator,
   neutralRequest,
   newMapBlock,
+  SKINS,
   type SlotId,
+  SUMMARY_HEADING,
   type SvgNode,
+  themeOf,
 } from '@mapstudio/core';
 import { expect, it, vi } from 'vitest';
 import type { BlockData } from '../data/bindings.ts';
@@ -69,6 +72,10 @@ const wordsOf = ({ document }: Composition, page: number, id: string) => {
       )
     : null;
 };
+const using = (definition: Definition, ref: string): Definition => ({
+  ...definition,
+  template: { ...definition.template, ref },
+});
 const report = (last = 'Délais') =>
   documentOf(
     [written('t1', 'title', 'Accueil'), auto('list', 'summary', 'side')],
@@ -109,6 +116,50 @@ it('composes again only the pages that changed', async () => {
   expect(after.document.pages[0]?.blocks[0]).toBe(before.document.pages[0]?.blocks[0]);
   const same = await composed({ ...input, definition }, after);
   expect(same.document.pages.map((page, i) => page === after.document.pages[i])).toEqual([true, true, true]);
+});
+it('gives the same margins and the same size of text to every page: those of the fullest one', async () => {
+  const long = 'Un texte bien trop long pour une page aérée. '.repeat(150);
+  const alone = await composed(inputOf(documentOf([written('a', 'body', 'Un texte')])));
+  expect(alone.layout.density).toBe('airy');
+  const pages = documentOf([written('a', 'body', 'Un texte')], [written('b', 'body', long)]);
+  const input = inputOf(using(pages, 'grid@2'));
+  const both = await composed(input);
+  const [first, second] = both.layouts;
+  expect(second?.density).not.toBe('airy');
+  expect(first?.grid).toEqual(second?.grid);
+  // Nothing is composed again for it.
+  expect((await composed(input, both)).layouts.map((one, i) => one === both.layouts[i])).toEqual([
+    true,
+    true,
+  ]);
+  // The pages made before keep their own.
+  for (const ref of ['grid@1', 'overview@1']) {
+    const [one, two] = (await composed(inputOf(using(pages, ref)))).layouts;
+    expect(one?.density, ref).toBe('airy');
+    expect(two?.density, ref).not.toBe('airy');
+  }
+});
+it('writes the heading of the list that its block holds, then the other pages only', async () => {
+  const start = report();
+  const [first] = start.pages as [Definition['pages'][number]];
+  first.blocks = first.blocks.map(
+    (block) => (block.id === 'list' ? { ...block, text: SUMMARY_HEADING } : block) as Block,
+  );
+  const composition = await composed(inputOf(start));
+  expect(wordsOf(composition, 0, 'list')).toEqual(['Dans ce document', '2 · Page 2', '3 · Délais']);
+  // Alone, there is nothing under it.
+  const alone = await composed(inputOf({ ...start, pages: [first] }));
+  expect(wordsOf(alone, 0, 'list')).toEqual(['']);
+});
+it('moves the number of a page away from the edge on the new grid only', async () => {
+  const folioIn = async (ref: string) => {
+    const { document, layout } = await composed(inputOf(using(report(), ref)));
+    const { rect } = document.pages[1]?.blocks.find(({ id }) => id === 'folio-2') ?? {};
+    const under = FORMATS['a4-portrait'].height - (rect?.y ?? 0);
+    return under - (layout.grid.margin + (rect?.height ?? 0)) / 2;
+  };
+  for (const ref of ['grid@1', 'overview@1']) expect(await folioIn(ref), ref).toBeCloseTo(0);
+  for (const ref of ['grid@2', 'dossier@1']) expect(await folioIn(ref), ref).toBeGreaterThan(1);
 });
 it('composes a page again with its data, its entity or its theme', async () => {
   const input = inputOf(documentOf([kpi('a')], [kpi('b')]), { a: from('A'), b: from('B') });
@@ -314,4 +365,57 @@ it('gives to each page what its own maps say, and only composes that page again'
   for (const found of [after.wheres, after.decors, after.extents])
     expect([...(found?.keys() ?? [])]).toEqual(['a', 'b']);
   expect(after.maps).toBe(maps);
+});
+
+it('writes the key figures of one row on one line, even one that is smaller to fit', async () => {
+  const figures = ['a', 'b', 'c'].map(
+    (id, order) => ({ ...kpi(id), placement: place('hero', order) }) as Block,
+  );
+  const theme = themeOf('editorial@1', SKINS) ?? DEFAULT_THEME;
+  const of = (total: number, unit = '') => readyWith({ ...result, total, unit });
+  const { measurer } = fakeMeasurer();
+  // Wider when it is larger, as real letters.
+  const real = {
+    ...measurer,
+    measureText: (text: string, font: { size: number }) => 0.2 * text.length * font.size,
+  };
+  const baselines = async (ref: string) => {
+    const definition = using(documentOf(figures), ref);
+    const input = { ...inputOf(definition, { a: of(50), b: of(21.1, 'minutes'), c: of(72) }), theme };
+    const { document } = await compose(input, real, null);
+    return (document.pages[0]?.blocks ?? []).flatMap(({ rect, content }) => {
+      if (content.kind !== 'drawing') return [];
+      const found: { y: number; size: number }[] = [];
+      const walk = ({ attributes, children }: SvgNode, down: number) => {
+        const own = down + Number(/translate\(\S+ (\S+)\)/.exec(attributes.transform ?? '')?.[1] ?? 0);
+        if (attributes['font-weight'] === theme.titleWeight && attributes['font-size'])
+          found.push({ y: own + Number(attributes.y), size: Number(attributes['font-size']) });
+        for (const child of children) if (typeof child !== 'string') walk(child, own);
+        // What is moved is still in its frame.
+        if (attributes.y !== undefined)
+          expect(own + Number(attributes.y)).toBeLessThanOrEqual(rect.y + rect.height);
+      };
+      walk(content.drawing, rect.y);
+      return found.slice(0, 1);
+    });
+  };
+  for (const ref of ['dossier@1', 'overview@1', 'grid@2']) {
+    const [one, two, three] = await baselines(ref);
+    if (ref !== 'grid@2') expect(two?.size, ref).toBeLessThan(one?.size as number);
+    expect(two?.y, ref).toBeCloseTo(one?.y as number, 3);
+    expect(three?.y, ref).toBeCloseTo(one?.y as number, 3);
+  }
+  // Nothing moves on the first grid, whatever its theme.
+  const [first, smaller] = await baselines('grid@1');
+  expect(smaller?.y).toBeLessThan((first?.y as number) - 1);
+});
+it('begins the list of the pages on the same line as what to remember, beside it', async () => {
+  const take = { ...written('take', 'takeaways', 'Un fait'), placement: place('side') } as Block;
+  const list = { ...auto('list', 'summary', 'side'), placement: place('side', 1) } as Block;
+  const start = documentOf([take, list], [written('b', 'body', 'Un texte')]);
+  const definition = using(start, 'dossier@1');
+  const blocks = (await composed(inputOf(definition))).document.pages[0]?.blocks ?? [];
+  const [one, two] = ['take', 'list'].map((id) => blocks.find((block) => block.id === id)?.rect);
+  expect(two?.x).not.toBe(one?.x);
+  expect(two?.y).toBe(one?.y);
 });

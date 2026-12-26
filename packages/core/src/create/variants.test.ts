@@ -12,7 +12,7 @@ import {
   type Indicator,
   pageOf,
 } from '../schema/index.ts';
-import { MAP_TEMPLATES, TEMPLATES } from '../templates/index.ts';
+import { DOSSIER_TEMPLATE, MAP_TEMPLATES, TEMPLATES } from '../templates/index.ts';
 import {
   asksFor,
   type Catalogue,
@@ -23,7 +23,7 @@ import {
   type Variant,
   variantsOf,
 } from './index.ts';
-import { CATALOGUE, CHOICE, indicatorOf, templateOf, want } from './testing/index.ts';
+import { CATALOGUE, CHOICE, dimensionOf, indicatorOf, templateOf, want } from './testing/index.ts';
 
 beforeAll(() => prepareCharts(chartKindSchema.options));
 
@@ -36,6 +36,80 @@ const SECTOR = { level: 'sector', code: 'S1' };
 const CHOICES: Choice[] = ['repairs', 'stock', 'members'].flatMap((subject) =>
   [null, SECTOR, { level: 'zone', code: 'Z1' }].map((entity) => ({ ...CHOICE, subject, entity })),
 );
+
+const WITH_DOSSIER: Catalogue = { ...CATALOGUE, templates: [...CATALOGUE.templates, DOSSIER_TEMPLATE] };
+const dossierOf = (choice: Partial<Choice>, catalogue: Partial<Catalogue> = {}) =>
+  variantsOf({ ...CHOICE, ...choice }, { ...WITH_DOSSIER, ...catalogue }).find(
+    ({ template }) => template === DOSSIER_TEMPLATE.ref,
+  )?.definition;
+const partsOf = (definition: Definition) =>
+  definition.pages.map(({ blocks }) =>
+    blocks.map((block) => (block.type === 'text' ? block.role : block.type)),
+  );
+
+test('the document of several pages comes last, on A4 only, and changes nothing to the others', () => {
+  for (const format of Object.keys(FORMATS) as FormatId[]) {
+    const choice = { ...CHOICE, format };
+    const usual = variantsOf(choice, CATALOGUE);
+    const all = variantsOf(choice, WITH_DOSSIER);
+    expect(all.slice(0, usual.length)).toEqual(usual);
+    expect(all.slice(usual.length).map(({ template }) => template)).toEqual(
+      format.startsWith('a4') ? ['dossier@1'] : [],
+    );
+  }
+});
+test('three pages: what matters, the detail, then the values and the method', () => {
+  for (const [subjects, isTold] of [
+    [CATALOGUE.subjects, false],
+    [CATALOGUE.subjects.map((one) => ({ ...one, description: 'Ce que fait l’atelier.' })), true],
+  ] as const) {
+    const definition = dossierOf({}, { subjects: [...subjects] }) as Definition;
+    expect(definitionSchema.safeParse(definition).error).toBeUndefined();
+    const [first, second, third] = partsOf(definition);
+    expect(first).toEqual([
+      ...['title', 'subtitle', ...(isTold ? ['standfirst'] : []), 'kpi', 'kpi', 'kpi'],
+      ...['chart', 'takeaways', 'summary'],
+    ]);
+    expect(second?.slice(0, 3)).toEqual(['title', 'subtitle', 'chart']);
+    expect(second?.length).toBeGreaterThan(3);
+    expect(third).toEqual(['title', 'subtitle', 'table', 'table', 'method', 'sources']);
+    // Its heading is in the definition: the lists made before have none.
+    const list = definition.pages[0]?.blocks.find(
+      (block) => block.type === 'text' && block.role === 'summary',
+    );
+    expect(list).toMatchObject({
+      mode: 'auto',
+      text: [{ kind: 'heading', runs: [{ text: 'Dans ce document' }] }],
+    });
+  }
+});
+test('one indicator: still three pages, and a chart on the second one', () => {
+  const indicators = [indicatorOf('repairs', { dimensions: [dimensionOf('kind')] })];
+  const definition = dossierOf({}, { indicators }) as Definition;
+  expect(partsOf(definition).map((parts) => parts.filter((one) => one === 'chart').length)).toEqual([
+    0, 1, 0,
+  ]);
+  expect(partsOf(definition)[2]).toContain('table');
+});
+test('sixteen requests in all, the values of the last page being those of the charts', () => {
+  for (const choice of CHOICES) {
+    const { format: _, ...rest } = choice;
+    expect(asksFor(rest, WITH_DOSSIER).length).toBeLessThanOrEqual(16);
+  }
+  const definition = dossierOf({}) as Definition;
+  const withData = definition.pages.flatMap(({ blocks }) => blocks).filter((block) => 'data' in block);
+  expect(withData.length - requestsIn(definition).length).toBe(2);
+});
+test('it is settled on every page', () => {
+  const variant = variantsOf(CHOICE, WITH_DOSSIER).at(-1) as Variant;
+  // No answer: what is optional goes away, on the other pages too.
+  const settled = partsOf(settle(variant, new Map()));
+  expect(settled).toEqual([
+    ['title', 'subtitle', 'kpi', 'takeaways', 'summary'],
+    ['title', 'subtitle', 'chart'],
+    ['title', 'subtitle', 'table', 'method', 'sources'],
+  ]);
+});
 
 test('the three variants tell three different things', () => {
   const variants = variantsOf(CHOICE, CATALOGUE);
@@ -442,7 +516,7 @@ test('never two pages with the same data, nor one inside another', () => {
   expect(anglesWith({ change: [hero], figure: [hero] })).toEqual(['change']);
 });
 
-test('with a threshold, a page has one grouping, two conditions, and nothing of its own', () => {
+test('with a threshold, a document has one grouping, two conditions, and nothing of its own', () => {
   const protectedOnes = CATALOGUE.indicators.map((one, i) => ({
     ...{ ...one, disclosureThreshold: 5 },
     ...(i % 2 === 0 && { where: `kind = ${i}` }),
@@ -452,8 +526,10 @@ test('with a threshold, a page has one grouping, two conditions, and nothing of 
   );
   const year = { kind: 'last-complete', unit: 'year' } as const;
   let charts = 0;
+  let dossiers = 0;
   for (const choice of CHOICES.flatMap((one) => [one, { ...one, period: year }]))
-    for (const { definition } of variantsOf(choice, { ...CATALOGUE, indicators: protectedOnes })) {
+    for (const { definition } of variantsOf(choice, { ...WITH_DOSSIER, indicators: protectedOnes })) {
+      dossiers += Number(definition.pages.length > 1);
       const groups = new Map<string, Set<string>>();
       const conditions = new Map<string, Set<string>>();
       for (const request of requestsIn(definition)) {
@@ -475,6 +551,7 @@ test('with a threshold, a page has one grouping, two conditions, and nothing of 
       for (const { size } of conditions.values()) expect(size).toBeLessThanOrEqual(2);
     }
   expect(charts).toBeGreaterThan(0);
+  expect(dossiers).toBeGreaterThan(0);
 });
 test('a chart that has nothing to draw does not repeat the figure beside it', () => {
   const variant = first([want('hero', 'figure'), want('main', 'chart', { question: 'what-share' })]);

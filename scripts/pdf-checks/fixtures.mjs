@@ -7,8 +7,8 @@ const configFile = resolve(import.meta.dirname, '../../packages/app/vite.config.
 
 /**
  * `raw`: what Chromium prints of the first one, before anything is corrected. `varied`: so many pages drawn at random,
- * the same for a seed. `report`: a document of three pages, whose map is on the second one. `composition`: what the
- * service sends to have a page composed.
+ * the same for a seed. `report`: a document of three pages, whose map is on the second one. `guide`: that of the
+ * application, as the page composes it. `composition`: what the service sends to have a page composed.
  */
 export async function readReferences(browser, port, { seed, count }) {
   const config = { configFile, mode: 'test', logLevel: 'warn' };
@@ -24,9 +24,13 @@ export async function readReferences(browser, port, { seed, count }) {
     const pages = await page.evaluate((args) => window.variedPages(...args), [seed, count]);
     const report = await withMaps(await page.evaluate(() => window.report));
     const varied = await Promise.all(pages.map((document) => withMaps(document)));
-    await page.goto(`http://127.0.0.1:${port}/tests/pages/examples.html?id=key-figures`);
-    await page.waitForFunction(() => window.found !== undefined);
-    const composition = await page.evaluate(() => window.found.request);
+    const example = async (id) => {
+      await page.goto(`http://127.0.0.1:${port}/tests/pages/examples.html?id=${id}`);
+      await page.waitForFunction(() => window.found !== undefined);
+      return page.evaluate(() => window.found);
+    };
+    const { document: guide } = await example('guide');
+    const { request: composition } = await example('key-figures');
     await page.goto(`http://127.0.0.1:${port}/render`);
     await page.waitForFunction(() => window.mapstudioRender !== undefined);
     await page.evaluate(async (document) => {
@@ -35,7 +39,7 @@ export async function readReferences(browser, port, { seed, count }) {
     }, references.a4);
     const sheet = { width: '210mm', height: '297mm' };
     const raw = await page.pdf({ ...sheet, printBackground: true, tagged: true, outline: true });
-    return { references, varied, raw, report, composition };
+    return { references, varied, raw, report, guide, composition };
   } finally {
     await server.close();
   }

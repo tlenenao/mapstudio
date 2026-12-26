@@ -19,7 +19,11 @@ export type Want = {
     | 'image'
     | 'table'
     | 'note'
-    | 'sources';
+    | 'sources'
+    // Of a document of several pages, as the roles of a text.
+    | 'standfirst'
+    | 'summary'
+    | 'method';
   // For a block of data.
   question: Question | null;
   // At most. Without `optional`, at least one.
@@ -48,6 +52,10 @@ export type Template = {
   // Blocks of content. Beyond it, `PageLayout.crowded`.
   maxBlocks: Readonly<Record<Density, number>>;
   wants: readonly Want[];
+  // For a document of several pages: `wants`, page by page.
+  pages?: readonly (readonly Want[])[];
+  // The only ones that it is offered for. Without it, all of them.
+  formats?: readonly FormatId[];
 };
 
 // The one of the first pages, which must never move. The new ones have `EVEN_GRID`.

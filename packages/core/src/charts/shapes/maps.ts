@@ -664,7 +664,8 @@ const surfaces = (
 
 type Disc = { x: number; y: number; r: number };
 // `fill`: what is under the name, null when nothing can be read there. `below`: under the reference.
-type Label = { zone: Zone; fill: string | null; below?: boolean };
+// `disc`: the circle of its value, and the colour in it.
+type Label = { zone: Zone; fill: string | null; below?: boolean; disc?: Disc & { fill: string } };
 const around = (x: number, y: number, w: number, h: number): Edges => ({
   ...{ left: x - w, right: x + w, top: y - h, bottom: y + h },
 });
@@ -694,13 +695,21 @@ function roomIn({ edges, rings, center }: Zone, w: number, h: number, taken: rea
   }
   return undefined;
 }
+const fitsIn = ({ em, measure }: Pen, { name }: Zone, r: number) =>
+  Math.hypot(measure(name) / 2, 0.5 * em) < r;
+// In its circle, or in its zone beside it.
+const isNamed = (pen: Pen, zone: Zone, r: number) =>
+  fitsIn(pen, zone, r) ||
+  roomIn(zone, pen.measure(zone.name) / 2 + 0.3 * pen.em, 0.6 * pen.em, [around(...zone.center, r, r)]);
 // Beside its zone: outside every zone if there is room nearby, or else over others.
 function roomBeside(
   { zone, em, w, h }: { zone: Zone; em: number; w: number; h: number },
   zones: readonly Zone[],
   taken: readonly Edges[],
   box: Box,
-): { at: Point; gap: number } {
+  // The farthest from its zone.
+  most = Infinity,
+): { at: Point; gap: number } | null {
   const { edges, center } = zone;
   const gapOf = ([x, y]: Point) =>
     Math.hypot(
@@ -721,6 +730,7 @@ function roomBeside(
   const places = xs
     .flatMap((x) => ys.map((y): Point => [x, y]))
     .map((at) => ({ at, gap: gapOf(at), far: Math.hypot(at[0] - center[0], at[1] - center[1]) }))
+    .filter(({ gap }) => gap <= most)
     .sort((a, b) => a.gap + 0.1 * a.far - b.gap - 0.1 * b.far);
   const areaOf = ({ at }: { at: Point }) => around(...at, w, h);
   const open = places.filter((place) => !taken.some((one) => touches(one, areaOf(place))));
@@ -734,9 +744,11 @@ function roomBeside(
     .slice(0, 100)
     .map((place) => ({ place, hidden: hiddenBy(place) }))
     .sort((a, b) => a.hidden - b.hidden);
-  return best?.place ?? open[0] ?? (places[0] as (typeof places)[number]);
+  return best?.place ?? open[0] ?? places[0] ?? null;
 }
 // Names inside their zones, the largest first; that of the zone put forward is always written, beside it if needed.
+// Then those of the circles that have hidden theirs: in the circle, or else beside a zone at the edge of the map. That of
+// the highest value is written wherever there is room.
 // None on the small maps, which are compared, not read one by one: `free` is null.
 function namesIn(
   pen: Pen,
@@ -760,12 +772,22 @@ function namesIn(
     const options = { ...(weight === 700 ? { weight } : {}), ...(color === text ? {} : { fill: color }) };
     nodes.push(pen.write(x, y + MIDDLE * em, name, { anchor: 'middle', ...options }));
   };
-  const beside = (zone: Zone, box: Box) => {
-    const name = shorten(zone.name, box.width - em, (one) => pen.measure(one, 700));
+  // `wish`: `room`, only over nothing already written, and `extra`, only if it hides nothing and needs no line.
+  const beside = (
+    zone: Zone,
+    box: Box,
+    weight: 400 | 700 = 700,
+    wish: 'always' | 'room' | 'extra' = 'always',
+  ) => {
+    const name = shorten(zone.name, box.width - em, (one) => pen.measure(one, weight));
     if (!name) return;
-    const [w, h] = [pen.measure(name, 700) / 2 + 0.3 * em, 0.6 * em];
-    const { at, gap } = roomBeside({ zone, em, w, h }, zones, taken, box);
+    const [w, h] = [pen.measure(name, weight) / 2 + 0.3 * em, 0.6 * em];
+    const found = roomBeside({ zone, em, w, h }, zones, taken, box, wish === 'extra' ? 0.5 * em : undefined);
+    if (!found) return;
+    const { at, gap } = found;
     const area = around(...at, w, h);
+    if (wish !== 'always' && taken.some((one) => touches(one, area))) return;
+    if (wish === 'extra' && zones.some(({ edges }) => touches(edges, area))) return;
     taken.push(area);
     if (gap > 0.5 * em || zones.some((one) => isIn(one, area))) {
       // From the edge of what is in the middle of the zone, up to the name.
@@ -789,10 +811,11 @@ function namesIn(
         nodes.push(element('path', { d, fill: 'none', stroke, 'stroke-width': width }));
       for (let t = from; t <= 1; t += em / (2 * length + em)) taken.push(around(...pointAt(t), 0.3, 0.3));
     }
-    add(name, at, null, 700);
+    add(name, at, null, weight);
   };
   const forward = ({ zone }: Label) => Number(zone.code === highlight);
   const sorted = labels.toSorted((a, b) => forward(b) - forward(a) || b.zone.area - a.zone.area);
+  const unnamed: Label[] = [];
   for (const label of sorted) {
     const { zone, fill, below } = label;
     const weight = forward(label) ? 700 : 400;
@@ -822,7 +845,20 @@ function namesIn(
       add(zone.name, found, fill, weight);
       taken.push(around(...found, w, h));
     } else if (free && weight === 700) beside(zone, free);
+    else if (label.disc) unnamed.push(label);
   }
+  const highest = max(labels.map(({ disc }) => disc?.r ?? 0));
+  // Of equal ones, one name is enough.
+  const tops = labels.filter(({ disc }) => disc?.r === highest);
+  const top = tops.every((label) => unnamed.includes(label)) ? tops[0] : undefined;
+  if (free)
+    for (const label of unnamed) {
+      const { zone, disc } = label;
+      if (!disc) continue;
+      const { x, y, r, fill } = disc;
+      if (fitsIn(pen, zone, r)) add(zone.name, [x, y], fill, 400);
+      else beside(zone, free, 400, label === top ? 'room' : 'extra');
+    }
   return [...minuses(pen, signs), ...nodes];
 }
 
@@ -981,6 +1017,15 @@ function drawMaps(input: ChartInput) {
         const over = max(beyond((distance, r) => r - distance));
         if (over > 0) maps = mapsAt(INSET + over);
         radius *= Math.min(1, ...beyond((distance, r) => (r > DOT ? Math.max(0, distance) / r : 1)));
+        if (panels.length === 1 && layout.free) {
+          // Smaller circles, if that of the highest value then leaves room for the name of its zone.
+          const top = maps[0]?.find(
+            (zone) =>
+              Math.abs(valueIn(panels[0] as Panel, zone) ?? 0) === highest && zone.code !== options.highlight,
+          );
+          const smaller = [1, 0.9, 0.8, 0.7, 0.6].find((part) => top && isNamed(pen, top, part * radius));
+          radius *= smaller ?? 1;
+        }
         // Nothing but dots would say nothing.
         if (radius <= DOT) return null;
       }
@@ -1048,7 +1093,9 @@ function drawMaps(input: ChartInput) {
       const labels = drawn.map((zone): Label => {
         if (!isKnown(zone)) return { zone, fill: none };
         const below = flat && pivot !== null && (valueIn(panel, zone) as number) < pivot;
-        return { zone, fill: fillOf(zone), below };
+        const disc = discs.find(({ code }) => code === zone.code);
+        const color = disc && disc.value < 0 ? background : (theme.series[0] as string);
+        return { zone, fill: fillOf(zone), below, ...(disc && { disc: { ...disc, fill: color } }) };
       });
       const single = panels.length === 1;
       if (single) for (const { code, center } of drawn) anchors.set(code, { x: center[0], y: center[1] });
