@@ -30,7 +30,7 @@ type Entry = {
   shown: Shown;
   /** What it says of itself, since it was first open. The same one until something changes. */
   seen: SeenMap | null;
-  /** To be said again: the map is opened again. */
+  /** To be said again: the map is opened again, or the pictures of its legend are still to come. */
   isStale: boolean;
   /** Where it said it. */
   spot: string;
@@ -222,6 +222,8 @@ export function createLive({
       try {
         await borrow(entry.places.picture, entry.wanted, signal, async (map) => {
           for (;;) {
+            await map.symbols();
+            signal.throwIfAborted();
             if (look(entry, map)) {
               // The page makes room for the legend: the map is drawn at that size before its picture is taken.
               notify();
@@ -269,7 +271,12 @@ export function createLive({
         // Shut meanwhile, to be opened again.
         if (!entry.map) return;
         Object.assign(entry, { drawn, drawnVersion, failed: null });
-        look(entry, entry.map);
+        const { map } = entry;
+        look(entry, map);
+        entry.isStale = true;
+        void map.symbols().then(() => {
+          if (entry.map === map && entry.drawn === drawn && look(entry, map)) notify();
+        });
         say(entry, { ...lacksOf(entry.map), isLive: true, problem: null });
       } catch (error) {
         if (signal.aborted || !isThere(entry) || entry.map !== before) return;

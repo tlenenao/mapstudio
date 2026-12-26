@@ -60,6 +60,8 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
     },
     /** Waited for by each print. */
     gate: Promise.resolve() as Promise<unknown>,
+    /** The pictures of a legend are there. */
+    onSymbols: () => {},
     /** Waited for by each opening. */
     openGate: Promise.resolve() as Promise<unknown>,
     fails: new Set<string>(),
@@ -85,6 +87,7 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
       ...{ background: () => [], attributions: () => [], home: () => world.home, original: () => null },
       ...{ hasBackground: () => true, isLost: () => false, settle() {} },
       written: () => world.written,
+      symbols: async () => world.onSymbols(),
       movable: (listener: typeof world.onMove) => {
         world.onMove = listener;
       },
@@ -259,6 +262,16 @@ test('a map in the local projection is printed in it', async () => {
   await settled();
   await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
   expect(page.asked.map(({ state }) => state.wkid)).toEqual([LOCAL]);
+});
+test('a print waits for the pictures of the legend, or it would find another map', async () => {
+  const page = pageWith(['a']);
+  await settled();
+  // Until they come.
+  page.told = (name) => ({ ...facts(name), title: 'half' });
+  page.onSymbols = () => {
+    page.told = facts;
+  };
+  await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
 });
 test('the turns of one export print again only what changed, and never give an old filter', async () => {
   const page = pageWith(['a', 'b']);

@@ -287,15 +287,34 @@ test('a map that fails says why, keeps the page usable, and opens again', async 
   maps.fail.add('webmap');
   await open(page);
   await expect(inState(page, 'failed')).toHaveCount(2, { timeout: 30_000 });
-  await expect(warnings(page)).toContainText('Bloc Zones : La carte ne répond pas. Rouvrez-la');
+  await expect(warnings(page)).toContainText('Bloc Zones : La carte ne répond pas. Réessayez');
   await expectAccessible(page);
   maps.fail.delete('webmap');
-  await button(page, 'Rouvrir les cartes').click();
+  await button(page, 'Réessayer').click();
   await expect(inState(page, 'picture')).toHaveCount(2, { timeout: 30_000 });
   // One layer comes from a server that MapStudio does not know.
   await expect(warnings(page)).toContainText('Bloc Rondes : La couche');
   await expect(warnings(page)).not.toContainText('Zones');
-  await expect(button(page, 'Rouvrir la carte')).toBeVisible();
+  await expect(button(page, 'Réessayer')).toBeVisible();
+});
+
+test('a map that takes long says so after ten seconds, while the page is still edited', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(map('Zones', WEBMAPS.simple, 0), NOTE));
+  const held = Promise.withResolvers<void>();
+  maps.before = (url) => (/FeatureServer/.test(url.pathname) ? held.promise : undefined);
+  await open(page);
+  await expect(mapIn(page, 'Zones')).toHaveText('La carte arrive…');
+  await expect(mapIn(page, 'Zones')).toHaveText(/charge encore/, { timeout: 15_000 });
+  await frame(page, 'À côté').press('Delete');
+  await expect(page.locator('[data-block="note"]')).toHaveCount(0);
+  await expect(mapIn(page, 'Zones')).toHaveAttribute('data-map', 'waiting');
+  held.resolve();
+  // The block that is left is the one selected.
+  await expect(inState(page, 'live')).toHaveCount(1, { timeout: 30_000 });
 });
 
 test('an undo right after a drag takes back that drag, and a map that the browser drops opens again', async ({
@@ -344,6 +363,6 @@ test('an undo right after a drag takes back that drag, and a map that the browse
   await page.evaluate(() => (window as unknown as { dropAll: () => void }).dropAll());
   await expect(inState(page, 'failed')).toHaveCount(1);
   await expect(warnings(page)).toContainText('Bloc Zones : Le navigateur a cessé de dessiner cette carte');
-  await button(page, 'Rouvrir la carte').click();
+  await button(page, 'Réessayer').click();
   await expect(inState(page, 'live')).toHaveCount(1, { timeout: 30_000 });
 });

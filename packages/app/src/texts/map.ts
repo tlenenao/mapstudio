@@ -13,14 +13,15 @@ const layerProblems: Record<LayerProblem, string> = {
     'son serveur renvoie vers une autre adresse, que MapStudio ne suit pas. Demandez à la personne qui gère la carte d’y mettre l’adresse finale du service.',
   missing:
     'elle, ou un champ de son dessin, n’existe plus, ou ce dessin est illisible. Choisissez une autre couche ou un autre style.',
-  unreachable: 'son serveur n’a pas répondu, ou pas ce qui était demandé. Rouvrez la carte dans un instant.',
+  unreachable: 'son serveur n’a pas répondu, ou pas ce qui était demandé. Réessayez dans un instant.',
   unsupported:
     'MapStudio ne sait pas lire ce type de couche, un fichier KML par exemple. Publiez ses données en couche d’entités, puis remplacez-la dans la carte.',
 };
 /** The maps: loaded on demand, with them. */
 export const mapTexts = {
   loading: 'La carte arrive…',
-  background: 'Le fond de carte manque ou est incomplet. Rouvrez la carte dans un instant.',
+  stillLoading: 'La carte charge encore. Vous pouvez continuer à travailler.',
+  background: 'Le fond de carte manque ou est incomplet. Réessayez dans un instant.',
   /** Beside the page, for the selected map. */
   settings: {
     move: 'Déplacer la carte',
@@ -95,10 +96,12 @@ export const mapTexts = {
     redirected:
       'Le serveur de cette carte renvoie vers une autre adresse, que MapStudio ne suit pas. Demandez à la personne qui gère MapStudio de mettre l’adresse finale dans ses réglages.',
     'not-found': 'Cette carte n’existe plus dans le Portal. Choisissez une autre carte.',
-    unreachable: 'La carte ne répond pas. Rouvrez-la dans un instant.',
+    unreachable: 'La carte ne répond pas. Réessayez dans un instant.',
+    'too-slow':
+      'Cette carte n’est pas arrivée à temps : un de ses serveurs est lent, ou elle a beaucoup de données à charger. Réessayez. Si cela continue, masquez des couches dans le Portal.',
     'too-heavy':
       'Cette carte a pris trop de temps à se dessiner. Réessayez dans un instant. Si cela recommence, masquez dans le Portal les couches les moins utiles.',
-    'context-lost': 'Le navigateur a cessé de dessiner cette carte. Rouvrez-la.',
+    'context-lost': 'Le navigateur a cessé de dessiner cette carte. Réessayez.',
     unsupported:
       'MapStudio ne peut pas donner une échelle à cette carte, ou ne connaît pas sa version. Choisissez une carte en deux dimensions, dans une projection locale en mètres ou en Web Mercator.',
     'sdk-missing':

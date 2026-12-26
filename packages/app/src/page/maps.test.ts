@@ -345,6 +345,43 @@ test('a layer whose group is hidden is not in the legend', async () => {
   expect(await wordsWith(null)).toContain('Zones');
   expect(await wordsWith(false)).not.toContain('Zones');
 });
+test('a legend tells what is at the limit of its scales, wherever the map is', async () => {
+  const symbol = { type: 'picture', columns: 1, rows: 1, pixels: '/wAA/w==', outline: '' };
+  const wrong: unknown[] = [];
+  // Not random twice: a failure can be tried again.
+  let seed = 7;
+  const random = (from: number, to: number) => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return from + ((to - from) * seed) / 2_147_483_647;
+  };
+  for (let i = 0; i < 200; i++) {
+    const scale = Math.round(random(500, 2_000_000));
+    const extent = { x: 0, y: random(-8e6, 8e6), wkid: 3857, scale };
+    for (const [beside, isTold] of [
+      [1, true],
+      [1.0001, true],
+      [0.9999, false],
+    ] as const) {
+      const [max, min] = [scale * beside, scale / beside];
+      for (const scales of [{ max }, { min }]) {
+        const own = layer('Zones', {}, { type: 'simple', symbol: { ...symbol, scales } });
+        const whole = layer('Zones', { scales: { min: null, max: null, ...scales } });
+        for (const one of [own, whole]) {
+          const { decor } = await composed([mapBlock({ extent })], { maps: seen({ layers: [one] }) });
+          if (Boolean(decorWords(decor)?.includes('Zones')) !== isTold) wrong.push([extent, scales]);
+        }
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
+});
+test('a symbol that the SDK drew is a picture in the document', async () => {
+  const symbol = { type: 'picture', columns: 1, rows: 1, pixels: '/wAA/w==', outline: '' };
+  const maps = seen({ layers: [{ ...layer('Zones'), original: { type: 'simple', symbol } }] });
+  const { decor } = await composed([mapBlock({})], { maps });
+  expect(JSON.stringify(decor?.content)).toContain('"tag":"image"');
+  expect(decorWords(decor)).toContain('Zones');
+});
 test('the filters follow the page, and one that cannot be written leaves its layer empty, and says so', async () => {
   const filters = [
     { field: 'CODE', test: { is: 'entity' as const } },

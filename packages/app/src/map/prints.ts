@@ -149,6 +149,9 @@ export function createPrints({
     if (old?.key === key) return { bytes: old.bytes };
     if (old && old.tries >= TRIES) return failed(printTexts.moving, true);
     const use = async (url: string, map: OpenMap): Promise<Outcome> => {
+      // The page shows them.
+      await map.symbols();
+      signal.throwIfAborted();
       const told = toldBy(map);
       const [refusal] = mapProblems(block, told, settings).filter(({ kind }) => kind === 'map-print');
       if (refusal) return failed(refusal.detail);

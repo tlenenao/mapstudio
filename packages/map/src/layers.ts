@@ -6,7 +6,14 @@ import Portal from '@arcgis/core/portal/Portal.js';
 import { fromJSON } from '@arcgis/core/renderers/support/jsonUtils.js';
 import WebMap from '@arcgis/core/WebMap.js';
 import type { Label, LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
-import { inOrder, isLayerAddress, labelingInfoOf, rendererSchema, sameExactAddress } from '@mapstudio/core';
+import {
+  inOrder,
+  isLayerAddress,
+  labelingInfoOf,
+  rangeOf,
+  rendererSchema,
+  sameExactAddress,
+} from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import {
   type AnyLayer,
@@ -19,19 +26,23 @@ import {
   type Original,
   printFactsOf,
 } from './facts.ts';
+import { decidedAt, withPictures } from './pictures.ts';
 import { onAnswer, tell } from './session.ts';
 import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './state.ts';
 
 /** A map of the SDK with the settings of a state. The web map is never saved. */
 export type Sheet = {
   map: SdkMap;
-  /** Loads what a state needs, and changes nothing. What it returns applies it, at once and whole. */
-  prepare(state: MapState, signal: AbortSignal): Promise<() => void>;
+  /**
+   * Loads what a state needs, and changes nothing. What it returns applies it, at once and whole. `silent`: goes on
+   * without a background that is not there yet.
+   */
+  prepare(state: MapState, signal: AbortSignal, silent: AbortSignal): Promise<() => void>;
   /**
    * The ranges of scales and the texts are those of the paper, and a view has another scale at another zoom. `ratio`:
-   * from the first to the second.
+   * from the first to the second. `scale`: of the paper.
    */
-  fit(ratio: number): void;
+  fit(ratio: number, scale: number): void;
   /** The layers whose labels are those of MapStudio, and the ratio that these are written for. */
   labels(): { ratio: number; keys: readonly string[] };
   /** The layers that the view could not draw. */
@@ -41,7 +52,14 @@ export type Sheet = {
   backgroundFacts(): LayerFacts[];
   printFacts(): PrintFacts;
   backdrop(): Backdrop;
+  /** The drawing of a layer in its web map or its service. A symbol that is not one of ours is a picture. */
   original(key: string): unknown;
+  /** Once `original` has all the pictures that can be drawn. */
+  symbols(): Promise<void>;
+  /** Those of the background. */
+  bases(): AnyLayer[];
+  /** Its server does not answer: the map goes on without it. */
+  dropBackground(): void;
   /** Another text when the web map is saved with anything else: a filter, a label, a place. */
   written: string;
   /** Why the background is not there, or not whole. */
@@ -85,6 +103,16 @@ export const writtenOf = (map: SdkMap): WrittenMap =>
   (map as { resourceInfo?: WrittenMap }).resourceInfo ?? {};
 // What a view asks for to draw. Its other requests are optional, or a layer fails with them.
 const DRAWING = /\/(query|export|exportImage|tile\/.+)$/i;
+// Of a legend. Later, its pictures come after the map.
+const PATIENCE = 5000;
+const wait = (delay: number) => new Promise<void>((resolve) => setTimeout(resolve, delay));
+const aborted = (signal: AbortSignal) =>
+  new Promise<never>((_, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop, { once: true });
+  });
+const NO_ANSWER = new MapError('unreachable', null, 'background');
 const hasFields = (layer: AnyLayer, renderer: unknown) =>
   fieldsOf(renderer).every((field) => fieldIn(layer, field));
 
@@ -93,12 +121,12 @@ async function backgroundOf({ basemap }: MapState, own: Basemap | null, signal: 
   const { source } = basemap;
   if (source.from === 'none') return null;
   if (source.from === 'web-map') return own;
-  if (source.from === 'item') return new Basemap({ portalItem: { id: source.item } }).load({ signal });
+  if (source.from === 'item') return new Basemap({ portalItem: { id: source.item } });
   const portal = await Portal.getDefault().load({ signal });
   const { useVectorBasemaps, defaultVectorBasemap, defaultBasemap } = portal;
   const found = (useVectorBasemaps && defaultVectorBasemap) || defaultBasemap;
   // Another map would destroy that of the portal with its own.
-  return found ? found.clone().load({ signal }) : null;
+  return found?.clone() ?? null;
 }
 
 export async function openSheet(state: MapState, signal: AbortSignal): Promise<Sheet> {
@@ -117,6 +145,8 @@ export async function openSheet(state: MapState, signal: AbortSignal): Promise<S
   }
 }
 
+const layersOf = (basemap: Basemap | null | undefined) =>
+  [...(basemap?.baseLayers ?? []), ...(basemap?.referenceLayers ?? [])] as AnyLayer[];
 function createSheet(map: SdkMap, first: MapState): Sheet {
   const top = map.layers as unknown as Iterable<AnyLayer>;
   const own = childrenOf(top);
@@ -129,6 +159,10 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   );
   const ownBackground = map.basemap ?? null;
   const originals = new Map<AnyLayer, Original>();
+  // Their renderers, once a legend can read them, and the work that makes them so.
+  const readable = new WeakMap<AnyLayer, unknown>();
+  const drawings = new Map<AnyLayer, Promise<void>>();
+  const closed = new AbortController();
   const added = new Map<string, AnyLayer>();
   const failed = new Map<unknown, unknown>();
   // The requests that a view made for a layer, and that failed: it draws what it has, and says nothing.
@@ -142,6 +176,9 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   // Those that MapStudio writes, and what the layer was given for them.
   const labels = new Map<AnyLayer, { label: Label; given: string }>();
   let ratio = 1;
+  // Its scale. Null before the first `fit`.
+  let paper: number | null = null;
+  const decided = new WeakMap<AnyLayer, { text: string; renderer: AnyLayer['renderer'] }>();
   let backgroundError: unknown = null;
   let applied: MapState = {
     ...first,
@@ -214,12 +251,23 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     const read = wanted && rendererSchema.safeParse(wanted);
     const good = read?.success && hasFields(layer, read.data);
     if (wanted && !good) broken.add(layer.id);
-    layer.renderer = good ? (fromJSON(read.data) as never) : (original.renderer ?? null);
+    layer.renderer = good ? (fromJSON(read.data) as never) : (fitted(layer, original) ?? null);
+  }
+  /** The drawing of the web map or of the service, whose symbols may have ranges of scales too. */
+  function fitted(layer: AnyLayer, { renderer }: Original): AnyLayer['renderer'] {
+    const json = JSON.stringify(renderer?.toJSON());
+    if (paper === null || !/"m(in|ax)Scale":[1-9]/.test(json ?? '')) return renderer;
+    const text = decidedAt(json, paper);
+    const last = decided.get(layer);
+    // The same one is not drawn again.
+    const next = last?.text === text ? last : { text, renderer: fromJSON(JSON.parse(text)) as never };
+    decided.set(layer, next);
+    return next.renderer;
   }
   function setRange(layer: AnyLayer): void {
     const [closest, farthest] = ranges.get(layer) ?? [0, 0];
-    // At its limit, a layer is shown, whatever the rounding.
-    const wanted = { maxScale: closest * ratio * (1 - 1e-6), minScale: farthest * ratio * (1 + 1e-6) };
+    const { min, max } = rangeOf({ min: closest, max: farthest || null });
+    const wanted = { maxScale: min * ratio, minScale: farthest ? max * ratio : 0 };
     // Not without need: tiles have limits of their own.
     if (closest || farthest || layer.maxScale || layer.minScale) Object.assign(layer, wanted);
   }
@@ -228,10 +276,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     if (!known) return;
     const { text, scales } = known.label;
     // At its limit, a label is written, whatever the rounding.
-    const wide = {
-      min: scales.min && scales.min * (1 - 1e-6),
-      max: scales.max && scales.max * (1 + 1e-6),
-    };
+    const { min, max } = rangeOf(scales);
+    const wide = { min: scales.min && min, max: scales.max && max };
     const label = { ...known.label, scales: wide };
     // The server would refuse the whole question for a field that is gone.
     const isThere = text.from === 'arcade' || fieldIn(layer, text.field);
@@ -286,9 +332,31 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     }
   }
 
-  async function prepare(state: MapState, signal: AbortSignal): Promise<() => void> {
-    // The first ones, before the view draws them: once only, and never with another drawing.
-    if (!loaded) await loadAll(own, signal);
+  /** With its layers, whose opacity and effect are only known then. The view tells those that fail. */
+  async function loadBackground(state: MapState, signal: AbortSignal): Promise<Basemap | null> {
+    const found = await backgroundOf(state, ownBackground, signal);
+    try {
+      await found?.load({ signal });
+      if (found) await loadAll(layersOf(found), signal);
+    } catch (error) {
+      if (found !== ownBackground) found?.destroy();
+      throw error;
+    }
+    return found;
+  }
+  /** Not given up with a state: the next one needs it too. */
+  function drawSymbols(layer: AnyLayer): Promise<void> {
+    const known = drawings.get(layer);
+    if (known) return known;
+    const renderer = originals.get(layer)?.renderer ?? layer.renderer;
+    const work = withPictures(renderer?.toJSON(), closed.signal).then(
+      (read) => void readable.set(layer, read),
+    );
+    drawings.set(layer, work);
+    return work;
+  }
+
+  async function prepare(state: MapState, signal: AbortSignal, silent: AbortSignal): Promise<() => void> {
     const changes = differences(applied, state);
     const has = (kind: (typeof changes)[number]['kind']) => changes.some((change) => change.kind === kind);
     const wanted = state.layers.filter((setting) => setting.added);
@@ -306,25 +374,38 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     const fresh = [...next.values()].filter((layer) => added.get(layer.id) !== layer);
     let background: Basemap | null | undefined;
     let problem: unknown = null;
+    // With the layers and not after them, which costs seconds on a slow server.
+    const loading = (!loaded || has('basemap')) && loadBackground(state, AbortSignal.any([signal, silent]));
     const discard = () => {
-      for (const layer of fresh) layer.destroy();
+      for (const layer of fresh) {
+        drawings.delete(layer);
+        layer.destroy();
+      }
       if (background !== ownBackground) background?.destroy();
     };
     try {
       await Promise.all([
-        loadAll(fresh, signal),
-        has('basemap') &&
-          backgroundOf(state, ownBackground, signal).then(
+        // The first ones, before the view draws them: once only, and never with another drawing.
+        loadAll(loaded ? fresh : [...own, ...fresh], signal),
+        loading &&
+          Promise.race([loading, aborted(silent)]).then(
             (found) => {
               background = found;
             },
             (error) => {
-              if (signal.aborted || mapError(error).code === 'session-lost') throw error;
+              const { code } = mapError(error);
+              if (signal.aborted || code === 'session-lost' || code === 'sdk-missing') throw error;
               background = null;
-              problem = error;
+              problem = silent.aborted ? NO_ANSWER : error;
             },
           ),
       ]);
+      const shownNow = (layer: AnyLayer) =>
+        state.layers.find(({ key }) => key === layer.id)?.visible ??
+        originals.get(layer)?.visible ??
+        layer.visible;
+      const read = [...own, ...next.values()].filter((layer) => layer.type === 'feature' && shownNow(layer));
+      await Promise.race([Promise.all(read.map(drawSymbols)), wait(PATIENCE), aborted(signal)]);
       signal.throwIfAborted();
     } catch (error) {
       discard();
@@ -345,6 +426,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
         map.remove(layer as never);
         ranges.delete(layer);
         labels.delete(layer);
+        drawings.delete(layer);
         layer.destroy();
       }
       added.clear();
@@ -419,16 +501,25 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     return layer.visible && (!parent || !originals.has(parent) || shown(parent));
   };
   const all = () => childrenOf(map.layers as unknown as Iterable<AnyLayer>);
-  const basesOf = () =>
-    [...(map.basemap?.baseLayers ?? []), ...(map.basemap?.referenceLayers ?? [])] as AnyLayer[];
+  const basesOf = () => layersOf(map.basemap);
 
   return {
-    ...{ map, prepare, failed, written },
-    fit(next) {
-      if (next === ratio) return;
-      ratio = next;
-      for (const layer of ranges.keys()) setRange(layer);
-      for (const layer of labels.keys()) write(layer);
+    ...{ map, prepare, failed, written, bases: basesOf },
+    fit(next, scale) {
+      if (next !== ratio) {
+        ratio = next;
+        for (const layer of ranges.keys()) setRange(layer);
+        for (const layer of labels.keys()) write(layer);
+      }
+      if (scale === paper) return;
+      paper = scale;
+      for (const layer of ranges.keys()) {
+        const original = originals.get(layer);
+        if (layer.type !== 'feature' || !original) continue;
+        // Not in the place of a style.
+        const isOriginal = layer.renderer === (decided.get(layer)?.renderer ?? original.renderer);
+        if (isOriginal) layer.renderer = fitted(layer, original) ?? null;
+      }
     },
     labels: () => ({ ratio, keys: [...labels.keys()].map(({ id }) => id) }),
     facts() {
@@ -478,7 +569,16 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     },
     original(key) {
       const layer = added.get(key) ?? own.find(({ id }) => id === key);
-      return (layer && originals.get(layer)?.renderer?.toJSON()) ?? null;
+      return (layer && (readable.get(layer) ?? originals.get(layer)?.renderer?.toJSON())) ?? null;
+    },
+    async symbols() {
+      await Promise.all(drawings.values());
+    },
+    dropBackground() {
+      const old = map.basemap;
+      map.basemap = null as never;
+      if (old !== ownBackground) old?.destroy();
+      backgroundError = NO_ANSWER;
     },
     backgroundProblem() {
       const errors = [backgroundError, ...basesOf().map((layer) => layer.loadError ?? failed.get(layer))];
@@ -489,6 +589,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       all().find((layer) => [layer, ...picturesOf(layer)].some(({ loadStatus }) => loadStatus === 'loading'))
         ?.id ?? null,
     destroy() {
+      closed.abort();
       stopListening();
       map.destroy();
       ownBackground?.destroy();

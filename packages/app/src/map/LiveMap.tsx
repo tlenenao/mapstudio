@@ -1,8 +1,24 @@
 import type { BlockOf, MapExtent, Rect } from '@mapstudio/core';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { mapTexts } from '../texts/map.ts';
 import type { Live, Place } from './live.ts';
 import styles from './map.module.css';
+
+// From then on, waiting without a word looks like a failure.
+const LONG_WAIT = 10_000;
+/** What is said while a map comes. */
+export function useWait(isWaiting: boolean): string | false {
+  const [isLong, setLong] = useState(false);
+  useEffect(() => {
+    if (!isWaiting) return;
+    const timer = setTimeout(() => setLong(true), LONG_WAIT);
+    return () => {
+      clearTimeout(timer);
+      setLong(false);
+    };
+  }, [isWaiting]);
+  return isWaiting && (isLong ? mapTexts.stillLoading : mapTexts.loading);
+}
 
 /** What a block asks of its map, on the screen and in a file. `block`: from `followed`. `rect`: of the map alone. */
 export const placeOf = (
@@ -78,7 +94,9 @@ export function LiveMap({
       document.addEventListener(type, settle, { capture: true, signal: stop.signal });
     return () => stop.abort();
   }, [live, isMoving]);
-  const says = problem ? mapTexts.problems[problem] : !picture && !isLive && mapTexts.loading;
+  const isWaiting = !problem && !picture && !isLive;
+  const waits = useWait(isWaiting);
+  const says = problem ? mapTexts.problems[problem] : waits;
   return (
     <div
       className={styles.map}
@@ -98,7 +116,12 @@ export function LiveMap({
       {picture && <img className={styles.picture} src={picture} alt={alt ?? ''} />}
       {!picture && isLive && alt && <div role="img" className={styles.picture} aria-label={alt} />}
       <div ref={screen} className={styles.screen} />
-      {says && <p className={styles.says}>{says}</p>}
+      {says && (
+        // A failure is told beside the page.
+        <p className={styles.says} aria-live={isWaiting ? 'polite' : 'off'}>
+          {says}
+        </p>
+      )}
     </div>
   );
 }

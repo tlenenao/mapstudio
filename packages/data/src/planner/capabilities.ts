@@ -16,7 +16,10 @@ export type LayerCapabilities = {
   pagination: boolean;
   // Not the same as `pagination`: false unless the layer announces it, and can sort.
   aggregatedPagination: boolean;
+  // Of anything in the layer: its fields or its style too.
   lastEditDate: number | null;
+  // Of its rows, when the server tells them apart.
+  dataEditDate: number | null;
   // For each date field: a time zone for Temporal, 'unknown' if the layer says so, null if we do not know its name.
   timeZones: ReadonlyMap<string, string | null>;
 };
@@ -82,7 +85,8 @@ export function parseCapabilities(json: unknown): LayerCapabilities {
   }
   const advanced = objectOf(json.advancedQueryCapabilities);
   const orderBy = (advanced.supportsOrderBy ?? json.supportsAdvancedQueries) === true;
-  const { lastEditDate } = objectOf(json.editingInfo);
+  const { lastEditDate, dataLastEditDate } = objectOf(json.editingInfo);
+  const edited = typeof lastEditDate === 'number' ? lastEditDate : null;
   return {
     objectIdField,
     fields,
@@ -94,7 +98,8 @@ export function parseCapabilities(json: unknown): LayerCapabilities {
     orderByStatistics: orderBy && advanced.supportsOrderByOnlyOnLayerFields !== true,
     pagination: advanced.supportsPagination === true,
     aggregatedPagination: orderBy && advanced.supportsPaginationOnAggregatedQueries === true,
-    lastEditDate: typeof lastEditDate === 'number' ? lastEditDate : null,
+    lastEditDate: edited,
+    dataEditDate: typeof dataLastEditDate === 'number' ? dataLastEditDate : edited,
     timeZones: readTimeZones(json, fields),
   };
 }

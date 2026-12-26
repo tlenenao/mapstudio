@@ -104,7 +104,7 @@ const SIDES = 16;
 /** The outlines of a shape, without those of its children. */
 export function ringsIn({ tag, attributes: a }: SvgNode): Point[][] {
   const { x = 0, y = 0, width = 0, height = 0, cx = 0, cy = 0, r = 0 } = a;
-  if (tag === 'rect') return [cornersOf({ x, y, width, height })];
+  if (tag === 'rect' || tag === 'image') return [cornersOf({ x, y, width, height })];
   if (tag === 'path') return ringsOf(a.d ?? '');
   if (tag === 'line')
     return [
@@ -135,7 +135,7 @@ function addDrawing(drawn: Drawn, root: SvgNode, frame: Rect, hasWords: boolean)
     if (rings.length > 0) {
       for (const ring of rings) for (const point of ring) points.push(point);
       if (isColor(stroke)) drawn.colors.add(stroke);
-      if (isColor(fill) && tag !== 'line') {
+      if (isColor(fill) && tag !== 'line' && tag !== 'image') {
         drawn.colors.add(fill);
         drawn.marks.push({ kind: 'area', color: fill, rings, box: boxOf(rings.flat()) });
       }
