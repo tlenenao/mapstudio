@@ -5,6 +5,8 @@ x-hardened: &hardened
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
+  # Said here: some installations of Docker give 1 s. The service takes up to 8 s, PostgreSQL its last checkpoint.
+  stop_grace_period: 30s
 
 x-internal: &internal
   internal: true
