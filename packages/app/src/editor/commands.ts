@@ -1,6 +1,6 @@
 import { pageOf } from '@mapstudio/core';
 import { plain } from '@mapstudio/ui';
-import { exportTexts } from '../texts/export.ts';
+import { exportEntryTexts } from '../texts/export-entry.ts';
 import { placementTexts } from '../texts/placement.ts';
 import { selectionTexts } from '../texts/selection.ts';
 import { texts } from '../texts.ts';
@@ -122,12 +122,12 @@ export const COMMANDS: readonly CommandEntry[] = [
   zoomEntry('actual', 'Ctrl+1'),
   zoomEntry('fit', 'Ctrl+0'),
   {
-    ...{ id: 'export-block', label: exportTexts.openBlock, keys: null },
+    ...{ id: 'export-block', label: exportEntryTexts.openBlock, keys: null },
     isOffered: (context) => !!context.openExport && !!chosen(context),
     run: (context) => context.openExport?.(chosen(context)?.id),
   },
   {
-    ...{ id: 'export', label: exportTexts.open, keys: null },
+    ...{ id: 'export', label: exportEntryTexts.open, keys: null },
     isOffered: ({ openExport }) => !!openExport,
     run: ({ openExport }) => openExport?.(),
   },

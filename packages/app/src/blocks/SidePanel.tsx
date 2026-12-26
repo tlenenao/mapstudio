@@ -72,6 +72,11 @@ const loadChartPanel = async (): Promise<Panel> => {
 const loadObjects = () => import('./ObjectPanel.tsx');
 // The tables typed on the page: their dialog, and the settings of the blocks that show them.
 const loadTables = () => import('../import/TablePanel.tsx');
+const loadPickerAndMaps = async () => {
+  const [picker, maps] = await Promise.all([import('../map/MapPicker.tsx'), loadMaps()]);
+  return { ...picker, ...maps };
+};
+const loadSettings = () => import('../map/MapSettings.tsx');
 const loadPlacement = () => import('../editor/PlacementFields.tsx');
 const loadPagePanel = () => import('../panel/PagePanel.tsx');
 
@@ -387,7 +392,7 @@ export function SidePanel({
     section(
       'web-map',
       texts.blocks.map,
-      <OnDemand load={loadMaps} notLoaded={texts.blocks.mapsNotLoaded}>
+      <OnDemand load={loadPickerAndMaps} notLoaded={texts.blocks.mapsNotLoaded}>
         {({ MapPicker, mapBlock, pickMap }) => (
           <MapPicker
             session={session}
@@ -412,13 +417,17 @@ export function SidePanel({
       block.id,
       texts.blocks.map,
       maps ? (
-        <maps.MapSettings
-          {...{ maps, session, store, block, announce }}
-          onPick={() => {
-            inserted.current = true;
-            setChoosing({ type: 'map', selected, into: block.id });
-          }}
-        />
+        <OnDemand load={loadSettings} notLoaded={texts.blocks.mapsNotLoaded}>
+          {({ MapSettings }) => (
+            <MapSettings
+              {...{ maps, session, store, block, announce }}
+              onPick={() => {
+                inserted.current = true;
+                setChoosing({ type: 'map', selected, into: block.id });
+              }}
+            />
+          )}
+        </OnDemand>
       ) : (
         <p>{mayRetry ? '' : texts.loading}</p>
       ),

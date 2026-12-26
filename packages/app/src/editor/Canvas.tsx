@@ -38,7 +38,7 @@ import type { PageMaps } from '../map/useMaps.ts';
 import { type Composition, decorIdOf } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import type { Saving } from '../persistence/useSync.ts';
-import { exportTexts } from '../texts/export.ts';
+import { exportEntryTexts } from '../texts/export-entry.ts';
 import { pagesTexts } from '../texts/pages.ts';
 import { texts } from '../texts.ts';
 import { blockOf, nameOf, placeOf } from './announce.ts';
@@ -676,7 +676,7 @@ export function Canvas({
         () => {
           exporting.current = false;
           isFreezing.current = false;
-          announce(exportTexts.notLoaded);
+          announce(exportEntryTexts.notLoaded);
         },
       );
     },
@@ -699,7 +699,7 @@ export function Canvas({
         setPrintPreview(() => loaded.default);
         announce('');
       },
-      () => announce(exportTexts.notLoaded),
+      () => announce(exportEntryTexts.notLoaded),
     );
   }, [store, announce]);
   // While it is open.
@@ -879,13 +879,13 @@ export function Canvas({
               would move the page under the pointer, or the block that has the focus out of a small window. */}
           {saving && (
             <span style={{ visibility: first === undefined ? 'hidden' : undefined }}>
-              <Button onPress={() => openExport(first)}>{exportTexts.openBlock}</Button>
+              <Button onPress={() => openExport(first)}>{exportEntryTexts.openBlock}</Button>
             </span>
           )}
-          <Button onPress={openPreview}>{exportTexts.preview}</Button>
+          <Button onPress={openPreview}>{exportEntryTexts.preview}</Button>
           {saving && (
             <Button ref={opener} data-tour="export" onPress={() => openExport()}>
-              {exportTexts.open}
+              {exportEntryTexts.open}
             </Button>
           )}
         </div>
