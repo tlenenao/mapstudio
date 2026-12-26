@@ -120,7 +120,7 @@ test('a block that stays on its own entity may name it', () => {
     ...neutralRequest(),
   };
   const kpi = (id: string, own: typeof entity | null): Block => ({
-    ...{ id, type: 'kpi', kind: 'figure', mode: 'auto', alt: null, placement, target: null },
+    ...{ id, type: 'kpi', kind: 'figure', mode: 'auto', alt: null, group: null, placement, target: null },
     ...{ label: 'Zone Émeraude', data: { from: 'catalogue', request: { ...request, entity: own } } },
   });
   const definition = page(kpi('kept', entity), kpi('moved', null));

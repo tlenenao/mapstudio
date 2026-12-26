@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Block, ComposeRequest, Definition, Indicator, JobPlan } from '@mapstudio/core';
 import { drawn, LOCATED, layerAnswer, repairsIn, ZONES } from '@mapstudio/data/testing';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { createAssets } from '../assets/store.ts';
 import type { User } from '../identity.ts';
 import { JobFailed } from '../jobs/store.ts';
@@ -211,7 +212,7 @@ describeWithDatabase('the series of an infographic', () => {
   });
   test('every page of the original is read', async () => {
     const definition = model();
-    definition.pages.push({ id: 'page-2', blocks: [chart('second')] });
+    definition.pages.push({ id: 'page-2', grid: null, blocks: [chart('second')] });
     const run = runOf(await stored(definition), ['Z01']);
     await play(deps())(run);
     expect(composed[0]?.results.map(({ block }) => block)).toEqual(['total', 'zones', 'second']);
@@ -220,7 +221,7 @@ describeWithDatabase('the series of an infographic', () => {
   });
   test('a page to look at again names its problem, and keeps its infographic', async () => {
     const text = (id: string, words: string): Block => ({
-      ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null },
+      ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null, group: null },
       placement: { mode: 'grid', slot: 'main', order: 1, span: null },
       text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
     });
@@ -327,9 +328,37 @@ describeWithDatabase('the series of an infographic', () => {
     expect(await failureOf(play(deps())(runOf(definition)))).toBe('protected');
     // Also on another page than the first.
     const second = pageWith();
-    second.pages.push({ id: 'page-2', blocks: [chart('zones')] });
+    second.pages.push({ id: 'page-2', grid: null, blocks: [chart('zones')] });
     expect(await failureOf(play(deps())(runOf(await stored(second))))).toBe('protected');
     expect([calls, composed, (await pool.query('select id from series')).rows]).toEqual([[], [], []]);
+  });
+  test('a statistic that its author wrote is refused before any layer is asked', async () => {
+    const definition = await stored(model({ ...kpi('written'), data: ownData('written') } as Block));
+    expect(await failureOf(play(deps())(runOf(definition)))).toBe('protected');
+    expect([calls, composed, (await pool.query('select id from series')).rows]).toEqual([[], [], []]);
+  });
+  test('a block that left the grid keeps its place and its size on each page', async () => {
+    const placement = {
+      ...{ mode: 'free', slot: 'side', density: 'dense', rotation: 0, z: 1 },
+      rect: { x: 15, y: 15, width: 80, height: 60 },
+    } as const;
+    const definition = model({ ...kpi('left'), group: 'g1', placement } as Block);
+    await play(deps())(runOf(await stored(definition), ['Z01', 'Z02']));
+    for (const { definition } of await born()) {
+      expect(definition.schemaVersion).toBe(5);
+      expect(definition.pages[0].blocks).toContainEqual(
+        expect.objectContaining({ id: 'left', group: 'g1', placement }),
+      );
+    }
+    expect(await born()).toHaveLength(2);
+  });
+  test('an original of version 4 gives pages of version 5', async () => {
+    const older = JSON.parse(JSON.stringify(model()), (key, value) =>
+      ['group', 'grid', 'filter', 'axis', 'labels'].includes(key) ? undefined : value,
+    );
+    const definition = await stored({ ...older, schemaVersion: 4 });
+    await play(deps())(runOf(definition, ['Z01']));
+    expect((await born())[0].definition).toMatchObject({ schemaVersion: 5, pages: [{ grid: null }] });
   });
   test('a threshold published meanwhile stops the series, and takes its pictures away', async () => {
     const run = runOf(await stored(model()), CODES.slice(5));
@@ -375,7 +404,7 @@ describeWithDatabase('the series of an infographic', () => {
       });
     const [mine, theirs] = [await add('amber'), await add('basil')];
     const image = (id: string, asset: string): Block => ({
-      ...{ id, type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+      ...{ id, type: 'image', asset, alt: 'Emblème', group: null, mode: 'locked', tone: 'original' },
       crop: { x: 0, y: 0, width: 1, height: 1 },
       placement: { mode: 'grid', slot: 'main', order: 0, span: null },
     });
@@ -416,7 +445,15 @@ describeWithDatabase('the series of an infographic', () => {
     );
     const definition = await stored(
       model({
-        ...{ id: 'theirs', type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+        ...{
+          id: 'theirs',
+          type: 'image',
+          asset,
+          alt: 'Emblème',
+          group: null,
+          mode: 'locked',
+          tone: 'original',
+        },
         crop: { x: 0, y: 0, width: 1, height: 1 },
         placement: { mode: 'grid', slot: 'main', order: 0, span: null },
       }),
@@ -483,7 +520,15 @@ describeWithDatabase('the series of an infographic', () => {
       ...{ type: 'image/png', width: 1, height: 1, bytes: randomBytes(100) },
     });
     const image: Block = {
-      ...{ id: 'emblem', type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+      ...{
+        id: 'emblem',
+        type: 'image',
+        asset,
+        alt: 'Emblème',
+        group: null,
+        mode: 'locked',
+        tone: 'original',
+      },
       crop: { x: 0, y: 0, width: 1, height: 1 },
       placement: { mode: 'grid', slot: 'main', order: 0, span: null },
     };

@@ -16,7 +16,7 @@ function model(title = 'Vélos', pages = 1): Definition {
   definition.title = { mode: 'locked', text: title };
   definition.parameters.period = { kind: 'year', year: 2024 };
   const rect = { x: 15, y: 15, width: 80, height: 60 };
-  const placement = { mode: 'free', rect, rotation: 0, z: 0 } as const;
+  const placement = { mode: 'free', slot: null, density: null, rect, rotation: 0, z: 0 } as const;
   pageOf(definition).blocks.push({ ...dataBlock('kpi', 'total', LOCATED), placement });
   addSources(definition, 'sources');
   for (let i = 2; i <= pages; i++)
