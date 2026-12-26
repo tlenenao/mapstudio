@@ -2,7 +2,8 @@ import type { Condition, DataFilter } from '@mapstudio/core/schema';
 import { describe, expect, test } from 'vitest';
 import { REPAIRS } from '../testing/indicators.ts';
 import { answerQuery } from '../testing/layer.ts';
-import { inOrder, MAX_FILTER, whereOf, wordsOf } from './filter.ts';
+import { MAX_FILTER, whereOf, wordsOf } from './filter.ts';
+import { inOrder } from './filter-key.ts';
 
 const dimension = (id: string, name: string) => ({ id, name, field: id, zoning: null });
 const repairs = {

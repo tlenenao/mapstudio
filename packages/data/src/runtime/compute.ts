@@ -13,7 +13,6 @@ import {
 } from '@mapstudio/core/schema';
 import { type Counts, countKey, type SharedGroup } from '../disclosure/groups.ts';
 import type { LayerCapabilities } from '../planner/capabilities.ts';
-import { wordsOf } from '../planner/filter.ts';
 import { conditionOf, DataError, type Plan, type PlannedQuery, SPREAD } from '../planner/plan.ts';
 
 export type Cell = string | number | null;
@@ -537,7 +536,7 @@ export function compute({
     return { kind: 'dimension' as const, dimension, name };
   }
 
-  const filter = request.filter && wordsOf(request.filter, indicator, domains);
+  const { filter } = plan;
   return {
     indicator: `${indicator.id}@${indicator.version}`,
     // Wherever the figure goes, its name says that it is not of every row.

@@ -14,7 +14,7 @@ import { bucketsOf, type DayRange } from '@mapstudio/core/schema';
 import { type Member, type SharedGroup, sharedGroups } from '../disclosure/groups.ts';
 import { admit, type Frame } from '../disclosure/page.ts';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
-import { inOrder } from '../planner/filter.ts';
+import { inOrder } from '../planner/filter-key.ts';
 import {
   DataError,
   type DataScope,
@@ -45,6 +45,11 @@ import { abortable, createRequester, isCut, type Json, objectOf } from './reques
 import type { TokenSource } from './token.ts';
 
 /** Rejects or not when the signal aborts: its answer is then dropped. */
+/** A failure to load it is one of the network: another try may bring it. */
+const filterWriter = () =>
+  import('../planner/filter.ts').catch(() => {
+    throw new DataError('unreachable');
+  });
 export type ComputeRunner = (input: ComputeInput, signal: AbortSignal) => Promise<DataResult>;
 export type DataClientDeps = {
   tokens: TokenSource;
@@ -493,8 +498,9 @@ export function createDataClient({
     const key = JSON.stringify([indicator, request, today, timeZone]);
     return shareRows(key, signal, (stop) =>
       reading(url, stop, async (layer, inner) => {
+        const writer = request.filter && (await filterWriter());
         const planFor = (able: LayerCapabilities) => {
-          const plan = planRequest(indicator, request, able, scope);
+          const plan = planRequest(indicator, request, able, scope, writer);
           if (plan.kind === 'refused') throw new DataError('refused', plan.reason, plan.about);
           return plan;
         };

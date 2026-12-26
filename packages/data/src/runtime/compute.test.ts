@@ -8,6 +8,7 @@ import {
 } from '@mapstudio/core';
 import { describe, expect, test } from 'vitest';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
+import * as writer from '../planner/filter.ts';
 import { DataError, type DataScope, type PlannedQuery, planRequest } from '../planner/plan.ts';
 import zones from '../planner/windows-zones.json' with { type: 'json' };
 import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
@@ -48,7 +49,7 @@ const byTime = (unit: 'month' | 'quarter' | 'year', changes: Partial<DataRequest
 
 type Options = { rows?: LayerRow[]; layer?: LayerCapabilities; scope?: DataScope; tables?: Table[] };
 function planOf(indicator: Indicator, request: DataRequest, options: Options = {}) {
-  const plan = planRequest(indicator, request, options.layer ?? layer, options.scope ?? scope);
+  const plan = planRequest(indicator, request, options.layer ?? layer, options.scope ?? scope, writer);
   if (plan.kind !== 'queries') throw new DataError('refused', plan.reason);
   return plan;
 }

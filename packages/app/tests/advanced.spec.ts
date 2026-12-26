@@ -15,8 +15,8 @@ type Demo = {
     versions: Map<string, unknown>;
   };
 };
-const open = async (page: Page) => {
-  await page.goto('/tests/pages/editor.html');
+const open = async (page: Page, query = '') => {
+  await page.goto(`/tests/pages/editor.html${query}`);
   await expect(page.getByRole('button', { name: 'Taille réelle' })).not.toHaveText(/^100/);
 };
 const definitionIn = (page: Page) =>
@@ -27,6 +27,13 @@ const advanced = (page: Page) => page.getByRole('button', { name: /^Avancé/ });
 const panel = (page: Page) => page.getByRole('region', { name: 'Réglages avancés' });
 const tab = (page: Page, name: string) => page.getByRole('tab', { name });
 const field = (page: Page, name: string) => page.getByRole('textbox', { name });
+/** In a list, with the keys. */
+const choose = async (page: Page, list: string, option: string) => {
+  const field = page.getByRole('combobox', { name: list, exact: true });
+  await field.press('Space');
+  await field.getByRole('option', { name: option, exact: true }).press('Enter');
+  await expect(field.locator('option:checked')).toHaveText(option);
+};
 const shot = async (page: Page, name: string) => {
   const folder = process.env.SHOTS;
   if (folder) await page.screenshot({ path: `${folder}/${name}.png` });
@@ -253,16 +260,16 @@ test('the filter of a block, with the keys, in two groups', async ({ page }) => 
   await expect(page.getByText('Zone : Nord, Sud')).toBeVisible();
   await expect(advanced(page)).toHaveText('Avancé · 1');
 
-  await page.getByLabel('Critère').selectOption({ label: 'Attente' });
-  await page.getByLabel('Garder').selectOption({ label: 'Entre deux bornes comprises' });
+  await choose(page, 'Critère', 'Attente');
+  await choose(page, 'Garder', 'Entre deux bornes comprises');
   await field(page, 'À partir de').fill('20');
   await field(page, 'Jusqu’à').fill('5');
-  await page.getByLabel('Ajouter dans').selectOption({ label: 'Un nouveau groupe' });
+  await choose(page, 'Ajouter dans', 'Un nouveau groupe');
   await page.getByRole('button', { name: 'Ajouter la condition' }).click();
   await expect(page.getByText('La première borne dépasse la seconde.')).toBeVisible();
   await field(page, 'Jusqu’à').fill('60');
   await page.getByRole('button', { name: 'Ajouter la condition' }).click();
-  await page.getByLabel('Entre les groupes').selectOption({ label: 'Un seul groupe suffit' });
+  await choose(page, 'Entre les groupes, garder les lignes qui suivent', 'Un seul groupe suffit');
   await expectAccessible(page);
   await shot(page, 'panel-data');
   const filterIn = async () => {
@@ -280,5 +287,47 @@ test('the filter of a block, with the keys, in two groups', async ({ page }) => 
   await expect(page.getByText('Zone : Nord, Sud')).toHaveCount(0);
   await page.getByRole('button', { name: 'Rétablir par défaut' }).click();
   expect(await filterIn()).toBeNull();
+  await expect(advanced(page)).toHaveText('Avancé');
+});
+
+test('a statistic of the author, with the keys only, then back to the catalogue', async ({ page }) => {
+  await open(page, '?layers');
+  await page.evaluate(() => (window as unknown as Demo).editor.store.getState().select(['repairs']));
+  await advanced(page).focus();
+  await page.keyboard.press('Enter');
+  await tab(page, 'Mise en page').press('ArrowRight');
+  await expect(tab(page, 'Données')).toBeFocused();
+  await choose(page, 'Couche et regroupements de', 'Réparations (Suivi des réparations)');
+  await expect(advanced(page)).toHaveText('Avancé · 1');
+  await field(page, 'Nom de la statistique').press('Control+a');
+  await page.keyboard.type('Prix des pièces');
+  await page.keyboard.press('Enter');
+  await choose(page, 'Calcul', 'Somme');
+  await expect(page.getByRole('combobox', { name: 'Champ' })).toHaveValue('price');
+  await field(page, 'Unité').focus();
+  await page.keyboard.type('€');
+  await page.keyboard.press('Tab');
+  // Under the least one of the catalogue.
+  await field(page, 'Seuil').press('Control+a');
+  await page.keyboard.type('2');
+  await page.keyboard.press('Enter');
+  await expect(field(page, 'Seuil')).toHaveAttribute('aria-invalid', 'true');
+  await expectAccessible(page);
+  await shot(page, 'panel-own');
+  const data = async () => {
+    const block = (await definitionIn(page)).pages[0]?.blocks.find(({ id }) => id === 'repairs');
+    return block?.type === 'chart' ? block.data : null;
+  };
+  expect(await data()).toMatchObject({
+    from: 'own',
+    indicator: {
+      ...{ name: 'Prix des pièces', unit: '€', disclosureThreshold: 5 },
+      measure: { kind: 'sum', field: 'price' },
+    },
+    request: { indicator: 'own.repairs@1' },
+  });
+  await expect(page.getByRole('button', { name: 'Rétablir par défaut' })).toHaveCount(0);
+  await choose(page, 'Indicateur', 'Réparations');
+  expect(await data()).toMatchObject({ from: 'catalogue', request: { indicator: 'repairs@1' } });
   await expect(advanced(page)).toHaveText('Avancé');
 });

@@ -233,14 +233,14 @@ const budgets = [
   // Its tab of the data: the filter of a block.
   {
     screen: 'panel of the advanced mode, data',
-    limit: 5,
+    limit: 4,
     modules: ['src/advanced/data/FilterFields.tsx'],
     with: [...editor, 'src/advanced/AdvancedPanel.tsx'],
   },
   // In the same tab: the statistic that the author writes.
   {
     screen: 'panel of the advanced mode, statistic',
-    limit: 5,
+    limit: 3,
     modules: ['src/advanced/data/OwnMeasure.tsx'],
     with: [...editor, 'src/advanced/AdvancedPanel.tsx', 'src/advanced/data/FilterFields.tsx'],
   },

@@ -1,16 +1,11 @@
 import type { Condition, DataFilter, Indicator } from '@mapstudio/core/schema';
-import type { LayerCapabilities } from './capabilities.ts';
+import { isNumber, isText, type LayerCapabilities, quoted } from './capabilities.ts';
 import type { RefusalReason } from './plan.ts';
+
+// Loaded with the first filter: few pages have one, and all of them would carry it.
 
 /** Of all the conditions of a filter, in SQL. */
 export const MAX_FILTER = 8000;
-
-const TEXT_TYPES = ['String', 'GUID', 'GlobalID'];
-const NUMBER_TYPES = ['OID', 'SmallInteger', 'Integer', 'BigInteger', 'Single', 'Double'];
-const isOneOf = (types: string[], type = '') => types.some((name) => type === `esriFieldType${name}`);
-export const isText = (type: string | undefined): boolean => isOneOf(TEXT_TYPES, type);
-export const isNumber = (type: string | undefined): boolean => isOneOf(NUMBER_TYPES, type);
-export const quoted = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 
 /** The value as SQL writes it. Null: it cannot be one of the field. The key of a group is a text, even of a number. */
 function literalOf(value: string | number, type: string | undefined): string | null {
@@ -78,24 +73,6 @@ export function whereOf(
   return where.length > MAX_FILTER ? { reason: 'filter-too-long' } : where;
 }
 
-/** The same rows, whatever the order in which they were asked: one key of the cache. */
-export function inOrder(filter: DataFilter | null): DataFilter | null {
-  if (!filter) return null;
-  const sorted = <T>(items: readonly T[]) => {
-    const byText = new Map(items.map((item) => [JSON.stringify(item), item]));
-    return [...byText].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, item]) => item);
-  };
-  const conditionIn = (condition: Condition): Condition =>
-    'values' in condition ? { ...condition, values: sorted(condition.values) } : condition;
-  return {
-    ...filter,
-    groups: sorted(
-      filter.groups.map((group) => ({ ...group, conditions: sorted(group.conditions.map(conditionIn)) })),
-    ),
-  };
-}
-
-const NUMBERS = new Intl.NumberFormat('fr', { maximumFractionDigits: 20 });
 const MOST_NAMED = 3;
 /** A filter as a reader understands it: « Appareil : vélo, grille-pain ». */
 export function wordsOf(
@@ -103,6 +80,7 @@ export function wordsOf(
   { dimensions }: Pick<Indicator, 'dimensions'>,
   domains?: LayerCapabilities['domains'],
 ): string {
+  const numbers = new Intl.NumberFormat('fr', { maximumFractionDigits: 20 });
   const said = (condition: Condition): string => {
     const dimension = dimensions.find(({ id }) => id === condition.dimension);
     if (!dimension) return condition.dimension;
@@ -111,9 +89,9 @@ export function wordsOf(
     const named = (value: string | number) =>
       values.find(({ code }) => code === String(value))?.label ??
       domains?.get(field)?.get(String(value)) ??
-      (typeof value === 'number' ? NUMBERS.format(value) : value);
+      (typeof value === 'number' ? numbers.format(value) : value);
     const bound = (value: string | number) =>
-      typeof value === 'number' ? NUMBERS.format(value) : value.split('-').reverse().join('/');
+      typeof value === 'number' ? numbers.format(value) : value.split('-').reverse().join('/');
     switch (condition.op) {
       case 'in':
       case 'not-in': {

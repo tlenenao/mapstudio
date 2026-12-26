@@ -13,8 +13,8 @@ import {
   type SplitBy,
   startIn,
 } from '@mapstudio/core/schema';
-import type { LayerCapabilities } from './capabilities.ts';
-import { isNumber, isText, quoted, whereOf } from './filter.ts';
+import { isNumber, isText, type LayerCapabilities, quoted } from './capabilities.ts';
+import type * as filters from './filter.ts';
 
 export const MAX_QUERIES = 60;
 export const MAX_ROWS = 100_000;
@@ -95,6 +95,8 @@ export type Plan =
       provisional?: true;
       layerTimeZone: string;
       queries: readonly PlannedQuery[];
+      /** The filter of these rows, in words. */
+      filter?: string;
     }
   // `about`: the name of what is refused.
   | { kind: 'refused'; reason: RefusalReason; about?: string };
@@ -219,23 +221,28 @@ export function rangesOf({ date, disclosureThreshold }: Indicator, request: Data
   };
 }
 
+/** `filter.ts`, which is only loaded for a request with a filter. */
+export type FilterWriter = Pick<typeof filters, 'whereOf' | 'wordsOf'>;
 /** Plans the queries that give an indicator, without sending any. */
 export function planRequest(
   indicator: Indicator,
   request: DataRequest,
   layer: LayerCapabilities,
   scope: DataScope,
+  writer: FilterWriter | null = null,
 ): Plan {
-  const { groupBy, splitBy, compare } = request;
+  const { groupBy, splitBy, compare, filter } = request;
   const { date } = indicator;
   const terms = termsOf(indicator.measure);
   if (indicator.disclosureThreshold !== null) {
     // Whoever asks: what it leaves out is found by subtraction, and an end is the value of a single row.
-    if (request.filter) return refuse('protected-request');
+    if (filter) return refuse('protected-request');
     if (terms.some(({ measure }) => ['min', 'max', 'stddev'].includes(measure.kind)))
       return refuse('protected-measure');
   }
-  const filtered = request.filter ? whereOf(request.filter, indicator, layer.fields) : '';
+  // Never without it: the figure would be that of every row.
+  if (filter && !writer) return refuse('filter-not-computable');
+  const filtered = (filter && writer?.whereOf(filter, indicator, layer.fields)) || '';
   if (typeof filtered !== 'string') return { kind: 'refused', ...filtered };
   const entity = entityOf(request, scope);
 
@@ -397,6 +404,7 @@ export function planRequest(
     ...(underWay ? { provisional: true } : {}),
     layerTimeZone: zone === 'unknown' ? 'UTC' : zone,
     queries,
+    ...(filter && writer && { filter: writer.wordsOf(filter, indicator, layer.domains) }),
   };
 }
 

@@ -108,3 +108,10 @@ export function parseCapabilities(json: unknown, zones?: Zones): LayerCapabiliti
     timeZones: readTimeZones(json, fields, zones),
   };
 }
+
+const TEXT_TYPES = ['String', 'GUID', 'GlobalID'];
+const NUMBER_TYPES = ['OID', 'SmallInteger', 'Integer', 'BigInteger', 'Single', 'Double'];
+const isOneOf = (types: string[], type = '') => types.some((name) => type === `esriFieldType${name}`);
+export const isText = (type: string | undefined): boolean => isOneOf(TEXT_TYPES, type);
+export const isNumber = (type: string | undefined): boolean => isOneOf(NUMBER_TYPES, type);
+export const quoted = (text: string): string => `'${text.replaceAll("'", "''")}'`;

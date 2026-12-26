@@ -9,7 +9,7 @@ import {
   thresholdsOf,
 } from '@mapstudio/core';
 import { Select } from '@mapstudio/ui';
-import { type ReactNode, useCallback, useId } from 'react';
+import { type ReactNode, useCallback, useId, useState } from 'react';
 import { changeIndicator, refOf } from '../../blocks/data-blocks.ts';
 import type { DataBlock } from '../../data/bindings.ts';
 import type { DataSession } from '../../data/open.ts';
@@ -118,7 +118,11 @@ export function OwnMeasure({
 }): ReactNode {
   const id = useId();
   const own = block.data.from === 'own' ? block.data.indicator : null;
+  // The arrows go from one to the next: the list must stay where they are.
+  const [chosen, setChosen] = useState<string | null>(null);
   const bases = basesOf(settings);
+  const base = own && bases.find((one) => refOf(one) === chosen);
+  const isHere = base?.source.layerUrl === own?.source.layerUrl;
   const least = floorOf([...settings.thresholds, ...thresholdsOf(settings.indicators)]);
   const write = (indicator: OwnIndicator) =>
     change(say.step, (draft) => {
@@ -133,14 +137,16 @@ export function OwnMeasure({
       {(own || bases.length > 0) && (
         <Select
           label={say.from}
-          value={NOW}
+          value={base && isHere ? refOf(base) : NOW}
           options={[
             { value: NOW, label: own ? say.current(own.source.label) : say.none },
             ...bases.map((one) => ({ value: refOf(one), label: say.base(one.name, one.source.label) })),
           ]}
           onChange={(ref) => {
             const base = bases.find((one) => refOf(one) === ref);
-            if (base) write(ownFrom(base, own?.disclosureThreshold ?? least));
+            if (!base) return;
+            setChosen(ref);
+            write(ownFrom(base, own?.disclosureThreshold ?? least));
           }}
         />
       )}
