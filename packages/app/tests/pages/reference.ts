@@ -261,7 +261,7 @@ async function report(): Promise<ComputedDocument> {
   const drawn = await Promise.all(
     pages.map(async (blocks, i) => {
       const title = titles[i] as string;
-      const folio = folioBlock(i + 1, pages.length);
+      const folio = folioBlock({ pages: [] }, i + 1, pages.length);
       return {
         ...{ title, format: 'a4-portrait' as const },
         blocks: [
