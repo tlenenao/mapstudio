@@ -713,3 +713,25 @@ test('every route has its line', () => {
 for (const [path, name, visit] of SCREENS)
   test(`${name} (${path})`, ({ page, context, portal, service }) =>
     visit({ page, context, portal, service }));
+
+test('the buttons of the editor keep their place when the page comes: a press is not lost', async ({
+  page,
+  service,
+}) => {
+  seed(service);
+  const held = Promise.withResolvers<void>();
+  // The page waits for its fonts.
+  await page.route('**/*.woff2', async (route) => {
+    await held.promise;
+    await route.fallback();
+  });
+  await enter(page, EDITOR);
+  const sheet = page.getByRole('region', { name: 'Page', exact: true });
+  const top = async () => (await button(page, 'Texte').boundingBox())?.y;
+  await expect(button(page, 'Texte')).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  const before = await top();
+  held.resolve();
+  await expect(sheet).toBeVisible();
+  expect(await top()).toBeCloseTo(before ?? 0, 0);
+});
