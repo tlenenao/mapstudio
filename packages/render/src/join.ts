@@ -1,6 +1,6 @@
 // Joins PDF files into one, with their tags: `copyPages` of pdf-lib leaves the tags behind.
 import { createHash } from 'node:crypto';
-import { addAbortSignal, type Readable } from 'node:stream';
+import type { Readable } from 'node:stream';
 import { svgToString } from '@mapstudio/core';
 import {
   decodePDFRawStream,
@@ -358,14 +358,25 @@ export async function readParts(
 ): Promise<Uint8Array[]> {
   const whole = new Uint8Array(lengths.reduce((sum, length) => sum + length, 0));
   let read = 0;
+  const { promise: late, reject } = Promise.withResolvers<never>();
+  late.catch(() => {});
+  const stop = () => reject(signal.reason);
+  signal.addEventListener('abort', stop);
   try {
-    for await (const piece of addAbortSignal(signal, body)) {
-      whole.set(piece, read);
-      read += piece.length;
+    signal.throwIfAborted();
+    // The end of the time leaves the body open: to destroy it would cut the answer too.
+    const pieces = body.iterator({ destroyOnReturn: false });
+    for (;;) {
+      const { done, value } = await Promise.race([pieces.next(), late]);
+      if (done) break;
+      whole.set(value, read);
+      read += value.length;
     }
   } catch (error) {
     signal.throwIfAborted();
     throw error;
+  } finally {
+    signal.removeEventListener('abort', stop);
   }
   let end = 0;
   return lengths.map((length) => {
