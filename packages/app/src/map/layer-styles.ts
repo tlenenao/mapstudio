@@ -7,11 +7,15 @@ import {
   type LayerSetting,
   layerSettingSchema,
   neutralLayer,
+  type PolicyProblem,
+  policyProblems,
+  protectedLayers,
   sameExactAddress,
 } from '@mapstudio/core';
 import { blockOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
 import { panelTexts } from '../texts/map-panel.ts';
+import type { MapSession } from './open.ts';
 import type { Styles } from './restyle.ts';
 
 type Source = Pick<LayerFacts, 'key' | 'url' | 'sublayers'>;
@@ -110,6 +114,32 @@ export function layersNow(facts: readonly LayerFacts[], block: Pick<BlockOf<'map
     // Without a title, its service says its name.
     layer.title || !layer.added || !layer.url ? layer : { ...layer, title: nameIn(layer.url) },
   );
+}
+
+/**
+ * The first layer whose new setting the service would refuse, and why. As the service does: what does not change, or
+ * only hides a layer, is not judged.
+ */
+export function refusedIn(
+  before: Pick<BlockOf<'map'>, 'layers'>,
+  after: Pick<BlockOf<'map'>, 'layers'>,
+  facts: readonly LayerFacts[],
+  { settings }: Pick<MapSession, 'settings'>,
+): { layer: LayerFacts; kind: PolicyProblem['kind'] } | null {
+  const same = (a: LayerSetting, b: LayerSetting) => JSON.stringify(a) === JSON.stringify(b);
+  const hidden = protectedLayers(settings.indicators);
+  for (const setting of after.layers) {
+    const old = before.layers.find(({ key }) => key === setting.key);
+    const layer = facts.find(({ key }) => key === setting.key);
+    if (!layer || (old && same(setting, old))) continue;
+    if (same(setting, { ...(old ?? neutralLayer(setting.key, setting.url)), visible: false })) continue;
+    const [problem] = policyProblems({ setting, facts: layer }, settings.policies, {
+      ...settings.maps,
+      protectedLayers: hidden,
+    });
+    if (problem) return { layer, kind: problem.kind };
+  }
+  return null;
 }
 
 /** Why a definition refused a change of its map. */

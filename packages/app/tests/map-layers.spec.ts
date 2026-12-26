@@ -1,5 +1,6 @@
 // The background and the layers of a selected map, against the fake services.
 import { type BlockOf, type LayerSetting, neutralLayer, newDefinition, newMapBlock } from '@mapstudio/core';
+import { REPAIRS } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
 import { ADDRESSES, BASEMAPS, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
@@ -233,6 +234,69 @@ test('the order changes with the keyboard and by dragging, within a group', asyn
   await poll(page, isUnder).toBe(true);
   await button(page, 'Afficher « Movement »').click();
   await expect(settings(page)).toContainText('Le groupe « Movement » est masqué');
+});
+
+// Its web map hides it, over the zones.
+const PROTECTED = {
+  indicators: [
+    { ...REPAIRS, disclosureThreshold: 5, source: { layerUrl: ADDRESSES.repairs, label: 'Repairs' } },
+  ],
+};
+test('beside a protected layer, another one is hidden without a setting for it', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.settings = () => PROTECTED;
+  service.seed(ID, pageOf(block()));
+  await open(page);
+  await button(page, 'Afficher « Zones »').click();
+  await poll(page, () => mapOf(service)?.layers).toEqual([
+    { ...neutralLayer('zones', ADDRESSES.zones), visible: false },
+  ]);
+  await expect(settings(page).getByRole('alert')).toHaveCount(0);
+  // To pass over it would need one.
+  await box(page, 'Modifier la liste des couches').check();
+  await button(page, 'Monter « Zones »').click();
+  await expect(settings(page).getByRole('alert')).toContainText('les petits nombres de « Repairs »');
+  await expect(rows(page).first()).toHaveAccessibleName('Afficher « Repairs »');
+  await poll(page, () => mapOf(service)?.layers.length).toBe(1);
+});
+
+test('a protected layer that the web map hides is not shown, and its rows are not asked for', async ({
+  page,
+  portal,
+  service,
+  maps,
+}) => {
+  portal.settings = () => PROTECTED;
+  service.seed(ID, pageOf(block()));
+  await open(page);
+  const queries = () =>
+    maps.requests.filter(({ url }) => url.startsWith(`${ADDRESSES.repairs}/query`)).length;
+  const before = queries();
+  const eye = button(page, 'Afficher « Repairs »');
+  await eye.click();
+  await expect(settings(page).getByRole('alert')).toContainText('les petits nombres de « Repairs »');
+  await expect(eye).toHaveAttribute('aria-pressed', 'false');
+  await poll(page, () => mapOf(service)?.layers).toEqual([]);
+  expect(queries()).toBe(before);
+});
+
+test('a layer that became protected once it was shown can still be hidden', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.settings = () => PROTECTED;
+  const shown = { ...neutralLayer('repairs', ADDRESSES.repairs), visible: true };
+  service.seed(ID, pageOf(block({ layers: [shown] })));
+  await open(page);
+  await button(page, 'Afficher « Repairs »').click();
+  await poll(page, () => mapOf(service)?.layers).toEqual([{ ...shown, visible: false }]);
+  await button(page, 'Afficher « Repairs »').click();
+  await expect(settings(page).getByRole('alert')).toContainText('les petits nombres de « Repairs »');
+  await poll(page, () => mapOf(service)?.layers).toEqual([{ ...shown, visible: false }]);
 });
 
 test('a layer is added from the Portal, filtered on the period of the page, and taken away', async ({
