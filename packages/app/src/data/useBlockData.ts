@@ -56,6 +56,18 @@ const TOGETHER: Query<Pick<typeof import('./together.ts'), 'togetherOf'>> = {
   gcTime: Number.POSITIVE_INFINITY,
 };
 
+// The same for the tables typed on the page, which few pages have.
+const TYPED: Query<Pick<typeof import('./typed.ts'), 'typedOf'>> = {
+  ...{ queryKey: ['typed'], staleTime: Number.POSITIVE_INFINITY, gcTime: Number.POSITIVE_INFINITY },
+  queryFn: () =>
+    import('./typed.ts').then(
+      ({ typedOf }) => ({ typedOf }),
+      () => {
+        throw new DataError('unreachable');
+      },
+    ),
+};
+
 /** What is asked cannot be computed: the same question has the same answer. */
 const isLasting = (error: unknown) => error instanceof DataError && error.code === 'refused';
 
@@ -353,6 +365,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   );
 
   const [masking = null] = useShared(session, [asked.some(({ role }) => role === 'with') ? TOGETHER : null]);
+  const [typing] = useShared(session, [blocks.some(({ data }) => data.from === 'table') ? TYPED : null]);
 
   // A tab that stays visible: one screen must not show two states of a layer. What is asked is the key, not the
   // definition, which changes at each edit. One renewal on its way serves the next questions too.
@@ -386,8 +399,15 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   };
   const now = blocks.map((block, i): [string, BlockData, string, boolean?] => {
     const { id, data } = block;
-    if (data.from === 'table')
-      return [id, { status: 'error', message: texts.data.typedTable, isLasting: true }, ''];
+    if (data.from === 'table') {
+      const loaded = typing?.data?.typedOf(block, definition);
+      if (loaded) return [id, { status: 'ready', loaded }, loaded.result.indicator];
+      return [
+        id,
+        typing?.error ? { status: 'error', message: messageOf(typing.error) } : { status: 'loading' },
+        '',
+      ];
+    }
     if (rooms.get(id) === 'none')
       return [id, { status: 'error', message: texts.data.tooManyMaps, isLasting: true }, ''];
     const states = asked.flatMap(({ block, role, indicator }, i) =>

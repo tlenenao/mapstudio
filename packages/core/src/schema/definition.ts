@@ -155,8 +155,8 @@ export const paintSchema = z.discriminatedUnion('kind', [
 ]);
 export type Paint = z.infer<typeof paintSchema>;
 
-const MAX_TABLES = 10;
-const MAX_TABLES_LENGTH = 300_000;
+export const MAX_TABLES = 10;
+export const MAX_TABLES_LENGTH = 300_000;
 /** Of a page. The editor and the service refuse one more. Not the schema: what has more must still open. */
 export const MAX_MAPS = 4;
 // Of the drawings of all the layers, as JSON: some hundred styles of seven classes.

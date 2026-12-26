@@ -17,9 +17,12 @@ import {
   type SlotId,
   type SvgNode,
   TEMPLATES,
+  type TypedTable,
 } from '@mapstudio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { Loaded } from '../data/bindings.ts';
+import { typedOf } from '../data/typed.ts';
 import { moveBlock, removeBlocks } from '../editor/placement.ts';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
@@ -647,6 +650,29 @@ describe('the automatic texts', () => {
         content.paragraphs = content.paragraphs.map((one, i) => ({ ...one, key: `${id}-${i}` }));
     expect(wordsOf({ document } as Composition, 'takeaways')?.join()).toMatch(/\d/);
     expect(frozenLayoutOf(document, definition).paragraphs.map(({ key }) => key)).toEqual(['t-0']);
+  });
+  it('say nothing of a table typed on the page, which says its day itself', async () => {
+    const table: TypedTable = {
+      ...{ id: 'visits', name: 'Visites', source: 'Comptage', date: '2026-01-10' },
+      columns: [
+        { name: 'Atelier', kind: 'text' },
+        { name: 'Visites', kind: 'number' },
+        { name: 'Avant', kind: 'number' },
+      ],
+      rows: [['Nord', 240, 200]],
+    };
+    const data: BlockOf<'kpi'>['data'] = {
+      ...{ from: 'table', table: 'visits' },
+      ...{ label: 0, value: 1, previous: 2, with: [] },
+    };
+    const typed: Block = { ...(kpi('k') as BlockOf<'kpi'>), data };
+    const definition = { ...definitionOf(auto('takeaways', 'side'), typed), tables: [table] };
+    const loaded = typedOf(typed as BlockOf<'kpi'>, definition);
+    expect(loaded?.result).toMatchObject({ typed: true, total: 240 });
+    const composition = await composedAfter({ status: 'ready', loaded: loaded as Loaded }, null, definition);
+    expect(composition.facts).toEqual([]);
+    expect(JSON.stringify(composition.document)).toContain('Donnée saisie, 10 janvier 2026');
+    expect(JSON.stringify(wordsOf(composition, 'takeaways'))).not.toMatch(/240|20/);
   });
   it('stay, pale, while their data load, and are empty before the first ones', async () => {
     expect(wordsOf(await composedAfter({ status: 'loading' }, null), 'takeaways')).toEqual([]);

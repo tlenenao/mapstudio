@@ -178,6 +178,7 @@ test.each(['utf-8', 'utf-8-bom', 'utf-16', 'windows-1252'])('reads %s', (name) =
           ['Été', 1234.5, 12],
           ['Vélo; roue', 12, 8.5],
         ],
+        texts: expect.any(Array),
         cut: null,
         ambiguous: [],
         unreadable: 0,
@@ -194,10 +195,10 @@ test('reads UTF-16 with the other order of bytes', () => {
   expect(sheet(Buffer.from('\uFEFFÉté;1', 'utf16le').swap16()).rows).toEqual([['Été', 1]]);
 });
 
-test('501 rows and 21 columns', () => {
+test('502 rows and 21 columns: the names of the columns may be above 500 rows', () => {
   const line = Array.from({ length: 21 }, (_, i) => i + 1).join(';');
-  const { rows, cut } = sheet(`${line}\n`.repeat(501));
-  expect([rows.length, rows[0]?.length, cut]).toEqual([500, 20, { rows: 1, columns: 1 }]);
+  const { rows, cut } = sheet(`${line}\n`.repeat(502));
+  expect([rows.length, rows[0]?.length, cut]).toEqual([501, 20, { rows: 1, columns: 1 }]);
   expect(withinLimits(rows)).toBe(true);
 });
 test('empty rows and columns are not counted as cut', () => {
@@ -261,12 +262,12 @@ test('pasted cells: tabulations only, blank rows kept', () => {
 });
 test('pasted cells: the blank rows at the end are not counted', () => {
   expect(readPasted(`a\t1\n${'\n'.repeat(700)}`)).toMatchObject({ rows: [['a', 1]], cut: null });
-  expect(readPasted(`${'1\n'.repeat(501)}${'\n'.repeat(700)}`).cut).toEqual({ rows: 1, columns: 0 });
-  expect(readPasted(`a\n${'\n'.repeat(700)}b\n\n`).cut).toEqual({ rows: 202, columns: 0 });
+  expect(readPasted(`${'1\n'.repeat(502)}${'\n'.repeat(700)}`).cut).toEqual({ rows: 1, columns: 0 });
+  expect(readPasted(`a\n${'\n'.repeat(700)}b\n\n`).cut).toEqual({ rows: 201, columns: 0 });
 });
 test('pasted cells: the same limits', () => {
-  const { rows, cut } = readPasted(`${'1\t'.repeat(20)}1\n`.repeat(501));
-  expect([rows.length, rows[0]?.length, cut]).toEqual([500, 20, { rows: 1, columns: 1 }]);
+  const { rows, cut } = readPasted(`${'1\t'.repeat(20)}1\n`.repeat(502));
+  expect([rows.length, rows[0]?.length, cut]).toEqual([501, 20, { rows: 1, columns: 1 }]);
   expect(() => readPasted('\t\n\n')).toThrow(failure('empty'));
   const start = performance.now();
   expect(() => readPasted('a\t'.repeat(5_000_000))).toThrow(failure('too-large', 'sheet'));
@@ -302,7 +303,7 @@ test.each([
   const bytes = new TextEncoder().encode(unit.repeat(5_000_000 / unit.length));
   const start = performance.now();
   try {
-    expect(sheet(bytes).rows.length).toBeLessThanOrEqual(500);
+    expect(sheet(bytes).rows.length).toBeLessThanOrEqual(501);
   } catch (error) {
     expect(error).toMatchObject({ name: 'ImportError' });
   }

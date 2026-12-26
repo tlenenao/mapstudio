@@ -161,55 +161,31 @@ test('a block between two maps only stops the files where the maps are laid over
     expect(preflight(compositionOf([found]), output)).toEqual({ blocking, warnings: [] });
   }
   // The other files still tell what else is wrong with it.
-  const typed: Block = {
-    ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null },
-    data: { from: 'table', table: 't', columns: [0] },
-    decor: { bars: false, arrows: false, heat: false, sparkline: false },
-  };
-  const drawn = [computed('one', { kind: 'shape', shape: 'rectangle', fill: '#eeeeee' })];
-  expect(preflight(compositionOf([found], { blocks: [typed], drawn }), 'svg').blocking).toEqual([
-    problem('not-drawn'),
-  ]);
+  const long = problem('too-long');
+  expect(preflight(compositionOf([found, long]), 'svg').blocking).toEqual([long]);
 });
 test('a map that has no place is only told as such', () => {
   const unplaced: BlockProblem = { block: 'map', kind: 'unplaced', detail: '' };
   expect(preflight(compositionOf([unplaced], { blocks: [map] }), 'pdf').blocking).toEqual([unplaced]);
 });
-test('a table of the catalogue is drawn', () => {
-  const block: Block = {
-    ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null },
-    data: {
+test.each<[string, Extract<Block, { type: 'table' }>['data']]>([
+  [
+    'of the catalogue',
+    {
       from: 'catalogue',
       request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
     },
+  ],
+  ['typed on the page', { from: 'table', table: 't', columns: [0] }],
+])('a table %s is drawn', (_from, data) => {
+  const block: Block = {
+    ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null, data },
     decor: { bars: true, arrows: false, heat: false, sparkline: false },
   };
   const root = { tag: 'svg' as const, attributes: {}, children: [] };
   const drawingRect = { x: 0, y: 0, width: 10, height: 10 };
   const drawn = [computed('one', { kind: 'drawing', caption: [], drawingRect, drawing: root })];
   expect(preflight(compositionOf([], { blocks: [block], drawn }), 'svg').blocking).toEqual([]);
-});
-test.each<[string, Block]>([
-  [
-    'table typed on the page',
-    {
-      ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null },
-      data: { from: 'table', table: 't', columns: [0] },
-      decor: { bars: false, arrows: false, heat: false, sparkline: false },
-    },
-  ],
-])('a %s is only a frame with its name so far: it stops every export', (_type, block) => {
-  const root = { tag: 'svg' as const, attributes: {}, children: [] };
-  const drawingRect = { x: 0, y: 0, width: 10, height: 10 };
-  const drawn = [computed('one', { kind: 'drawing', caption: [], drawingRect, drawing: root })];
-  for (const output of OUTPUTS) {
-    expect(preflight(compositionOf([], { blocks: [block], drawn }), output)).toEqual({
-      blocking: [problem('not-drawn')],
-      warnings: [],
-    });
-    const unplaced = problem('unplaced');
-    expect(preflight(compositionOf([unplaced], { blocks: [block] }), output).blocking).toEqual([unplaced]);
-  }
 });
 
 const title = textBlock('title', ['h1', 'Titre']);

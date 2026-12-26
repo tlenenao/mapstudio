@@ -1,4 +1,4 @@
-import { ImportError, MAX_COLUMNS, MAX_ROWS } from './cells.ts';
+import { ImportError, MAX_COLUMNS, MAX_READ } from './cells.ts';
 
 const MAX_BYTES = 50_000_000;
 const MAX_ENTRIES = 200;
@@ -266,7 +266,7 @@ export function pickRows(text: string): Rows {
     }
     if (width === 0) continue;
     columns = Math.max(columns, width);
-    if (rows++ < MAX_ROWS) slices.add(stop === -1 ? row.xml : `${row.xml.slice(0, stop)}</${prefix}row>`);
+    if (rows++ < MAX_READ) slices.add(stop === -1 ? row.xml : `${row.xml.slice(0, stop)}</${prefix}row>`);
   }
   return { slices: slices.end(), rows, columns, cols };
 }

@@ -19,6 +19,7 @@ export * from './schema/index.ts';
 export * from './security.ts';
 export * from './style/index.ts';
 export * from './svg/index.ts';
+export * from './tables/index.ts';
 export * from './templates/index.ts';
 export * from './text/index.ts';
 export * from './theme/exb/index.ts';

@@ -43,7 +43,7 @@ import {
 } from '@mapstudio/core';
 import { isAutoSources, isAutoText } from '../blocks/data-blocks.ts';
 import { sourcesText } from '../blocks/sources.ts';
-import { inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
+import { type DataBlock, inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
 import type { About, AutoTexts } from './auto-text.ts';
@@ -104,12 +104,10 @@ export type BlockProblem = {
     | 'missing-map'
     // Over a map and under a later one: no layer can show it. Move it, or change the order.
     | 'map-overlap'
-    // A type that MapStudio could not draw: remove the block.
     // A layer of a map is not there, or not whole.
     | 'map-source'
     // A part of what is around a map finds no room.
     | 'map-legend'
-    | 'not-drawn'
     // Only for the PDF for a printer, from `preflight`: it touches the edge of the page and cannot go on in the bleed.
     | 'no-bleed'
     // Only for the accessible PDF, from `preflight`. The first two are of the page: their block is ''.
@@ -280,6 +278,8 @@ function isCut(content: ComputedBlock['content'], name: string): boolean {
   return all.some((text) => text.endsWith('…')) && !letters(all.join('')).includes(letters(name));
 }
 
+// A table typed on the page gives no fact.
+const isAsked = (block: Block): block is DataBlock => isData(block) && block.data.from === 'catalogue';
 /** Of all that a block shows: its other indicators and its reference may come from elsewhere. */
 function resultsOf(data: BlockData | null): DataResult[] {
   const { result, others = [], reference } = shownIn(data) ?? {};
@@ -422,7 +422,7 @@ export async function compose(
   const last = previous?.written ?? new Map();
   const { now, isWaiting, page, layout } = (await auto
     // A block that fails has nothing to say. It says so in its frame.
-    ?.fitted(input, previous, inTurn.filter(isData), dataOf, dataProblem, layOutWith)
+    ?.fitted(input, previous, inTurn.filter(isAsked), dataOf, dataProblem, layOutWith)
     .catch(() => null)) ?? {
     ...{ now: { texts: last, facts: [], said: new Map() }, isWaiting: false },
     ...(await layOutWith(last)),
