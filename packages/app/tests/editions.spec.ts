@@ -43,6 +43,8 @@ test.afterEach(async ({ page, portal, maps }) => {
 
 const free = (y: number, height: number): Block['placement'] => ({
   mode: 'free',
+  slot: null,
+  density: null,
   ...{ rect: { x: 15, y, width: 100, height }, rotation: 0, z: 1 },
 });
 const map = (id: string, y: number): Block => ({
@@ -55,7 +57,7 @@ function report(blocks: Block[] = [], more: Block[] = []): Definition {
   definition.title = { mode: 'auto', text: 'Bilan des ateliers' };
   definition.parameters.period = { kind: 'year', year: 2024 };
   const title: Block = {
-    ...{ id: 'title', type: 'text', role: 'title', mode: 'locked', alt: null },
+    ...{ id: 'title', type: 'text', role: 'title', mode: 'locked', alt: null, group: null },
     text: [{ kind: 'body', align: 'left', runs: [{ text: 'Bilan' }] }],
     placement: { mode: 'grid', slot: 'banner', order: 0, span: null },
   };

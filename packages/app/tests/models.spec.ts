@@ -12,9 +12,16 @@ import { openWorkshop, WORKSHOP } from './workshop.ts';
 const ID = '00000000-0000-4000-8000-000000000001';
 const GROUP = { id: 'a'.repeat(32), title: 'Ateliers' };
 const at = (y: number, height = 25) =>
-  ({ mode: 'free', rect: { x: 15, y, width: 80, height }, rotation: 0, z: 0 }) as const;
+  ({
+    mode: 'free',
+    slot: null,
+    density: null,
+    rect: { x: 15, y, width: 80, height },
+    rotation: 0,
+    z: 0,
+  }) as const;
 const words = (id: string, text: string, y: number, height = 25): Block => ({
-  ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null, placement: at(y, height) },
+  ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null, group: null, placement: at(y, height) },
   text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
 });
 function page(...more: Block[]): Definition {
@@ -230,8 +237,22 @@ test('saved as a model: what stays is shown first, then it goes to a group', asy
     words('said', 'Cobalt en tête', 120),
     words('law', 'Selon la charte de 2024', 160),
     {
-      ...{ id: 'code', type: 'qr', mode: 'locked', alt: null, url: 'https://workshop.example/1' },
-      placement: { mode: 'free', rect: { x: 120, y: 30, width: 30, height: 30 }, rotation: 0, z: 0 },
+      ...{
+        id: 'code',
+        type: 'qr',
+        mode: 'locked',
+        alt: null,
+        group: null,
+        url: 'https://workshop.example/1',
+      },
+      placement: {
+        mode: 'free',
+        slot: null,
+        density: null,
+        rect: { x: 120, y: 30, width: 30, height: 30 },
+        rotation: 0,
+        z: 0,
+      },
     },
   );
   cobalt.parameters.entity = { level: 'zone', code: 'Z05' };
@@ -368,7 +389,7 @@ function older(service: FakeService, models: FakeModels): Definition {
     words('how', 'Première façon', 80),
     words('own', 'Mon paragraphe', 120),
     {
-      ...{ id: 'code', type: 'qr', mode: 'locked', alt: null },
+      ...{ id: 'code', type: 'qr', mode: 'locked', alt: null, group: null },
       placement: at(240),
       url: 'https://x.example/',
     },
@@ -507,7 +528,7 @@ test('the pages that the person moved stay so in a new version', async ({
   openWorkshop(portal);
   const two = (said: string) => {
     const definition = page(words('how', said, 80));
-    definition.pages.push({ id: 'page-2', blocks: [words('second', said, 80)] });
+    definition.pages.push({ id: 'page-2', grid: null, blocks: [words('second', said, 80)] });
     return definition;
   };
   const id = models.seed(two('Première façon'));
@@ -616,14 +637,14 @@ test('the thresholds and the check are those of every page', async ({
   const year = { ...dataBlock('kpi', 'year', LOCATED), placement: at(80, 40) } as BlockOf<'kpi'>;
   if (year.data.from === 'catalogue') year.data.request.period = { kind: 'last-complete', unit: 'year' };
   const two = page();
-  two.pages.push({ id: 'page-2', blocks: [year] });
+  two.pages.push({ id: 'page-2', grid: null, blocks: [year] });
   const id = models.seed(two, { asks: ['period'] });
   await tab.goto(`/new?model=${id}`);
   await signIn(tab);
   await expect(tab.getByText('un seuil de protection empêche')).toBeVisible();
 
   const long = page();
-  long.pages.push({ id: 'page-2', blocks: [words('long', LONG, 80, 5)] });
+  long.pages.push({ id: 'page-2', grid: null, blocks: [words('long', LONG, 80, 5)] });
   service.seed(ID, long);
   await tab.goto(`/e/${ID}`);
   await openPanel(tab);

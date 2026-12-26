@@ -445,10 +445,9 @@ function Control(props: ControlProps): ReactNode {
       const chosen = own(value, tag);
       const fields =
         typeof chosen === 'string' && Object.hasOwn(variants, chosen) ? variants[chosen] : undefined;
-      const options = Object.keys(variants).map((each) => ({
-        value: each,
-        label: label.options?.[each] ?? each,
-      }));
+      const options = Object.keys(variants)
+        .filter((each) => each === chosen || !label.later?.includes(each))
+        .map((each) => ({ value: each, label: label.options?.[each] ?? each }));
       return (
         <Group label={title} help={label.help} error={error}>
           <Options

@@ -1,7 +1,7 @@
 import { type ChartProblem, type PageLayout, pageOf } from '@mapstudio/core';
 import { isUncited } from '../blocks/SidePanel.tsx';
 import type { Composition } from '../page/compose.ts';
-import { exportTexts } from '../texts/export.ts';
+import { exportEntryTexts } from '../texts/export-entry.ts';
 import { texts } from '../texts.ts';
 import { blockOf, nameOf } from './announce.ts';
 import { reducedOf } from './placement.ts';
@@ -56,7 +56,7 @@ export function warningsOf(composition: Composition, page: number, ofMaps: strin
   return [
     ...layouts.flatMap((layout, i) => (i === page ? ofPage(i, layout) : [])),
     ...layouts.flatMap((layout, i) =>
-      i === page ? [] : ofPage(i, layout).map((warning) => exportTexts.onPage(i + 1, warning)),
+      i === page ? [] : ofPage(i, layout).map((warning) => exportEntryTexts.onPage(i + 1, warning)),
     ),
   ];
 }

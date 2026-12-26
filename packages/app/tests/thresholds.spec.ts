@@ -24,7 +24,14 @@ const test = served.extend<{ ready: undefined }>({
       definition.parameters.period = { kind: 'year', year: 2024 };
       pageOf(definition).blocks.push({
         ...dataBlock('kpi', 'figure', REPAIRS),
-        placement: { mode: 'free', rect: { x: 15, y: 15, width: 90, height: 40 }, rotation: 0, z: 0 },
+        placement: {
+          mode: 'free',
+          slot: null,
+          density: null,
+          rect: { x: 15, y: 15, width: 90, height: 40 },
+          rotation: 0,
+          z: 0,
+        },
       });
       addSources(definition, 'sources');
       service.seed(ID, definition);
@@ -136,8 +143,8 @@ function onSecondPage(service: { find: (id: string) => { definition: Definition 
   const { definition } = service.find(ID);
   const { blocks } = pageOf(definition);
   definition.pages = [
-    { id: 'page-1', blocks: [] },
-    { id: 'page-2', blocks },
+    { id: 'page-1', grid: null, blocks: [] },
+    { id: 'page-2', grid: null, blocks },
   ];
 }
 test('of several pages: a threshold raised stops the file of them all, and hides the number of a thumbnail', async ({
@@ -188,8 +195,12 @@ test('of several pages under a threshold: judged together, and the picture of on
     return { ...block, placement: { mode: 'grid', slot: 'main', order: 0, span: null } } as Block;
   };
   definition.pages = [
-    { id: 'page-1', blocks: [chart('outcomes', { kind: 'dimension', dimension: 'outcome', limit: 4 })] },
-    { id: 'page-2', blocks: [chart('months', { kind: 'time', unit: 'month' })] },
+    {
+      id: 'page-1',
+      grid: null,
+      blocks: [chart('outcomes', { kind: 'dimension', dimension: 'outcome', limit: 4 })],
+    },
+    { id: 'page-2', grid: null, blocks: [chart('months', { kind: 'time', unit: 'month' })] },
   ];
   addSources(definition, 'sources');
   const asked = await exportsOf(page);

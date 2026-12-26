@@ -11,9 +11,16 @@ const drawing: SvgNode = {
 };
 const image = (id: string, asset: string): Block =>
   ({
-    ...{ id, mode: 'locked', type: 'image', asset, alt: 'Logo', tone: 'original' },
+    ...{ id, mode: 'locked', type: 'image', asset, alt: 'Logo', group: null, tone: 'original' },
     crop: { x: 0, y: 0, width: 1, height: 1 },
-    placement: { mode: 'free', rect: { x: 10, y: 10, width: 60, height: 40 }, rotation: 0, z: 1 },
+    placement: {
+      mode: 'free',
+      slot: null,
+      density: null,
+      rect: { x: 10, y: 10, width: 60, height: 40 },
+      rotation: 0,
+      z: 1,
+    },
   }) as Block;
 
 /** As `useComposition`: one screen, composed again when its source says so. */

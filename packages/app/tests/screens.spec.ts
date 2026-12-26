@@ -196,7 +196,7 @@ const seed = (service: FakeService, change: (definition: Definition) => void = (
   return service.seed(id, definition);
 };
 const written = (id: string, slot: SlotId, words: string, order = 0, times = 1): Block => ({
-  ...{ id, mode: 'locked', alt: null, type: 'text', role: 'body' },
+  ...{ id, mode: 'locked', alt: null, group: null, type: 'text', role: 'body' },
   text: [{ kind: 'body', align: 'left', runs: Array(times).fill({ text: words }) }],
   placement: { mode: 'grid', slot, order, span: slot === 'footer' ? { cols: 12, rows: 1 } : null },
 });

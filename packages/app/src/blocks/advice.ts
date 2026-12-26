@@ -236,6 +236,7 @@ export function askAgain(
   block.options.multiples = isSplit;
   block.data.request = {
     ...next,
+    filter: now.filter,
     ...(isSplit && { splitBy: now.splitBy }),
     ...(next.period === undefined && now.period && { period: now.period }),
     ...(next.entity === undefined && now.entity !== undefined && { entity: now.entity }),

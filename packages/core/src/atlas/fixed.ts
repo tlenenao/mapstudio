@@ -44,8 +44,8 @@ export function writtenIn(block: Block): (string | null | undefined)[] {
     ];
   if (block.type === 'qr') return [block.alt, block.url];
   if (block.type !== 'chart') return [block.alt];
-  const { target, annotations } = block.options;
-  return [block.alt, block.title, target?.label, ...annotations.map(({ label }) => label)];
+  const { target, annotations, axis } = block.options;
+  return [block.alt, block.title, target?.label, axis.title, ...annotations.map(({ label }) => label)];
 }
 
 /** Why a text may be false elsewhere: it holds a figure, or a name of `names`. */

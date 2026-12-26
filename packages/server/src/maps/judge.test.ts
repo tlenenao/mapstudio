@@ -93,7 +93,11 @@ async function judged(operationalLayers: unknown[], given: Given = {}, more: obj
   };
   const map = { ...block, layers, basemap: { source, opacity: 1, grey: false } as never };
   const ids = given.page === undefined ? [['map']] : PAGES;
-  definition.pages = ids.map((page, i) => ({ id: `page-${i}`, blocks: page.map((id) => ({ ...map, id })) }));
+  definition.pages = ids.map((page, i) => ({
+    id: `page-${i}`,
+    grid: null,
+    blocks: page.map((id) => ({ ...map, id })),
+  }));
   const at = PAGES[given.page ?? 0]?.[3] ?? '';
   definition.parameters.entity = { level: 'zone', code: "Z'1" };
   const policies = (given.policies ?? []).map((one) => ({

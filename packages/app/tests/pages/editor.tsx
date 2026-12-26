@@ -22,7 +22,7 @@ import '../../src/fonts.css';
 // Not its index, which reads the recordings from the disk.
 import { REPAIRS } from '../../../data/src/testing/indicators.ts';
 
-const base = (id: string) => ({ id, mode: 'locked', alt: null }) as const;
+const base = (id: string) => ({ id, mode: 'locked', alt: null, group: null }) as const;
 const grid = (slot: SlotId, order: number) => ({ mode: 'grid', slot, order, span: null }) as const;
 const text = (id: string, slot: SlotId, order: number, words: string): Block => ({
   ...base(id),
@@ -51,7 +51,14 @@ const free = (id: string, x: number, y: number, alt: string | null): Block => ({
   type: 'shape',
   shape: 'rectangle',
   paint: { kind: 'solid', color: '#b4470f' },
-  placement: { mode: 'free', rect: { x, y, width: 30, height: 12 }, rotation: 0, z: 0 },
+  placement: {
+    mode: 'free',
+    slot: null,
+    density: null,
+    rect: { x, y, width: 30, height: 12 },
+    rotation: 0,
+    z: 0,
+  },
 });
 const LONG =
   'Les ateliers ont rendu les objets réparés dans la semaine, sauf ceux qui attendaient une pièce. ';
@@ -90,7 +97,7 @@ const store = createEditorStore(
     ...newDefinition('page-1'),
     // The cells of the first grid are written in the tests.
     template: { ref: 'grid@1', density: 'auto' },
-    pages: [{ id: 'page-1', blocks: query.has('empty') ? [] : blocks }],
+    pages: [{ id: 'page-1', grid: null, blocks: query.has('empty') ? [] : blocks }],
   },
   {
     now: () => new Date().toISOString(),

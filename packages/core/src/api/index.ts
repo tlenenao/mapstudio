@@ -1,7 +1,7 @@
 import { layerThresholdSchema } from '../disclosure/threshold.ts';
 import { formatIdSchema, frozenLayoutSchema, idSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
-import { protectedLayerSchema, refusalKindSchema } from '../style/policy.ts';
+import { protectedLayerSchema, refusalKindSchema } from '../style/policy-schema.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
 import { revisionSchema, storedDefinitionSchema, timeZoneSchema, uuidSchema } from './envelope.ts';
 import { accessSchema } from './sharing.ts';

@@ -22,7 +22,14 @@ const NORTH = { level: 'zone', code: 'N' };
 const mapBlock = (changes: Partial<BlockOf<'map'>> = {}): Block => ({
   ...newMapBlock(
     'm',
-    { mode: 'free', rect: { x: 20, y: 40, width: 120, height: 100 }, rotation: 0, z: 1 },
+    {
+      mode: 'free',
+      slot: null,
+      density: null,
+      rect: { x: 20, y: 40, width: 120, height: 100 },
+      rotation: 0,
+      z: 1,
+    },
     'a'.repeat(32),
   ),
   ...{ alt: 'Ateliers', decor: { legend: 'below', scaleBar: true, north: true, locator: true } },
@@ -129,7 +136,7 @@ test('a map leaves room for its legend, which is drawn in the document', async (
 test('turned, the map and its legend turn around the same point', async () => {
   const rect = { x: 20, y: 40, width: 120, height: 100 };
   const { map, decor } = await composed([
-    mapBlock({ placement: { mode: 'free', rect, rotation: 180, z: 1 } }),
+    mapBlock({ placement: { mode: 'free', slot: null, density: null, rect, rotation: 180, z: 1 } }),
     sources('Relevé'),
   ]);
   expect(decor?.rotation).toBe(180);
@@ -441,7 +448,7 @@ test('a linked map takes the extent of the other one, and keeps its filters', as
   const rect = { x: 150, y: 40, width: 60, height: 50 };
   const linked = mapBlock({
     ...{ id: 'n', link: { block: 'm', as: 'same' }, extent: { ...EXTENT, x: 9 } },
-    placement: { mode: 'free', rect, rotation: 0, z: 2 },
+    placement: { mode: 'free', slot: null, density: null, rect, rotation: 0, z: 2 },
   });
   const others = { n: seen({ home: null }) };
   // Before the other one in the page, too.
@@ -462,7 +469,14 @@ test('a linked map takes the extent of the other one, and keeps its filters', as
 test('a map shows where its inset is', async () => {
   const inset = mapBlock({
     ...{ id: 'n', link: { block: 'm', as: 'inset' }, decor: OLD, extent: { ...EXTENT, scale: 100_000 } },
-    placement: { mode: 'free', rect: { x: 150, y: 40, width: 60, height: 50 }, rotation: 0, z: 2 },
+    placement: {
+      mode: 'free',
+      slot: null,
+      density: null,
+      rect: { x: 150, y: 40, width: 60, height: 50 },
+      rotation: 0,
+      z: 2,
+    },
   });
   const main = mapBlock({ extent: EXTENT, decor: OLD });
   const { decor, extents } = await composed([main, inset, sources('Relevé')], { others: { n: seen() } });
@@ -474,7 +488,14 @@ test('an inset in another projection has no frame, and the map says so', async (
   const inset = (wkid: number) =>
     mapBlock({
       ...{ id: 'n', link: { block: 'm', as: 'inset' }, decor: OLD, extent: { ...EXTENT, wkid } },
-      placement: { mode: 'free', rect: { x: 150, y: 40, width: 60, height: 50 }, rotation: 0, z: 2 },
+      placement: {
+        mode: 'free',
+        slot: null,
+        density: null,
+        rect: { x: 150, y: 40, width: 60, height: 50 },
+        rotation: 0,
+        z: 2,
+      },
     });
   const told = async (wkid: number) =>
     (

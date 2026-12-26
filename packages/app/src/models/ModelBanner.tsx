@@ -20,7 +20,7 @@ import type { Saving } from '../persistence/useSync.ts';
 import { store } from '../persistence/versions.ts';
 import { causeOf } from '../save/cause.tsx';
 import type { Session } from '../session.ts';
-import { modelTexts as say } from '../texts/models.ts';
+import { newerModelTexts as say } from '../texts/newer-model.ts';
 import styles from './models.module.css';
 
 type Origin = NonNullable<ModelOrigin['model']>;

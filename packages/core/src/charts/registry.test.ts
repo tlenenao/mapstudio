@@ -183,7 +183,7 @@ test('an input is whole, whatever is given', () => {
   const result = resultOf();
   expect(charts.inputOf(result)).toEqual({
     ...{ result, others: [], reference: null, shapes: null, icon: null },
-    options: { highlight: null, annotations: [], target: null, multiples: false, icon: null },
+    options: neutralOptions(),
   });
   const icon = { id: 'wrench', size: 24, nodes: [] };
   expect(charts.inputOf(result, { icon })).toMatchObject({ result, icon, others: [] });

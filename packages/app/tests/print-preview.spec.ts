@@ -51,19 +51,26 @@ test.afterEach(async ({ page, portal, maps }) => {
 
 const RECT = { x: 20, y: 40, width: 150, height: 110 };
 const map = (webmap: string): Block => ({
-  ...newMapBlock('nord', { mode: 'free', rect: RECT, rotation: 0, z: 1 }, webmap),
+  ...newMapBlock('nord', { mode: 'free', slot: null, density: null, rect: RECT, rotation: 0, z: 1 }, webmap),
   alt: 'Carte du nord',
 });
 // Laid over the map: in the file, it comes from another print than the page below.
 const OVER: Block = {
-  ...{ id: 'note', type: 'text', role: 'body', mode: 'locked', alt: null },
+  ...{ id: 'note', type: 'text', role: 'body', mode: 'locked', alt: null, group: null },
   text: [{ kind: 'body', align: 'left', runs: [{ text: 'Une note sur la carte' }] }],
-  placement: { mode: 'free', rect: { x: 30, y: 60, width: 60, height: 12 }, rotation: 0, z: 2 },
+  placement: {
+    mode: 'free',
+    slot: null,
+    density: null,
+    rect: { x: 30, y: 60, width: 60, height: 12 },
+    rotation: 0,
+    z: 2,
+  },
 };
 const pageOf = (...blocks: Block[]) => ({
   ...newDefinition('page-1'),
   title: { mode: 'locked' as const, text: 'Bilan' },
-  pages: [{ id: 'page-1', blocks }],
+  pages: [{ id: 'page-1', grid: null, blocks }],
 });
 const opener = (page: Page) => page.getByRole('button', { name: 'Aperçu…', exact: true });
 const preview = (page: Page) => page.getByRole('dialog', { name: 'Aperçu avant impression' });
@@ -87,7 +94,14 @@ test('the printed map takes the place of its picture, once for each opening', as
   const note: Block = {
     ...OVER,
     text: [{ kind: 'body', align: 'left', runs: [{ text: 'Une note près de la carte' }] }],
-    placement: { mode: 'free', rect: { x: 30, y: 200, width: 60, height: 12 }, rotation: 0, z: 2 },
+    placement: {
+      mode: 'free',
+      slot: null,
+      density: null,
+      rect: { x: 30, y: 200, width: 60, height: 12 },
+      rotation: 0,
+      z: 2,
+    },
   };
   service.seed(ID, pageOf(map(WEBMAPS.simple), note));
   await open(page);
@@ -159,8 +173,8 @@ test('every page is there, and what stops a page that was never shown is told wi
   service.seed(ID, {
     ...pageOf(),
     pages: [
-      { id: 'page-1', blocks: [map(WEBMAPS.simple)] },
-      { id: 'page-2', blocks: [{ ...map(WEBMAPS.blend), id: 'sud', alt: 'Carte du sud' }] },
+      { id: 'page-1', grid: null, blocks: [map(WEBMAPS.simple)] },
+      { id: 'page-2', grid: null, blocks: [{ ...map(WEBMAPS.blend), id: 'sud', alt: 'Carte du sud' }] },
     ],
   });
   await open(page);
@@ -182,8 +196,8 @@ test('a map that comes late to another page does not have the first one printed 
   service.seed(ID, {
     ...pageOf(),
     pages: [
-      { id: 'page-1', blocks: [map(WEBMAPS.simple)] },
-      { id: 'page-2', blocks: [{ ...map(WEBMAPS.blend), id: 'sud', alt: 'Carte du sud' }] },
+      { id: 'page-1', grid: null, blocks: [map(WEBMAPS.simple)] },
+      { id: 'page-2', grid: null, blocks: [{ ...map(WEBMAPS.blend), id: 'sud', alt: 'Carte du sud' }] },
     ],
   });
   const [asked, late, slow] = [0, 1, 2].map(() => Promise.withResolvers<void>());
@@ -224,7 +238,7 @@ test('what stops the export is told, though every map is printed', async ({ page
 
 test('a text under a map stops the export, and the preview says it', async ({ page, service }) => {
   const above = { ...map(WEBMAPS.simple), id: 'sud' };
-  const placement = { mode: 'free', rect: RECT, rotation: 0, z: 3 } as const;
+  const placement = { mode: 'free', slot: null, density: null, rect: RECT, rotation: 0, z: 3 } as const;
   service.seed(ID, pageOf(map(WEBMAPS.simple), OVER, { ...above, placement }));
   await page.goto(`/e/${ID}`);
   await signIn(page);

@@ -28,6 +28,10 @@ const guarded = (indicator: Indicator): Indicator => ({
 const ZONES = { kind: 'dimension', dimension: 'zone', limit: 10 } as const;
 const KINDS = { kind: 'dimension', dimension: 'outcome', limit: 10 } as const;
 const MONTHS = { kind: 'time', unit: 'month' } as const;
+const ONE_OUTCOME: DataRequest['filter'] = {
+  match: 'all',
+  groups: [{ match: 'all', conditions: [{ op: 'in', dimension: 'outcome', values: ['failed'] }] }],
+};
 const ask = (changes: Partial<DataRequest> = {}, indicator = REPAIRS): Asked => ({
   indicator: guarded(indicator),
   request: {
@@ -76,13 +80,23 @@ test.each<[string, Asked, string]>([
     withMeasure({ ...FAILURE_RATE.measure, denominator: { kind: 'distinct', field: 'parts' } }),
     'protected-measure',
   ],
+  // The value of a single row.
+  ['a minimum', withMeasure({ kind: 'min', field: 'wait_min' }), 'protected-measure'],
+  ['a maximum', withMeasure({ kind: 'max', field: 'wait_min' }), 'protected-measure'],
+  ['a standard deviation', withMeasure({ kind: 'stddev', field: 'wait_min' }), 'protected-measure'],
+  [
+    'a rate of a maximum',
+    withMeasure({ ...FAILURE_RATE.measure, numerator: { kind: 'max', field: 'parts' } }),
+    'protected-measure',
+  ],
+  ['a filter', ask({ filter: ONE_OUTCOME }), 'protected-request'],
   // Not in any schema today.
-  ['a new measure', withMeasure({ kind: 'max', field: 'wait_min' }), 'protected-measure'],
+  ['a new measure', withMeasure({ kind: 'median', field: 'wait_min' }), 'protected-measure'],
   ['a new key of a measure', withMeasure({ kind: 'count', having: 'n > 1' }), 'protected-measure'],
   ['a new unit', unknown({ groupBy: { kind: 'time', unit: 'week' } }), 'protected-request'],
   ['a new kind of grouping', unknown({ groupBy: { kind: 'bins', field: 'wait_min' } }), 'protected-request'],
   ['a new key of a grouping', unknown({ groupBy: { ...ZONES, bins: 3 } }), 'protected-request'],
-  ['a new key', unknown({ filter: "outcome = 'failed'" }), 'protected-request'],
+  ['a new key', unknown({ having: "outcome = 'failed'" }), 'protected-request'],
   ['a new comparison', unknown({ compare: 'previous-week' }), 'protected-request'],
 ])('%s is refused', (_, asked, reason) => {
   const free = { id: 'free', name: 'Libre', field: 'outcome', zoning: null };
@@ -91,6 +105,27 @@ test.each<[string, Asked, string]>([
   expect(judge([own])).toEqual([reason]);
   // Without a threshold, everything stays free.
   expect(judge([{ indicator: { ...own.indicator, disclosureThreshold: null }, request }])).toEqual([null]);
+});
+
+test('a statistic of the author is refused whatever its threshold, and takes nothing from the others', () => {
+  const free = ask({ groupBy: KINDS });
+  for (const disclosureThreshold of [null, 5, 1000]) {
+    const own = { ...free, own: true, indicator: { ...free.indicator, disclosureThreshold } };
+    expect(judge([own, ask({ groupBy: ZONES })])).toEqual(['protected-request', null]);
+  }
+});
+
+test('a block is refused as a whole when one of its indicators has not the dimension of its filter', () => {
+  const free = (one: Asked): Asked => ({
+    ...one,
+    indicator: { ...one.indicator, disclosureThreshold: null },
+  });
+  const main = free(ask({ filter: ONE_OUTCOME }));
+  const second = { ...main, indicator: { ...main.indicator, dimensions: [] } };
+  expect(judgePage([[main, second], [main]], scope, [])).toMatchObject([
+    { reason: 'filter-not-computable' },
+    { asked: [{}] },
+  ]);
 });
 
 test('a period written in another way is the same one', () => {

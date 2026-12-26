@@ -78,6 +78,7 @@ const base = {
   id: '',
   mode: 'auto',
   alt: null,
+  group: null,
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
 } as const;
 const textBlock = (role: TextRole, text: RichText = []): Block => ({ ...base, type: 'text', role, text });
@@ -341,7 +342,7 @@ function variantOf({ angle, template, pages: drafted }: Draft, subject: Subject,
     period: { ...period },
   });
   definition.template.ref = template.ref;
-  definition.pages = pages.map((made, i) => ({ id: `page-${i + 1}`, blocks: blocksOf(made, i) }));
+  definition.pages = pages.map((made, i) => ({ id: `page-${i + 1}`, grid: null, blocks: blocksOf(made, i) }));
   return { angle, template: template.ref, definition, wants };
 }
 
@@ -411,8 +412,8 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     const kind = block.type === 'chart' ? formOf(role.question, input, isLeft && !role.optional) : null;
     if (block.type === 'chart' && kind) return { ...block, kind };
     if (role.optional || isLeft) return asIs;
-    const { id, mode, alt, placement, data } = block;
-    return { id, mode, alt, placement, ...figure(data) };
+    const { id, mode, alt, group, placement, data } = block;
+    return { id, mode, alt, group, placement, ...figure(data) };
   };
   const pages = definition.pages.map((page) => ({
     ...page,

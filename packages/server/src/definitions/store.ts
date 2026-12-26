@@ -28,8 +28,11 @@ import { accessIn, accessOf, inScope, reachable } from './access.ts';
 import { replaceShares, sharesOf } from './shares.ts';
 
 const LOCK_MS = 15 * 60_000;
-/** Of a request, and of a definition once stored. */
-export const MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * Of a request, and of a definition once stored. 2 MB, and what a migration adds: at most 92 KB for version 5, in the
+ * 800 blocks of four pages. One that was just below 2 MB must still be saved.
+ */
+export const MAX_BYTES = (2 * 1024 + 128) * 1024;
 
 type Change = { id: string; label: string; patches: JsonPatch[]; assistant: boolean };
 /** Throws when a change may not be written. */

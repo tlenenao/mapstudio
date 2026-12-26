@@ -706,6 +706,7 @@ test.describe('the editor', () => {
     id,
     mode: 'locked',
     alt: null,
+    group: null,
     type: 'text',
     role: 'body',
     text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
@@ -727,6 +728,7 @@ test.describe('the editor', () => {
       pages: [
         {
           id: 'page-1',
+          grid: null,
           blocks: [
             text('intro', 0, LONG.repeat(3)),
             text('note', 1, 'À noter.'),

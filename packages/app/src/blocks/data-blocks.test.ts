@@ -96,7 +96,7 @@ describe('inserting data', () => {
     insert(store, 'a');
     expect(blocksOf(store).map(({ id }) => id)).toEqual(['t', 'a', 'sources-a']);
     expect(blocksOf(store)[2]).toEqual({
-      ...{ id: 'sources-a', type: 'text', role: 'sources', mode: 'auto', alt: null, text: [] },
+      ...{ id: 'sources-a', type: 'text', role: 'sources', mode: 'auto', alt: null, group: null, text: [] },
       placement: { mode: 'grid', slot: 'footer', order: 1, span: null },
     });
     insert(store, 'b');
@@ -333,7 +333,7 @@ it('a new block goes where the template expects it', () => {
 it('on a second page: its own sources, and its own place', () => {
   const store = open(textBlock('a', 'main', 0));
   store.getState().change('ajouter', (draft) => {
-    draft.pages.push({ id: 'p2', blocks: [] });
+    draft.pages.push({ id: 'p2', grid: null, blocks: [] });
     insertData(draft, dataBlock('kpi', 'k', REPAIRS), 'sources-k', 1);
     append(draft, emptyText('body', 'b'), 1);
   });

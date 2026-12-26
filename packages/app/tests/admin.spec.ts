@@ -272,6 +272,9 @@ test.describe('an indicator', () => {
     await type('Adresse de la couche', REPAIRS.source.layerUrl);
     await type('Nom de la source', 'Suivi des réparations');
     await says(page, /^Couche lue/);
+    // Nothing computes these yet.
+    for (const value of ['min', 'max', 'stddev'])
+      await expect(choice(page, 'Calcul').locator(`option[value=${value}]`)).toHaveCount(0);
     await pick('Calcul', 'mean');
     await pick('Champ à calculer', 'wait_min');
     await tabTo(page, page.getByRole('radio', { name: 'Un champ de la couche donne la date' }));

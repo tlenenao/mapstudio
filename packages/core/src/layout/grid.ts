@@ -1,4 +1,4 @@
-import { type Density, FORMATS, type FormatId, type Rect } from '../schema/index.ts';
+import { type Density, FORMATS, type FormatId, type Page, type Rect } from '../schema/index.ts';
 
 export const COLUMNS = 12;
 export type Grid = {
@@ -31,14 +31,14 @@ const ROWS: Record<FormatId, number> = {
   banner: 4,
 };
 
-export function gridOf(format: FormatId, density: Density): Grid {
+/** `own`: that of the page. Left aside when it would leave no room for a cell, whatever let it in. */
+export function gridOf(format: FormatId, density: Density, own: Page['grid'] = null): Grid {
   const { width, height, medium } = FORMATS[format];
   const base = DENSITIES[density];
   const scale = Math.min(width, height) / 210;
-  const margin = base.margin * scale;
-  const gutter = base.gutter * scale;
+  const { margin, gutter } = own ?? { margin: base.margin * scale, gutter: base.gutter * scale };
   const rows = ROWS[format];
-  return {
+  const grid = {
     rows,
     margin,
     gutter,
@@ -46,6 +46,7 @@ export function gridOf(format: FormatId, density: Density): Grid {
     cellHeight: (height - 2 * margin - (rows - 1) * gutter) / rows,
     body: Math.max(base.body * scale, MIN_BODY[medium]),
   };
+  return own && !(grid.cellWidth > 0 && grid.cellHeight > 0) ? gridOf(format, density) : grid;
 }
 
 export function rectOf(grid: Grid, { col, row, cols, rows }: Cells): Rect {

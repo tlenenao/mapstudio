@@ -44,7 +44,14 @@ const NAMES = ['nord', 'centre', 'sud'];
 const map = (webmap: string, at: number): Block => ({
   ...newMapBlock(
     NAMES[at] ?? '',
-    { mode: 'free', rect: { x: 15, y: 30 + 80 * at, width: 100, height: 70 }, rotation: 0, z: at + 1 },
+    {
+      mode: 'free',
+      slot: null,
+      density: null,
+      rect: { x: 15, y: 30 + 80 * at, width: 100, height: 70 },
+      rotation: 0,
+      z: at + 1,
+    },
     webmap,
   ),
   alt: `Carte ${NAMES[at]}`,
@@ -52,7 +59,7 @@ const map = (webmap: string, at: number): Block => ({
 const pageOf = (...webmaps: string[]) => ({
   ...newDefinition('page-1'),
   title: { mode: 'locked' as const, text: 'Bilan' },
-  pages: [{ id: 'page-1', blocks: webmaps.map(map) }],
+  pages: [{ id: 'page-1', grid: null, blocks: webmaps.map(map) }],
 });
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Exporter la page' });
 const inside = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true });
@@ -138,8 +145,8 @@ test('a page that was never shown is exported with its maps, and lets them go', 
   service.seed(ID, {
     ...pageOf(),
     pages: [
-      { id: 'page-1', blocks: [first] },
-      { id: 'page-2', blocks: [second] },
+      { id: 'page-1', grid: null, blocks: [first] },
+      { id: 'page-2', grid: null, blocks: [second] },
     ],
   });
   const bodies = await bodiesOf(page);
@@ -272,7 +279,7 @@ test('a web map that does not name its layers is printed, with their settings', 
   const layers = [{ ...neutralLayer(known.id, ADDRESSES.zones), opacity: 0.4 }];
   const one = {
     ...pageOf(webmap),
-    pages: [{ id: 'page-1', blocks: [{ ...map(webmap, 0), extent, layers }] }],
+    pages: [{ id: 'page-1', grid: null, blocks: [{ ...map(webmap, 0), extent, layers }] }],
   };
   service.seed(ID, one as ReturnType<typeof pageOf>);
   const bodies = await bodiesOf(page);
@@ -301,7 +308,7 @@ test('who only reads a shared page exports it with its maps, linked and filtered
     { ...before, extent, layers: [during(2024)] },
     { ...after, link: { block: before.id, as: 'same' }, layers: [during(2025)] },
   ] as Block[];
-  service.seed(ID, { ...pageOf(), pages: [{ id: 'page-1', blocks }] });
+  service.seed(ID, { ...pageOf(), pages: [{ id: 'page-1', grid: null, blocks }] });
   Object.assign(service.find(ID), { owner: 'amber', access: 'read', shared: true });
   const bodies = await bodiesOf(page);
   await open(page, 2);

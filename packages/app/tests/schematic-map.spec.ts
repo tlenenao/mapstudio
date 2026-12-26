@@ -48,7 +48,10 @@ function pageWith(...blocks: [ChartKind, Partial<DataRequest>?][]): Definition {
     const groupBy = { kind: 'dimension', dimension: 'zone', limit: 50 } as const;
     Object.assign(block.data.request, { groupBy, compare: 'none', ...request });
     const rect = { x: 12 + 94 * (i % 2), y: 15 + 100 * Math.floor(i / 2), width: 90, height: 95 };
-    Object.assign(block, { kind, placement: { mode: 'free', rect, rotation: 0, z: i } });
+    Object.assign(block, {
+      kind,
+      placement: { mode: 'free', slot: null, density: null, rect, rotation: 0, z: i },
+    });
     pageOf(definition).blocks.push(block);
   });
   return definition;

@@ -28,6 +28,7 @@ beforeAll(() => prepareCharts(['bar']));
 const common = {
   mode: 'auto',
   alt: null,
+  group: null,
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   data: {
     from: 'catalogue',
@@ -188,7 +189,7 @@ describe('a shape', () => {
     ...{ data: null, measurer: fakeMeasurer().measurer },
   };
   const shape = (shape: BlockOf<'shape'>['shape'], paint: BlockOf<'shape'>['paint']): BlockOf<'shape'> => ({
-    ...{ id: 's', type: 'shape', mode: 'locked', alt: null, shape, paint },
+    ...{ id: 's', type: 'shape', mode: 'locked', alt: null, group: null, shape, paint },
     placement: common.placement,
   });
   it('of one colour is drawn, in that of the theme without its own', async () => {

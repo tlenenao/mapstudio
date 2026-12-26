@@ -7,9 +7,16 @@ import { ADDRESSES, CENTER, WEBMAPS } from '../arcgis.ts';
 import { connect, createWorld, REPAIRS, type World } from './world.ts';
 
 const free = (y: number, height: number) =>
-  ({ mode: 'free', rect: { x: 15, y, width: 180, height }, rotation: 0, z: 0 }) as const;
+  ({
+    mode: 'free',
+    slot: null,
+    density: null,
+    rect: { x: 15, y, width: 180, height },
+    rotation: 0,
+    z: 0,
+  }) as const;
 const words = (id: string, role: 'title' | 'body' | 'sources', text: string, y: number): Block => ({
-  ...{ id, type: 'text', role, mode: 'locked', alt: null, placement: free(y, 20) },
+  ...{ id, type: 'text', role, mode: 'locked', alt: null, group: null, placement: free(y, 20) },
   text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
 });
 const FIXED = 'À Cobalt, 9 réparations.';
@@ -158,7 +165,14 @@ function mapped(): Definition {
   const mapAt = (id: string, alt: string, left: number, changes: object) => ({
     ...newMapBlock(
       id,
-      { mode: 'free', rect: { x: left, y: 150, width: 55, height: 60 }, rotation: 0, z: 1 },
+      {
+        mode: 'free',
+        slot: null,
+        density: null,
+        rect: { x: left, y: 150, width: 55, height: 60 },
+        rotation: 0,
+        z: 1,
+      },
       WEBMAPS.simple,
     ),
     ...{ alt, layers: [{ ...neutralLayer('zones', ADDRESSES.zones), filters }], ...changes },

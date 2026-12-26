@@ -21,6 +21,7 @@ const kpi = (id: string): Block => ({
   type: 'kpi',
   mode: 'auto',
   alt: null,
+  group: null,
   label: null,
   placement: { mode: 'grid', slot: 'hero', order: 0, span: null },
   kind: 'figure',
@@ -49,15 +50,15 @@ const table = (rows: (string | number | null)[][]): Table => ({
 });
 const withBlocks = (...blocks: Block[]): Definition => ({
   ...newDefinition('page-1'),
-  pages: [{ id: 'page-1', blocks }],
+  pages: [{ id: 'page-1', grid: null, blocks }],
 });
 
 const withPages = (...pages: Block[][]): Definition => ({
   ...newDefinition('page-1'),
-  pages: pages.map((blocks, i) => ({ id: `page-${i + 1}`, blocks })),
+  pages: pages.map((blocks, i) => ({ id: `page-${i + 1}`, grid: null, blocks })),
 });
 const written = (role: 'summary' | 'method', id: string): Block => ({
-  ...{ id, type: 'text', mode: 'auto', alt: null, role, text: [] },
+  ...{ id, type: 'text', mode: 'auto', alt: null, group: null, role, text: [] },
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
 });
 
@@ -125,13 +126,13 @@ test.each<[string, unknown, string]>([
   ],
   ['a missing version', { title: 'x' }, 'definition invalid'],
   ['a list', [], 'definition invalid'],
-  ['a more recent version', { ...newDefinition('page-1'), schemaVersion: 5 }, 'definition too-recent'],
+  ['a more recent version', { ...newDefinition('page-1'), schemaVersion: 6 }, 'definition too-recent'],
 ])('refuses %s', (_, input, message) => {
   expect(() => parseDefinition(input)).toThrow(message);
 });
 test('a definition has up to four pages, that share its typed tables', () => {
   const shown = (id: string): Block => ({
-    ...{ id, mode: 'locked', alt: null, type: 'table', title: null },
+    ...{ id, mode: 'locked', alt: null, group: null, type: 'table', title: null },
     placement: { mode: 'grid', slot: 'main', order: 0, span: null },
     data: { from: 'table', table: 'table-1', columns: [0] },
     decor: { bars: false, arrows: false, heat: false, sparkline: false },

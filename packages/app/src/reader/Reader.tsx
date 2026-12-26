@@ -10,7 +10,7 @@ import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
 import { causeOf } from '../save/cause.tsx';
 import { copyFailure, makeOnce } from '../save/making.ts';
 import { editionsTexts } from '../texts/editions.ts';
-import { exportTexts } from '../texts/export.ts';
+import { exportEntryTexts } from '../texts/export-entry.ts';
 import { readerTexts as say } from '../texts/reader.ts';
 import { texts as versionsTexts } from '../texts/versions.ts';
 import { texts } from '../texts.ts';
@@ -52,7 +52,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
     if (ExportDialog) return document.querySelector('dialog')?.focus();
     import('../export/ExportDialog.tsx').then(
       (loaded) => setExportDialog(() => loaded.default),
-      () => tell(exportTexts.notLoaded, true),
+      () => tell(exportEntryTexts.notLoaded, true),
     );
   };
   const [EditionsPanel, setEditionsPanel] = useState<typeof EditionsPanelComponent | null>(null);
@@ -75,7 +75,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
       <div className={styles.tools}>
         <Link href="/">{say.home}</Link>
         <Button ref={opener} onPress={openExport}>
-          {exportTexts.open}
+          {exportEntryTexts.open}
         </Button>
         <Button ref={editions} onPress={openEditions}>
           {editionsTexts.title}

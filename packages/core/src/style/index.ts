@@ -12,6 +12,7 @@ export {
 export * from './neutral.ts';
 export { colorsOf, hexOf, rgbOf } from './palette.ts';
 export * from './policy.ts';
+export * from './policy-schema.ts';
 export * from './printable.ts';
 export { needsOf, resolve, type Statistics, type StatisticsRequest, StyleRefusal } from './resolve.ts';
 export { roundLimits } from './round.ts';

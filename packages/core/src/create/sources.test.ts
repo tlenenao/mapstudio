@@ -10,6 +10,7 @@ import {
   newDefinition,
   zoningSchema,
 } from '../schema/index.ts';
+import { ownData } from '../schema/testing/own.ts';
 import { z } from '../schema/zod.ts';
 import { indicatorsOf, sourcesOf } from './index.ts';
 import { dimensionOf, indicatorOf, REFERENCE, ZONINGS } from './testing/index.ts';
@@ -19,7 +20,16 @@ const layer = (name: string) => ({
   label: 'Atelier',
 });
 const chart = (id: string, changes: Partial<DataRequest>): BlockOf<'chart'> => ({
-  ...{ id, mode: 'auto', type: 'chart', kind: 'bar', title: null, alt: null, options: neutralOptions() },
+  ...{
+    id,
+    mode: 'auto',
+    type: 'chart',
+    kind: 'bar',
+    title: null,
+    alt: null,
+    group: null,
+    options: neutralOptions(),
+  },
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   data: {
     from: 'catalogue',
@@ -31,7 +41,7 @@ const chart = (id: string, changes: Partial<DataRequest>): BlockOf<'chart'> => (
 });
 const pageWith = (...blocks: Definition['pages'][number]['blocks']): Definition => ({
   ...newDefinition('page-1'),
-  pages: [{ id: 'page-1', blocks }],
+  pages: [{ id: 'page-1', grid: null, blocks }],
 });
 
 const REPAIRS = indicatorOf('repairs', {
@@ -58,6 +68,11 @@ test('a page of typed data has none', () => {
 test('a source is never left out in silence: whoever reads the file must have the right to all of them', () => {
   const definition = pageWith(chart('one', { indicator: 'repairs@3' }));
   expect(() => sourcesOf(definition, [REPAIRS], ZONINGS)).toThrow('repairs@3');
+});
+
+test('nor is the layer of a statistic of the author, that the catalogue does not know', () => {
+  const own = { ...chart('one', {}), data: ownData('one') };
+  expect(() => sourcesOf(pageWith(own), [REPAIRS], ZONINGS)).toThrow('own.one@1');
 });
 
 test('the layers of the zonings that a page reads, and of those above them', () => {
@@ -102,6 +117,7 @@ test('no other field of the catalogue can hold a layer, and nothing else in a re
     ...[
       'compare',
       'entity',
+      'filter',
       'groupBy',
       'indicator',
       'normaliseBy',

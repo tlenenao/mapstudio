@@ -14,9 +14,16 @@ vi.mock('./pixels.ts', async (original) => ({
 afterEach(() => vi.clearAllMocks());
 
 const free = (x = 10) => ({
-  placement: { mode: 'free' as const, rect: { x, y: 10, width: 60, height: 40 }, rotation: 0, z: 1 },
+  placement: {
+    mode: 'free' as const,
+    slot: null,
+    density: null,
+    rect: { x, y: 10, width: 60, height: 40 },
+    rotation: 0,
+    z: 1,
+  },
 });
-const base = (id: string) => ({ id, mode: 'auto' as const, alt: null, ...free() });
+const base = (id: string) => ({ id, mode: 'auto' as const, alt: null, group: null, ...free() });
 const WHOLE = { x: 0, y: 0, width: 1, height: 1 };
 const image = (id: string, asset: string | null, more: object = {}): Block =>
   ({ ...base(id), mode: 'locked', type: 'image', asset, crop: WHOLE, tone: 'original', ...more }) as Block;

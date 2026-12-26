@@ -23,7 +23,7 @@ pageOf(base).blocks = [dataBlock('kpi', 'kpi', REPAIRS), chart];
 
 // `?page=1`: the same page, second of two.
 const PAGE = Number(new URLSearchParams(location.search).get('page'));
-if (PAGE) base.pages.unshift({ id: 'page-0', blocks: [dataBlock('kpi', 'first', REPAIRS)] });
+if (PAGE) base.pages.unshift({ id: 'page-0', grid: null, blocks: [dataBlock('kpi', 'first', REPAIRS)] });
 
 const metadata = { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 };
 const PERIOD: Action = { do: 'set-period', target: 'page', period: { kind: 'year', year: 2023 } };

@@ -145,6 +145,7 @@ const kit = {
       role,
       mode: 'locked',
       alt: null,
+      group: null,
       placement: { mode: 'grid', slot: 'main', order: 0, span: null },
       text,
     });

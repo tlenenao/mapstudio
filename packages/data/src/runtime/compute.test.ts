@@ -448,6 +448,7 @@ describe('against an independent computation', () => {
     const sum = numbers.reduce((a, b) => a + b);
     if (measure.kind === 'sum') return sum;
     if (measure.kind === 'mean') return sum / numbers.length;
+    if (measure.kind !== 'percentile') throw new Error(measure.kind);
     const rank = measure.percentile * (numbers.length - 1);
     const below = numbers[Math.floor(rank)] as number;
     return below + ((numbers[Math.ceil(rank)] as number) - below) * (rank % 1);

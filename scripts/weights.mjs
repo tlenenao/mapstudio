@@ -202,6 +202,27 @@ const budgets = [
     modules: ['src/map/open.ts'],
     with: [...editor, basicCharts, choices],
   },
+  // To choose a web map, in the editor and for a new page.
+  {
+    screen: 'the choice of a web map',
+    limit: 5,
+    modules: ['src/map/MapPicker.tsx'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts'],
+  },
+  // The advanced mode: the handles of a detached block, and the settings of its place.
+  {
+    screen: 'advanced mode',
+    limit: 15,
+    modules: ['src/editor/Handles.tsx', 'src/editor/PlacementFields.tsx'],
+    with: editor,
+  },
+  // Several blocks: to select, to align and to copy them.
+  {
+    screen: 'advanced mode, several blocks',
+    limit: 12,
+    modules: ['src/editor/ManyLayer.tsx', 'src/editor/ArrangeBar.tsx'],
+    with: [...editor, 'src/editor/Handles.tsx', 'src/editor/PlacementFields.tsx'],
+  },
   // Once Ctrl+K is pressed.
   {
     screen: 'palette of commands',
@@ -262,7 +283,7 @@ const budgets = [
   {
     screen: 'map panel',
     limit: 45,
-    modules: ['src/map/MapPanel.tsx'],
+    modules: ['src/map/MapSettings.tsx', 'src/map/MapPanel.tsx'],
     with: [...editor, basicCharts, choices, 'src/map/open.ts'],
   },
   // Once a table is typed or read from a file, or selected.

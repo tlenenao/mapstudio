@@ -2,7 +2,7 @@ import { licenceSchema, subjectSchema, zoningSchema } from '../schema/catalogue.
 import { bounded, idSchema, indicatorSchema } from '../schema/index.ts';
 import { mapSettingsSchema } from '../schema/map-settings.ts';
 import { z } from '../schema/zod.ts';
-import { layerPolicySchema } from '../style/policy.ts';
+import { layerPolicySchema } from '../style/policy-schema.ts';
 import { charterSchema, skinSchema } from '../theme/skins.ts';
 
 export const catalogueKindSchema = z.enum(['subject', 'indicator', 'skin', 'layer-policy']);
