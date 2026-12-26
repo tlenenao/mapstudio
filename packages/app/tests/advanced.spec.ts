@@ -78,6 +78,7 @@ test('the settings of the page: with the keys, counted when closed, and given ba
   await expect(panel(page)).toHaveCount(0);
   await expect(advanced(page)).toHaveText('Avancé · 2');
   await advanced(page).click();
+  await tab(page, 'Mentions').click();
   await expect(field(page, 'Note ajoutée aux sources')).toHaveValue('Relevé des ateliers');
 
   await tab(page, 'Export').click();

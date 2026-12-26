@@ -226,7 +226,7 @@ const budgets = [
   // Its tab of a chart.
   {
     screen: 'panel of the advanced mode, chart',
-    limit: 16,
+    limit: 5,
     modules: ['src/advanced/ChartTab.tsx'],
     with: [...editor, 'src/advanced/AdvancedPanel.tsx'],
   },
