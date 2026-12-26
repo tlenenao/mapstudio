@@ -43,6 +43,7 @@ test('a job that ends is told within a minute, with its file', async ({ page, jo
   await expect(bell(page)).toHaveAccessibleName('Notifications, 1 non lue');
   await expect(page.getByRole('status').filter({ hasText: '1 notification non lue' })).toHaveCount(1);
   await expectAccessible(page);
+  await shoot(page, 'notifications-non-lue');
   await bell(page).press('Enter');
   await expect(centre(page).getByRole('listitem')).toHaveText([
     /Nouveau.*« Vélos par secteur » : le travail est terminé\./,

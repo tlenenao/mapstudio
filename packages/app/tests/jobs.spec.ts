@@ -278,7 +278,8 @@ test('a service without long jobs: nothing is loaded, asked for or shown', async
   await expect(page.getByRole('region', { name: 'Page' })).toBeVisible();
   await press(page, 'Se déconnecter');
   await expect(heading(page)).toHaveText('Connexion');
-  expect(jobs.calls).toEqual([]);
+  // The notifications do not depend on them.
+  expect(jobs.calls.filter((name) => name !== 'GET notifications')).toEqual([]);
   expect(files.filter((url) => /Progress/.test(url))).toEqual([]);
 });
 
