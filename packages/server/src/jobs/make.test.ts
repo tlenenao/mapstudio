@@ -24,11 +24,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// What the renderer adds to the metadata: the names of the sources, and the oldest date of the data.
+const DATA = { sources: ['Suivi des réparations'], dataDate: '2026-01-14T00:00:00.000Z' };
 /** The smallest answer that its schema takes. */
 const answerTo = ({ definition, metadata, theme }: ComposeRequest) => ({
   ...{ definition, layout: { version: 1, paragraphs: [] }, problems: [], thumbnail: 'AAAA' },
   document: {
-    ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme, metadata, files: [] },
+    ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme, files: [] },
+    metadata: { ...metadata, ...DATA },
     pages: [{ format: 'a4-portrait', blocks: [] }],
   },
 });
@@ -77,7 +80,10 @@ test('a page with its figures, its document and its thumbnail', async () => {
   const made = await makePage({ definition: sixBlocks(), layout: null, run: run() }, deps());
   expect(Object.keys(made.results)).toEqual(['total', 'again', 'zones', 'table', 'months', 'parts']);
   expect(made).toMatchObject({ thumbnail: 'AAAA', results: { total: { total: 80 } } });
-  expect(made.document.metadata).toEqual({ author: 'amber', date: '2026-01-15T10:00:00.000Z', revision: 1 });
+  const written = { author: 'amber', date: '2026-01-15T10:00:00.000Z', revision: 1 };
+  expect(made.document.metadata).toEqual({ ...written, ...DATA });
+  // The service does not tell them: they are found again with the figures.
+  expect(JSON.parse(asked[0]?.body ?? '').metadata).toEqual(written);
   expect(steps).toEqual(['3 data', '3 page']);
   expect(asked).toMatchObject([{ url: 'http://render.example/compose', init: { redirect: 'error' } }]);
 });
