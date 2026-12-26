@@ -6,13 +6,20 @@ import SpatialReference from '@arcgis/core/geometry/SpatialReference.js';
 import Viewpoint from '@arcgis/core/Viewpoint.js';
 import MapView from '@arcgis/core/views/MapView.js';
 import type WebMap from '@arcgis/core/WebMap.js';
-import { groundFactor, type LayerFacts, type MapExtent, type PrintFacts, viewScale } from '@mapstudio/core';
+import {
+  fittingScale,
+  groundFactor,
+  type LayerFacts,
+  type MapExtent,
+  type PrintFacts,
+  viewScale,
+} from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
 import { type Backdrop, openSheet, type Sheet, writtenOf } from './layers.ts';
 import { afterSeen } from './seen.ts';
 import { lacksFiles, onReturn, tell, trafficNow } from './session.ts';
-import { fittingScale, isTrueToScale, type MapState } from './state.ts';
+import { isTrueToScale, type MapState } from './state.ts';
 
 export type OpenMap = {
   /** Resolves once drawn; the image before stays until then. A later call replaces one that waits. */
@@ -152,7 +159,7 @@ async function wantedPlace(state: MapState, sheet: Sheet, view: MapView): Promis
   }
   const { width, height, ...home } = await homeOf(sheet, view);
   const frame = { width: state.widthMm, height: (state.widthMm * view.height) / view.width };
-  return { ...home, scale: home.scale ?? fittingScale({ width, height }, frame) };
+  return { ...home, scale: home.scale ?? fittingScale({ width, height }, frame, state.rotation) };
 }
 const firstOf = ({ layers }: MapState) => layers.find(({ added }) => added)?.url;
 const WHOLE = { width: 0, height: 0, scale: 50_000_000 };
@@ -185,6 +192,8 @@ function go(view: MapView, sheet: Sheet, extent: MapExtent, { rotation, widthMm 
   const { x, y } = extent;
   const targetGeometry = new Point({ x, y, spatialReference: view.spatialReference });
   const scale = viewScale(extent, widthMm, view.width);
+  // Its own setter: a viewpoint cannot turn a view that the person may not turn.
+  view.rotation = rotation;
   view.viewpoint = new Viewpoint({ targetGeometry, scale, rotation }) as never;
 }
 
@@ -464,7 +473,8 @@ export async function openMap(
           const [width, height] = [view.width, view.height].map((side) => Math.round(side * density));
           const { data } = await view.takeScreenshot({ width: width as number, height: height as number });
           const canvas = new OffscreenCanvas(data.width, data.height);
-          canvas.getContext('2d')?.putImageData(data, 0, 0);
+          // Without the graphics card, which would have to give the image back at once.
+          canvas.getContext('2d', { willReadFrequently: true })?.putImageData(data, 0, 0);
           return canvas.convertToBlob();
         },
       );

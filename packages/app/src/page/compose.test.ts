@@ -29,6 +29,7 @@ import { detachBlock } from '../editor/free.ts';
 import { moveBlock, removeBlocks } from '../editor/placement.ts';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
+import { loadIcon } from '../icons/icons.ts';
 import { texts } from '../texts.ts';
 import {
   type BlockData,
@@ -43,6 +44,7 @@ import { contentOf } from './content.ts';
 import { fakeMeasurer, ready as readyWith } from './testing.ts';
 
 vi.mock('./content.ts', { spy: true });
+vi.mock('../icons/icons.ts', { spy: true });
 afterEach(() => void vi.mocked(contentOf).mockReset());
 
 const result: DataResult = {
@@ -493,6 +495,78 @@ describe('compose', () => {
       const text = "Source : Ate-\nlier\u00a0d'exemple";
       expect(kinds(await composed(definitionOf(kpi('k'), sources(text)), { k: ready() }))).toEqual([]);
     });
+  });
+});
+
+describe('the icon of a chart', () => {
+  const points = ['Halle', 'Gare', 'Port'].map((label, i) => ({
+    ...{ key: label, label, value: 30 - i, masked: false, isRest: false },
+  }));
+  const grouped = ready({ grouping: { kind: 'dimension', id: 'site', name: 'Site' }, points } as never);
+  const months = ['2024-01', '2024-02', '2024-03', '2024-04'].map((key, i) => ({
+    ...{ key, label: key, value: [30, 20, 10, 40][i], masked: false, isRest: false },
+  }));
+  const timed = ready({ grouping: { kind: 'time', unit: 'month' }, points: months } as never);
+  const ranking = (icon: string | null): Block => ({
+    ...(donut as BlockOf<'chart'>),
+    kind: 'ranking',
+    options: { ...neutralOptions(), icon },
+  });
+  const drawn = async (icon: string | null) => {
+    const composition = await composed(definitionOf(ranking(icon)), { d: grouped });
+    const { content } = blocksOf(composition)[0] as ComputedBlock;
+    return { composition, drawing: JSON.stringify(content) };
+  };
+  const errorsOf = (composition: Composition) => kinds(composition).filter(([, kind]) => kind === 'error');
+  it('is drawn beside each row, and one that is gone is left out', async () => {
+    const wrench = JSON.stringify((await loadIcon('wrench'))?.nodes);
+    const { drawing, composition } = await drawn('wrench');
+    expect(drawing.split(wrench)).toHaveLength(4);
+    expect(errorsOf(composition)).toEqual([]);
+    expect((await drawn('gone')).drawing).toBe((await drawn(null)).drawing);
+  });
+  it('is neither loaded nor missed by a form that does not draw it', async () => {
+    vi.mocked(loadIcon).mockClear();
+    const block = { ...ranking('wrench'), kind: 'bar' } as Block;
+    const composition = await composed(definitionOf(block), { d: grouped });
+    expect(errorsOf(composition)).toEqual([]);
+    expect(loadIcon).not.toHaveBeenCalled();
+  });
+  it('tells the values out of the axis, and the ends that a form does not follow', async () => {
+    const axis = { from: 25, to: null, title: null };
+    const detailOf = async (kind: 'line' | 'bar') => {
+      const block = { ...ranking(null), kind, options: { ...neutralOptions(), axis } } as Block;
+      return (await composed(definitionOf(block), { d: kind === 'bar' ? grouped : timed })).problems.find(
+        ({ kind }) => kind === 'annotation',
+      )?.detail;
+    };
+    expect(await detailOf('line')).toBe(texts.blocks.outsideAxis(2));
+    expect(await detailOf('bar')).toBe(texts.blocks.axisIgnored);
+  });
+  it('tells a mark out of the axis beside the values that are, and beside an icon that did not come', async () => {
+    const annotations = [{ kind: 'line', at: 5, label: 'Objectif' }];
+    const options = { ...neutralOptions(), icon: 'wrench', annotations };
+    const saidOf = async (block: object, data: typeof timed) =>
+      kinds(await composed(definitionOf({ ...ranking(null), ...block } as Block), { d: data }))
+        .filter(([, kind]) => kind === 'annotation' || kind === 'error')
+        .map(([, , detail]) => detail);
+    const axis = { from: 25, to: null, title: null };
+    expect(await saidOf({ kind: 'line', options: { ...options, axis } }, timed)).toEqual([
+      texts.blocks.outsideAxis(2),
+      expect.stringContaining('(Objectif)'),
+    ]);
+    vi.mocked(loadIcon).mockRejectedValueOnce(new Error('offline'));
+    const ignored = { ...options, annotations: [], axis };
+    expect(await saidOf({ options: ignored }, grouped)).toEqual([
+      texts.blocks.axisIgnored,
+      texts.blocks.iconNotLoaded,
+    ]);
+  });
+  it('says when its file did not come, and the chart is there without it', async () => {
+    vi.mocked(loadIcon).mockRejectedValueOnce(new Error('offline'));
+    const { drawing, composition } = await drawn('wrench');
+    expect(errorsOf(composition)).toEqual([['d', 'error', texts.blocks.iconNotLoaded]]);
+    expect(drawing).toBe((await drawn(null)).drawing);
   });
 });
 

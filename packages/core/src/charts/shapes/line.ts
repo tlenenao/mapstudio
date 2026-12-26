@@ -1,6 +1,8 @@
+import type { ChartOptions } from '../../schema/index.ts';
 import { tint } from '../../theme/colors.ts';
-import { ASCENT, cross, crosses, element, legend, type Pen, round } from '../draw.ts';
-import { areaPath, linePath } from '../paths.ts';
+import { between, isOutside, outsideNote, unwrittenNote } from '../axis.ts';
+import { ASCENT, cross, crosses, element, legend, type Pen, round, shorten } from '../draw.ts';
+import { areaPath, clippedPath, linePath } from '../paths.ts';
 import type { Mark } from '../points.ts';
 import {
   axisOf,
@@ -13,7 +15,8 @@ import {
   labelRows,
 } from '../scales.ts';
 import type { Drawn } from '../shape.ts';
-import { notesOf, type Reading } from './reading.ts';
+import { note } from './axes.ts';
+import { notesOf, type Reading, titleWith, withEnds } from './reading.ts';
 
 const CROPPED = 'Axe ne partant pas de zéro';
 // Beyond, values written on the line would be noise.
@@ -30,12 +33,28 @@ export type LineOptions = {
   previous?: boolean;
   // Key of the point in the accent colour.
   accent?: string | null;
+  // What the author chose of the axis. Null: the form chooses its ends.
+  ends?: Ends | null;
+  title?: string | null;
+  labels?: ChartOptions['labels'];
 };
+type Ends = Pick<ChartOptions['axis'], 'from' | 'to'>;
+
 export function line(pen: Pen, marks: readonly Mark[], reading: Reading, options: LineOptions): Drawn | null {
   const values = marks.flatMap(({ value, previous }) => [
     ...(value === null ? [] : [value]),
     ...(options.previous && previous !== null ? [previous] : []),
   ]);
+  if (options.ends) {
+    const { from, to } = options.ends;
+    const known = domainOf(
+      [...values.filter((value) => !isOutside(options.ends as Ends, value)), from ?? 0, to ?? 0],
+      reading.unit,
+    );
+    const low = from ?? Math.min(known.low, (to as number) - reading.unit);
+    const domain = { low, high: to ?? Math.max(known.high, low + reading.unit) };
+    return draw(pen, marks, reading, options, domain, low > 0 || domain.high < 0);
+  }
   const cropped = options.filled || options.previous ? null : croppedDomain(values, reading.unit);
   return (
     (cropped && draw(pen, marks, reading, options, cropped, true)) ??
@@ -47,17 +66,28 @@ function draw(
   pen: Pen,
   marks: readonly Mark[],
   reading: Reading,
-  { filled, accent }: LineOptions,
+  { filled, accent, ends = null, title = null, labels: wanted = 'auto' }: LineOptions,
   domain: Domain,
   cropped: boolean,
 ): Drawn | null {
   const { em, line: lineHeight, width, height, head = 0 } = pen;
   // Clear of the figure written beside the lowest tick.
   const gap = 0.6 * em;
-  const items = notesOf(marks, reading, false);
-  const notes = legend(pen, cropped ? [...items, { mark: 'none', label: CROPPED }] : items);
+  const outside = ends ? marks.filter(({ value }) => value !== null && isOutside(ends, value)).length : 0;
+  // Cut, it would lose the unit, which is then written alone.
+  const full = title && titleWith(title, reading);
+  const isWhole = full !== null && pen.measure(full) <= pen.width;
+  const items = [
+    ...(title ? [note(isWhole ? full : shorten(title, pen.width, pen.measure))] : []),
+    ...notesOf(marks, isWhole ? { ...reading, unitName: '' } : reading, false),
+    ...(cropped ? [note(CROPPED)] : []),
+    ...(outside > 0 ? [note(outsideNote(outside))] : []),
+  ];
+  const drawn = (unwritten: number) =>
+    legend(pen, unwritten > 0 ? [...items, note(unwrittenNote(unwritten))] : items);
+  let notes = drawn(0);
   if (!notes) return null;
-  const top = notes.height + head;
+  let top = notes.height + head;
   const bottom = height - labelRows(marks) * lineHeight - gap;
 
   const placeIn = (left: number, from: number, to: number, { low, high }: Domain) => {
@@ -68,7 +98,11 @@ function draw(
     const points = marks.map(({ value }, index) =>
       value === null ? null : { index, x: x(index), y: y(value) },
     );
-    return { left, step, x, y, points, zero: cropped ? null : y(0) };
+    // Those that are drawn.
+    const shown = points.map((point, index) =>
+      ends && isOutside(ends, marks[index]?.value ?? 0) ? null : point,
+    );
+    return { left, step, x, y, points: shown, all: points, zero: cropped ? null : y(0) };
   };
 
   // Values on the points when they all fit, without an axis; otherwise the axis.
@@ -76,17 +110,31 @@ function draw(
   let axis = null;
   // Nothing is written below a zero line at the bottom.
   let place = placeIn(0, top + inner, domain.low === 0 ? bottom : bottom - inner, domain);
-  let labels = bottom - top > 4.5 * lineHeight ? labelsOf(pen, marks, reading, place, bottom) : null;
+  const isDirect = !ends && wanted !== 'none' && bottom - top > 4.5 * lineHeight;
+  let labels = isDirect ? labelsOf(pen, marks, reading, place, bottom) : null;
   if (!labels) {
-    const scale = [pen, domain, reading.unit, bottom - top - 0.6 * em, reading.format] as const;
+    const known = marks.filter(({ value }) => value !== null).length - outside;
+    if (wanted === 'all') {
+      // The longest that this can be: what is written only takes less.
+      notes = drawn(known);
+      if (!notes) return null;
+      top = notes.height + head;
+    }
+    const { format } = withEnds(reading, ends);
+    const scale = [pen, domain, reading.unit, bottom - top - 0.6 * em, format] as const;
     axis = axisOf(...scale);
-    if (cropped && (!axis || axis.low <= 0)) axis = endsOf(...scale);
+    if (ends) axis = axis && between(axis, ends, format, pen.measure);
+    else if (cropped && (!axis || axis.low <= 0)) axis = endsOf(...scale);
     // An axis that starts from zero after all: the note would be false.
-    if (!axis || bottom - top < 2 * lineHeight || (cropped && axis.low <= 0)) return null;
+    if (!axis || bottom - top < 2 * lineHeight || (cropped && !ends && axis.low <= 0)) return null;
     const left = axis.width + 0.8 * em;
     if (left > 0.6 * width) return null;
     place = placeIn(left, top + 0.6 * em, bottom, axis);
     labels = [];
+    if (wanted === 'all') {
+      labels = labelsOf(pen, marks, reading, place, bottom, { left, top: notes.height }) ?? [];
+      notes = drawn(known - labels.length) ?? notes;
+    }
   }
   const { left, step, points, x, zero } = place;
 
@@ -113,7 +161,8 @@ function draw(
     const d = `M${round(left)},${round(zero)}H${round(width)}`;
     nodes.push(element('path', { d, fill: 'none', stroke: muted, 'stroke-width': 0.25 }));
   }
-  nodes.push(element('path', { d: linePath(points), ...stroke, 'stroke-width': WEIGHT }));
+  const d = outside > 0 ? clippedPath(place.all, place.y(axis?.high ?? 0), bottom) : linePath(points);
+  nodes.push(element('path', { d, ...stroke, 'stroke-width': WEIGHT }));
   if (dots.length > 0) {
     // Round ends make a dot of an empty line.
     const d = dots.map((point) => `M${round(point.x)},${round(point.y)}h0`).join('');
@@ -134,21 +183,25 @@ function draw(
   nodes.push(...drawLabels(pen, marks, x, bottom + gap));
   const plot = { x: left, y: notes.height, width: width - left, height: bottom - notes.height };
   const anchors = new Map(
-    marks.map(({ key }, index) => [key, { x: x(index), y: points[index]?.y ?? bottom }]),
+    marks.flatMap(({ key, value }, index) =>
+      value !== null && !points[index] ? [] : [[key, { x: x(index), y: points[index]?.y ?? bottom }]],
+    ),
   );
   return { nodes, plot, anchors, valueAt: place.y, along: 'y' };
 }
 
 // Above a summit, below a hollow. Null: one of them would cross the line, zero, another label, a band or the dates.
+// `among`: beside an axis, where only those that fit are written.
 function labelsOf(
   pen: Pen,
   marks: readonly Mark[],
   reading: Reading,
   place: { points: (Point | null)[]; zero: number | null },
   floor: number,
+  among?: { left: number; top: number },
 ): Label[] | null {
   const { points, zero } = place;
-  if (points.filter(Boolean).length > MAX_LABELS) return null;
+  if (!among && points.filter(Boolean).length > MAX_LABELS) return null;
   const { em, line: lineHeight, width } = pen;
   const placed: { left: number; right: number; top: number }[] = [];
   const labels: Label[] = [];
@@ -156,12 +209,13 @@ function labelsOf(
     if (!point) continue;
     const text = reading.format(marks[point.index]?.value ?? 0);
     const half = pen.measure(text) / 2;
-    const x = Math.min(Math.max(point.x, half), width - half);
+    const x = Math.min(Math.max(point.x, (among?.left ?? 0) + half), width - half);
     const [left, right] = [x - half - 0.2 * em, x + half + 0.2 * em];
     const near = [points[point.index - 1], points[point.index + 1]].flatMap((other) => other?.y ?? []);
     const summit = near.reduce((sum, y) => sum + y - point.y, 0) >= 0;
     const free = (top: number) => {
       const bottom = top + lineHeight;
+      if (among && top < among.top) return false;
       if (bottom > floor || (zero !== null && zero > top && zero < bottom)) return false;
       const crossed = points.some((a, i) => {
         const b = points[i + 1];
@@ -177,7 +231,10 @@ function labelsOf(
     };
     const tops = [point.y - lineHeight - 0.5 * em, point.y + 0.45 * em];
     const top = (summit ? tops : tops.reverse()).find(free);
-    if (top === undefined) return null;
+    if (top === undefined) {
+      if (among) continue;
+      return null;
+    }
     placed.push({ left, right, top });
     labels.push({ x, top, text });
   }

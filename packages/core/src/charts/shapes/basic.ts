@@ -1,9 +1,10 @@
-import type { Pen } from '../draw.ts';
+import { endsIn, isOutside } from '../axis.ts';
+import { clean, type Pen } from '../draw.ts';
 import { classesOf, MAX_PARTS, type Mark, marksOf, partsOf, share } from '../points.ts';
 import type { ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
 import { bars } from './bars.ts';
 import { donut, stacked } from './donut.ts';
-import { line } from './line.ts';
+import { type LineOptions, line } from './line.ts';
 import { type Reading, readingOf } from './reading.ts';
 
 const isOrdered = ({ result }: ChartInput) => result.grouping.kind === 'time';
@@ -17,10 +18,14 @@ const drawing =
     const previous = annotations.some(
       ({ kind, ...band }) => kind === 'band' && 'at' in band && band.at === 'previous',
     );
-    const look: Look = { ordered: isOrdered(input), accent, previous };
+    const { axis, labels } = input.options;
+    const look: Look = {
+      ...{ ordered: isOrdered(input), accent, previous, labels },
+      ...{ ends: endsIn('line', input.options), title: axis.title && clean(axis.title, 80) },
+    };
     return (pen: Pen) => draw(pen, marks, reading, look);
   };
-type Look = { ordered: boolean; accent: string | null; previous: boolean };
+type Look = Omit<LineOptions, 'filled'> & { ordered: boolean };
 const shares =
   (draw: typeof donut) =>
   ({ result }: ChartInput) => {
@@ -60,10 +65,18 @@ export const BASIC = {
   line: {
     ...{ name: 'Courbe', question: 'over-time', problems: overTime, score: () => 1 },
     draw: drawing((pen, marks, reading, look) => line(pen, marks, reading, { ...look, filled: false })),
+    outside: ({ result, options }) => {
+      const ends = endsIn('line', options);
+      return ends
+        ? marksOf(result).filter(({ value }) => value !== null && isOutside(ends, value)).length
+        : 0;
+    },
   },
   area: {
     ...{ name: 'Graphique en aires', question: 'over-time', problems: overTime, score: () => 0.7 },
-    draw: drawing((pen, marks, reading, look) => line(pen, marks, reading, { ...look, filled: true })),
+    draw: drawing((pen, marks, reading, look) =>
+      line(pen, marks, reading, { ...look, ends: null, title: null, filled: true }),
+    ),
   },
   donut: {
     ...{ name: 'Graphique en anneau', question: 'what-share', score: () => 0.9 },

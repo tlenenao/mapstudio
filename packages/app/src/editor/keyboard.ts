@@ -2,7 +2,7 @@ import type { Rect } from '@mapstudio/core';
 import { type Composition, readingOrder } from '../page/compose.ts';
 import { pagesTexts } from '../texts/pages.ts';
 import { texts } from '../texts.ts';
-import { blockOf, nameOf, placeOf } from './announce.ts';
+import { blockOf, movedText, nameOf, placeOf } from './announce.ts';
 import { alone } from './pages.ts';
 import {
   clampFree,
@@ -84,7 +84,7 @@ export type CommandContext = {
   /** Null until it is loaded: a page without a detached block has no use for it. */
   free?: Pick<typeof import('./free.ts'), 'runFree'> | null;
   /** For several blocks. Null out of the advanced mode, where one alone is selected. */
-  many?: Pick<typeof import('./many.ts'), 'runMany' | 'removedText'> | null;
+  many?: Pick<typeof import('./many.ts'), 'runMany' | 'removedText' | 'selectedText'> | null;
   announce: (text: string) => void;
   // Null: no block is left, the page takes the focus.
   focus: (id: string | null) => void;
@@ -132,7 +132,9 @@ export function runCommand(
     const next = left.find((other) => order.indexOf(other) > order.indexOf(id)) ?? left.at(-1) ?? null;
     select(next === null ? [] : [next]);
     focus(next);
-    announce([text, ...(next === null ? [] : [placeOf(current(), next)])].join('. '));
+    if (next === null) return announce(text);
+    const { selection: taken } = store.getState();
+    announce([text, many?.selectedText(current(), taken) ?? placeOf(current(), next)].join('. '));
   };
   if (command.kind === 'undo') {
     const step = history.past.at(-1);
@@ -178,7 +180,7 @@ export function runCommand(
         `move-${block.id}`,
       );
     }
-    announce(placeOf(current(), block.id));
+    announce(movedText(store.getState(), block.id));
     return;
   }
   if (placement.mode !== 'grid') return;

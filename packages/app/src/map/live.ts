@@ -1,5 +1,5 @@
 import type { LayerFacts, MapExtent } from '@mapstudio/core';
-import { convert } from '@mapstudio/core';
+import { convert, fittingScale } from '@mapstudio/core';
 import type { MapState, OpenMap, openMap } from '@mapstudio/map';
 import type { SeenMap } from '../page/maps.ts';
 import { type MapProblem, mapTexts } from '../texts/map.ts';
@@ -420,9 +420,9 @@ export function createLive({
       const { seen, wanted } = entries.get(id) ?? {};
       // At the origin: it has no layer yet to be framed on.
       if (!seen?.home || !wanted || wanted.extent !== null || (!seen.home.x && !seen.home.y)) return null;
-      const { x, y, wkid, scale, width, height } = seen.home;
-      const fitting = Math.max(width / wanted.widthMm, height / wanted.heightMm) * 1000;
-      return { x, y, wkid, scale: scale ?? fitting };
+      const { x, y, wkid, scale, ...size } = seen.home;
+      const frame = { width: wanted.widthMm, height: wanted.heightMm };
+      return { x, y, wkid, scale: scale ?? fittingScale(size, frame, wanted.rotation) };
     },
     /** What the page asks a map to show, drawn or not yet. */
     wantedOf: (id: string): Place | undefined => entries.get(id)?.wanted,
