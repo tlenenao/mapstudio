@@ -416,16 +416,28 @@ test('what the file could not show in its order is told: a block, or what is aro
   expect(corner(0, 0)).toEqual([]);
   expect(corner(60, 40)).toEqual([]);
 });
-test('a map too heavy is told with its weight', async () => {
-  const page = pageWith(['a']);
-  page.bytes = 2 * 1024 * 1024;
+test('four maps of 6 MB are sent, and more than 32 MB, or 8 MB for one, are told before', async () => {
+  const page = pageWith(['a', 'b', 'c', 'd']);
   await settled();
-  const print = () => page.prints.print(page.compose(), 'pdf', step, never);
-  await expect(print()).resolves.toHaveProperty('document');
-  page.bytes++;
-  await expect(print()).resolves.toMatchObject({
-    failed: { block: 'a', detail: expect.stringMatching(/2,1 Mo.*2 Mo/), mayRetry: false },
+  const print = (bytes: number) => {
+    page.bytes = bytes;
+    return page.prints.print(page.compose(), 'pdf', step, never);
+  };
+  const MB = 1024 * 1024;
+  await expect(print(6 * MB)).resolves.toHaveProperty('document.files.length', 4);
+  // Together, as they are sent.
+  await expect(print(6 * MB + 3)).resolves.toMatchObject({
+    failed: { block: 'a', detail: expect.stringMatching(/32,1 Mo.*32 Mo.*8,1 Mo/), mayRetry: false },
   });
+  page.asked.length = 0;
+  await expect(print(8 * MB + 1)).resolves.toMatchObject({
+    failed: { block: 'a', detail: expect.stringMatching(/8,1 Mo.*8 Mo/), mayRetry: false },
+  });
+  expect(namesOf(page)).toBe('a');
+  const one = pageWith(['a']);
+  one.bytes = 6 * MB;
+  await settled();
+  await expect(one.prints.print(one.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
 });
 vi.setConfig({ testTimeout: 20_000 });
 test('a preview is the print of one map for a screen, asked once while it is open', async () => {

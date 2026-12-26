@@ -51,14 +51,17 @@ export function heavySvg(rect, bytes) {
   return `${start}${lines.join('')}<g ${end}`;
 }
 
-/** A map with a picture of so many points, each of three bytes: noise, which nothing packs, or a single colour. */
+/** A map with a picture of so many points, each of three bytes: noise, which nothing packs, or a single colour.
+ * `noise`: true, or how many of its points. */
 export async function heavyMap(rect, points, noise) {
   const pdf = await PDFDocument.load(await mapPdf(rect), { updateMetadata: false });
   const { context } = pdf;
   const Width = 2000;
   const Height = Math.floor(points / Width);
   const size = 3 * Width * Height;
-  const picture = context.stream(deflateSync(noise ? randomBytes(size) : Buffer.alloc(size)), {
+  const colours = Buffer.alloc(size);
+  randomBytes(noise === true ? size : 3 * noise).copy(colours);
+  const picture = context.stream(deflateSync(colours), {
     ...{ Type: 'XObject', Subtype: 'Image', Filter: 'FlateDecode' },
     ...{ Width, Height, BitsPerComponent: 8, ColorSpace: 'DeviceRGB' },
   });
@@ -68,6 +71,15 @@ export async function heavyMap(rect, points, noise) {
   const content = context.stream(`q ${width} 0 0 ${height} 0 0 cm /Picture Do Q`);
   page.node.addContentStream(context.register(content));
   return pdf.save();
+}
+
+/** The page of `heavy`, with four maps in place of its two, each as large as the page inside its margins. */
+export function fourMaps(document) {
+  const [page] = document.pages;
+  const [block] = page.blocks.filter(({ content }) => content.kind === 'map');
+  const rect = { ...block.rect, width: 390, height: 267 };
+  const blocks = Array.from({ length: 4 }, (_, i) => ({ ...block, id: `many-${i}`, rect }));
+  return { ...document, pages: [{ ...page, blocks }] };
 }
 
 /** A map under a gradient, which Ghostscript turns into a picture for a printer. */
