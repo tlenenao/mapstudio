@@ -66,14 +66,18 @@ export const modelOriginSchema = z.strictObject({
       name: z.string(),
       // The one that the infographic follows, or that its author left aside.
       version: versionSchema,
+      // The one that the page was made from, or last took, and its answers then.
+      taken: versionSchema,
       latest: versionSchema,
       answers: answersSchema,
-      /** What the page was made from, or last took: what the person did since is told from it. Null: nothing newer. */
+      /** What was taken: what the person did since is told from it. Null: nothing newer. */
       base: storedDefinitionSchema.nullable(),
     })
     .nullable(),
 });
 export type ModelOrigin = z.infer<typeof modelOriginSchema>;
-/** The infographic itself changes as by any other act. `isLeft`: it stays as it was, and this version is not told again. */
-export const followModelSchema = z.strictObject({ version: versionSchema, isLeft: z.boolean() });
+/** As in the origin. The infographic itself changes as by any other act. `taken` before `version`: left aside, and not told again. */
+export const followModelSchema = z
+  .strictObject({ version: versionSchema, taken: versionSchema, answers: answersSchema })
+  .refine(({ version, taken }) => taken <= version, { path: ['taken'] });
 export type FollowModel = z.infer<typeof followModelSchema>;
