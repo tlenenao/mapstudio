@@ -93,12 +93,10 @@ export function createFakeModels(service: FakeService) {
       const { name } = lastOf(model);
       const latest = model.versions.length;
       const base = version < latest ? model.versions[taken - 1]?.definition : null;
-      return Response.json({ model: { id: origin.model, name, version, latest, answers, base } });
+      return Response.json({ model: { id: origin.model, name, version, taken, latest, answers, base } });
     }
     if (!origin) return refuse(404, 'not-found');
-    const { version, isLeft } = followModelSchema.parse(body);
-    origin.taken = isLeft ? (origin.taken ?? origin.version) : version;
-    origin.version = version;
+    Object.assign(origin, followModelSchema.parse(body));
     return new Response(null, { status: 204 });
   }
   return {

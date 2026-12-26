@@ -200,7 +200,10 @@ describeWithDatabase('the rights on an infographic', () => {
     'PUT /api/definitions/:id/lock': () => ({ takeOver: true }),
     'PUT /api/definitions/:id/shares': () => ({ shares: [] }),
     'POST /api/definitions/:id/exports': () => page,
-    'PUT /api/definitions/:id/model': () => ({ version: 1, isLeft: false }),
+    'PUT /api/definitions/:id/model': () => ({
+      ...{ version: 1, taken: 1 },
+      answers: { entity: null, period: { kind: 'year', year: 2025 }, layers: {} },
+    }),
     'POST /api/definitions/:id/editions': () => ({ name: 'E', document: page.document, results: [] }),
     'POST /api/editions/:id/files': () => ({ output: 'pdf' }),
     'POST /api/jobs': (id) => seriesOf(id),

@@ -64,6 +64,8 @@ export function createModels(request: SignedRequest): Models {
     use: async (id, body) => (await ask(copyResponseSchema, 'POST', `${root}/${id}/use`, body)).id,
     origin: async (definition) =>
       (await ask(modelOriginSchema, 'GET', `/api/definitions/${definition}/model`)).model,
-    follow: (definition, body) => tell('PUT', `/api/definitions/${definition}/model`, body),
+    // Only these: more is refused.
+    follow: (definition, { version, taken, answers }) =>
+      tell('PUT', `/api/definitions/${definition}/model`, { version, taken, answers }),
   };
 }

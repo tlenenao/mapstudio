@@ -309,6 +309,17 @@ export function updatedFrom(current: Definition, next: Definition, was: Definiti
     if (page) page.blocks.push(...left);
     else pages.push({ id, blocks: left });
   });
+  // In the order of the person if they changed it, else of the model. The pages of the other come after their neighbour.
+  const ranks = current.pages.map((page) => was.pages.findIndex(({ id }) => id === page.id));
+  const isTurned = ranks.some((rank, index) => rank >= 0 && ranks.slice(0, index).some((one) => one > rank));
+  const [first, other] = isTurned ? [current, next] : [next, current];
+  const order = first.pages.map(({ id }) => id);
+  let place = 0;
+  for (const { id } of other.pages) {
+    if (!order.includes(id)) order.splice(place, 0, id);
+    place = order.indexOf(id) + 1;
+  }
+  pages.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   for (const page of pages) {
     const free = new Set(page.blocks.flatMap((one) => (one.type === 'map' && !one.link ? one.id : [])));
     page.blocks = page.blocks.map((one) =>

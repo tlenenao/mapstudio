@@ -337,9 +337,11 @@ export function createModels({
       if (!row || !answers.success) return { model: null };
       const { id: model, name, used, version: latest } = row;
       const base = used < latest ? await baseOf(id, model, row.taken) : null;
-      return { model: { id: model, name, version: used, latest, answers: answers.data, base } };
+      return {
+        model: { id: model, name, version: used, taken: row.taken, latest, answers: answers.data, base },
+      };
     },
-    follow: (user: User, id: string, { version, isLeft }: FollowModel): Promise<void> =>
+    follow: (user: User, id: string, { version, taken, answers }: FollowModel): Promise<void> =>
       database.transaction().execute(async (trx) => {
         const reached = await reachable(trx, user, id, 'edit').select('id').forUpdate().executeTakeFirst();
         const row =
@@ -351,7 +353,7 @@ export function createModels({
         if (version > row.version) throw new ApiFailure('invalid', { path: '/version' });
         await trx
           .updateTable('definition_models')
-          .set({ version, ...(!isLeft && { taken: version }) })
+          .set({ version, taken, answers: JSON.stringify(answers) })
           .where('definition_id', '=', id)
           .execute();
       }),

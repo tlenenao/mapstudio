@@ -244,7 +244,7 @@ describeWithDatabase('the models', () => {
     expect(await amber('GET', `/api/definitions/${body.id}`)).toMatchObject(notFound);
     const origin = await jade('GET', `/api/definitions/${body.id}/model`);
     expect(modelOriginSchema.parse(origin.body).model).toEqual({
-      ...{ id, name: 'Fiche', version: 1, latest: 1, answers: ANSWERS, base: null },
+      ...{ id, name: 'Fiche', version: 1, taken: 1, latest: 1, answers: ANSWERS, base: null },
     });
     const own = await open(jade);
     expect((await jade('GET', `${own}/model`)).body).toEqual({ model: null });
@@ -300,21 +300,25 @@ describeWithDatabase('the models', () => {
 
     const first = (await origin()).base;
     expect(first.title.text).toBe(before.definition.title.text);
-    const follow = (call: Call, version: number, isLeft = false, at = mine) =>
-      call('PUT', `${at}/model`, { version, isLeft });
+    const follow = (call: Call, version: number, taken = version, answers = ANSWERS, at = mine) =>
+      call('PUT', `${at}/model`, { version, taken, answers });
     expect((await follow(jade, 3)).status).toBe(400);
+    expect((await follow(jade, 1, 2)).status).toBe(400);
     expect(await follow(ruby, 2)).toMatchObject(notFound);
     // Left aside: the page still comes from the first one, which the next version is compared with.
-    expect((await follow(jade, 2, true)).status).toBe(204);
+    expect((await follow(jade, 2, 1)).status).toBe(204);
     expect(await origin()).toMatchObject({ version: 2, latest: 2, base: null });
     await amber('POST', `${url}/versions`, bodyFor(source, { revision: 2, name: 'Fiche 3' }));
-    expect((await origin()).base).toEqual(first);
-    expect((await follow(jade, 2)).status).toBe(204);
-    expect((await origin()).base.title.text).toBe('Deux');
+    const aside = await origin();
+    expect(aside).toMatchObject({ version: 2, taken: 1, latest: 3, base: first });
+    // Taken with other answers, which the next version is compared with.
+    const later: Answers = { ...ANSWERS, period: { kind: 'year', year: 2024 } };
+    expect((await follow(jade, 2, 2, later)).status).toBe(204);
+    expect(await origin()).toMatchObject({ taken: 2, answers: later, base: { title: { text: 'Deux' } } });
     // Undone.
-    expect((await follow(jade, 1)).status).toBe(204);
-    expect(await origin()).toMatchObject({ version: 1, latest: 3, base: first });
-    expect(await follow(jade, 1, false, await open(jade))).toMatchObject(notFound);
+    expect((await follow(jade, 2, 1)).status).toBe(204);
+    expect(await origin()).toEqual(aside);
+    expect(await follow(jade, 1, 1, ANSWERS, await open(jade))).toMatchObject(notFound);
   });
   test('the origin of an infographic is only told to who may change it, and reaches the model', async () => {
     const { url } = await made();
@@ -324,7 +328,9 @@ describeWithDatabase('the models', () => {
     expect(await jade('GET', `${mine}/model`)).toMatchObject(notFound);
     await amber('PUT', `${mine}/shares`, { shares: [{ group: ONE, canEdit: true }] });
     expect((await jade('GET', `${mine}/model`)).body).toEqual({ model: null });
-    expect(await jade('PUT', `${mine}/model`, { version: 1, isLeft: false })).toMatchObject(notFound);
+    expect(await jade('PUT', `${mine}/model`, { version: 1, taken: 1, answers: ANSWERS })).toMatchObject(
+      notFound,
+    );
     await share(url);
     expect((await jade('GET', `${mine}/model`)).body.model).toMatchObject({ version: 1 });
   });

@@ -2,6 +2,7 @@ import {
   type Answers,
   type Change,
   type Definition,
+  type FollowModel,
   fromModel,
   type ModelOrigin,
   type ModelRecord,
@@ -58,7 +59,7 @@ export default function ModelBanner({
   const [state, setState] = useState<'asked' | 'working' | 'left'>('asked');
   const [failure, setFailure] = useState('');
   /** The new version, and the step that brought it: null when the page was already so. */
-  const [applied, setApplied] = useState<{ version: number; step: Change | null } | null>(null);
+  const [applied, setApplied] = useState<(FollowModel & { step: Change | null }) | null>(null);
   /** The page has it, unless the person undid it. */
   const isApplied = useStore(
     editor,
@@ -79,18 +80,17 @@ export default function ModelBanner({
       isMounted = false;
     };
   }, [models, id]);
-  const former = origin?.version ?? 0;
   useEffect(() => {
-    if (state !== 'asked' || told.current === null || !applied) return;
+    if (state !== 'asked' || told.current === null || !applied || !origin) return;
     // Undone, or done again.
-    const version = isApplied ? applied.version : former;
-    if (told.current === version) return;
-    told.current = version;
+    const now = isApplied ? applied : origin;
+    if (told.current === now.version) return;
+    told.current = now.version;
     // ponytail: not told again after a failure. The next opening is then silent about this version: to keep it if felt.
     telling.current = store(saving)
-      .then(() => models.follow(id, { version, isLeft: false }))
+      .then(() => models.follow(id, now))
       .catch(() => {});
-  }, [state, applied, isApplied, former, saving, models, id]);
+  }, [state, applied, isApplied, origin, saving, models, id]);
   // What was said is about a page that is no longer there.
   useEffect(() => {
     if (!isApplied) setFailure('');
@@ -114,7 +114,7 @@ export default function ModelBanner({
     }));
     return { ...next, pages };
   }
-  async function apply(from: Origin, base: Definition): Promise<typeof applied> {
+  async function apply(from: Origin, base: Definition): Promise<NonNullable<typeof applied>> {
     const record = await models.read(from.id);
     const pageNow = () => editor.getState().history.definition;
     const nextOf = (current: Definition) =>
@@ -126,25 +126,27 @@ export default function ModelBanner({
     const next = await withImages(nextOf(pageNow()), pageNow(), from.id);
     const copied = new Map(imagesIn(next).map((block) => [block.id, block.asset]));
     // Again: the person may have gone on meanwhile.
-    const last = nextOf(pageNow());
+    const current = pageNow();
+    const last = nextOf(current);
     for (const block of imagesIn(last)) block.asset = copied.get(block.id) ?? block.asset;
     const { past } = editor.getState().history;
     editor.getState().change(say.step, (draft) => Object.assign(draft, last));
     const step = editor.getState().history.past.at(-1);
-    return { version: record.version, step: step && step !== past.at(-1) ? step : null };
+    const { version } = record;
+    const answers = answersOf(record, current, from);
+    return { version, taken: version, answers, step: step && step !== past.at(-1) ? step : null };
   }
   const update = async (base: Definition) => {
     setState('working');
     setFailure('');
     try {
-      const now = isApplied ? applied : await apply(origin, base);
+      const now = isApplied && applied ? applied : await apply(origin, base);
       setApplied(now);
       await store(saving);
-      const version = now?.version ?? origin.latest;
       await telling.current;
       // Before the answer, which may be lost.
-      told.current = version;
-      await models.follow(id, { version, isLeft: false });
+      told.current = now.version;
+      await models.follow(id, now);
     } catch (error) {
       // Otherwise, what the page would become does not fit: the store refused it.
       setFailure(error instanceof ApiFailure ? say.notUpdated(causeOf(error.code)) : say.tooBig);
@@ -156,7 +158,7 @@ export default function ModelBanner({
     setState('working');
     setFailure('');
     try {
-      await models.follow(id, { version: origin.latest, isLeft: true });
+      await models.follow(id, { ...origin, version: origin.latest });
       setState('left');
       keepFocus({ current: document.querySelector('h1') });
     } catch (error) {
