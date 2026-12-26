@@ -707,7 +707,9 @@ function roomBeside(
   zones: readonly Zone[],
   taken: readonly Edges[],
   box: Box,
-): { at: Point; gap: number } {
+  // The farthest from its zone.
+  most = Infinity,
+): { at: Point; gap: number } | null {
   const { edges, center } = zone;
   const gapOf = ([x, y]: Point) =>
     Math.hypot(
@@ -728,6 +730,7 @@ function roomBeside(
   const places = xs
     .flatMap((x) => ys.map((y): Point => [x, y]))
     .map((at) => ({ at, gap: gapOf(at), far: Math.hypot(at[0] - center[0], at[1] - center[1]) }))
+    .filter(({ gap }) => gap <= most)
     .sort((a, b) => a.gap + 0.1 * a.far - b.gap - 0.1 * b.far);
   const areaOf = ({ at }: { at: Point }) => around(...at, w, h);
   const open = places.filter((place) => !taken.some((one) => touches(one, areaOf(place))));
@@ -741,11 +744,11 @@ function roomBeside(
     .slice(0, 100)
     .map((place) => ({ place, hidden: hiddenBy(place) }))
     .sort((a, b) => a.hidden - b.hidden);
-  return best?.place ?? open[0] ?? (places[0] as (typeof places)[number]);
+  return best?.place ?? open[0] ?? places[0] ?? null;
 }
 // Names inside their zones, the largest first; that of the zone put forward is always written, beside it if needed.
 // Then those of the circles that have hidden theirs: in the circle, or else beside a zone at the edge of the map. That of
-// the highest value is always written.
+// the highest value is written wherever there is room.
 // None on the small maps, which are compared, not read one by one: `free` is null.
 function namesIn(
   pen: Pen,
@@ -769,18 +772,22 @@ function namesIn(
     const options = { ...(weight === 700 ? { weight } : {}), ...(color === text ? {} : { fill: color }) };
     nodes.push(pen.write(x, y + MIDDLE * em, name, { anchor: 'middle', ...options }));
   };
-  // `isExtra`: only if it hides nothing and needs no line.
-  const beside = (zone: Zone, box: Box, weight: 400 | 700 = 700, isExtra = false) => {
+  // `wish`: `room`, only over nothing already written, and `extra`, only if it hides nothing and needs no line.
+  const beside = (
+    zone: Zone,
+    box: Box,
+    weight: 400 | 700 = 700,
+    wish: 'always' | 'room' | 'extra' = 'always',
+  ) => {
     const name = shorten(zone.name, box.width - em, (one) => pen.measure(one, weight));
     if (!name) return;
     const [w, h] = [pen.measure(name, weight) / 2 + 0.3 * em, 0.6 * em];
-    const { at, gap } = roomBeside({ zone, em, w, h }, zones, taken, box);
+    const found = roomBeside({ zone, em, w, h }, zones, taken, box, wish === 'extra' ? 0.5 * em : undefined);
+    if (!found) return;
+    const { at, gap } = found;
     const area = around(...at, w, h);
-    if (
-      isExtra &&
-      (gap > 0.5 * em || [...zones.map(({ edges }) => edges), ...taken].some((one) => touches(one, area)))
-    )
-      return;
+    if (wish !== 'always' && taken.some((one) => touches(one, area))) return;
+    if (wish === 'extra' && zones.some(({ edges }) => touches(edges, area))) return;
     taken.push(area);
     if (gap > 0.5 * em || zones.some((one) => isIn(one, area))) {
       // From the edge of what is in the middle of the zone, up to the name.
@@ -841,12 +848,16 @@ function namesIn(
     else if (label.disc) unnamed.push(label);
   }
   const highest = max(labels.map(({ disc }) => disc?.r ?? 0));
+  // Of equal ones, one name is enough.
+  const tops = labels.filter(({ disc }) => disc?.r === highest);
+  const top = tops.every((label) => unnamed.includes(label)) ? tops[0] : undefined;
   if (free)
-    for (const { zone, disc } of unnamed) {
+    for (const label of unnamed) {
+      const { zone, disc } = label;
       if (!disc) continue;
       const { x, y, r, fill } = disc;
       if (fitsIn(pen, zone, r)) add(zone.name, [x, y], fill, 400);
-      else beside(zone, free, 400, r < highest);
+      else beside(zone, free, 400, label === top ? 'room' : 'extra');
     }
   return [...minuses(pen, signs), ...nodes];
 }

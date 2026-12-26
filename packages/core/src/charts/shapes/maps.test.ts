@@ -662,6 +662,33 @@ test('the circle of the highest value has a name, even where it hides its own', 
     if (width > 60) expect(lines).toEqual([]);
   }
 });
+test('of many equal circles, one name at most is written over the others, and only where it fits', () => {
+  for (const [columns, count] of [
+    [20, 300],
+    [6, 30],
+    [3, 9],
+  ] as const) {
+    const shapes = shapesOf(
+      ...Array.from({ length: count }, (_, i): [string, [number, number][]] => [
+        `N${i}`,
+        square(1000 * (i % columns), 1000 * Math.floor(i / columns), 1000),
+      ]),
+    );
+    const points = Array.from({ length: count }, (_, i) => ({ key: `N${i}`, label: `Zone ${i}`, value: 4 }));
+    for (const [width, height] of [
+      [60, 45],
+      [80, 70],
+      [120, 90],
+      [180, 120],
+    ] as const) {
+      const drawing = draw(input({ ...COUNT, points }, { shapes }), width, height);
+      expect(faults(drawing, width, height), `${count} ${width}`).toEqual([]);
+      const lines = nodesOf(drawing, 'path').filter(({ attributes: { d = '' } }) => /^M\S+L[^LZ]+$/.test(d));
+      // Each one is drawn twice: its edge, then itself.
+      expect(lines.length, `${count} ${width}`).toBeLessThanOrEqual(2);
+    }
+  }
+});
 test('the locator shows where the entity is, and no data', () => {
   const given = input(RATE, {}, { highlight: 'Z08' });
   const drawing = draw(given, 90, 60, 'locator-map');

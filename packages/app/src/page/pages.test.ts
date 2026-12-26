@@ -11,8 +11,10 @@ import {
   type Indicator,
   neutralRequest,
   newMapBlock,
+  SKINS,
   type SlotId,
   type SvgNode,
+  themeOf,
 } from '@mapstudio/core';
 import { expect, it, vi } from 'vitest';
 import type { BlockData } from '../data/bindings.ts';
@@ -329,4 +331,54 @@ it('gives to each page what its own maps say, and only composes that page again'
   for (const found of [after.wheres, after.decors, after.extents])
     expect([...(found?.keys() ?? [])]).toEqual(['a', 'b']);
   expect(after.maps).toBe(maps);
+});
+
+it('writes the key figures of one row on one line, even one that is smaller to fit', async () => {
+  const figures = ['a', 'b', 'c'].map(
+    (id, order) => ({ ...kpi(id), placement: place('hero', order) }) as Block,
+  );
+  const theme = themeOf('editorial@1', SKINS) ?? DEFAULT_THEME;
+  const of = (total: number, unit = '') => readyWith({ ...result, total, unit });
+  const { measurer } = fakeMeasurer();
+  // Wider when it is larger, as real letters.
+  const real = {
+    ...measurer,
+    measureText: (text: string, font: { size: number }) => 0.2 * text.length * font.size,
+  };
+  const baselines = async (ref: string) => {
+    const start = documentOf(figures);
+    const definition = { ...start, template: { ...start.template, ref } } as Definition;
+    const input = { ...inputOf(definition, { a: of(50), b: of(21.1, 'minutes'), c: of(72) }), theme };
+    const { document } = await compose(input, real, null);
+    return (document.pages[0]?.blocks ?? []).flatMap(({ rect, content }) => {
+      if (content.kind !== 'drawing') return [];
+      const found: { y: number; size: number }[] = [];
+      const walk = ({ attributes, children }: SvgNode, down: number) => {
+        const own = down + Number(/translate\(\S+ (\S+)\)/.exec(attributes.transform ?? '')?.[1] ?? 0);
+        if (attributes['font-weight'] === theme.titleWeight && attributes['font-size'])
+          found.push({ y: own + Number(attributes.y), size: Number(attributes['font-size']) });
+        for (const child of children) if (typeof child !== 'string') walk(child, own);
+        // What is moved is still in its frame.
+        if (attributes.y !== undefined) expect(own + Number(attributes.y)).toBeLessThanOrEqual(rect.height);
+      };
+      walk(content.drawing, rect.y);
+      return found.slice(0, 1);
+    });
+  };
+  for (const ref of ['dossier@1', 'overview@1', 'grid@2']) {
+    const [one, two, three] = await baselines(ref);
+    if (ref !== 'grid@2') expect(two?.size, ref).toBeLessThan(one?.size as number);
+    expect(two?.y, ref).toBeCloseTo(one?.y as number, 3);
+    expect(three?.y, ref).toBeCloseTo(one?.y as number, 3);
+  }
+});
+it('begins the list of the pages on the same line as what to remember, beside it', async () => {
+  const take = { ...written('take', 'takeaways', 'Un fait'), placement: place('side') } as Block;
+  const list = { ...auto('list', 'summary', 'side'), placement: place('side', 1) } as Block;
+  const start = documentOf([take, list], [written('b', 'body', 'Un texte')]);
+  const definition = { ...start, template: { ...start.template, ref: 'dossier@1' } } as Definition;
+  const blocks = (await composed(inputOf(definition))).document.pages[0]?.blocks ?? [];
+  const [one, two] = ['take', 'list'].map((id) => blocks.find((block) => block.id === id)?.rect);
+  expect(two?.x).not.toBe(one?.x);
+  expect(two?.y).toBe(one?.y);
 });

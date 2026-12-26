@@ -1,6 +1,6 @@
 import { type AppSettings, CHARTER_SKIN, DEFAULT_CHARTER } from '@mapstudio/core';
 import { LOCATED, PARTS } from '@mapstudio/data/testing';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { test } from './definitions.ts';
 import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { expectNoLeak, type Portal, signIn } from './portal.ts';
@@ -274,6 +274,28 @@ test.describe('a refused layer', () => {
     await expect(problem).toHaveCount(0);
     await expect(drawn(page).first()).toContainText('50');
   });
+});
+
+test('data that fail on the pages that are not shown are said, and asked again', async ({ page, portal }) => {
+  openWorkshop(portal);
+  // Only what is by zone: the key figures of the first page are there.
+  const byZone = (route: Route) =>
+    /groupByFieldsForStatistics=[^&]*zone/.test(route.request().postData() ?? '')
+      ? route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, body: '{}' })
+      : route.fallback();
+  await page.route(`${LAYER}/query*`, byZone);
+  await open(page, AT_VARIANTS);
+  await ready(page);
+  const card = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Dossier de plusieurs pages' });
+  const problem = page.getByText(/^Non disponible : des données des pages 2 et 3 n’ont pas pu être lues\. ./);
+  // The others have one page, which says it.
+  await expect(problem).toHaveCount(1);
+  await expect(card.locator(problem)).toBeVisible();
+  await expect(page.getByText(/^Non disponible : le chiffre principal/)).toHaveCount(0);
+  await expectAccessible(page);
+  await page.unroute(`${LAYER}/query*`, byZone);
+  await card.getByRole('button', { name: /^Réessayer/ }).click();
+  await expect(problem).toHaveCount(0);
 });
 
 test('what is unknown in the address is left out, and never sent', async ({ page, portal }) => {

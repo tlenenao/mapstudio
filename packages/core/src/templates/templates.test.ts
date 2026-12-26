@@ -354,6 +354,9 @@ test('the template of several pages: offered on A4, or where it is already', () 
   expect(TEMPLATES).not.toContain(DOSSIER_TEMPLATE);
 });
 test('the template of several pages: every page of its own content fits, at every density', () => {
+  // Read alone, a page says its period.
+  for (const wants of DOSSIER_TEMPLATE.pages ?? [])
+    expect(wants.filter(({ block }) => block === 'subtitle')).toHaveLength(1);
   for (const format of DOSSIER_TEMPLATE.formats ?? [])
     for (const wants of DOSSIER_TEMPLATE.pages ?? [])
       for (const density of densitySchema.options) {

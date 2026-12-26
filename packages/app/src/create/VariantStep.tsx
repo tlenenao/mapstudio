@@ -56,14 +56,28 @@ function settledOf(variant: Variant, results: Results): Definition | null {
   });
   return settle(variant, new Map(inputs));
 }
-/** What the key figure says when it is not there. */
-function heroProblem(definition: Definition, results: Results) {
+/** What is not there and that the first page, the only one shown, does not say: its key figure, then the data of the other pages. */
+function problemIn(definition: Definition, results: Results) {
   for (const block of pageOf(definition, 0).blocks) {
     const data = results.get(block.id);
     if (block.type === 'kpi' && block.placement.mode === 'grid' && block.placement.slot === 'hero')
-      if (data?.status === 'error') return data;
+      if (data?.status === 'error') return { ...data, text: say.missing(data.message) };
   }
-  return null;
+  const lost = definition.pages.flatMap(({ blocks }, i) => {
+    const failed = blocks.map(({ id }) => results.get(id)).find((data) => data?.status === 'error');
+    return i > 0 && failed ? [{ ...failed, page: i + 1 }] : [];
+  });
+  const [first] = lost;
+  return first
+    ? {
+        text: say.missingOn(
+          lost.map(({ page }) => page),
+          first.message,
+        ),
+        // Asked again if one of them may come.
+        isLasting: lost.every(({ isLasting }) => isLasting),
+      }
+    : null;
 }
 
 /** One page after the other, and the main thread is free between two. */
@@ -160,7 +174,7 @@ const Card = memo(function Card({
   const { format } = variant.definition.parameters;
   const { width, height } = FORMATS[format];
   const { name = '', pages } = templateOf(variant.template) ?? {};
-  const problem = definition && isReady ? heroProblem(definition, results) : null;
+  const problem = definition && isReady ? problemIn(definition, results) : null;
   // As in the editor: what opening it again may mend.
   const mapShown = map && shownMaps.get(keyOf(variant, map.id));
   const mapProblem =
@@ -214,7 +228,7 @@ const Card = memo(function Card({
       </div>
       {(problem || failed) && (
         <div className={styles.problem}>
-          <p>{problem ? say.missing(problem.message) : say.notDrawn}</p>
+          <p>{problem ? problem.text : say.notDrawn}</p>
           {problem && !problem.isLasting && !isLost && (
             <Button
               aria-label={say.retryOne(name)}

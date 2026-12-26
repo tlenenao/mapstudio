@@ -315,8 +315,8 @@ const REPORT_PAGES: Want[][] = [
     ...[maybe('main', 'chart', 'what-share'), maybe('main', 'chart', 'against')],
   ],
   [
-    ...[title, want('main', 'table', 'who-leads'), maybe('main', 'table', 'what-share')],
-    ...[want('side', 'method'), sources],
+    ...[title, subtitle, want('main', 'table', 'who-leads')],
+    ...[maybe('main', 'table', 'what-share'), want('side', 'method'), sources],
   ],
 ];
 const reportBody = (isEmpty: (slot: SlotId) => boolean): Body =>
