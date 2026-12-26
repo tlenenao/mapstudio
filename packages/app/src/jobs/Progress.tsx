@@ -1,5 +1,4 @@
 import type { Auth } from '@mapstudio/auth';
-import type { JobView } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ComponentProps, type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { download, fileNameOf } from '../export/file.ts';
@@ -10,12 +9,11 @@ import { jobTexts } from '../texts/jobs.ts';
 import styles from './jobs.module.css';
 import type LeavingDialog from './Leaving.tsx';
 import type { Choice } from './Leaving.tsx';
+import { settleJob } from './settle.ts';
 import { isOver, jobNews, useJob } from './useJob.ts';
 
 const say = jobTexts.progress;
 const STEPS = ['data', 'maps', 'page', 'file'] as const;
-// Nobody waits longer to sign out.
-const LEAVE_MS = 5000;
 const RETRY_MS = 10_000;
 
 type Asked = ComponentProps<typeof LeavingDialog> & { Leaving: typeof LeavingDialog };
@@ -24,30 +22,15 @@ type Asked = ComponentProps<typeof LeavingDialog> & { Leaving: typeof LeavingDia
 function useLeaving(client: JobsClient): ReactNode {
   const [asked, setAsked] = useState<Asked | null>(null);
   useEffect(() => {
-    const settle = async (): Promise<boolean> => {
-      leaving.farewell = '';
-      let job: JobView | null;
-      let Leaving: typeof LeavingDialog;
-      try {
-        job = await client.active(AbortSignal.timeout(LEAVE_MS));
-        // Without an authorisation, nothing goes on.
-        if (!job || job.state === 'prepared') return true;
-        Leaving = (await import('./Leaving.tsx')).default;
-      } catch (error) {
-        if (codeOf(error) !== 'jobs-off') leaving.farewell = jobTexts.leaving.unknown;
-        return true;
-      }
-      const { id, title } = job;
-      const choice = await new Promise<Choice>((answer) =>
-        setAsked({ Leaving, title: title || say.untitled, answer }),
-      );
-      setAsked(null);
-      if (choice === 'cancel')
-        await client.cancel(id, AbortSignal.timeout(LEAVE_MS)).catch((error) => {
-          if (codeOf(error) !== 'jobs-off') leaving.farewell = jobTexts.leaving.notCancelled;
-        });
-      return choice !== 'stay';
-    };
+    const settle = () =>
+      settleJob(client, async (title) => {
+        const { default: Leaving } = await import('./Leaving.tsx');
+        const choice = await new Promise<Choice>((answer) =>
+          setAsked({ Leaving, title: title || say.untitled, answer }),
+        );
+        setAsked(null);
+        return choice;
+      });
     leaving.settle = settle;
     return () => {
       if (leaving.settle === settle) leaving.settle = null;

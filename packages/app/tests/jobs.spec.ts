@@ -218,6 +218,14 @@ test('the step is announced when it changes, not the count', async ({ page, jobs
   ]);
 });
 
+test('a sign-out while the agreement is awaited: one given later starts nothing', async ({ page, jobs }) => {
+  jobs.job = { ...running, state: 'prepared', done: 0, step: null };
+  await open(page);
+  await expect(panel(page)).toBeVisible();
+  await press(page, 'Se déconnecter');
+  await expect(heading(page)).toHaveText('Connexion');
+  expect([jobs.job?.state, jobs.unsigned]).toEqual(['cancelled', []]);
+});
 test('the sign-out cancels the job first, with the token of the person', async ({ page, jobs }) => {
   jobs.job = running;
   await open(page);
