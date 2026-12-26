@@ -303,8 +303,7 @@ export function createStore({
         const copies = await assets.copyTo(trx, user, id, imagesOf(definition));
         for (const { blocks } of definition.pages)
           for (const block of blocks)
-            if (block.type === 'image' && block.asset !== null)
-              block.asset = copies.get(block.asset) ?? block.asset;
+            if (block.type === 'image' && block.asset !== null) block.asset = copies.get(block.asset) ?? null;
         const copy = await insert(trx, user, { definition, layout: row.layout });
         return { id: copy.id };
       }),

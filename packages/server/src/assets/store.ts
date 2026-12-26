@@ -132,8 +132,9 @@ export function createAssets({
     },
 
     /**
-     * Gives this person their own copy of the images of an infographic, and tells the new identifier of each. Those
-     * that are theirs, or that the infographic may not show, are left out.
+     * Gives this person their own copy of the images of an infographic, and tells the new identifier of each: the same
+     * one when it is theirs. Those that the infographic may not show are left out, those of this person too: someone
+     * else named them there, and the copy would open them to its readers.
      */
     async copyTo(
       trx: Transaction<Database>,
@@ -146,11 +147,19 @@ export function createAssets({
       if (ids.length === 0) return copies;
       const images = await imagesFor(trx, user, definition)
         .where('assets.id', 'in', ids)
-        .where('assets.owner', '<>', user.username)
-        .select(['assets.id', 'assets.sha256', sql<number>`octet_length(bytes)`.as('size')])
+        .where(
+          sql<boolean>`exists (select from definition_assets
+            where definition_id = ${definition}::uuid and asset_id = assets.id)`,
+        )
+        .select(['assets.id', 'assets.owner', 'assets.sha256'])
+        .select(sql<number>`octet_length(bytes)`.as('size'))
         .execute();
-      if (images.length > 0) await holdImages(user, trx);
-      for (const { id, sha256, size } of images) {
+      if (images.some(({ owner }) => owner !== user.username)) await holdImages(user, trx);
+      for (const { id, owner, sha256, size } of images) {
+        if (owner === user.username) {
+          copies.set(id, id);
+          continue;
+        }
         const known = await knownAs(user, sha256, trx);
         if (!known) await requireRoom(user, size, trx);
         const copy = known?.id ?? newId();
