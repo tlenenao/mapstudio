@@ -249,14 +249,15 @@ test('a formula is tried on a feature before it is kept', async ({ page, service
   await expect(says).toContainText(/Exemple : Zone 1 : \d+ €/, { timeout: 20_000 });
   await poll(page, text).toEqual({ from: 'arcade', expression: good });
   for (const [wrong, why] of [
-    ['$feature.name +', 'ne marche pas'],
+    ['$feature.name +', 'ou pas finie'],
     ['$feature.nothing', 'ne marche pas'],
-    ['Count(FeatureSetByPortalItem(Portal("https://elsewhere.example"), "0"))', 'que sa propre entité'],
-    ['GetUser().username', 'que sa propre entité'],
+    ['Count(FeatureSetByPortalItem(Portal("https://elsewhere.example"), "0"))', 'n’est pas permise'],
+    ['Text($view.scale)', 'n’est pas permise'],
+    // It would freeze the page.
+    ['while (true) { }', 'n’est pas permise'],
   ] as const) {
     await write(page, 'Formule Arcade', wrong);
     await expect(says, wrong).toContainText(why, { timeout: 20_000 });
-    await expect(says).toContainText('L’ancien texte est gardé');
   }
   await poll(page, text).toEqual({ from: 'arcade', expression: good });
   await expectAccessible(page);
@@ -271,11 +272,16 @@ test('too many labels: says so, and offers what to do', async ({ page, service, 
   await open(page);
   await unfold(page, 'Étiquettes');
   await expect(settings(page)).toContainText('Trop d’étiquettes', { timeout: 20_000 });
-  await button(page, 'Une par entité').click();
-  await poll(page, () => settingOf(service)?.labels).toMatchObject({ once: true });
-  await button(page, /^Les montrer jusqu’à 1 : /).click();
-  await expect(settings(page)).not.toContainText('Trop d’étiquettes');
+  // For lines only: a point has one at most.
+  await expect(button(page, 'Une par entité')).toHaveCount(0);
+  await button(page, /^Les montrer jusqu’à 1 : .*, donc plus à cette échelle$/).click();
   await poll(page, () => settingOf(service)?.labels).toMatchObject({ scales: { max: expect.any(Number) } });
+  // They are all gone from this map: it is said, with the way back under the same key.
+  await expect(settings(page)).toContainText('Aucune étiquette n’est écrite ici');
+  await expect(button(page, 'Les montrer à toutes les échelles')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await poll(page, () => settingOf(service)?.labels).toMatchObject({ scales: { min: null, max: null } });
+  await expect(settings(page)).toContainText('Trop d’étiquettes');
 });
 
 test('without a font, the section says why it has no labels', async ({ page, service, portal }) => {
@@ -365,10 +371,10 @@ test('a JSON is applied by its button, and refused with the place of its error',
     await expect(settings(page).getByRole('alert').filter({ hasText: why })).toBeVisible();
   }
   await expectAccessible(page);
-  await area.fill(JSON.stringify(simple));
+  await area.fill(JSON.stringify({ drawingInfo: { renderer: simple, transparency: 60 } }));
   expect(settingOf(service)?.style?.spec).not.toBeNull();
   await apply.click();
-  await expect(settings(page)).toContainText('Rendu appliqué.');
+  await expect(settings(page)).toContainText('sans ce qui n’en fait pas partie : transparency.');
   await poll(page, () => settingOf(service)?.style).toEqual({
     ...{ from: null, spec: null, renderer: simple, edited: false },
   });
@@ -378,6 +384,13 @@ test('a JSON is applied by its button, and refused with the place of its error',
     .first()
     .click();
   await poll(page, () => settingOf(service)?.style?.spec).toMatchObject({ type: 'single' });
+  // A refusal goes with its text.
+  await area.fill('{');
+  await apply.click();
+  await expect(area).toHaveAttribute('aria-invalid', 'true');
+  await page.getByRole('button', { name: /^Annuler/ }).click();
+  await expect(area).toHaveValue(JSON.stringify(simple, null, 2));
+  await expect(area).toHaveAttribute('aria-invalid', 'false');
 });
 
 test('nothing of it opens on a protected layer', async ({ page, service, portal }) => {

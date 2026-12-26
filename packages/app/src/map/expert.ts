@@ -33,6 +33,11 @@ const isThere = (json: unknown, path: readonly PropertyKey[]): boolean => {
   return true;
 };
 
+/** What an object says beside this key: neither nothing, nor what every layer has by itself. */
+const besides = (json: unknown, key: string): string[] =>
+  Object.entries(json as Json).flatMap(([name, value]) =>
+    name === key || !value || (Array.isArray(value) && value.length === 0) ? [] : [name.slice(0, 60)],
+  );
 /** Where a drawing reads a field that is not in `names`, in lower case. */
 const lackingIn = (json: unknown, names: ReadonlySet<string>, path: readonly PropertyKey[] = []): string[] =>
   isObject(json)
@@ -45,12 +50,15 @@ const lackingIn = (json: unknown, names: ReadonlySet<string>, path: readonly Pro
       })
     : [];
 
-/** The drawing that a text says, or why it is refused: where, and what. `judge`: what the policies say. */
+/**
+ * The drawing that a text says, with what stands beside it and is not taken, or why it is refused: where, and what.
+ * `judge`: what the policies say.
+ */
 export function readExpert(
   text: string,
   layer: LayerFacts,
   judge: (setting: LayerSetting) => PolicyProblem['kind'] | undefined,
-): { renderer: Renderer } | { refusals: string[] } {
+): { renderer: Renderer; ignored: string[] } | { refusals: string[] } {
   if (text.length > LONGEST) return { refusals: [say.tooLarge] };
   let json: unknown;
   try {
@@ -62,7 +70,11 @@ export function readExpert(
   }
   // Those of a layer hold it too, and so does what the library writes.
   const info = isObject(json) && isObject(json.drawingInfo) ? json.drawingInfo : json;
-  const cleaned = cleanRenderer(isObject(info) && isObject(info.renderer) ? info.renderer : info);
+  const isInside = isObject(info) && isObject(info.renderer);
+  const cleaned = cleanRenderer(isInside ? info.renderer : info);
+  const ignored = isInside
+    ? [...(info === json ? [] : besides(json, 'drawingInfo')), ...besides(info, 'renderer')]
+    : [];
   if (!cleaned.ok) return { refusals: [say.codes[cleaned.code]] };
 
   const parsed = rendererSchema.safeParse(cleaned.renderer);
@@ -94,7 +106,11 @@ export function readExpert(
   });
   if (lost.some(({ level }) => level === 'blocking')) return { refusals: [say.theme(cleaned.themes)] };
   const obstacle = obstacleOf({ spec: null, renderer, edited: false, labels: null } as never, layer, judge);
-  if (!obstacle) return { renderer };
+  if (!obstacle)
+    return {
+      renderer,
+      ignored: ignored.length > MOST ? [...ignored.slice(0, MOST), say.more(ignored.length - MOST)] : ignored,
+    };
   const { obstacles } = say;
   if (obstacle === 'field') {
     const names = new Set(layer.fields.map(({ name }) => name.toLowerCase()));

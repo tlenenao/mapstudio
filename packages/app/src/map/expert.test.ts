@@ -23,10 +23,21 @@ const refusals = (...given: Parameters<typeof read>) => {
 };
 
 test('a drawing alone, in the settings of a layer, or in what the library writes', () => {
+  const kept = { renderer: SIMPLE, ignored: [] };
   for (const json of [SIMPLE, { renderer: SIMPLE, transparency: 0 }, { drawingInfo: { renderer: SIMPLE } }])
-    expect(read(json)).toEqual({ renderer: SIMPLE });
+    expect(read(json)).toEqual(kept);
   // What the SDK writes for nothing is left out.
-  expect(read({ ...SIMPLE, visualVariables: null })).toEqual({ renderer: SIMPLE });
+  expect(read({ ...SIMPLE, visualVariables: null })).toEqual(kept);
+});
+test('what stands beside the drawing is told', () => {
+  const labelingInfo = [{ labelExpression: '[name]' }];
+  const drawingInfo = { renderer: SIMPLE, transparency: 60, labelingInfo, scaleSymbols: false };
+  expect(read({ drawingInfo })).toEqual({ renderer: SIMPLE, ignored: ['transparency', 'labelingInfo'] });
+  expect(read({ id: 0, minScale: 5000, drawingInfo })).toMatchObject({
+    ignored: ['minScale', 'transparency', 'labelingInfo'],
+  });
+  const many = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`key${i}`, 1]));
+  expect(read({ ...many, renderer: SIMPLE })).toMatchObject({ ignored: { length: 6, 5: 'et 4 autres' } });
 });
 test('each refusal says where, and the property', () => {
   expect(refusals({ ...SIMPLE, shadow: 1 })).toEqual(['shadow : propriété inconnue.']);
@@ -44,7 +55,7 @@ test('a theme that a print loses is refused, one that it keeps is not', () => {
   expect(refusals(themed('above-and-below'))).toEqual([
     'authoringInfo : le thème « above-and-below » ne s’imprime pas comme à l’écran.',
   ]);
-  expect(read(themed('high-to-low'))).toEqual({ renderer: SIMPLE });
+  expect(read(themed('high-to-low'))).toMatchObject({ renderer: SIMPLE });
 });
 test('a text of 2 MB is not even read, nor one that is not a drawing', () => {
   expect(refusals('['.repeat(2_000_000))[0]).toMatch(/trop long/);

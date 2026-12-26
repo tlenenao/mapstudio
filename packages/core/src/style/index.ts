@@ -1,11 +1,12 @@
 export * from './clean.ts';
 export { type Bin, drawHistogram } from './histogram.ts';
 export {
+  isLabelExpression,
+  LABEL_FUNCTIONS,
   labelDensity,
   labelingInfoOf,
   MAX_LABELS,
   placementsOf,
-  readsElsewhere,
 } from './labels.ts';
 export * from './neutral.ts';
 export { colorsOf, hexOf, rgbOf } from './palette.ts';

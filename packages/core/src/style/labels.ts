@@ -8,12 +8,54 @@ export const MAX_LABELS = 60;
 export const labelDensity = (features: number, widthMm: number, heightMm: number): number =>
   (features * 10_000) / (widthMm * heightMm);
 
-// The fields of the feature, whose names mean nothing else.
-const OWN = /\$feature\s*(\.\s*\w+|\[\s*("[^"]*"|'[^']*')\s*\])/gi;
-// By name, called or not: a function may be kept in a variable.
-const ELSEWHERE = /featureset|\b(portal|getuser|import)\b|\$(?!(feature|view)\b)[a-z]/i;
-/** Whether an expression reads something else than its feature: another layer, the portal, the person. */
-export const readsElsewhere = (expression: string): boolean => ELSEWHERE.test(expression.replace(OWN, ' '));
+/**
+ * The functions of a label. None reads something else than what it is given, answers otherwise at another moment, or
+ * writes a text many times: one inside another, they would fill the memory.
+ */
+export const LABEL_FUNCTIONS = [
+  ...['Text', 'Round', 'Concatenate', 'IIf', 'When', 'Decode', 'IsEmpty', 'DefaultValue', 'Number'],
+  ...['Upper', 'Lower', 'Proper', 'Trim', 'Left', 'Right', 'Mid', 'Abs', 'Ceil', 'Floor'],
+];
+const CALLED = new Set(LABEL_FUNCTIONS.map((name) => name.toLowerCase()));
+const STRING = /"(?:[^"\\\n\r]|\\["'\\nrt])*"|'(?:[^'\\\n\r]|\\["'\\nrt])*'/.source;
+// In this order: a field, a text, a number, a word, then a sign.
+const TOKEN = new RegExp(
+  `\\s*(?:(\\$feature(?:\\.[a-z_]\\w*|\\[(?:${STRING})\\])|${STRING}|(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:e[+-]?\\d+)?\\b)|([a-z]\\w*)|(&&|\\|\\||[=!<>]=|[-+*/%<>!(),]))`,
+  'iy',
+);
+/**
+ * Whether an expression is one of the small part of Arcade that a label may have: the fields of its feature, texts,
+ * numbers, comparisons and `LABEL_FUNCTIONS`. No loop, no function of its own, nothing of the view: always the same
+ * text, at once, on the screen and on paper.
+ */
+export function isLabelExpression(expression: string): boolean {
+  const tokens: { value?: string | undefined; word?: string | undefined; sign?: string | undefined }[] = [];
+  const text = expression.trimEnd();
+  TOKEN.lastIndex = 0;
+  while (TOKEN.lastIndex < text.length) {
+    const found = TOKEN.exec(text);
+    if (!found) return false;
+    tokens.push({ value: found[1], word: found[2]?.toLowerCase(), sign: found[3] });
+  }
+  let at = 0;
+  const takes = (...signs: string[]) => signs.includes(tokens[at]?.sign ?? '') && ++at > 0;
+  const isOperand = (): boolean => {
+    while (takes('!', '-', '+'));
+    if (takes('(')) return isWhole() && takes(')');
+    const { value, word = '' } = tokens[at++] ?? {};
+    if (value !== undefined || ['true', 'false', 'null'].includes(word)) return true;
+    if (!CALLED.has(word) || !takes('(')) return false;
+    do if (!isWhole()) return false;
+    while (takes(','));
+    return takes(')');
+  };
+  const isWhole = (): boolean => {
+    do if (!isOperand()) return false;
+    while (takes('+', '-', '*', '/', '%', '==', '!=', '<', '>', '<=', '>=', '&&', '||'));
+    return true;
+  };
+  return isWhole() && at === tokens.length;
+}
 
 const PLACES = {
   point: {
@@ -44,7 +86,7 @@ export function labelingInfoOf(
   geometry: LayerFacts['geometry'],
   ratio = 1,
 ): unknown[] {
-  if (geometry === null || (text.from === 'arcade' && readsElsewhere(text.expression))) return [];
+  if (geometry === null || (text.from === 'arcade' && !isLabelExpression(text.expression))) return [];
   const places: Partial<Record<Label['placement'], string>> = PLACES[geometry];
   const rgba = (hex: string) => [...rgbOf(hex), 255];
   return [

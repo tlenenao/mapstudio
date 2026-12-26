@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Label } from '../schema/style.ts';
-import { labelDensity, labelingInfoOf, placementsOf, readsElsewhere } from './labels.ts';
+import { isLabelExpression, labelDensity, labelingInfoOf, placementsOf } from './labels.ts';
 
 const LABEL: Label = {
   ...{ text: { from: 'field', field: 'name' }, font: 'Example Sans', bold: true, size: 9, color: '#102030' },
@@ -45,29 +45,60 @@ test('each place exists for its shape; another one gives the automatic place', (
   expect(labelingInfoOf(LABEL, null)).toEqual([]);
 });
 test.each([
-  'Count(FeatureSetByPortalItem(Portal("https://example.org"), "0"))',
-  'featuresetbyname($datastore, "x")',
-  'var f = Portal; f("https://example.org")',
-  'GetUser().username',
-  'First($layer).name',
+  'while (true) { }',
+  'for (;;) 1',
+  'var a = 1; a',
+  'function f() { return f() } f()',
+  '(() => 1)()',
+  'Text($view.scale, "#")',
   '$map',
-  'GetFeatureSet($feature)',
+  'First($layer).name',
+  'Count(FeatureSetByPortalItem(Portal("https://example.org"), "0"))',
+  `var a='$feature["'; Portal('https://example.org'); '"]'`,
+  `'$feature["' + Portal('https://example.org') + '"]'`,
+  'Text/**/(1)',
+  'GetUser().username',
   'import "x" as y',
-])('an expression that reads something else is never drawn: %s', (expression) => {
-  expect(readsElsewhere(expression)).toBe(true);
+  '$feature',
+  '$feature.name.length',
+  'Text',
+  // Each one inside another would multiply the text.
+  'Replace($feature.name, "a", "aaaa")',
+  'Concatenate(["", "", ""], "aaaa")',
+  // Another answer at each reading.
+  'Now()',
+  'Random()',
+  '`text`',
+  '"a" "b"',
+  '"a\\x"',
+  '$feature.name +',
+  '(1',
+  '1)',
+  'Text(1,)',
+  '',
+])('an expression out of the small language is never drawn: %s', (expression) => {
+  expect(isLabelExpression(expression)).toBe(false);
   expect(labelingInfoOf(arcade(expression), 'point')).toEqual([]);
 });
 test.each([
   '$feature.name + " €"',
   'Round($feature["ratio"], 1) + " %"',
   '$feature.portal + $feature["featureset"]',
-  'When($view.scale < 5000, $feature.name, "")',
-  '"Importance"',
+  'IIf($feature.ratio >= 5 && !IsEmpty($feature.name), Upper($feature.name), "")',
+  'concatenate($feature.name, \'\\n\', Text(-$feature.ratio * (1.5 + 2), "#,##0.0"))',
+  'When($feature.a == 1, "one",\n  $feature.a == 2, "two", "")',
+  '"Import : " + $feature.name',
+  '"while (true) { } $view \\"Portal(1)\\""',
 ])('an expression on its feature is kept: %s', (expression) => {
-  expect(readsElsewhere(expression)).toBe(false);
+  expect(isLabelExpression(expression)).toBe(true);
   expect(labelingInfoOf(arcade(expression), 'point')).toMatchObject([
     { labelExpressionInfo: { expression } },
   ]);
+});
+test('the longest expressions are read at once', () => {
+  for (const part of ['(', '!', 'Text(', '1+', '"'])
+    expect(isLabelExpression(part.repeat(500)), part).toBe(false);
+  expect(isLabelExpression(`${'('.repeat(249)}1${')'.repeat(249)}`)).toBe(true);
 });
 test('labels are counted on 100 cm² of paper', () => {
   expect(labelDensity(60, 100, 100)).toBe(60);

@@ -1,6 +1,6 @@
 import type Graphic from '@arcgis/core/Graphic.js';
 import type FeatureLayer from '@arcgis/core/layers/FeatureLayer.js';
-import { readsElsewhere } from '@mapstudio/core';
+import { isLabelExpression } from '@mapstudio/core';
 import { MapError } from './errors.ts';
 import type { StatisticsSource } from './statistics.ts';
 import { type OpenMap, viewOf, within } from './view.ts';
@@ -15,8 +15,8 @@ function layerIn(map: OpenMap, { key, mayRead }: StatisticsSource): FeatureLayer
 }
 
 /**
- * What an expression writes for one feature of a layer, before it is kept. Null: it is wrong, or reads something else
- * than its feature. Empty: also when the layer has no feature.
+ * What an expression writes for one feature of a layer, before it is kept. Null: it is wrong, or not one
+ * of a label. Empty: also when the layer has no feature.
  */
 export const tryLabel = (
   map: OpenMap,
@@ -29,7 +29,7 @@ export const tryLabel = (
     () => source.key,
     async (signal) => {
       const layer = layerIn(map, source);
-      if (readsElsewhere(expression)) return null;
+      if (!isLabelExpression(expression)) return null;
       const { createArcadeExecutor, createArcadeProfile } = await import('@arcgis/core/arcade.js');
       const executor = await createArcadeExecutor(expression, createArcadeProfile('labeling')).catch(
         () => null,
@@ -45,10 +45,7 @@ export const tryLabel = (
       if (!feature) return '';
       try {
         const { spatialReference } = viewOf(map);
-        const text = executor.execute(
-          { $feature: feature, $view: { scale: viewOf(map).scale } },
-          { spatialReference },
-        );
+        const text = executor.execute({ $feature: feature }, { spatialReference });
         return typeof text === 'object' && text !== null ? null : `${text ?? ''}`;
       } catch {
         return null;

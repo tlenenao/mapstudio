@@ -1,10 +1,10 @@
 import {
+  isLabelExpression,
   type Label,
   type LayerFacts,
   labelDensity,
   MAX_LABELS,
   placementsOf,
-  readsElsewhere,
   sameLayer,
 } from '@mapstudio/core';
 import { Button, Select, TextField } from '@mapstudio/ui';
@@ -254,7 +254,7 @@ function Formula({
     const expression = (typed ?? value).trim();
     trial.current.abort();
     if (!expression || expression.length > 500) return setError(say.tooLong);
-    if (readsElsewhere(expression)) return setError(say.elsewhere);
+    if (!isLabelExpression(expression)) return setError(say.elsewhere);
     const mine = new AbortController();
     trial.current = mine;
     setSays(say.trying);
@@ -281,7 +281,8 @@ function Formula({
       <TextField
         label={say.expression}
         value={typed ?? value}
-        error={error}
+        // One that was kept otherwise writes nothing.
+        error={error ?? (typed === null && !isLabelExpression(value) ? say.elsewhere : null)}
         description={say.expressionHelp}
         onChange={(text) => {
           trial.current.abort();
@@ -343,16 +344,26 @@ function Density({
   const { density = 0, scale = 0 } = found?.asked === asked ? found : {};
   const { min, max } = own.scales;
   const isWritten = (min === null || scale >= min) && (max === null || scale <= max);
-  if (density <= MAX_LABELS || !isWritten) return null;
+  if (scale === 0 || (density <= MAX_LABELS && isWritten)) return null;
   const upTo = rounded(scale * Math.sqrt(MAX_LABELS / density));
   return (
     <div className={styles.alert} role="note">
-      <p>{say.tooMany(Math.round(density), MAX_LABELS)}</p>
+      <p>
+        {isWritten
+          ? say.tooMany(Math.round(density), MAX_LABELS)
+          : say.noneHere(written.format(Math.round(scale)))}
+      </p>
       <div className={styles.fixes}>
-        {!own.once && <Button onPress={() => set({ once: true })}>{say.once}</Button>}
-        {upTo > 0 && (min === null || upTo >= min) && (
-          <Button onPress={() => set({ scales: { min, max: upTo } })}>
-            {say.upTo(written.format(upTo))}
+        {isWritten && chosen.geometry === 'line' && !own.once && (
+          <Button onPress={() => set({ once: true })}>{say.once}</Button>
+        )}
+        {/* The same button, which keeps the focus: one undoes what the other does. */}
+        {(!isWritten || (upTo > 0 && (min === null || upTo >= min))) && (
+          <Button
+            key="scales"
+            onPress={() => set({ scales: isWritten ? { min, max: upTo } : { min: null, max: null } })}
+          >
+            {isWritten ? say.upTo(written.format(upTo)) : say.always}
           </Button>
         )}
       </div>
