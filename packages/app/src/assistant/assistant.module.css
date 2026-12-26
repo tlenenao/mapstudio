@@ -1,8 +1,5 @@
 .preview {
   position: relative;
-  container-type: size;
-  display: grid;
-  place-items: center;
   box-sizing: border-box;
   /* The place where it is gives its height: the page cannot, being drawn at the scale of the room. */
   height: 100%;
@@ -10,6 +7,18 @@
   border: 1px solid var(--ms-color-line);
   border-radius: var(--ms-radius);
   background: var(--ms-color-hover);
+}
+.room {
+  container-type: size;
+  display: grid;
+  place-items: safe center;
+  height: 100%;
+  overflow: auto;
+}
+.zoom {
+  position: absolute;
+  top: var(--ms-space-2);
+  right: var(--ms-space-2);
 }
 /* The whole page, in the room that there is. */
 .sheet {
@@ -19,6 +28,11 @@
   overflow: hidden;
   outline: 1px solid var(--ms-color-line);
   background: var(--ms-color-background);
+
+  /* At its real size, or as wide as the room. */
+  [data-large] > & {
+    width: min(94cqw, var(--width));
+  }
 }
 .page {
   width: var(--width);
@@ -61,11 +75,14 @@
   background: var(--ms-color-surface);
   color: var(--ms-color-text);
   box-shadow: 0 0 0 1px var(--ms-color-line);
-
-  &:empty {
-    padding: 0;
-    box-shadow: none;
-  }
+}
+.unseen {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  clip-path: inset(50%);
 }
 /* Where the lines are measured. */
 .host {

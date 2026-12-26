@@ -2,7 +2,6 @@ import { type Action, chartKindSchema, newDefinition, pageOf, prepareCharts } fr
 import { Button } from '@mapstudio/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { stableIds } from '../../src/assistant/apply.ts';
 import { Preview, useProposal } from '../../src/assistant/Preview.tsx';
 import { dataBlock } from '../../src/blocks/data-blocks.ts';
 import type { DataSession } from '../../src/data/open.ts';
@@ -34,24 +33,30 @@ const PROPOSALS: Record<string, readonly Action[]> = {
       period: { kind: 'year', year: 2024 },
     },
   ],
+  // Its last chart is only there when its data say something.
+  'Page sans un bloc': [
+    {
+      ...{ do: 'create', subject: 'workshop', entity: null, format: 'square', angle: 'ranking' },
+      period: { kind: 'year', year: 2024 },
+    },
+    { do: 'remove', blocks: ['new-0-4'] },
+  ],
 };
+
+// Always the same, so that the next action can name them.
+const idOf = (key: string) => `new-${key.replace(' ', '-')}`;
 
 type Props = { session: DataSession; results: ReadonlyMap<string, BlockData>; actions: readonly Action[] };
 function Proposal({ session, results, actions }: Props) {
   const { settings } = session;
+  const [off, setOff] = useState(-1);
   const from = useMemo(() => ({ definition: base, results }), [results]);
-  const tools = useMemo(
-    () => ({
-      ...{ settings, entities: new Map(), facts: new Map() },
-      idOf: stableIds(() => crypto.randomUUID()),
-    }),
-    [settings],
-  );
+  const tools = useMemo(() => ({ settings, entities: new Map(), facts: new Map(), idOf }), [settings]);
   const proposed = useProposal(
     session,
     from,
     actions,
-    useCallback(() => false, []),
+    useCallback((index) => index === off, [off]),
     tools,
   );
   return (
@@ -59,6 +64,7 @@ function Proposal({ session, results, actions }: Props) {
       <div style={{ height: '40rem' }}>
         <Preview session={session} proposed={proposed} metadata={metadata} entityName={() => undefined} />
       </div>
+      <Button onPress={() => setOff(actions.length - 1)}>Sans la dernière</Button>
       <ol>
         {proposed.steps.map((step) => (
           <li key={step.index}>{'refused' in step ? step.refused : step.label}</li>

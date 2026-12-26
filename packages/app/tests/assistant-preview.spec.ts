@@ -22,6 +22,7 @@ const ROWS = [
   ]).map((row) => ({ ...row, repaired_on: (row.repaired_on as number) - 365 * 86_400_000 })),
 ].map((row, i) => ({ ...row, OBJECTID: i + 1 }));
 
+const WORKSHOP = { id: 'workshop', version: 1, name: 'Atelier', description: '', icon: null };
 const HOLDER = '/tests/pages/preview.html';
 const LAYER = REPAIRS.source.layerUrl;
 const preview = (page: Page) => page.getByRole('region', { name: 'Aperçu de la proposition' });
@@ -46,6 +47,7 @@ test('three actions, one of them refused: the two others are shown on the page',
   await press(page, 'Trois actions');
   await settled(page);
   await expect(marks(page)).toHaveText(['Modifié', 'Modifié', 'Ajouté']);
+  await expect(preview(page).getByRole('status')).toHaveText('Aperçu prêt.');
   await expect(page.getByRole('listitem').nth(1)).toHaveText('gone');
   await expect(page.getByTestId('changes')).toHaveText('kpi 100 → 60 | chart 100 → 60');
   await expect(preview(page).locator('[inert]')).toHaveCount(1);
@@ -68,6 +70,43 @@ test('another form asks nothing of the layer', async ({ page, portal }) => {
   expect(portal.queries).toHaveLength(length);
 });
 
+test('a new page without one of its blocks: left in, the block comes back', async ({ page, portal }) => {
+  portal.settings = () => ({ subjects: [WORKSHOP] });
+  await open(page);
+  await press(page, 'Page sans un bloc');
+  await settled(page);
+  const last = page.getByRole('listitem').last();
+  await expect(last).toHaveText(/^Supprimer/);
+  const count = await marks(page).count();
+  await press(page, 'Sans la dernière');
+  await expect(last).toHaveText('off');
+  await settled(page);
+  await expect(marks(page)).toHaveCount(count + 1);
+});
+
+test('in a low place, the page can be made larger, and scrolls', async ({ page }) => {
+  await open(page);
+  await press(page, 'Forme');
+  await settled(page);
+  await preview(page).evaluate((node) =>
+    (node.parentElement as HTMLElement).style.setProperty('height', '300px'),
+  );
+  await page.getByRole('button', { name: 'Agrandir l’aperçu' }).click();
+  const room = preview(page).locator('[data-large]');
+  const sizes = () =>
+    room.evaluate((node) => ({
+      width: node.querySelector('[inert]')?.getBoundingClientRect().width ?? 0,
+      scrolls: node.scrollHeight > node.clientHeight,
+    }));
+  await expect.poll(async () => (await sizes()).width).toBeGreaterThan(600);
+  expect((await sizes()).scrolls).toBe(true);
+  await page.keyboard.press('Shift+Tab');
+  await expect(room).toBeFocused();
+  await page.keyboard.press('End');
+  await expect.poll(() => room.evaluate((node) => node.scrollTop)).toBeGreaterThan(100);
+  await expectAccessible(page);
+});
+
 test('a small count tells nothing: neither the values, nor their difference', async ({ page, portal }) => {
   const few = { ...REPAIRS, disclosureThreshold: 70 };
   portal.indicators = [few];
@@ -84,6 +123,10 @@ test('a layer that is refused says so in the block', async ({ page, portal }) =>
   await press(page, 'Période');
   await settled(page);
   await expect(preview(page)).toContainText('ne répond pas');
+  // The page itself is not read: the status says what lacks.
+  await expect(preview(page).getByRole('status')).toHaveText(
+    /^Aperçu prêt\. Données manquantes : .*Réparations.*, .*Réparations/,
+  );
   await expect(page.getByTestId('changes')).toBeEmpty();
 });
 
@@ -103,9 +146,7 @@ test('a whole page is there in ten seconds, on a slow machine and a slow network
   page,
   portal,
 }) => {
-  portal.settings = () => ({
-    subjects: [{ id: 'workshop', version: 1, name: 'Atelier', description: '', icon: null }],
-  });
+  portal.settings = () => ({ subjects: [WORKSHOP] });
   await open(page);
   portal.before = () => new Promise((resolve) => setTimeout(resolve, 300));
   const session = await page.context().newCDPSession(page);

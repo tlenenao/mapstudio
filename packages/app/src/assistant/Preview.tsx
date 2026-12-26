@@ -7,6 +7,7 @@ import {
   FORMATS,
   type Variant,
 } from '@mapstudio/core';
+import { Button } from '@mapstudio/ui';
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { BlockData } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
@@ -24,6 +25,7 @@ import {
   isLoading,
   type Marks,
   marksOf,
+  missingOf,
   type Steps,
   settledOf,
   stepsOf,
@@ -33,6 +35,8 @@ export type Proposed = Steps & {
   marks: Marks;
   changes: readonly FigureChange[];
   results: ReadonlyMap<string, BlockData>;
+  /** The names of the blocks that lack all or some of their data. */
+  missing: readonly string[];
   /** Every data has come or failed, and the forms of a new page are chosen. */
   isReady: boolean;
 };
@@ -56,23 +60,25 @@ export function useProposal(
     };
     return { made: stepsOf(actions, base.definition, { ...tools, settle }, isOff), waiting };
   }, [actions, base.definition, tools, isOff, forms]);
-  const results = useBlockData(session, made.definition);
-  const isWaiting = isLoading(made.definition, results);
+  // The forms are chosen on the page as it is composed: the next actions may remove some of its blocks.
+  const [composed] = waiting;
+  const definition = composed?.definition ?? made.definition;
+  const results = useBlockData(session, definition);
+  const isWaiting = isLoading(definition, results);
   useEffect(() => {
-    if (isWaiting || waiting.length === 0) return;
-    setForms(
-      (all) => new Map([...all, ...waiting.map((one) => [keyOf(one), settledOf(one, results)] as const)]),
-    );
-  }, [isWaiting, waiting, results]);
+    if (isWaiting || !composed) return;
+    setForms((all) => new Map([...all, [keyOf(composed), settledOf(composed, results)]]));
+  }, [isWaiting, composed, results]);
   return useMemo(
     () => ({
       ...made,
       marks: marksOf(base.definition, made),
       changes: changesOf(base.definition, made, { before: base.results, after: results }, tools),
+      missing: missingOf(made.definition, results, tools),
       results,
-      isReady: !isWaiting && waiting.length === 0,
+      isReady: !isWaiting && !composed,
     }),
-    [made, base, results, tools, isWaiting, waiting],
+    [made, base, results, tools, isWaiting, composed],
   );
 }
 const keyOf = ({ definition }: Variant) => definition.pages[0]?.blocks[0]?.id ?? '';
@@ -80,7 +86,7 @@ const keyOf = ({ definition }: Variant) => definition.pages[0]?.blocks[0]?.id ??
 /** In the place of the page of the editor. It cannot be changed, only looked at. */
 export function Preview({
   session,
-  proposed: { definition, results, marks, isReady },
+  proposed: { definition, results, marks, missing, isReady },
   metadata,
   entityName,
   onReady,
@@ -98,6 +104,7 @@ export function Preview({
   const [composer, setComposer] = useState<Composer | null>(null);
   const [composition, setComposition] = useState<Composition | null>(null);
   const [failed, setFailed] = useState(false);
+  const [isLarge, setLarge] = useState(false);
   useEffect(() => {
     let isShown = true;
     createMeasurer(host.current as HTMLDivElement, null).then(
@@ -138,39 +145,44 @@ export function Preview({
   const isBehind = !isReady || composition?.definition !== definition;
   return (
     <section aria-label={say.title} aria-busy={isBehind && !failed} className={styles.preview}>
-      <div
-        className={styles.sheet}
-        style={{ '--ratio': width / height, '--width': `${convert(width, 'mm', 'px')}px` } as CSSProperties}
-      >
-        {composition && page && (
-          <div inert className={styles.page} data-behind={isBehind || undefined}>
-            <PageView
-              page={page}
-              document={composition.document}
-              edges="trim"
-              overlay={page.blocks.map((block) => {
-                const mark = marks.shown.get(block.id);
-                const isMap = block.content.kind === 'map';
-                if (!mark && !isMap) return null;
-                return (
-                  <div
-                    key={block.id}
-                    data-mark={mark}
-                    className={`${styles.mark} ${mark ? styles.touched : ''}`}
-                    style={placeStyle(block)}
-                  >
-                    {mark && <span>{say.marks[mark]}</span>}
-                    {isMap && <span>{say.map}</span>}
-                  </div>
-                );
-              })}
-            />
-          </div>
-        )}
+      <div className={styles.room} data-large={isLarge || undefined} tabIndex={isLarge ? 0 : undefined}>
+        <div
+          className={styles.sheet}
+          style={{ '--ratio': width / height, '--width': `${convert(width, 'mm', 'px')}px` } as CSSProperties}
+        >
+          {composition && page && (
+            <div inert className={styles.page} data-behind={isBehind || undefined}>
+              <PageView
+                page={page}
+                document={composition.document}
+                edges="trim"
+                overlay={page.blocks.map((block) => {
+                  const mark = marks.shown.get(block.id);
+                  const isMap = block.content.kind === 'map';
+                  if (!mark && !isMap) return null;
+                  return (
+                    <div
+                      key={block.id}
+                      data-mark={mark}
+                      className={`${styles.mark} ${mark ? styles.touched : ''}`}
+                      style={placeStyle(block)}
+                    >
+                      {mark && <span>{say.marks[mark]}</span>}
+                      {isMap && <span>{say.map}</span>}
+                    </div>
+                  );
+                })}
+              />
+            </div>
+          )}
+        </div>
       </div>
-      {/* Always there: a region added with its words may not be announced. */}
-      <p role="status" className={styles.state}>
-        {failed ? say.failed : isBehind ? say.loading : ''}
+      <div className={styles.zoom}>
+        <Button onPress={() => setLarge(!isLarge)}>{isLarge ? say.whole : say.large}</Button>
+      </div>
+      {/* The page itself is not read: these words say what it shows. Always there: a region added with its words may not be announced. */}
+      <p role="status" className={failed || isBehind ? styles.state : styles.unseen}>
+        {failed ? say.failed : isBehind ? say.loading : say.ready(missing)}
       </p>
       <div ref={host} className={styles.host} aria-hidden="true" />
     </section>
