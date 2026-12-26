@@ -5,7 +5,6 @@ import { svgToString } from '@mapstudio/core';
 import {
   decodePDFRawStream,
   PDFArray,
-  type PDFContext,
   PDFDict,
   type PDFDocument,
   PDFHexString,
@@ -17,6 +16,7 @@ import {
   PDFRef,
   PDFString,
 } from 'pdf-lib';
+import { linkBookmarks, newBookmark } from './bookmarks.ts';
 import type { Browsers } from './browsers.ts';
 import { failure } from './failure.ts';
 import { element, SOURCES_BETWEEN } from './metadata.ts';
@@ -186,30 +186,10 @@ function bookmarksOf(file: PDFDocument, title: string): { ref: PDFRef; items: PD
   for (let item = outlines.get(name('First')); item instanceof PDFRef; )
     item = context.lookup(items[items.push(item) - 1], PDFDict).get(name('Next'));
   if (items.length === 0) {
-    const item = context.obj({ Parent: ref, Dest: [file.getPage(0).ref, 'Fit'] });
-    item.set(name('Title'), PDFHexString.fromText(file.getTitle() || title));
-    items.push(context.register(item));
+    items.push(newBookmark(file, ref, 0, file.getTitle() || title));
   }
   return { ref, items };
 }
-function linkBookmarks(context: PDFContext, ref: PDFRef, items: PDFRef[]): void {
-  const outlines = context.lookup(ref, PDFDict);
-  let count = 0;
-  items.forEach((item, i) => {
-    const dict = context.lookup(item, PDFDict);
-    for (const [key, near] of [
-      ['Prev', items[i - 1]],
-      ['Next', items[i + 1]],
-    ] as const)
-      if (near) dict.set(name(key), near);
-    // Below zero: closed.
-    count += 1 + Math.max(0, dict.lookupMaybe(name('Count'), PDFNumber)?.asNumber() ?? 0);
-  });
-  outlines.set(name('First'), items[0] as PDFRef);
-  outlines.set(name('Last'), items.at(-1) as PDFRef);
-  outlines.set(name('Count'), PDFNumber.of(count));
-}
-
 const LAYERS = ['ON', 'OFF', 'Order', 'Locked', 'RBGroups', 'AS'];
 // Without its settings, a layer that must stay hidden would show.
 function addLayers({ catalog, context }: PDFDocument, theirs: PDFDict | undefined): void {

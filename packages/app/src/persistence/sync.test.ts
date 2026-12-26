@@ -260,8 +260,6 @@ test('a send that never arrived, then another revision: conflict, draft untouche
 test.each([
   [400, () => changeOf([{ op: 'replace', path: '/pages/0/id', value: '?' }]), 'served' as Fate],
   [413, () => titled('a'), 413 as Fate],
-  // A style that the policy of its layer refuses.
-  [422, () => titled('a'), 422 as Fate],
   [500, () => titled('a'), 500 as Fate],
 ])('%i is final: one send, the draft stays, and what follows is still written', async (_, change, fate) => {
   patches(fate);
@@ -275,6 +273,36 @@ test.each([
   await pass(300_000);
   expect(sent()).toHaveLength(1);
   expect((await stored()).pending).toHaveLength(2);
+});
+// A map that its layer does not allow: the person corrects it here, often in several changes.
+test('a refused style waits for the next change, then everything leaves together', async () => {
+  patches(422, 422);
+  const tab = await edited('a');
+  await pass(300_000);
+  expect(sent()).toHaveLength(1);
+  expect(tab.sync.getState()).toMatchObject({ status: 'rejected', failure: 'style-refused', pending: 1 });
+  await tab.sync.add(titled('b'));
+  expect(tab.sync.getState()).toMatchObject({ status: 'saving', failure: null, pending: 2 });
+  await pass(30_000);
+  expect(sent()).toHaveLength(2);
+  expect(tab.sync.getState()).toMatchObject({ status: 'rejected', pending: 2 });
+  patches('served');
+  await tab.sync.add(titled('c'));
+  await pass(30_000);
+  expect(tab.sync.getState()).toMatchObject({ status: 'saved', failure: null, pending: 0 });
+  expect(service.definitions.get(ID)?.definition.title).toMatchObject({ text: 'c' });
+});
+test('a style corrected, then the page closed at once: the closing sends everything', async () => {
+  patches(422);
+  const tab = await edited('a');
+  await pass(30_000);
+  expect(tab.sync.getState().status).toBe('rejected');
+  patches('served');
+  void tab.sync.add(titled('b'));
+  await tab.sync.close();
+  expect(service.calls.at(-2)?.init.keepalive).toBe(true);
+  expect(title()).toBe('b');
+  expect(await stored()).toMatchObject({ pending: [], batch: null });
 });
 // Without it, the send is tried again every minute for ever, and "offline" would be a lie.
 test('an infographic deleted elsewhere: final too, and the content is still shown', async () => {

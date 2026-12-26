@@ -25,7 +25,7 @@ import { texts } from '../texts.ts';
 import type { BlockProblem, ComposeInput, Composition } from './compose.ts';
 
 /** What the texts say of an indicator: the renderer is given no more. */
-type Named = Pick<Indicator, 'name' | 'sentence'> & {
+type Named = Pick<Indicator, 'id' | 'name' | 'definition' | 'sentence'> & {
   dimensions: readonly Pick<Indicator['dimensions'][number], 'id' | 'zoning'>[];
 };
 /** What the texts need beside the data. */
@@ -191,7 +191,7 @@ export function autoTexts(
     result.total !== null || result.points.some(({ value }) => value !== null);
   const written = new Map<string, Written>();
   // Nothing to tell, but the page is still about something.
-  const failed = pageOf(definition).blocks.flatMap((block) => {
+  const failed = pageOf(definition, 0).blocks.flatMap((block) => {
     if (results.get(block.id)?.status !== 'error' || !('data' in block) || block.data.from !== 'catalogue')
       return [];
     const version = about.versions.get(block.data.request.indicator);
@@ -211,7 +211,7 @@ export function autoTexts(
     }),
   );
 
-  const blocks = pageOf(definition).blocks.flatMap((block) =>
+  const blocks = pageOf(definition, 0).blocks.flatMap((block) =>
     block.type === 'text' && block.mode === 'auto' && !lost.has(block.id) ? [block] : [],
   );
   const isThere = (role: string) => blocks.some((block) => block.role === role);
@@ -229,7 +229,7 @@ export function autoTexts(
   const isNamed =
     !entity ||
     isThere('subtitle') ||
-    pageOf(definition).blocks.some(
+    pageOf(definition, 0).blocks.some(
       (block) =>
         block.type === 'text' &&
         ['title', 'subtitle'].includes(block.role) &&

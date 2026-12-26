@@ -117,13 +117,25 @@ export function checkTags(tags, document, expected) {
   });
 }
 
+/** The same, page by page: a blank line between those of `expected`. */
+export function checkPages(pages, document, expected) {
+  const lists = expected.trimEnd().split('\n\n');
+  assert.equal(pages.length, document.pages.length, 'not the pages of the document');
+  assert.equal(lists.length, pages.length, 'not the pages of the list');
+  pages.forEach((tags, i) => {
+    assert.equal(outlineOf(tags), lists[i], `page ${i + 1}`);
+  });
+  // The titles follow each other from one page to the next.
+  checkTags(pages.flat(), document, lists.join('\n'));
+}
+
 if (import.meta.main) {
   const files = process.argv.slice(2);
   assert.ok(files.length > 0, 'no file to check');
   for (const file of files) {
     const beside = (extension) => readFileSync(file.replace(/\.pdf$/, extension), 'utf8');
-    const tags = await readTags(readFileSync(file));
-    checkTags(tags, JSON.parse(beside('.json')), beside('.tags.txt'));
-    console.log(`ok - ${file}: ${tags.length} tags`);
+    const pages = await readPages(readFileSync(file));
+    checkPages(pages, JSON.parse(beside('.json')), beside('.tags.txt'));
+    console.log(`ok - ${file}: ${pages.length} pages, ${pages.flat().length} tags`);
   }
 }

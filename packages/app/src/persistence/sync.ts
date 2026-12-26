@@ -710,8 +710,11 @@ export function createSync(
       if (readOnly) return publish();
       const { inverse: _, ...waiting } = change;
       pending = [...pending, waiting];
+      // Only a change of the map can make it accepted: this one may be it. Nothing of the refused batch was stored.
+      const isRetried = status === 'rejected' && failure === 'style-refused';
+      if (isRetried) [left, failure] = [false, null];
       prepare();
-      if (status === 'saved') status = 'saving';
+      if (status === 'saved' || isRetried) status = 'saving';
       const write = persist();
       if (sendable() && !running) schedule(SEND_MS, sendNow);
       publish();

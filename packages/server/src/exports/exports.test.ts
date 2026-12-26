@@ -431,6 +431,8 @@ describeWithDatabase('the exports', () => {
   test.each<[string, object, object]>([
     ['names its block', { statusCode: 422, block: 'map-1' }, { block: 'map-1' }],
     ['names no block', { statusCode: 422 }, {}],
+    ['says why', { block: 'map-1', kind: 'too-long' }, { block: 'map-1', kind: 'too-long' }],
+    ['gives another reason', { kind: 'secret detail' }, {}],
     ['writes a sentence in place of the block', { block: 'Map 4f: secret detail' }, {}],
     ['writes something else', ['secret detail'], {}],
     ['writes too much', { block: 'map-1', more: 'a'.repeat(10_000) }, {}],

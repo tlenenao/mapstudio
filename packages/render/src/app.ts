@@ -15,6 +15,7 @@ import { exportFile, exportPrinterFile } from './export.ts';
 import { failure, tooLarge } from './failure.ts';
 import { readFonts } from './files.ts';
 import { joinFiles, readParts } from './join.ts';
+import { TOO_LONG } from './printer/black.ts';
 import { documentToSvg } from './svg.ts';
 
 const TIMEOUT_MS = 2000;
@@ -62,12 +63,14 @@ export function buildRender(
   app.addHook('onRequest', async (_request, reply) => void reply.headers(headers));
   // The status is the whole answer: a message can hold the words of Playwright, of Ghostscript or of the document.
   app.setErrorHandler((error, request, reply) => {
-    const { statusCode = 500, block } = error as { statusCode?: number; block?: string };
+    const { statusCode = 500, block, code } = error as { statusCode?: number; block?: string; code?: string };
     if (statusCode >= 500) request.log.error({ err: error }, 'request failed');
     // A map: our own words. Those of the parser, in `cause`, can hold a piece of the file.
     if (statusCode === 413) request.log.warn({ reason: (error as Error).message }, 'file refused');
     if (statusCode === 422) request.log.warn({ reason: (error as Error).message }, 'map refused');
-    return reply.code(statusCode).send({ statusCode, block });
+    return reply
+      .code(statusCode)
+      .send({ statusCode, block, kind: code === TOO_LONG ? 'too-long' : undefined });
   });
 
   async function check(): Promise<boolean> {

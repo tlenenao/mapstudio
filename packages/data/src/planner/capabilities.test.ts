@@ -34,6 +34,15 @@ test('reads a layer of a feature service', () => {
     lastEditDate: 1735810200000,
   });
 });
+test('the date of the data is not that of a change to the layer', () => {
+  const datesOf = (editingInfo: object) => parseCapabilities({ ...map, editingInfo });
+  expect(datesOf({ lastEditDate: 5, dataLastEditDate: 3 })).toMatchObject({
+    lastEditDate: 5,
+    dataEditDate: 3,
+  });
+  expect(datesOf({ lastEditDate: 5 })).toMatchObject({ lastEditDate: 5, dataEditDate: 5 });
+  expect(datesOf({ lastEditDate: 5, dataLastEditDate: null }).dataEditDate).toBe(5);
+});
 test('accepts spaces in the list of rights', () => {
   expect(parseCapabilities({ ...map, capabilities: 'Map, Query, Data' })).toEqual(parseCapabilities(map));
 });

@@ -4,10 +4,10 @@ import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRe
 import { FileEntry } from '../FileEntry.tsx';
 import { Drawing } from '../page/Drawing.tsx';
 import { assetIn, boxOfDrawing } from '../page/objects.ts';
-import { cutOf, densityOf, ImageRefusal, preparedImage } from '../page/pixels.ts';
-import { ApiFailure } from '../persistence/api.ts';
+import { cutOf, densityOf } from '../page/pixels.ts';
 import { objectTexts } from '../texts/objects.ts';
 import { AltFields } from './AltFields.tsx';
+import { imageRefusalOf, readImage } from './image-file.ts';
 import type { ObjectSettings } from './ObjectPanel.tsx';
 import styles from './objects.module.css';
 import { between, cellsFor, filling, moved, resized, zoomed } from './objects.ts';
@@ -22,29 +22,6 @@ const TONES = [
 ];
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/svg+xml,.svg';
 
-/** A refusal that is said as it is. */
-class Said extends Error {}
-/** What is sent of a file, and what is said of it. */
-async function readImage(file: File): Promise<{ asset: Blob | SvgNode; note: string }> {
-  // A drawing is known by its name or its type, and never shown as a file.
-  if (file.type !== 'image/svg+xml' && !/\.svg$/i.test(file.name))
-    return { asset: await preparedImage(file), note: '' };
-  // On demand: most images are photographs.
-  const { readSvg } = await import('./svg-file.ts').catch(() => {
-    throw new Said(say.failures.offline);
-  });
-  const read = readSvg(await file.text());
-  if ('problem' in read) throw new Said(say.drawing[read.problem]);
-  return { asset: read.drawing, note: read.ignored.length > 0 ? say.ignored : '' };
-}
-function whyNot(error: unknown): string {
-  if (error instanceof Said) return error.message;
-  if (error instanceof ImageRefusal) return error.code === 'too-large' ? say.tooLarge : say.unreadable;
-  if (!(error instanceof ApiFailure)) return say.unreadable;
-  return Object.hasOwn(say.failures, error.code)
-    ? say.failures[error.code as keyof typeof say.failures]
-    : say.refused;
-}
 // The service takes one at a time from each person.
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -171,14 +148,18 @@ function Cropper({
   );
 }
 
-export function ImagePanel(settings: ObjectSettings<'image'>): ReactNode {
-  const { block, auth, edit, assets, frame, resize, least } = settings;
+export function ImagePanel(settings: ObjectSettings<'image'> & { logo?: string | undefined }): ReactNode {
+  const { block, auth, edit, assets, frame, resize, least, logo } = settings;
   const { asset, crop } = block;
   const [isBusy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [failure, setFailure] = useState('');
   const [size, setSize] = useState<Size | null>(null);
   const source = asset === null ? null : assetIn(auth, asset);
+  const take = (id: string) =>
+    edit((target) => {
+      Object.assign(target, { asset: id, crop: WHOLE });
+    });
   const send = async (file: File) => {
     setBusy(true);
     setFailure('');
@@ -189,13 +170,11 @@ export function ImagePanel(settings: ObjectSettings<'image'>): ReactNode {
       queue = adding.catch(() => {});
       const { id } = await adding;
       // Another block may be selected by now: it is this one that takes it. One step to undo.
-      edit((target) => {
-        Object.assign(target, { asset: id, crop: WHOLE });
-      });
+      take(id);
       setMessage(note || say.sent);
     } catch (error) {
       setMessage('');
-      setFailure(whyNot(error));
+      setFailure(imageRefusalOf(error));
     }
     setBusy(false);
   };
@@ -220,6 +199,7 @@ export function ImagePanel(settings: ObjectSettings<'image'>): ReactNode {
         isBusy={isBusy}
         onFile={(file) => void send(file)}
       />
+      {logo && logo !== asset && !isBusy && <Button onPress={() => take(logo)}>{say.logo}</Button>}
       {/* Always there: a region added with its text may not be announced. */}
       <p role="status">{message}</p>
       {failure && <p role="alert">{failure}</p>}

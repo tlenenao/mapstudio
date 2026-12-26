@@ -24,13 +24,15 @@ import {
 import { isData } from '../data/bindings.ts';
 import { type Protection, protectedIn } from '../data/useBlockData.ts';
 import { blockOf } from '../editor/announce.ts';
-import { clampSpan, moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
+import { clampSpan, moveBlock, pageWith, removeBlocks, resizeBlock } from '../editor/placement.ts';
 import { labels } from '../texts/assistant.ts';
 import { clean, indicatorOf, type Names, named, offered } from './names.ts';
 import { PAGE_APPLIERS, setPageEntity, setPagePeriod } from './page-actions.ts';
 
 export type Tools = Names & {
   settings: Pick<AppSettings, 'subjects' | 'zonings' | 'skins' | 'timeZone'>;
+  /** From 0, the page shown: what is added goes there. */
+  page: number;
   // What the short keys of the context stand for.
   entities: ReadonlyMap<string, Entity>;
   facts: ReadonlyMap<string, Fact>;
@@ -96,18 +98,18 @@ const APPLIERS: { [N in ActionName]: Applier<Named<N>> } = {
       recipe: (draft) => {
         const block = dataBlock(as, id, indicator);
         if (form && block.type === 'chart') draw(block, form, indicator);
-        insertData(draft, block, sourcesId);
+        insertData(draft, block, sourcesId, tools.page);
         // The template chose the slot of the block: the one that was asked for comes after, as by hand.
         if (slot) moveBlock(draft, id, slot, Number.POSITIVE_INFINITY);
       },
     };
   },
-  'add-text': ({ role }, _, { newId }) => {
+  'add-text': ({ role }, _, { newId, page }) => {
     const id = newId();
     return {
       label: labels.addText(role),
       blocks: [id],
-      recipe: (draft) => append(draft, emptyText(role, id)),
+      recipe: (draft) => append(draft, emptyText(role, id), page),
     };
   },
   remove: (action, definition, tools) => {
@@ -132,7 +134,7 @@ const APPLIERS: { [N in ActionName]: Applier<Named<N>> } = {
   resize: ({ block: id, cols, rows }, definition, tools) => {
     const block = blockOf(definition, id);
     if (block?.placement.mode !== 'grid') return null;
-    const span = clampSpan(definition, block.placement.slot, { cols, rows });
+    const span = clampSpan(definition, block.placement.slot, { cols, rows }, pageWith(definition, id));
     return {
       label: labels.resize(named(block, tools), span),
       blocks: [id],

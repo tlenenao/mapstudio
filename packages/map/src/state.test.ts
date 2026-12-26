@@ -48,13 +48,14 @@ test('a layer that is no longer in the settings is as in the web map again', () 
     { kind: 'layer', key: 'zones' },
   ]);
 });
-test('a filter, a visibility, an opacity and a range of scales change the layer, not its drawing', () => {
+test('a filter, a visibility, an opacity, a range of scales and labels change the layer, not its drawing', () => {
   expect(differences(STATE, { ...STATE, where: { zones: 'a = 1' } })).toEqual([
     { kind: 'layer', key: 'zones' },
   ]);
   for (const change of [
     { visible: false },
     { opacity: 0.5 },
+    { labels: 'none' as const },
     { style: { ...STYLE, spec: { ...STYLE.spec, scales: { min: null, max: 50_000 } } } },
   ])
     expect(

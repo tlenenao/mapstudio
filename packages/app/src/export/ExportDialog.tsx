@@ -1,4 +1,4 @@
-import type { ChartProblem, ExportOutput } from '@mapstudio/core';
+import type { ExportOutput } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
 import {
   type ReactNode,
@@ -11,17 +11,22 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { blockOf, nameOf } from '../editor/announce.ts';
+import type { KeptPrints, Prints } from '../map/prints.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
 import { ApiFailure, type FailureCode } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.tsx';
 import { isGone } from '../save/status.ts';
+import { printTexts } from '../texts/print.ts';
 import { texts } from '../texts.ts';
+import { adviceOf } from './advice.ts';
 import styles from './export.module.css';
 import { download, fileNameOf } from './file.ts';
-import { preflight } from './preflight.ts';
+import { onlyPage, preflight } from './preflight.ts';
 
 const say = texts.export;
+// Before the page is asked for again, when a map is still being drawn.
+const PAUSE = 100;
 // Typed here: a new code without its text does not compile.
 const FAILURES: Record<FailureCode, string> = say.failures;
 // By the reason of the service. The other ones are changed in the settings of the map.
@@ -32,68 +37,6 @@ const OUTPUTS = (['pdf', 'pdf-accessible', 'pdf-printer', 'png', 'svg'] satisfie
     label: say.outputs[value],
   }),
 );
-
-// For the causes that another reading does not solve.
-const ADVICE: Partial<Record<string, string>> = {
-  [texts.data.unknownIndicator]: say.problems.unknownIndicator,
-  [texts.data.errors.token]: say.problems.token,
-  [texts.data.errors.denied]: say.problems.denied,
-  [texts.data.refusals['unknown-entity']]: say.problems.unknownEntity,
-};
-
-function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
-  switch (kind) {
-    case 'too-long':
-      return say.problems.tooLong;
-    case 'unplaced':
-      return say.problems.unplaced;
-    case 'missing-glyph':
-      return say.problems.missingGlyph(texts.editor.missingGlyphs(detail));
-    case 'chart':
-      if (detail === 'not-loaded') return say.problems.notLoaded;
-      return detail === 'no-comparison'
-        ? say.problems.noComparison
-        : say.problems.chart(texts.blocks.problems[detail as ChartProblem]);
-    case 'annotation':
-    case 'map-source':
-    case 'map-legend':
-      return detail;
-    case 'loading':
-      return say.problems.loading;
-    case 'error':
-      return say.problems.error(detail, ADVICE[detail] ?? (isLasting && say.problems.lasting));
-    case 'partial':
-      return say.problems.partial(detail, isLasting);
-    case 'missing-source':
-      return say.problems.missingSource(detail);
-    case 'missing-map':
-      return say.problems.missingMap;
-    case 'heavy-map':
-      return say.problems.heavyMap;
-    case 'remote-picture':
-      return say.problems.remotePicture;
-    case 'map-overlap':
-      return say.problems.mapOverlap;
-    case 'no-data':
-      return say.problems.noData;
-    case 'no-bleed':
-      return say.problems.noBleed;
-    case 'missing-alt':
-      return say.problems.missingAlt;
-    case 'nothing-to-read':
-      return say.problems.nothingToRead;
-    case 'no-title':
-      return say.problems.noTitle;
-    case 'empty-drawing':
-      return say.problems.emptyDrawing;
-    case 'off-sheet':
-      return detail === 'text' ? say.problems.textOffSheet : say.problems.offSheet;
-    case 'title-order':
-      return say.problems.titleOrder;
-    case 'blank-title':
-      return say.problems.blankTitle;
-  }
-}
 
 // The state means nothing until the page is open: `saved`, perhaps, of a version that was given up.
 const isSaved = ({ phase, state }: SaveView) => phase === 'open' && state.pending === 0;
@@ -112,6 +55,9 @@ function whyNotSaved(view: SaveView): string {
   return say.notSaved(say.retry(causeOf(failure)));
 }
 
+// The files that hold one page: that shown.
+const PICTURES: readonly ExportOutput[] = ['png', 'svg'];
+
 function nameIn(definition: Composition['definition'], id: string): string {
   const block = blockOf(definition, id);
   return block ? nameOf(block) : say.unknownBlock;
@@ -127,15 +73,17 @@ function Problems({
   problems,
   definition,
   onSelect,
+  onHide,
 }: {
   title: string;
   problems: readonly BlockProblem[];
   definition: Composition['definition'];
   onSelect: (block: string) => void;
+  onHide?: ((block: string, layer: string) => void) | undefined;
 }): ReactNode {
   const id = useId();
   if (problems.length === 0) return null;
-  const keys = problems.map(({ block, kind, detail }) => `${block} ${kind} ${detail}`);
+  const keys = problems.map(({ block, kind, detail, page }) => `${page} ${block} ${kind} ${detail}`);
   return (
     <>
       <h3 id={id}>{title}</h3>
@@ -143,13 +91,22 @@ function Problems({
         {problems.map((problem, i) => {
           // Empty: a problem of the page.
           const name = problem.block && nameIn(definition, problem.block);
+          const said = name ? texts.editor.problem(name, adviceOf(problem)) : adviceOf(problem);
           const same = keys.slice(0, i).filter((key) => key === keys[i]).length;
           return (
             <li key={`${keys[i]} ${same}`} ref={keepFocus}>
-              <span>{name ? texts.editor.problem(name, adviceOf(problem)) : adviceOf(problem)}</span>
+              <span>{problem.page ? say.onPage(problem.page, said) : said}</span>
               {name && (
                 <Button aria-label={say.selectOne(name)} onPress={() => onSelect(problem.block)}>
                   {say.select}
+                </Button>
+              )}
+              {onHide && problem.layer !== undefined && (
+                <Button
+                  aria-label={printTexts.hideOne(name)}
+                  onPress={() => onHide(problem.block, problem.layer ?? '')}
+                >
+                  {printTexts.hide}
                 </Button>
               )}
             </li>
@@ -173,18 +130,23 @@ function Elapsed(): ReactNode {
 
 /** Not modal: the page can be changed meanwhile. It goes with its export: mounted only while it is open. */
 export default function ExportDialog({
-  composition,
+  composition: whole,
+  page = 0,
   settled,
   saving,
   renew,
   block,
+  prints: ofPage,
   opener,
   onFocus,
   onSelect,
+  onHide,
   onClose,
 }: {
   /** The page shown, for its problems. */
   composition: Composition;
+  /** That shown, from 0: the one that a picture holds. */
+  page?: number;
   /** The page once nothing waits any more: the one that is judged and sent. */
   settled: () => Promise<Composition>;
   /** The page is saved first: the service refuses a revision that it does not have. */
@@ -193,12 +155,16 @@ export default function ExportDialog({
   renew: (() => Promise<boolean>) | undefined;
   /** This one alone, in SVG and at its size. */
   block?: string | undefined;
+  /** The files of the maps. Without them, a page with a map cannot be exported. */
+  prints?: Pick<Prints, 'print' | 'problemsOf'> | undefined;
   /** The button that opens it. Without it, the closing gives the focus back to what had it. */
   opener?: RefObject<HTMLElement | null>;
   /** The person comes to it. */
   onFocus?: () => void;
   /** Shows the block, and may take the focus there. */
   onSelect: (block: string) => void;
+  /** Hides a layer that cannot be printed. Without it, the page cannot be changed. */
+  onHide?: ((block: string, layer: string) => void) | undefined;
   onClose: () => void;
 }): ReactNode {
   const title = useId();
@@ -211,6 +177,8 @@ export default function ExportDialog({
   const [failure, setFailure] = useState('');
   // The map to blame for this failure.
   const [refused, setRefused] = useState<string | null>(null);
+  // Of a map: only when another try may do better.
+  const [mayRetry, setMayRetry] = useState(false);
 
   // The block selected from here last: the closing goes back to it.
   const selected = useRef<HTMLElement | null>(null);
@@ -278,7 +246,7 @@ export default function ExportDialog({
   }, [isStored]);
   // Otherwise they cannot be sent: the export says why.
   const waits = !state.readOnly && state.pending > 0 && ['saving', 'offline'].includes(state.status);
-  const { definition } = composition;
+  const { definition } = whole;
   // The block may be removed while the dialog is open: nothing is left to export.
   const isLost = block !== undefined && !blockOf(definition, block);
   useLayoutEffect(() => {
@@ -288,7 +256,17 @@ export default function ExportDialog({
   useLayoutEffect(() => {
     shown.current = definition;
   }, [definition]);
-  const { blocking, warnings } = preflight(composition, output, block);
+  // The picture of a block is that of its page, whichever is shown.
+  const isPicture = PICTURES.includes(output);
+  const total = whole.document.pages.length;
+  const inFile = (all: Composition) => {
+    const own = all.definition.pages.findIndex(({ blocks }) => blocks.some(({ id }) => id === block));
+    return isPicture ? onlyPage(all, own < 0 ? page : own) : all;
+  };
+  // Alone, a block leaves behind what is around it: a map would lose its legend and its credits, and is refused.
+  const prints = block === undefined ? ofPage : undefined;
+  const judge = (file: Composition) => preflight(file, output, block, prints?.problemsOf(file));
+  const { blocking, warnings } = judge(inFile(whole));
   const isBlocked = blocking.length > 0;
   useEffect(() => {
     if (!isBlocked) setMessage((message) => (message === say.refused ? '' : message));
@@ -297,7 +275,12 @@ export default function ExportDialog({
   /** A file made, a message or a failure. Nothing at all once cancelled: another export may be on its way. */
   function end(
     stop: AbortController,
-    { said = '', failed = '', block = null }: { said?: string; failed?: string; block?: string | null },
+    {
+      said = '',
+      failed = '',
+      block = null,
+      retry = false,
+    }: { said?: string; failed?: string; block?: string | null; retry?: boolean },
   ) {
     if (running.current !== stop) return;
     running.current = null;
@@ -305,6 +288,7 @@ export default function ExportDialog({
     setMessage(said);
     setFailure(failed);
     setRefused(block);
+    setMayRetry(retry);
   }
   function cancel() {
     const stop = running.current;
@@ -319,6 +303,8 @@ export default function ExportDialog({
     setIsRunning(true);
     setMessage('');
     setFailure('');
+    // Of this export only: another one prints its maps again.
+    const kept: KeptPrints = new Map();
     try {
       const isRaised = await renew?.().catch(({ code }) => (code === 'session-lost' ? code : 'unread'));
       if (stop.signal.aborted) return;
@@ -330,15 +316,48 @@ export default function ExportDialog({
       }
       if (isRaised === 'unread') return end(stop, { failed: say.thresholdsUnread });
       if (isRaised) return end(stop, { failed: say.raised });
-      let page: Composition;
-      // Again when it has changed meanwhile: the file and its revision are those of one page.
+      let sent: Composition;
+      let file: Composition;
+      let document: Composition['document'];
+      const step = (text: string) => running.current === stop && setMessage(text);
+      // Again when it has changed meanwhile: the file and its revision are those of one state.
       for (;;) {
-        page = await settled();
+        sent = await settled();
+        file = inFile(sent);
+        const hasMaps = file.definition.pages.some(({ blocks }) => blocks.some(({ type }) => type === 'map'));
         if (stop.signal.aborted) return;
-        if (block !== undefined && !blockOf(page.definition, block)) return onClose();
-        if (preflight(page, output, block).blocking.length > 0) return end(stop, { said: say.refused });
+        if (block !== undefined && !blockOf(sent.definition, block)) return onClose();
+        if (judge(file).blocking.length > 0) return end(stop, { said: say.refused });
         const view = saving.getView();
-        if (isSaved(view)) break;
+        if (isSaved(view)) {
+          ({ document } = file);
+          if (!prints || !hasMaps) break;
+          step(printTexts.steps.page);
+          const printed = await prints.print(
+            file,
+            output,
+            (at, of) => step(printTexts.steps.map(at, of)),
+            stop.signal,
+            kept,
+          );
+          if (stop.signal.aborted) return;
+          if ('failed' in printed) {
+            const { block, detail, mayRetry } = printed.failed;
+            return end(stop, { failed: detail, block, retry: mayRetry });
+          }
+          if ('late' in printed) {
+            await new Promise((resolve) => setTimeout(resolve, PAUSE));
+            continue;
+          }
+          step(printTexts.steps.compose);
+          // Its maps are kept: another turn only prints what changed meanwhile.
+          if ((await settled()) !== sent || !isSaved(saving.getView())) continue;
+          ({ document } = printed);
+          // Now that the files are there: a map without its own stops here.
+          const [problem] = preflight({ ...file, document }, output, block).blocking;
+          if (problem) return end(stop, { failed: adviceOf(problem), block: problem.block || null });
+          break;
+        }
         if (isReopening(view)) return end(stop, { failed: whyNotSaved(view) });
         setMessage(say.saving);
         await saving.flush();
@@ -348,17 +367,26 @@ export default function ExportDialog({
         if (!isSaved(now) && now.state.revision === view.state.revision)
           return end(stop, { failed: whyNotSaved(now) });
       }
-      setMessage(say.running);
-      const { document } = page;
+      setMessage(
+        prints && document.files.length > 0 ? `${printTexts.steps.file} ${say.running}` : say.running,
+      );
+      const { definition } = file;
+      const [first] = definition.pages;
+      // Not that shown now: it may have moved.
+      const rank = isPicture && first ? sent.definition.pages.indexOf(first) : 0;
       const { revision } = saving.getView().state;
       const metadata = { ...document.metadata, date: new Date().toISOString(), revision };
       const request = { output, document: { ...document, metadata }, ...(block !== undefined && { block }) };
-      const { file, warnings } = await saving.exportFile(request, stop.signal);
+      const { file: made, warnings } = await saving.exportFile(request, stop.signal);
       if (stop.signal.aborted) return;
-      const name = fileNameOf(block === undefined ? document.title : nameIn(page.definition, block), output);
-      download(file, name);
+      const isOne = isPicture && sent.document.pages.length > 1;
+      const name =
+        block === undefined
+          ? fileNameOf(document.title, output, isOne ? rank + 1 : undefined)
+          : fileNameOf(nameIn(definition, block), output);
+      download(made, name);
       const said = [say.done(name), ...warnings.map((warning) => say.printer.warnings[warning])];
-      if (shown.current !== page.definition) said.push(say.changed);
+      if (shown.current !== sent.definition) said.push(say.changed);
       end(stop, { said: said.join(' ') });
     } catch (error) {
       if (!(error instanceof ApiFailure)) return end(stop, { failed: say.notMade });
@@ -367,11 +395,13 @@ export default function ExportDialog({
         output === 'pdf-printer' ? say.printer.failures : {};
       const failed =
         block === null
-          ? (printer[code] ?? FAILURES[code])
+          ? kind === 'too-long'
+            ? say.printer.tooLongPage
+            : (printer[code] ?? FAILURES[code])
           : code === 'style-refused'
             ? (STYLE_REFUSED[kind ?? ''] ?? say.styleRefused.other)
             : output === 'pdf-printer'
-              ? say.printer.mapRefused
+              ? say.printer[kind === 'too-long' ? 'tooLong' : 'mapRefused']
               : say.problems.mapRefused;
       end(stop, { failed, block });
     }
@@ -397,9 +427,16 @@ export default function ExportDialog({
       ) : (
         <p>{say.ofBlock(nameIn(definition, block))}</p>
       )}
+      {block === undefined && isPicture && total > 1 && <p>{say.onlyPage(page + 1)}</p>}
       {output === 'pdf-accessible' && <p>{say.accessible}</p>}
       {output === 'pdf-printer' && <p>{say.printer.note}</p>}
-      <Problems definition={definition} onSelect={select} title={say.blocking} problems={blocking} />
+      <Problems
+        definition={definition}
+        onSelect={select}
+        onHide={onHide}
+        title={say.blocking}
+        problems={blocking}
+      />
       <Problems definition={definition} onSelect={select} title={say.warnings} problems={warnings} />
       {waits && <p>{say.unsaved}</p>}
       {/* Always there: a region added with its text may not be announced. */}
@@ -410,9 +447,25 @@ export default function ExportDialog({
           tone="error"
           action={
             refused !== null && (
-              <Button aria-label={say.selectOne(nameIn(definition, refused))} onPress={() => select(refused)}>
-                {say.select}
-              </Button>
+              <>
+                <Button
+                  aria-label={say.selectOne(nameIn(definition, refused))}
+                  onPress={() => select(refused)}
+                >
+                  {say.select}
+                </Button>
+                {mayRetry && (
+                  <Button
+                    onPress={() => {
+                      // This button goes with the failure.
+                      heading.current?.focus();
+                      void start();
+                    }}
+                  >
+                    {printTexts.retry}
+                  </Button>
+                )}
+              </>
             )
           }
         >

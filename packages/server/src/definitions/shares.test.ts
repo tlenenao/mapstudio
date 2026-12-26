@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_CHARTER } from '@mapstudio/core';
 import { sql } from 'kysely';
 import { expect, test } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
@@ -45,6 +46,32 @@ describeWithDatabase('sharing', () => {
   }
   const notFound = { status: 404, body: { error: 'not-found' } };
   const locked = { status: 423, body: { error: 'locked' } };
+
+  test('whoever reads a page reads its skin, and learns of no other skin of its author', async () => {
+    const add = async (name: string) =>
+      (await amber('POST', '/api/skins', { name, base: 'editorial', charter: DEFAULT_CHARTER })).body;
+    const [worn, other] = [await add('Pour le chantier'), await add('Un autre projet')];
+    const page = titled('Un');
+    page.parameters.theme = `${worn.id}@1`;
+    const url = await shared(page);
+    const { definition } = (await ruby('GET', url)).body;
+    const [id, version] = definition.parameters.theme.split('@');
+    const { status, body } = await ruby('GET', `/api/catalogue/skin/${id}/${version}`);
+    expect([status, body.content]).toEqual([200, { ...worn, name: 'Habillage personnel' }]);
+    // Their own copy keeps it.
+    const { body: copy } = await ruby('POST', `${url}/copy`);
+    expect((await ruby('GET', `/api/definitions/${copy.id}`)).body.definition.parameters.theme).toBe(
+      `${worn.id}@1`,
+    );
+    const told = await Promise.all(
+      [url, '/api/settings', '/api/catalogue/skin', '/api/definitions?scope=shared'].map((address) =>
+        ruby('GET', address),
+      ),
+    );
+    expect(told.map(({ status }) => status)).toEqual([200, 200, 200, 200]);
+    expect(JSON.stringify([body, told])).not.toMatch(new RegExp(`${other.id}|chantier|Un autre projet`));
+    expect((await ruby('DELETE', `/api/skins/${worn.id}`)).status).toBe(404);
+  });
 
   test('the list is replaced as a whole, and given back', async () => {
     const url = await shared();

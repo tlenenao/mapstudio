@@ -286,6 +286,11 @@ test.each([
   serve(layerOf(make(1), describedAs({ editingInfo: { lastEditDate } })));
   expect((await run(REPAIRS)).source.updatedAt).toBe(shown);
 });
+test('the source is dated by its data, not by a change to the layer', async () => {
+  const editingInfo = { lastEditDate: Date.UTC(2025, 6, 15), dataLastEditDate: Date.UTC(2023, 8, 18) };
+  serve(layerOf(make(1), describedAs({ editingInfo })));
+  expect((await run(REPAIRS)).source.updatedAt).toBe('2023-09-18T00:00:00.000Z');
+});
 test('a refusal of the planner is an error, and nothing is queried', async () => {
   serve(() => description);
   const request: DataRequest = { ...alone, groupBy: { kind: 'dimension', dimension: 'gone', limit: 3 } };

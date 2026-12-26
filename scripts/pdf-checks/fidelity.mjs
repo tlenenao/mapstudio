@@ -41,14 +41,15 @@ function* labelsOf(node, x, y, inherited = {}) {
       if (typeof child !== 'string') yield* labelsOf(child, left, top, { 'text-anchor': own['text-anchor'] });
 }
 
-export async function openPdf(data) {
+/** `at`: the page, from 0, here and below. */
+export async function openPdf(data, at = 0) {
   const pdf = await getDocument({
     data: new Uint8Array(data),
     verbosity: VerbosityLevel.ERRORS,
     // The names of the fonts.
     fontExtraProperties: true,
   }).promise;
-  return { pdf, page: await pdf.getPage(1), OPS, close: () => pdf.loadingTask.destroy() };
+  return { pdf, page: await pdf.getPage(at + 1), OPS, close: () => pdf.loadingTask.destroy() };
 }
 // The colour of each text drawn. Black until another one is set.
 function textColoursOf({ fnArray, argsArray }) {
@@ -63,8 +64,8 @@ function textColoursOf({ fnArray, argsArray }) {
   return seen;
 }
 /** `labels`: the fonts of the texts of the maps, which are not in the document. `inks`: the colours of all the texts. */
-export async function readPdf(data) {
-  const { pdf, page, close } = await openPdf(data);
+export async function readPdf(data, at) {
+  const { pdf, page, close } = await openPdf(data, at);
   const [left, bottom, right, top] = page.view;
   const { items: all } = await page.getTextContent();
   const items = all.filter(({ str }) => str !== LABEL);
@@ -90,8 +91,8 @@ export async function readPdf(data) {
 
 const EXACT = new Set(['constructPath', 'setStrokeRGBColor', 'setFillRGBColor', 'setLineWidth']);
 /** What a reader draws, in its order. A number that differs between two files, as the name of a font, is left out. */
-export async function operatorsOf(data) {
-  const { page, OPS, close } = await openPdf(data);
+export async function operatorsOf(data, at) {
+  const { page, OPS, close } = await openPdf(data, at);
   const names = new Map(Object.entries(OPS).map(([name, code]) => [code, name]));
   const { fnArray, argsArray } = await page.getOperatorList();
   const list = fnArray.flatMap((code, i) => {
@@ -104,9 +105,9 @@ export async function operatorsOf(data) {
   return list;
 }
 
-/** The first page as a PNG, drawn by another program than the one that made it. */
-export async function drawPdf(data, dpi) {
-  const { page, close } = await openPdf(data);
+/** A page as a PNG, drawn by another program than the one that made it. */
+export async function drawPdf(data, dpi, at) {
+  const { page, close } = await openPdf(data, at);
   const canvas = await draw(page, dpi);
   await close();
   return canvas.toBuffer('image/png');
@@ -123,8 +124,8 @@ export const SCALE = 5;
  * The pixels of the format, `SCALE` in a millimetre, for `crossCheck`. `margin`: millimetres around it. Without the
  * text of the maps: it has not the same place in the two files of a map.
  */
-export async function pictureOf(data, margin = 0) {
-  const { page, close } = await openPdf(data);
+export async function pictureOf(data, margin = 0, at = 0) {
+  const { page, close } = await openPdf(data, at);
   const { fnArray, argsArray } = await page.getOperatorList();
   // The operator of each character: one can draw a word, or a letter.
   const owners = [];

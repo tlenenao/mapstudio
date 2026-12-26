@@ -351,7 +351,7 @@ function drawHeat(pen: Pen, statistics: Statistics): Renderer {
 export function resolve(
   spec: StyleSpec,
   statistics: Statistics,
-  layer: LayerFacts,
+  layer: Pick<LayerFacts, 'geometry' | 'fields'>,
   theme: PageTheme,
 ): Renderer {
   const { type, field } = spec;

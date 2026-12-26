@@ -80,12 +80,15 @@ const keyOf = ({ definition }: Variant) => definition.pages[0]?.blocks[0]?.id ??
 export function Preview({
   session,
   proposed: { definition, results, marks, missing, isReady },
+  page: rank,
   definitionId,
   metadata,
   entityName,
   onReady,
 }: {
   session: DataSession;
+  /** From 0, the page shown by the editor. */
+  page: number;
   proposed: Proposed;
   definitionId?: string | undefined;
   metadata: ComposeInput['metadata'];
@@ -136,7 +139,7 @@ export function Preview({
     };
   }, [composer, isReady, definition, results, objects, metadata, settings, versions, name, onReady]);
 
-  const [page] = composition?.document.pages ?? [];
+  const page = composition?.document.pages[rank];
   const { width, height } = FORMATS[page?.format ?? definition.parameters.format];
   const isBehind = !isReady || composition?.definition !== definition;
   return (

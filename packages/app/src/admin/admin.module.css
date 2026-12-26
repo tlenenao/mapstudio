@@ -18,6 +18,7 @@
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--ms-space-2);
   border-bottom: 1px solid var(--ms-color-line);
 

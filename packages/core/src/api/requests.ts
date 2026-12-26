@@ -8,7 +8,12 @@ import { request, revisionSchema, storedDefinitionSchema, uuidSchema } from './e
 const textSchema = (max: number) => z.string().trim().min(1).max(max, { abort: true }).refine(withinLimits);
 
 export const createRequestSchema = request(
-  z.strictObject({ definition: storedDefinitionSchema, layout: frozenLayoutSchema.nullable() }),
+  z.strictObject({
+    definition: storedDefinitionSchema,
+    layout: frozenLayoutSchema.nullable(),
+    // The infographic that it is a copy of: what its maps show there is not judged again.
+    from: uuidSchema.optional(),
+  }),
 );
 export type CreateRequest = z.infer<typeof createRequestSchema>;
 

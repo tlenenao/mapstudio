@@ -1,4 +1,4 @@
-import { type Definition, type Indicator, pageOf, requestsIn } from '@mapstudio/core';
+import { type Definition, type Indicator, requestsIn } from '@mapstudio/core';
 import type { PortalClient } from '@mapstudio/data';
 
 /** What the page reads: a layer by its address, a web map or a layer of one by its item. */
@@ -74,8 +74,8 @@ export function createReach(client: PortalClient, definition: Definition, signal
   }
   /** The web maps, with the layers that they name. */
   async function mapsOf(): Promise<Source[]> {
-    const ids = pageOf(definition).blocks.flatMap((block) =>
-      block.type === 'map' && block.webmap ? [block.webmap] : [],
+    const ids = definition.pages.flatMap(({ blocks }) =>
+      blocks.flatMap((block) => (block.type === 'map' && block.webmap ? [block.webmap] : [])),
     );
     const maps = [...new Set(ids)].map((id) =>
       once(`map ${id}`, async () => {

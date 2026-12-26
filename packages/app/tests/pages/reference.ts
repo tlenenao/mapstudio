@@ -8,12 +8,14 @@ import {
   describeChart,
   describeKpi,
   FORMATS,
+  folioBlock,
   inputOf,
   type PageTheme,
   type Paragraph,
   prepareCharts,
   renderChart,
   renderKpi,
+  summaryText,
 } from '@mapstudio/core';
 import { byMonth, resultOf, ZONES } from '../../../core/src/charts/testing/index.ts';
 import '../../src/fonts.css';
@@ -235,6 +237,44 @@ const heavy = () =>
     map('two', at(215, 15, 190, 267), 'Pièces posées'),
   ]);
 
+// Three pages, as `composePages` puts them together. Not among the references, which the exports take one page of.
+async function report(): Promise<ComputedDocument> {
+  const { text, chart, kpi } = draughtsman(DEFAULT_THEME, 10);
+  const titles = ['Le rapport de l’atelier', 'Les réparations', 'Notes et sources'];
+  const pages = [
+    [
+      kpi('kpi', at(12, 40, 87, 17)),
+      await text(
+        'summary',
+        at(111, 40, 87, 60),
+        'summary',
+        summaryText(titles.map((title, i) => ({ title, page: i + 1 }))),
+      ),
+    ],
+    [
+      await chart('bars', at(12, 40, 87, 60), 'bar', 'Par zone, en 2024', resultOf()),
+      await chart('line', at(111, 40, 87, 60), 'line', 'Par mois', MONTHS),
+      map('map', at(12, 110, 186, 150), 'Ateliers ouverts cette année'),
+    ],
+    [await text('notes', at(12, 40, 186, 200), 'body', TEXT)],
+  ];
+  const drawn = await Promise.all(
+    pages.map(async (blocks, i) => {
+      const title = titles[i] as string;
+      const folio = folioBlock({ pages: [] }, i + 1, pages.length);
+      return {
+        ...{ title, format: 'a4-portrait' as const },
+        blocks: [
+          await text(`title-${i}`, at(12, 12, 186, 16), 'title', [par('body', 'left', title)]),
+          ...blocks,
+          await text(folio.id, at(12, 289, 186, 5), folio.role, folio.text),
+        ],
+      };
+    }),
+  );
+  return computedDocumentSchema.parse({ ...documentOf('a4-portrait', []), pages: drawn });
+}
+
 const references = {
   ...{ a4: await portrait(), a3: await landscape(), square: await square(), maps: await maps() },
   heavy: heavy(),
@@ -242,5 +282,6 @@ const references = {
 export type References = typeof references;
 Object.assign(window, {
   references,
+  report: await report(),
   variedPages: (seed: number, count: number) => variedPages(seed, count, measurer),
 });

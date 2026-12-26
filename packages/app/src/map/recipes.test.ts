@@ -94,9 +94,55 @@ test('the catalogue says which field is a ratio, for its own layer only', () => 
   const one = (field: string, additivity: 'sum' | 'ratio' | 'none') =>
     ({ source: { layerUrl, label: 'A' }, measure: { kind: 'mean', field }, additivity }) as never;
   const known = [one('share', 'ratio'), one('total', 'sum'), one('median', 'none')];
-  const isRatio = ratiosOf(layerUrl, known);
+  const isRatio = ratiosOf(layerUrl, known, []);
   expect(['Share', 'total', 'median', 'other'].map(isRatio)).toEqual([true, false, null, null]);
-  expect(ratiosOf(layerUrl.replace('/0', '/1'), known)('share')).toBeNull();
+  expect(ratiosOf(layerUrl.replace('/0', '/1'), known, [])('share')).toBeNull();
+});
+test('without the catalogue, the alias or the name says that a field is a ratio', () => {
+  const layerUrl = 'https://portal.example/server/rest/services/A/FeatureServer/0';
+  const number = (name: string, alias = '') => ({ name, alias, kind: 'number' as const });
+  const said = (text: string) => [
+    ratiosOf(layerUrl, [], [number('f1', text)])('F1'),
+    ratiosOf(null, [], [number(text, 'Vélos')])(text),
+  ];
+  const ratios = [
+    ...[
+      'Vélos réparés (%)',
+      'Pannes pour 100 vélos',
+      'Pannes pour 1 000 vélos',
+      'Pannes pour 1\u202f000 vélos',
+    ],
+    ...[
+      'PANNES_POUR_1000',
+      'Pannes p. 100',
+      'Taux de panne',
+      'TAUX',
+      'tauxPanne',
+      'part2024',
+      'Part des vélos',
+    ],
+    ...[
+      'ratio',
+      'Densité',
+      'DENSITE_VELOS',
+      'Moyenne',
+      'Âge médiane',
+      'Vélos par habitant',
+      'velos_par_habitant',
+    ],
+    ...['Indice', 'PCT_VELOS', 'repair_rate', 'Percent repaired'],
+  ];
+  for (const text of ratios) expect(said(text), text).toEqual([true, true]);
+  const amounts = [
+    ...['Partenaires', 'Départs', 'Appartements', 'Réparations', 'Indices', 'Operations', 'Ratios'],
+    ...['Pannes pour 105 vélos', 'Coup 100', 'Habitants', 'Separate'],
+  ];
+  for (const text of amounts) expect(said(text), text).toEqual([null, null]);
+  // The catalogue has the last word.
+  const sum = {
+    ...{ source: { layerUrl, label: 'A' }, measure: { kind: 'sum', field: 'part' }, additivity: 'sum' },
+  } as never;
+  expect(ratiosOf(layerUrl, [sum], [number('part', 'Part')])('part')).toBe(false);
 });
 test('a style is lost with any of its fields', () => {
   const fields = [{ name: 'Repairs', alias: '', kind: 'number' as const }];

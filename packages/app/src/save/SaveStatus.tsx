@@ -134,7 +134,8 @@ export function SaveStatus({
     }
     if (choice === 'version') {
       const gone = isGone(view);
-      const text = gone ? say.deletedText : status === 'conflict' ? say.conflictText : say.rejectedText;
+      const refused = state.failure === 'style-refused' ? say.styleRefusedText : say.rejectedText;
+      const text = gone ? say.deletedText : status === 'conflict' ? say.conflictText : refused;
       const empty = gone ? say.deletedEmpty : status === 'conflict' ? say.conflictEmpty : say.rejectedEmpty;
       const kept = isAtRisk(state) ? say.notKept : say.kept;
       alerts.push(

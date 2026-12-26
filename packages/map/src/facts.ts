@@ -15,6 +15,8 @@ export type AnyLayer = Layer & {
   renderer?: { type: string; toJSON(): unknown } | null;
   minScale?: number;
   maxScale?: number;
+  // Of what is cut in tiles.
+  tileInfo?: { spatialReference?: { wkid?: number | null; latestWkid?: number | null } | null } | null;
   layers?: Iterable<AnyLayer>;
   allSublayers?: Iterable<{ id: number; url: string | null; source?: { type: string; mapLayerId?: number } }>;
   sourceJSON?: { layers?: { id: number; type?: string; subLayerIds?: number[] | null }[] } | null;
@@ -40,10 +42,11 @@ export type Original = {
   maxScale: number;
   filter: string | null;
   renderer: AnyLayer['renderer'];
+  labels: Pick<AnyLayer, 'labelingInfo' | 'labelsVisible'>;
   place: number;
 };
 
-const GEOMETRIES: Record<string, LayerFacts['geometry']> = {
+export const GEOMETRIES: Record<string, LayerFacts['geometry']> = {
   ...{ point: 'point', multipoint: 'point', polyline: 'line', polygon: 'polygon' },
 };
 const NUMBERS = ['small-integer', 'integer', 'big-integer', 'long', 'single', 'double'];
@@ -72,6 +75,8 @@ export function isEmptyDrawing(json: unknown): boolean {
 const ALONE = ['feature', 'vector-tile', 'geojson', 'csv', 'graphics'];
 function sublayersOf(layer: AnyLayer): LayerFacts['sublayers'] {
   if (ALONE.includes(layer.type)) return [];
+  // Its layers have facts of their own, and so do those that the SDK could not read.
+  if (layer.type === 'group' && [...(layer.layers ?? [])].length > 0) return [];
   const described = layer.sourceJSON?.layers;
   if (layer.type !== 'map-image' || !layer.allSublayers || !described) return null;
   const urls: string[] = [];
@@ -106,6 +111,8 @@ export function factsOf(
       ...{ name, alias: alias || name, kind: kindOf(type) },
     })),
     nameField: layer.displayField || null,
+    // As `dress` does.
+    isFiltered: layer.type === 'feature',
     sublayers: sublayersOf(layer),
     visible: all.every(({ visible }) => visible),
     opacity: all.reduce((product, { opacity }) => product * opacity, 1),
@@ -148,4 +155,44 @@ export function printFactsOf(layer: AnyLayer, key: string): PrintFacts['layers']
     tracks: !!layer.trackInfo && layer.trackInfo.enabled !== false,
     turned: (layer.labelsVisible !== false && (layer.labelingInfo ?? []).length > 0) || isTurned(json),
   };
+}
+
+// ponytail: 32 bits, so one change out of four billion is missed. A digest of the browser if that is too many.
+export const fingerprint = (text: string): string => {
+  let sum = 0;
+  for (let i = 0; i < text.length; i++) sum = (Math.imul(sum, 31) + text.charCodeAt(i)) | 0;
+  return `${text.length} ${sum}`;
+};
+// As the SDK names a layer that has no name: the hour, then a count.
+const INVENTED = /^[\da-f]+-layer-\d+$/;
+/**
+ * The names of the web map. A layer without one is known by what it is, wherever it is in the map: its kind and its
+ * address, or its title. Gives those that nothing tells apart: their names may change places.
+ */
+export function nameLayers(
+  layers: readonly AnyLayer[],
+  written: readonly { id?: string | number }[],
+): ReadonlySet<AnyLayer> {
+  const names = new Set(written.flatMap(({ id }) => (id == null ? [] : [String(id)])));
+  const unnamed = new Map<string, AnyLayer[]>();
+  for (const layer of layers) {
+    // The SDK gives another name to a layer whose kind it does not know, and may keep a number as it is.
+    const { id: own, title } = (layer.type === 'unknown' && layer.resourceInfo) || {};
+    const id = String(own ?? layer.id);
+    Object.assign(layer, { id }, typeof title === 'string' && { title });
+    if (!INVENTED.test(id) || names.has(id)) continue;
+    // Short enough for a setting.
+    const name = `~${layer.type} ${fingerprint(addressOf(layer) ?? `title ${layer.title}`)}`;
+    unnamed.set(name, [...(unnamed.get(name) ?? []), layer]);
+  }
+  const twins = new Set<AnyLayer>();
+  for (const [name, same] of unnamed)
+    if (same.length === 1 && !names.has(name)) Object.assign(same[0] as AnyLayer, { id: name });
+    else
+      for (const [i, layer] of same.entries()) {
+        let id = `${name} ${i}`;
+        while (names.has(id)) id = `~${id}`;
+        twins.add(Object.assign(layer, { id }));
+      }
+  return twins;
 }

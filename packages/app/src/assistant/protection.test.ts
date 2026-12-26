@@ -20,7 +20,7 @@ import { beforeAll, expect, it } from 'vitest';
 import { groups, resultOf } from '../../../core/src/charts/testing/index.ts';
 import { dataBlock, refOf } from '../blocks/data-blocks.ts';
 import { type BlockData, isData } from '../data/bindings.ts';
-import { todayIn } from '../data/useBlockData.ts';
+import { todayIn } from '../data/today.ts';
 import { autoTexts } from '../page/auto-text.ts';
 import { ready } from '../page/testing.ts';
 import { applierOf, applyActions, type ListTools, stableIds, toolsAt } from './apply.ts';
@@ -43,7 +43,7 @@ const settings = {
 const tools = (): ListTools => {
   let count = 0;
   return {
-    ...{ settings, facts: new Map(), idOf: stableIds(() => `new-${++count}`) },
+    ...{ page: 0, settings, facts: new Map(), idOf: stableIds(() => `new-${++count}`) },
     entities: new Map([['e1', { level: ZONES.id, code: 'Z01' }]]),
     settle: ({ definition }: Variant) => definition,
   };
@@ -169,7 +169,7 @@ it('a comparison is only suggested where the thresholds accept it', () => {
       ['chart-1', ready(months)],
     ]);
     const found = suggestionsFor({
-      ...{ definition, selection: [], results, settings },
+      ...{ definition, page: 0, selection: [], results, settings },
       canApply: (action) => 'recipe' in applierOf(action, definition, toolsAt(0, tools())),
     });
     for (const { label, actions } of found)
@@ -196,7 +196,7 @@ it('the facts of a layer with a threshold leave without any of its numbers', () 
   });
   expect(JSON.stringify(facts)).toContain('57.1');
   const { context } = contextOf({
-    ...{ definition: base, selection: [], request: 'résume', settings, entities: [], templates: [] },
+    ...{ definition: base, page: 0, selection: [], request: 'résume', settings, entities: [], templates: [] },
     ...{ can: ['add-text'], kinds: [], facts },
   });
   expect(context.facts.length).toBeGreaterThan(0);

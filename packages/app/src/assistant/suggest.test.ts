@@ -59,7 +59,7 @@ const ready = (result: DataResult, id = 'main-1') =>
   new Map<string, BlockData>([[id, { status: 'ready', loaded: loadedOf(result) }]]);
 const suggest = (definition: Definition, more: Partial<SuggestInput> = {}) =>
   suggestionsFor({
-    ...{ definition, selection: [], results: new Map(), settings, canApply: () => true },
+    ...{ definition, page: 0, selection: [], results: new Map(), settings, canApply: () => true },
     ...more,
   });
 const actionsOf = (...input: Parameters<typeof suggest>) =>
@@ -72,7 +72,14 @@ const angles = (actions: readonly Action[]) =>
 /** What the model would see of this page, with every action. */
 const seen = (definition: Definition) =>
   contextOf({
-    ...{ definition, selection: [], request: '', can: ACTION_NAMES, settings: { ...settings, skins: [] } },
+    ...{
+      definition,
+      page: 0,
+      selection: [],
+      request: '',
+      can: ACTION_NAMES,
+      settings: { ...settings, skins: [] },
+    },
     ...{ entities: [], templates: [], kinds: chartKindSchema.options, facts: [] },
   }).context;
 
@@ -353,4 +360,13 @@ test('a check that throws refuses', () => {
     throw new Error('gone');
   };
   expect(suggest(page([], { subject: 'repairs' }), { canApply })).toEqual([]);
+});
+
+test('of several pages, only the blocks of the one shown', () => {
+  const bars = (id: string) => ({ ...chart('bar', REPAIRS, { groupBy: MONTHS }), id });
+  const pages = page([bars('main-1')]);
+  pages.pages.push({ id: 'page-2', blocks: [bars('main-2')] });
+  const results = new Map([...ready(byMonth([4, 6, 5])), ...ready(byMonth([4, 6, 5]), 'main-2')]);
+  const blocks = actionsOf(pages, { page: 1, results }).flatMap((one) => ('block' in one ? [one.block] : []));
+  expect(new Set(blocks)).toEqual(new Set(['main-2']));
 });

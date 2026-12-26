@@ -13,7 +13,9 @@ import {
   type Charter,
   charterSchema,
   colorOfIndicator,
+  correctionsOf,
   DEFAULT_CHARTER,
+  lookAlikes,
   SKINS,
   skinSchema,
   themeOf,
@@ -199,6 +201,65 @@ test.each(['editorial', 'sober'])('every two series of %s differ without their h
       for (const color of series) expect(contrastRatio(color, paper)).toBeGreaterThanOrEqual(3);
   }
 });
+test('the series of institutional keep their hues, and neighbours differ without them', () => {
+  const { series } = themed('institutional');
+  // The first one as the charter has it, and no grey but the last one.
+  expect(series[0]).toBe(DEFAULT_CHARTER.series[0]);
+  for (const color of series.slice(0, 7)) expect(saturation(color)).toBeGreaterThan(40);
+  const leads = [...HARD_COLORS, ...DEFAULT_CHARTER.series, '#ffffff', '#000000', '#767676', '#909090'];
+  for (const lead of leads) {
+    const { series } = themed('institutional', {
+      ...DEFAULT_CHARTER,
+      series: [lead, ...DEFAULT_CHARTER.series.slice(1)],
+    });
+    for (const [i, color] of series.entries())
+      expect(contrastRatio(color, series[(i + 1) % 8] as string)).toBeGreaterThanOrEqual(1.45);
+    for (const [i, one] of series.slice(0, 4).entries())
+      for (const other of series.slice(i + 1, 4))
+        expect(contrastRatio(one, other)).toBeGreaterThanOrEqual(1.2);
+  }
+});
+test('two series that somebody would confuse are named, and those of the application are not', () => {
+  const alike = (series: string[]) => lookAlikes(themed('institutional', { ...DEFAULT_CHARTER, series }));
+  expect(alike(DEFAULT_CHARTER.series)).toEqual([]);
+  // Nothing is left of the hue of a colour as dark as black.
+  const black = themed('institutional', {
+    ...DEFAULT_CHARTER,
+    series: ['#000000', ...DEFAULT_CHARTER.series.slice(1)],
+  }).series;
+  expect(difference(black[0] as string, black[4] as string)).toBeGreaterThanOrEqual(DISTINCT);
+  expect(alike(Array(8).fill('#1f5a96'))).toContainEqual([1, 5]);
+  for (const id of ['editorial', 'sober'])
+    expect(lookAlikes(themed(id, { ...DEFAULT_CHARTER, series: Array(8).fill('#1f5a96') }))).toEqual([]);
+});
+test('what a skin changes in the colours of its charter is told, and nothing else', () => {
+  const charter = {
+    ...DEFAULT_CHARTER,
+    colors: {
+      ...DEFAULT_CHARTER.colors,
+      ...{ primary: '#ffd400', accent: '#FFD400' },
+      // Out of order.
+      neutrals: ['#808080', '#c0a0a0', '#b09090', '#a08080', '#909090', '#888888'],
+    },
+  };
+  for (const { id, base } of SKINS) {
+    const { colors, series } = themed(id, charter);
+    const told = new Map(
+      correctionsOf({ base, charter }).map(({ token, rank, from, to }) => [`${token} ${rank}`, [from, to]]),
+    );
+    expect(told.get('accent 1')).toEqual(['#FFD400', colors.accent]);
+    expect(told.get('surface 2')).toEqual(['#c0a0a0', colors.surface]);
+    expect(told.get('line 5')).toEqual(['#909090', colors.line]);
+    expect(told.get('muted 4')).toEqual(['#a08080', colors.muted]);
+    expect(told.has('good 1')).toBe(colors.good !== charter.colors.good);
+    expect(told.get('primary 1')).toEqual(base === 'sober' ? ['#ffd400', series[0]] : undefined);
+    expect([...told.keys()].filter((key) => key.startsWith('series'))).toEqual(
+      base === 'institutional'
+        ? series.flatMap((color, i) => (color === charter.series[i] ? [] : [`series ${i + 1}`]))
+        : [],
+    );
+  }
+});
 test('each skin has its own look', () => {
   expect(themed('editorial')).toMatchObject({
     fonts: { title: 'Source Serif 4', body: 'Source Sans 3' },
@@ -211,7 +272,7 @@ test('each skin has its own look', () => {
   });
   expect(themed('institutional')).toMatchObject({
     fonts: { title: 'Source Sans 3' },
-    ...{ titleWeight: 700, panel: 'solid', radius: 1.5, series: DEFAULT_CHARTER.series },
+    ...{ titleWeight: 700, panel: 'solid', radius: 1.5 },
   });
   // A quarter of a point, the thinnest line that prints.
   for (const { id } of SKINS) expect(themed(id).strokes.hairline).toBe(0.09);
@@ -235,6 +296,9 @@ test('refuses a charter or a skin that is not complete', () => {
   expect(skin({ base: 'other' }).success).toBe(false);
   expect(skin({ name: '  Atelier ' }).data?.name).toBe('Atelier');
   expect(skin({ name: '  ' }).success).toBe(false);
+  // A logo is named by its identifier, never by an address.
+  expect(skin({ logo: '00000000-0000-4000-8000-000000000001' }).success).toBe(true);
+  expect(skin({ logo: 'https://portal.example/logo.png' }).success).toBe(false);
   // `themeOf` would never look at it.
   expect(skin({ id: 'default' }).success).toBe(false);
   let deep: unknown = 1;

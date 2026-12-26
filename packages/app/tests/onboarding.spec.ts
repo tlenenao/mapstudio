@@ -371,3 +371,41 @@ test('a text that is chosen has its own help', async ({ page, portal }) => {
   await button(page, 'Aide').click();
   await expect(help(page).getByRole('heading', { level: 3 })).toContainText(['Texte']);
 });
+
+test('with several pages, the step on a block and the help go with the page shown', async ({
+  page,
+  portal,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  openWorkshop(portal);
+  await open(page);
+  await openEditor(page);
+  await page
+    .getByRole('toolbar', { name: 'Insérer' })
+    .getByRole('button', { name: 'Ajouter une page' })
+    .click();
+  const pages = page.getByRole('region', { name: 'Pages', exact: true });
+  await expect(pages.getByRole('option')).toHaveCount(2);
+  await startFromHelp(page);
+  await expect(bubble(page)).toHaveAccessibleName('Visite guidée, étape 3 sur 5');
+  await expectWhole(page);
+  await shoot(page, 'pages-block');
+  // Nothing of the bar of the pages is under the bubble.
+  const hidden = await pages.evaluate((bar) =>
+    [...bar.querySelectorAll<HTMLElement>('button, [role=option]')]
+      .filter((control) => {
+        const { x, y, width, height } = control.getBoundingClientRect();
+        return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('[data-tour-bubble]');
+      })
+      .map((control) => control.textContent),
+  );
+  expect(hidden).toEqual([]);
+  // A block of the other page can be chosen, without leaving the step.
+  await pages.getByRole('option').first().click();
+  await page.getByRole('button', { name: 'Bloc graphique' }).first().click();
+  await expect(bubble(page)).toHaveAccessibleName('Visite guidée, étape 3 sur 5');
+  await button(page, 'Aide').click();
+  const topics = help(page).getByRole('heading', { level: 3 });
+  await expect(topics).toHaveText(['Annuler et rétablir', 'Exporter', 'Page', 'Graphique']);
+  await expectAccessible(page);
+});

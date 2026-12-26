@@ -6,7 +6,7 @@ import { exportPdf } from './export-pdf.ts';
 import { exportPrinterPdf } from './export-printer.ts';
 import { failure } from './failure.ts';
 import { pdfToPng, pngSheet } from './png.ts';
-import { blockOf, documentOf } from './testing/documents.ts';
+import { blockOf, documentOf, documentOfPages } from './testing/documents.ts';
 
 vi.mock('./export-pdf.ts', { spy: true });
 vi.mock('./export-printer.ts', { spy: true });
@@ -73,6 +73,25 @@ test('leaves more time to an A3 page', async () => {
     expect(asked).toMatchObject([{ timeoutMs }]);
   }
 });
+test('leaves more time to several pages', async () => {
+  vi.mocked(exportPdf).mockResolvedValue(PDF);
+  const { browsers, asked } = browsersOf();
+  await exportFile(browsers, documentOfPages([], []), 'pdf');
+  expect(asked).toMatchObject([{ timeoutMs: 60_000 }]);
+});
+test('leaves as much time to the maps of an A4 page for a printer, and to nothing else', async () => {
+  vi.mocked(exportPdf).mockResolvedValue(PDF);
+  vi.mocked(pdfToPng).mockResolvedValue(PNG);
+  vi.mocked(exportPrinterPdf).mockResolvedValue({ pdf: PDF, warnings: [] });
+  const map = blockOf({ kind: 'map', files: { pdf: 'file', svg: null }, background: '#dfe7ec' });
+  const files = [{ id: 'file', type: 'application/pdf' as const, base64: 'AAAA' }];
+  const { browsers, asked } = browsersOf();
+  const withMap = documentOf([map], { files });
+  await exportPrinterFile(browsers, withMap);
+  await exportPrinterFile(browsers, documentOf());
+  for (const output of ['pdf', 'pdf-accessible', 'png'] as const) await exportFile(browsers, withMap, output);
+  expect(asked.map(({ timeoutMs }) => timeoutMs)).toEqual([60_000, 15_000, 15_000, 15_000, 15_000]);
+});
 
 test('too late: the maps are to blame only if they took more than half of the time', async () => {
   vi.useFakeTimers();
@@ -93,10 +112,12 @@ test('too late: the maps are to blame only if they took more than half of the ti
         return PDF;
       });
   };
-  const expire = (page: number) => async () => {
-    vi.advanceTimersByTime(15_000 - page);
-    throw late;
-  };
+  const expire =
+    (page: number, limit = 15_000) =>
+    async () => {
+      vi.advanceTimersByTime(limit - page);
+      throw late;
+    };
   const pdfIn = (page: number) =>
     vi.mocked(exportPdf).mockImplementation(async (...args) => {
       await printIn(page)(...args);
@@ -125,7 +146,7 @@ test('too late: the maps are to blame only if they took more than half of the ti
   // So does the conversion for a printer.
   vi.mocked(exportPrinterPdf).mockImplementation(async ({ open }) => {
     await open(async () => void vi.advanceTimersByTime(1000));
-    return expire(1000)();
+    return expire(1000, 60_000)();
   });
   const { signal } = new AbortController();
   expect(await exportPrinterFile(browsersOf().browsers, withMap, signal).catch((e) => e)).toMatchObject(

@@ -1,4 +1,6 @@
 import type { Definition, Entity, FormatId } from '@mapstudio/core';
+import { followSkin } from '../map/redraw.ts';
+import { pageThemeOf } from '../theme.ts';
 
 /** What the choices of the panel of the page do, there and for the assistant, which does not load it. */
 export const pageRecipes = {
@@ -13,5 +15,6 @@ export const pageRecipes = {
   },
   theme: (ref: string) => (draft: Definition) => {
     draft.parameters.theme = ref;
+    followSkin(draft, pageThemeOf(draft).theme);
   },
 };

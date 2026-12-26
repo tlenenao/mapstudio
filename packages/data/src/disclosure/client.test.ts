@@ -174,8 +174,10 @@ test('the thresholds of the catalogue hold for whatever is asked, alone or not',
 test('a percentile is never refused for the number of groups, that depends on the rows', async () => {
   const others = async (counts: Parameters<typeof repairsIn>[0]) => {
     serve(repairsIn(counts));
-    const { points } = await run(like(WAIT_P90), { groupBy: { ...ZONE, limit: 2 } });
-    return points.map(({ key }) => key);
+    const result = await run(like(WAIT_P90), { groupBy: { ...ZONE, limit: 2 } });
+    // With their sum, how many groups they hold could give a small value away.
+    expect(result).not.toHaveProperty('foldedGroups');
+    return result.points.map(({ key }) => key);
   };
   expect(
     await others([

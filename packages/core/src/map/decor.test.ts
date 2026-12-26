@@ -1,3 +1,4 @@
+import { crc32, inflateSync } from 'node:zlib';
 import { expect, test } from 'vitest';
 import { faults, measureText, nodesOf, read, textsOf } from '../charts/testing/index.ts';
 import {
@@ -11,6 +12,7 @@ import {
 import { SKINS, themeOf } from '../theme/index.ts';
 import { type DecorInput, drawDecor } from './decor.ts';
 import { type Legend, legendOf } from './legend.ts';
+import { paint } from './picture.ts';
 import {
   classes,
   LIMITS_10_20_40,
@@ -57,9 +59,41 @@ test.each(Object.keys(TYPES))('%s: clean in every skin, below and beside', (type
       ]);
     }
 });
+test('a picture is laid at its size, mixed with the page', () => {
+  const outline = 'M0,0H0.085V0.085H0Z';
+  const picture = { type: 'picture', columns: 2, rows: 1, pixels: '/wAA/wAAAAA=', outline } as const;
+  const symbol = { type: 'picture', image: paint(picture, 0.5, '#ffffff') } as const;
+  const legends: Legend[] = [
+    { title: 'Sites', layer: 'Sites', entries: [{ kind: 'swatch', label: '', symbol }] },
+  ];
+  const { decor } = drawn({ legends, decor: { ...NOTHING, legend: 'below' } });
+  expect(svgNodeSchema.safeParse(decor).success).toBe(true);
+  const [image] = nodesOf(decor, 'image');
+  const { width, height, href = '' } = image?.attributes ?? {};
+  // Another address, or a transparency.
+  for (const other of ['https://example.org/a.png', `${href}" x="`, href.replace('CAIA', 'CAYA')]) {
+    const accepts = (address: string) =>
+      svgNodeSchema.safeParse({ tag: 'image', attributes: { href: address }, children: [] }).success;
+    expect([accepts(href), accepts(other)]).toEqual([true, false]);
+  }
+  // 300 dots per inch.
+  expect([width, height]).toEqual([expect.closeTo(0.169, 3), expect.closeTo(0.085, 3)]);
+  // The empty dot is cut: over a coloured shape, its white would be seen.
+  const clip = image?.attributes['clip-path'];
+  expect(clip).toBe(`path('${outline}')`);
+  for (const other of ["path('M0,0')url(#a)", 'url(#a)', "path('M0,0');fill:url(#a)"])
+    expect(
+      svgNodeSchema.safeParse({ ...image, attributes: { ...image?.attributes, 'clip-path': other } }).success,
+    ).toBe(false);
+  const png = Buffer.from(href.split(',')[1] as string, 'base64');
+  const size = png.readUInt32BE(33);
+  expect(png.toString('latin1', 37, 41)).toBe('IDAT');
+  expect(png.readUInt32BE(41 + size)).toBe(crc32(png.subarray(37, 41 + size)));
+  expect([...inflateSync(png.subarray(41, 41 + size))]).toEqual([0, 255, 128, 128, 255, 255, 255]);
+});
 test('nothing asked, nothing drawn', () => {
   expect(drawDecor(inputOf({ legends: [legendFor(LIMITS_10_20_40)] }))).toEqual({
-    ...{ frame: { x: 0, y: 0, width: 120, height: 90 }, decor: null, overflow: false },
+    ...{ frame: { x: 0, y: 0, width: 120, height: 90 }, decor: null, boxes: [], overflow: false },
   });
 });
 test('three layers: the names go from the top one to the bottom one', () => {
@@ -69,6 +103,19 @@ test('three layers: the names go from the top one to the bottom one', () => {
     const titles = textsOf(decor).filter((text) => /bas|milieu|haut/.test(text));
     expect(titles).toEqual(['haut', 'milieu', 'bas']);
   }
+});
+test('it says where it draws, and not the map between', () => {
+  const extent = { ...EXTENT, x: 2000, y: EXTENT.y + 1000, scale: 25_000 };
+  const { boxes, frame } = drawn({
+    legends: [legendFor(LIMITS_10_20_40)],
+    decor: { ...NOTHING, legend: 'below', scaleBar: true },
+    insets: [{ extent, width: 80, height: 40 }],
+  });
+  expect(boxes).toHaveLength(3);
+  const [inset, scale, legend] = boxes;
+  expect(inset?.width).toBeCloseTo(20);
+  expect((scale?.y ?? 0) + (scale?.height ?? 0)).toBeLessThan(frame.height);
+  expect(legend?.y).toBeGreaterThan(frame.height);
 });
 test('two layers with the same title have their names', () => {
   const one = legendFor(LIMITS_10_20_40);

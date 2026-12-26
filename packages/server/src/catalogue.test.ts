@@ -9,7 +9,7 @@ import {
   withPageThreshold,
 } from '@mapstudio/core';
 import { sql } from 'kysely';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { createCatalogue } from './catalogue/store.ts';
 import { loadIndicators } from './config.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
@@ -80,6 +80,7 @@ describeWithDatabase('the catalogue', () => {
       body: {
         ...{ trustedUrls: config.trustedUrls, publicUrls: config.publicUrls },
         ...{ timeZone: 'Etc/UTC', subjects: [], indicators: [], skins: [] },
+        ownSkins: [],
         ...{ ...config.deployment, rights: [] },
       },
     });
@@ -469,6 +470,8 @@ describeWithDatabase('the catalogue', () => {
     });
     expect(catalogueEntrySchema(indicatorSchema).array().parse(body.items)).toEqual(body.items);
     expect((await reader('GET', `/api/catalogue/indicator/${id}/1`)).status).toBe(503);
+    // Lasting: a page does not wait for it.
+    expect((await reader('GET', `/api/catalogue/skin/${id}/1`)).body).toEqual({ error: 'unreadable' });
     await reader('GET', '/api/settings');
     expect(named()).toHaveLength(3);
     expect(service.log()).not.toContain('hidden-value');
@@ -497,6 +500,125 @@ describeWithDatabase('the catalogue', () => {
     await publish(reader, 'indicator', { base: null, content: { name: 'hidden-value' } });
     expect(service.lines.length).toBeGreaterThan(3);
     expect(service.log()).not.toMatch(/hidden-value|token-|dana|rita|a{32}|d{32}/);
+  });
+
+  describe('the skins of a person', () => {
+    const { base, charter } = SKIN;
+    const own = { name: 'Atelier du nord', base, charter };
+    const add = (call: Call, body: unknown = own) => call('POST', '/api/skins', body);
+    const isRef = /^own-[0-9a-f-]{36}$/;
+
+    test('are offered to that person, and read by everyone without their name', async () => {
+      const [amber, bruno] = [service.as('amber'), service.as('bruno')];
+      const { status, body: skin } = await add(amber);
+      expect(status).toBe(201);
+      expect(skin).toEqual({ ...own, id: expect.stringMatching(isRef), version: 1 });
+      expect((await settings(amber)).ownSkins).toEqual([skin]);
+      for (const call of [bruno, admin]) {
+        expect(await settings(call)).toMatchObject({ ownSkins: [] });
+        expect(JSON.stringify((await call('GET', '/api/catalogue/skin')).body)).not.toContain(skin.id);
+      }
+      expect((await settings(amber)).skins).not.toContainEqual(skin);
+      expect((await read(amber, 'skin', skin.id, 1)).content).toEqual(skin);
+      const shared = await read(bruno, 'skin', skin.id, 1);
+      expect(shared.content).toEqual({ ...skin, name: 'Habillage personnel' });
+      expect(JSON.stringify(shared)).not.toMatch(/amber|nord/);
+    });
+    test('hold colours, fonts and a name, and nothing else', async () => {
+      const amber = service.as('amber');
+      for (const extra of [
+        { logo: randomUUID() },
+        { id: 'own-1' },
+        { title: 'Mon application' },
+        { url: 'https://portal.example/' },
+      ])
+        expect((await add(amber, { ...own, ...extra })).status).toBe(400);
+      expect((await add(amber, { ...own, name: ' ' })).status).toBe(400);
+    });
+    test('are 20 at most, even when they come together', async () => {
+      const carla = service.as('carla');
+      for (let i = 0; i < 18; i++) expect((await add(carla)).status).toBe(201);
+      const answers = await Promise.all([1, 2, 3].map(() => add(carla)));
+      expect(answers.filter(({ status }) => status === 201)).toHaveLength(2);
+      expect(answers.find(({ status }) => status !== 201)).toMatchObject({
+        status: 429,
+        body: { error: 'quota' },
+      });
+      // One taken away leaves its place, and stays readable.
+      const [first] = (await settings(carla)).ownSkins;
+      expect((await service.as('bruno')('DELETE', `/api/skins/${first.id}`)).status).toBe(404);
+      expect((await carla('DELETE', `/api/skins/${first.id}`)).status).toBe(204);
+      expect((await settings(carla)).ownSkins).toHaveLength(19);
+      expect((await read(carla, 'skin', first.id, 1)).content).toEqual(first);
+      expect((await add(carla)).status).toBe(201);
+    });
+    test('are given to the organisation by the person in charge of the settings only', async () => {
+      const amber = service.as('amber');
+      const { body: theirs } = await add(amber);
+      const promote = (call: Call, id: string) => call('POST', `/api/skins/${id}/promote`, {});
+      for (const call of [amber, dataManager])
+        expect(await promote(call, theirs.id)).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+      const { body: mine } = await add(admin);
+      const { status, body: copy } = await promote(admin, mine.id);
+      expect(status).toBe(201);
+      expect(copy).toEqual({ ...mine, id: mine.id.replace('own-', 'skin-') });
+      expect((await settings(reader)).skins).toContainEqual(copy);
+      expect((await promote(admin, mine.id)).status).toBe(409);
+      // Taken back from everyone, then offered again.
+      const retire = { base: 1, retired: true };
+      expect((await admin('POST', `/api/catalogue/skin/${copy.id}/retire`, retire)).status).toBe(200);
+      expect((await settings(reader)).skins).not.toContainEqual(copy);
+      expect((await promote(admin, mine.id)).status).toBe(201);
+      expect((await settings(reader)).skins).toContainEqual(copy);
+      // The name of someone else stays theirs.
+      expect((await promote(admin, theirs.id)).body.name).toBe('Habillage personnel');
+      for (const id of ['house', 'own-gone', 'gone']) expect((await promote(admin, id)).status).toBe(404);
+    });
+    test('are out of reach of the publications', async () => {
+      const { body: skin } = await add(service.as('amber'));
+      for (const base of [null, from(skin.id, 1)])
+        expect(
+          await publish(admin, 'skin', { base, content: { ...skin, version: base ? 2 : 1 } }),
+        ).toMatchObject({ status: 400, body: { path: '/content/id' } });
+      const answer = await admin('POST', `/api/catalogue/skin/${skin.id}/retire`, { base: 1, retired: true });
+      expect(answer.status).toBe(404);
+      expect((await settings(service.as('amber'))).ownSkins).toContainEqual(skin);
+    });
+  });
+  test('the logo of a skin is an image of who publishes it, and then opens to everyone', async () => {
+    const drawing = {
+      ...{ tag: 'svg', attributes: { viewBox: '0 0 4 4' } },
+      children: [{ tag: 'path', attributes: { d: 'M0 0H4V4Z', fill: '#1f5a96' }, children: [] }],
+    };
+    const upload = async (call: Call) => (await call('POST', '/api/assets', drawing)).body.id as string;
+    const [mine, theirs] = [await upload(admin), await upload(reader)];
+    const skin = (logo: string) => ({ base: null, content: { ...SKIN, id: 'with-logo', logo } });
+    for (const logo of [theirs, randomUUID()])
+      expect(await publish(admin, 'skin', skin(logo))).toMatchObject({
+        status: 400,
+        body: { error: 'invalid', path: '/content/logo' },
+      });
+    expect((await reader('GET', `/api/assets/${mine}`)).status).toBe(404);
+    expect((await publish(admin, 'skin', skin(mine))).status).toBe(200);
+    expect((await reader('GET', `/api/assets/${mine}`)).status).toBe(200);
+    expect((await admin('GET', `/api/assets/${theirs}`)).status).toBe(404);
+  });
+  test('the charter of the deployment is a skin, until a person publishes one', async () => {
+    const catalogue = createCatalogue({ database, now: () => new Date() });
+    const charterNamed = async () =>
+      (await settings(reader)).skins.find(({ id }: { id: string }) => id === 'charter');
+    const { charter } = SKIN;
+    const other = { ...charter, colors: { ...charter.colors, primary: '#1b7a85' } };
+    await Promise.all([catalogue.seedCharter(charter), catalogue.seedCharter(charter)]);
+    expect(await charterNamed()).toMatchObject({ version: 1, charter });
+    // The infographics made with the first one keep it.
+    await catalogue.seedCharter(other);
+    expect(await charterNamed()).toMatchObject({ version: 2, charter: other });
+    expect((await read(reader, 'skin', 'charter', 1)).content.charter).toEqual(charter);
+    const content = { ...SKIN, id: 'charter', version: 3 };
+    expect((await publish(admin, 'skin', { base: from('charter', 2), content })).status).toBe(200);
+    await catalogue.seedCharter(other);
+    expect(await charterNamed()).toEqual(content);
   });
 
   test('two services that start together fill an empty catalogue once', async () => {

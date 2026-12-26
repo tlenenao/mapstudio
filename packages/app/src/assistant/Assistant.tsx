@@ -81,6 +81,7 @@ export function Assistant({
   const settings = useMemo(() => ({ ...session.settings, skins: [...SKINS] }), [session.settings]);
   const definition = useStore(store, ({ history }) => history.definition);
   const selection = useStore(store, (state) => state.selection);
+  const page = useStore(store, (state) => state.page);
   const readOnly = useStore(store, (state) => state.readOnly);
   const [words, setWords] = useState(request.text);
   const [error, setError] = useState('');
@@ -117,8 +118,11 @@ export function Assistant({
   const factsOf = async ({ definition, results, versions }: Ready): Promise<readonly Fact[]> => {
     if (isLoading(definition, results)) return [];
     const { autoTexts } = await import('../page/auto-text.ts');
-    const shown = pageOf(definition).blocks.filter(isData);
-    return autoTexts(definition, shown, results, { versions, subjects: settings.subjects }).facts;
+    // Those of the page shown: the only one that the assistant is told.
+    const shown = pageOf(definition, store.getState().page);
+    const alone = { ...definition, pages: [shown] };
+    return autoTexts(alone, shown.blocks.filter(isData), results, { versions, subjects: settings.subjects })
+      .facts;
   };
   const findEntities = async (request: string) => {
     const late = new Promise<[]>((resolve) => setTimeout(() => resolve([]), ENTITIES_MS));
@@ -149,7 +153,8 @@ export function Assistant({
       change: (actions, keys) => {
         const { definition } = store.getState().history;
         if (actions.length === 0) return { definition, shown: first(definition) };
-        const tools = { ...keys, settings, versions, idOf: mine.idOf };
+        const { page } = store.getState();
+        const tools = { ...keys, page, settings, versions, idOf: mine.idOf };
         const made = stepsOf(actions, definition, { ...tools, settle: ({ definition }) => definition });
         const shown = new Promise<Ready>((onReady) => setBegun({ actions, keys, onReady }));
         return {
@@ -161,6 +166,7 @@ export function Assistant({
         contextOf({
           ...{ definition, facts, request, settings, entities },
           selection: store.getState().selection,
+          page: store.getState().page,
           can: APPLIED,
           templates: TEMPLATES,
           kinds: availableCharts(),
@@ -184,15 +190,15 @@ export function Assistant({
   const isFailed = talk?.status === 'fallback' && talk.reason !== 'address';
   const suggestions = useMemo(() => {
     if (!isFailed || readOnly) return [];
-    const tools = { ...keysOfPage, settings, versions, idOf: stableIds(() => crypto.randomUUID()) };
+    const tools = { ...keysOfPage, page, settings, versions, idOf: stableIds(() => crypto.randomUUID()) };
     return suggestionsFor({
-      ...{ definition, selection, results, settings, versions },
+      ...{ definition, page, selection, results, settings, versions },
       canApply: (action) =>
         'recipe' in
         applierOf(action, definition, toolsAt(0, { ...tools, settle: ({ definition }) => definition })),
       entityKey: definition.parameters.entity && PAGE_ENTITY,
     });
-  }, [isFailed, readOnly, definition, selection, results, settings, versions, keysOfPage]);
+  }, [isFailed, readOnly, definition, page, selection, results, settings, versions, keysOfPage]);
   const suggest = (actions: readonly Action[]) => {
     setAsked(newAsked());
     clear({
@@ -207,8 +213,8 @@ export function Assistant({
   const keys = proposal?.keys;
   const base = useMemo(() => ({ definition, results }), [definition, results]);
   const tools = useMemo(
-    () => keys && { ...keys, settings, versions, idOf: asked.idOf },
-    [keys, settings, versions, asked],
+    () => keys && { ...keys, page, settings, versions, idOf: asked.idOf },
+    [keys, page, settings, versions, asked],
   );
   useLayoutEffect(() => {
     // Such as an image that was being sent.
