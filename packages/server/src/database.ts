@@ -16,6 +16,7 @@ import type { EditionTables } from './editions/store.ts';
 import type { FileTables } from './files/store.ts';
 import type { JobGrantsTable } from './jobs/grants.ts';
 import type { JobsTable } from './jobs/store.ts';
+import type { ModelTables } from './models/store.ts';
 import type { NotificationTable } from './notifications/store.ts';
 
 // Read as it was stored, perhaps by another version of the service: to be parsed before use.
@@ -147,7 +148,8 @@ export type Database = {
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date; since: Date };
   job_grants: JobGrantsTable;
 } & FileTables &
-  EditionTables;
+  EditionTables &
+  ModelTables;
 
 // Each limit is under the next one, so that PostgreSQL gives up before the driver, and the connection stays usable.
 const REQUEST_LIMITS: pg.PoolConfig = {

@@ -29,6 +29,10 @@ const ACTIONS: readonly Action[] = [
     // A long job: only where the service makes them.
     isOffered: ({ jobs }) => jobs,
   },
+  {
+    ...{ id: 'model', label: texts.saveModel, needs: 'edit' },
+    load: () => import('../models/SaveModel.tsx'),
+  },
 ];
 
 export default function ActionsMenu({

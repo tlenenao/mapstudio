@@ -28,6 +28,8 @@ import { createJobs, type Grants } from './jobs/store.ts';
 import { createWorker, type JobKinds } from './jobs/worker.ts';
 import { createJudge } from './maps/judge.ts';
 import { createMapReader } from './maps/web-map.ts';
+import { modelRoutes } from './models/routes.ts';
+import { createModels } from './models/store.ts';
 import { noticeRoutes } from './notifications/routes.ts';
 import { createCounters } from './ops/counters.ts';
 import { measureRoutes } from './ops/measures.ts';
@@ -160,6 +162,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const store = createStore(dependencies);
       const judge = createJudge(catalogue, config.deployment);
       definitionRoutes(api, store, judge);
+      modelRoutes(api, createModels({ ...dependencies, store }), judge);
       styleRoutes(api, createStyles(dependencies));
       const counters = createCounters(dependencies, app.log);
       // The person of each export in progress. In memory: one process only (ADR-30).

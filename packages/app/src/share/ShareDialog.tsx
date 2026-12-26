@@ -12,6 +12,7 @@ import { causeOf } from '../save/cause.tsx';
 import type { Session } from '../session.ts';
 import { shareTexts as say } from '../texts/share.ts';
 import { texts } from '../texts.ts';
+import { groupsOf } from './groups.ts';
 import { createReach, layersOf, type Reach } from './reach.ts';
 import styles from './share.module.css';
 
@@ -48,19 +49,6 @@ async function open(session: Pick<Session, 'auth' | 'openData'>, id: string): Pr
   });
   return { data, client, definition, shares, groups: await groupsOf(client) };
 }
-async function groupsOf(client: PortalClient): Promise<PortalGroup[] | null> {
-  try {
-    const { groups } = await client.person(AbortSignal.timeout(LONGEST));
-    if (!Array.isArray(groups)) return [];
-    return groups
-      .filter((group) => typeof group?.id === 'string')
-      .map(({ id, title }) => ({ id, title: typeof title === 'string' ? title.trim() : '' }))
-      .sort((a, b) => a.title.localeCompare(b.title, 'fr'));
-  } catch {
-    return null;
-  }
-}
-
 function ReachOf({
   ask,
   group,
