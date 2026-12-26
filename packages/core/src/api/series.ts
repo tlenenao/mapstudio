@@ -39,5 +39,7 @@ export const seriesSchema = z.strictObject({
   title: z.string(),
   createdAt: z.iso.datetime(),
   items: z.array(seriesItemSchema),
+  // Of today, for this person: each page that is exported counts.
+  exportsLeft: z.int().min(0),
 });
 export type Series = z.infer<typeof seriesSchema>;

@@ -160,7 +160,6 @@ export const jobFailureSchema = z.enum([
 export type JobFailure = z.infer<typeof jobFailureSchema>;
 export const jobResultSchema = z.strictObject({
   file: uuidSchema.optional(),
-  series: uuidSchema.optional(),
   // Of a job that failed: the code of the entity whose page stopped it. Its name is never written.
   entity: entitySchema.shape.code.optional(),
 });
@@ -179,6 +178,8 @@ export const jobViewSchema = z.strictObject({
   createdAt: z.iso.datetime(),
   endedAt: z.iso.datetime().nullable(),
   result: jobResultSchema.nullable(),
+  // The board that it fills, from its first page on.
+  series: uuidSchema.nullable(),
 });
 export type JobView = z.infer<typeof jobViewSchema>;
 /** `authorize`: the address to open, on this service. */

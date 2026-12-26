@@ -34,7 +34,7 @@ describeWithDatabase('the routes of the long jobs', () => {
     );
     const view = {
       ...{ id, kind: 'series', state: 'prepared', title: 'Un', done: 0, total: 20, step: null },
-      ...{ failure: null, createdAt: '2026-01-15T10:00:00.000Z', endedAt: null, result: null },
+      ...{ failure: null, createdAt: '2026-01-15T10:00:00.000Z', endedAt: null, result: null, series: null },
     };
     expect((await amber('GET', `/api/jobs/${id}`)).body).toEqual(view);
     expect((await amber('GET', '/api/jobs?active')).body).toEqual({ items: [view] });

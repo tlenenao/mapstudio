@@ -224,5 +224,5 @@ export const seriesKind =
       if (error instanceof JobFailed && error.failure === 'protected') await eraseThumbnails(database, id);
       throw error;
     }
-    return { series: id };
+    return {};
   };

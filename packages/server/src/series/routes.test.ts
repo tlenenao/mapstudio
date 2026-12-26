@@ -32,7 +32,7 @@ describeWithDatabase('the routes of a series', () => {
     expect([status, seriesSchema.parse(body)]).toEqual([
       200,
       {
-        ...{ id, title: 'Vélos', createdAt: '2026-01-15T10:00:00.000Z' },
+        ...{ id, title: 'Vélos', createdAt: '2026-01-15T10:00:00.000Z', exportsLeft: 30 },
         items: [
           {
             ...{ n: 1, name: 'Amber', state: 'ready', definition, failure: null, problems: [] },
@@ -73,6 +73,8 @@ describeWithDatabase('the routes of a series', () => {
     expect((await retry(3)).status).toBe(404);
     const { status, body, headers } = await retry(2);
     expect([status, body.authorize]).toEqual([201, `/api/jobs/${body.id}/authorize`]);
+    // It leads to the board, which is not its own.
+    expect((await amber('GET', `/api/jobs/${body.id}`)).body).toMatchObject({ total: 1, series: id });
     expect(headers['set-cookie']).toContain(`mapstudio-job-${body.id}=`);
     const { rows } = await pool.query('select author, total, plan from jobs');
     expect(rows).toEqual([
@@ -90,6 +92,36 @@ describeWithDatabase('the routes of a series', () => {
     await amber('DELETE', `/api/definitions/${definition}`);
     expect((await amber('GET', `/api/series/${id}`)).body.items[0]).toMatchObject({ definition: null });
     expect((await retry(1)).status).toBe(201);
+  });
+  test('the exports that are left today are told', async () => {
+    const { id, definition } = await made();
+    const left = async () => (await amber('GET', `/api/series/${id}`)).body.exportsLeft;
+    await sql`insert into quotas values ('amber', 'exports', 2)`.execute(database);
+    for (const expected of [2, 1, 0, 0]) {
+      expect(await left()).toBe(expected);
+      await sql`insert into audit (at, actor, action, target, detail)
+        values (${new Date(service.clock.now)}, 'amber', 'export', ${definition}::uuid, '{}')`.execute(
+        database,
+      );
+    }
+    await sql`delete from quotas`.execute(database);
+  });
+  test('what a job tells: its board once it is there, in its notice too', async () => {
+    const source = idOf(await open(amber));
+    const { id } = (await amber('POST', '/api/jobs', seriesOf(source))).body;
+    const jobIs = async () => (await amber('GET', `/api/jobs/${id}`)).body.series;
+    expect(await jobIs()).toBeNull();
+    await sql`insert into series values (${id}::uuid, 'amber', 'Un', ${source}::uuid, 1, 'zone', '{}'::jsonb,
+      now())`.execute(database);
+    expect(await jobIs()).toBe(id);
+    await sql`insert into notifications (id, person, kind, target, detail, created_at)
+      values (${randomUUID()}::uuid, 'amber', 'job-done', ${id}::uuid, '{}', now())`.execute(database);
+    const noticed = async () => (await amber('GET', '/api/notifications')).body.items[0].result;
+    expect(await noticed()).toEqual({ title: 'Un', file: null, series: id });
+    // Given away since: it is no longer the board of this person.
+    await pool.query("update series set owner = 'basil'");
+    expect(await noticed()).toMatchObject({ series: null });
+    await pool.query('delete from notifications');
   });
   test('asking for a series: three a day, and never in the name of another one', async () => {
     const definition = idOf(await open(amber));

@@ -6,6 +6,7 @@ import { createAssets } from '../assets/store.ts';
 import type { User } from '../identity.ts';
 import { JobFailed } from '../jobs/store.ts';
 import type { JobRun } from '../jobs/worker.ts';
+import { createQuotas } from '../quotas/store.ts';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { chart, kpi, pageWith, ZONINGS } from '../testing/figures.ts';
 import { config } from '../testing/service.ts';
@@ -120,7 +121,8 @@ describeWithDatabase('the series of an infographic', () => {
       () => 'no error',
       (error) => (error instanceof JobFailed ? error.failure : error.message),
     );
-  const series = createSeries({ database, config, now: () => new Date('2026-01-15T12:00:00Z') });
+  const quotas = createQuotas(database);
+  const series = createSeries({ database, config, quotas, now: () => new Date('2026-01-15T12:00:00Z') });
   const board = async (id: string, owner = 'amber') => (await series.read(owner, id)).items;
   const statesOf = async (id: string) => (await board(id)).map(({ state }) => state);
   const born = async () =>
@@ -377,7 +379,7 @@ describeWithDatabase('the series of an infographic', () => {
     }
     await expect(series.requireRoom('amber')).rejects.toMatchObject({ code: 'series-quota' });
     await series.requireRoom('basil');
-    const tomorrow = createSeries({ database, config, now: () => new Date('2026-01-16T10:00:00Z') });
+    const tomorrow = createSeries({ database, config, quotas, now: () => new Date('2026-01-16T10:00:00Z') });
     await tomorrow.requireRoom('amber');
   });
 });

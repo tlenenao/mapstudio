@@ -8,8 +8,9 @@ import {
 import { type ColumnType, type Generated, type Kysely, sql } from 'kysely';
 import type { Dependencies } from '../app.ts';
 import type { Database, Json } from '../database.ts';
-import { countOn, LONGEST_DAY_MS } from '../exports/routes.ts';
+import { countOn, exportsToday, LONGEST_DAY_MS } from '../exports/routes.ts';
 import { ApiFailure } from '../failure.ts';
+import type { QuotaStore } from '../quotas/store.ts';
 
 export type SeriesTables = {
   series: {
@@ -43,7 +44,12 @@ export const seenDefinition = sql<
   where d.id = definition_id and d.owner = s.owner and d.deleted_at is null)`;
 
 export type SeriesStore = ReturnType<typeof createSeries>;
-export function createSeries({ database, config, now }: Pick<Dependencies, 'database' | 'config' | 'now'>) {
+export function createSeries({
+  database,
+  config,
+  now,
+  quotas,
+}: Pick<Dependencies, 'database' | 'config' | 'now'> & { quotas: Pick<QuotaStore, 'of'> }) {
   /** Only for its owner: that of another person does not exist. */
   async function rowOf(owner: string, id: string) {
     const row = await database
@@ -79,8 +85,10 @@ export function createSeries({ database, config, now }: Pick<Dependencies, 'data
     async read(owner: string, id: string): Promise<Series> {
       const { title, created_at } = await rowOf(owner, id);
       const items = await itemsOf(id).orderBy('n').execute();
+      const most = await quotas.of(owner, 'exports');
+      const exportsLeft = Math.max(0, most - (await exportsToday(owner, { database, config, now })));
       return {
-        ...{ id, title, createdAt: created_at.toISOString() },
+        ...{ id, title, createdAt: created_at.toISOString(), exportsLeft },
         items: items.map(({ code: _, ...item }) => item),
       };
     },

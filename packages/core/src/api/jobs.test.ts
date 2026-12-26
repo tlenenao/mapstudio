@@ -81,7 +81,13 @@ test('an atlas with maps: one template for each, without a token anywhere', () =
 test('the view of a job holds no plan', () => {
   const view = {
     ...{ id: definition, kind: 'export', state: 'done', title: 'Titre', done: 1, total: 1, step: null },
-    ...{ failure: null, createdAt: '2026-01-15T10:00:00.000Z', endedAt: null, result: { file: definition } },
+    ...{
+      failure: null,
+      createdAt: '2026-01-15T10:00:00.000Z',
+      endedAt: null,
+      result: { file: definition },
+      series: null,
+    },
   };
   expect(jobViewSchema.parse(view)).toEqual(view);
   expect(jobViewSchema.safeParse({ ...view, plan: {} }).success).toBe(false);
