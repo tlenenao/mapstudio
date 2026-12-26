@@ -13,7 +13,7 @@ import { expect, test } from 'vitest';
 import { resultOf } from '../../../core/src/charts/testing/index.ts';
 import { bleedOf } from './bleed.ts';
 import { contentOf } from './content.ts';
-import { stopsAtEdge } from './edges.ts';
+import { stopsAtEdge } from './stops.ts';
 import { fakeMeasurer, ready } from './testing.ts';
 
 // A page of 210 by 297.
@@ -197,6 +197,8 @@ test.each<[boolean, number, Rect]>([
   // Beyond the bleed, or away from the edge.
   [false, 5, { x: -6, y: 100, width: 120, height: 40 }],
   [false, 5, { x: 20, y: 100, width: 120, height: 40 }],
+  // A ribbon across a corner of the page.
+  [false, 45, { x: 130, y: 30, width: 120, height: 10 }],
 ])('%j: a plain area turned askew cannot go on, by %d degrees', (expected, rotation, rect) => {
   const block = { ...plain(0, 0, 0, 0), rect, rotation };
   expect(bleedOf(block, FORMAT, 3)).toEqual([]);

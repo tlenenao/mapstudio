@@ -4,7 +4,6 @@ import {
   boxOf,
   type ComputedBlock,
   type ComputedPage,
-  cornersOf,
   FORMATS,
   type Matrix,
   type Rect,
@@ -18,11 +17,10 @@ import { lineSize } from './layers.ts';
 export type Area = Rect & { fill: string };
 // `corners`: the height taken by its round corners, at the top and at the bottom.
 type Plain = Area & { corners: [top: number, bottom: number] };
-type Point = readonly [x: number, y: number];
 type Sides = [top: number, right: number, bottom: number, left: number];
 
 // Millimetres, too little to be seen.
-const TOLERANCE = 0.1;
+export const TOLERANCE = 0.1;
 // Around a shape, so that the thinnest line has an area.
 const REACH = 0.15;
 
@@ -111,56 +109,4 @@ export function missingOf(
     const out = beyond[(side + turns) % 4] ?? 0;
     return out >= -TOLERANCE && out < bleed ? bleed - out : 0;
   }) as Sides;
-}
-
-/** What is left of a polygon with straight or slanted sides inside a rectangle. */
-const cutBy = (polygon: readonly Point[], { x, y, width, height }: Rect) =>
-  [
-    ([px]: Point) => px - x,
-    ([px]: Point) => x + width - px,
-    ([, py]: Point) => py - y,
-    ([, py]: Point) => y + height - py,
-  ].reduce<readonly Point[]>(
-    (points, inside) =>
-      points.flatMap((to, i) => {
-        const from = points.at(i - 1) as Point;
-        const [a, b] = [inside(from), inside(to)];
-        const share = a / (a - b);
-        const crossing: Point = [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
-        return [...(a >= 0 === b >= 0 ? [] : [crossing]), ...(b >= 0 ? [to] : [])];
-      }),
-    polygon,
-  );
-/** Askew, an area is not continued: it stops at the edge when a corner or a side ends within the bleed. */
-function endsInBleed(
-  { rect, rotation }: ComputedBlock,
-  area: Rect,
-  format: ComputedPage['format'],
-  bleed: number,
-) {
-  const { width, height } = FORMATS[format];
-  const middle: Point = [rect.x + rect.width / 2, rect.y + rect.height / 2];
-  const toPage = transformed(
-    [1, 0, 0, 1, 0, 0],
-    `rotate(${rotation} ${middle}) translate(${rect.x} ${rect.y})`,
-  );
-  const corners = cornersOf(area).map((corner) => apply(toPage, corner));
-  const page = { x: 0, y: 0, width, height };
-  if (cutBy(corners, page).length === 0) return false;
-  const sheet = { x: -bleed, y: -bleed, width: width + 2 * bleed, height: height + 2 * bleed };
-  return cutBy(corners, sheet).some(([x, y]) =>
-    [-x, x - width, -y, y - height].some((out) => out >= -TOLERANCE && out < bleed - TOLERANCE),
-  );
-}
-
-/** Whether something that is seen stops at the edge of the page, where `bleedOf` (bleed.ts) cannot continue it. */
-export function stopsAtEdge(block: ComputedBlock, format: ComputedPage['format'], bleed: number): boolean {
-  const { width, height } = block.rect;
-  const isAskew = block.rotation % 90 !== 0;
-  const { plain, others } = ['map', 'image'].includes(block.content.kind)
-    ? { plain: [], others: [{ x: 0, y: 0, width, height }] }
-    : paintedBy(block);
-  if (isAskew)
-    return bleed > 0 && [...plain, ...others].some((area) => endsInBleed(block, area, format, bleed));
-  return others.some((area) => missingOf(block, area, format, bleed).some((missing) => missing > TOLERANCE));
 }
