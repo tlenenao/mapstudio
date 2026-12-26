@@ -1,11 +1,4 @@
-import {
-  convert,
-  type DefinitionRecord,
-  type ExportRequest,
-  FORMATS,
-  pageOf,
-  prepareBlocks,
-} from '@mapstudio/core';
+import { convert, type DefinitionRecord, type ExportRequest, FORMATS, prepareBlocks } from '@mapstudio/core';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -21,6 +14,7 @@ import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
 import type { SaveView } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.tsx';
 import { copyFailure, makeOnce } from '../save/making.ts';
+import { pagesTexts } from '../texts/pages.ts';
 import { readerTexts as say } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
 import styles from './reader.module.css';
@@ -32,7 +26,7 @@ const never = () => () => {};
 
 type ReaderProps = { data: DataSession; account: ReactNode; api: ApiClient; record: DefinitionRecord };
 
-/** One page, with the figures that this person may read, computed again with their own rights. */
+/** All the pages, one under the other, with the figures that this person may read, computed again with their own rights. */
 function Page({ data, account, api, record }: ReaderProps): ReactNode {
   const { id, definition, layout, owner, revision } = record;
   const [store] = useState(() => {
@@ -43,7 +37,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
       onChange: () => {},
     });
     created.getState().setReadOnly(true);
-    prepareBlocks(pageOf(definition).blocks).catch(() => {});
+    prepareBlocks(definition.pages.flatMap(({ blocks }) => blocks)).catch(() => {});
     return created;
   });
   // A file tells who made it, with whose rights: this person, not the owner.
@@ -54,7 +48,8 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
   });
   const results = useBlockData(data, definition);
   const versions = useVersions(data, definition);
-  const hasMap = pageOf(definition).blocks.some(({ type }) => type === 'map');
+  const blocks = definition.pages.flatMap(({ blocks }) => blocks);
+  const hasMap = blocks.some(({ type }) => type === 'map');
   const { maps, shown, seen, place, ...ofMaps } = useMaps(data, hasMap, definition.parameters.entity);
   const { host, composer, composition, failed, again } = useComposition({
     ...{ maps: maps ? seen : undefined, place },
@@ -139,9 +134,9 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
     ...([...versions.values()].some((version) => version.status === 'ready' && version.isRaised)
       ? [texts.data.raisedThreshold]
       : []),
-    ...(maps?.warningsOf(pageOf(definition).blocks, shown) ?? []),
+    ...(maps?.warningsOf(blocks, shown) ?? []),
   ];
-  const [page] = composition?.document.pages ?? [];
+  const pages = composition?.document.pages ?? [];
   return (
     <main className={styles.reader}>
       <header className={styles.header}>
@@ -199,33 +194,39 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
         )}
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, and the keyboard must reach it. */}
         <section ref={canvas} className={styles.canvas} aria-label={say.page} tabIndex={0}>
-          {!page && !failed && <p>{texts.loading}</p>}
-          {page && composition && (
-            <div
-              className={styles.sheet}
-              style={{ width: width * PX_PER_MM * zoom, height: height * PX_PER_MM * zoom }}
-            >
-              <div className={styles.scaled} style={{ transform: `scale(${zoom})` }}>
-                <PageView
-                  page={page}
-                  document={composition.document}
-                  edges="trim"
-                  renderMap={({ id, rect, alt }) => {
-                    const block = blockOf(definition, id);
-                    if (!maps || block?.type !== 'map') return null;
-                    return (
-                      <maps.LiveMap
-                        {...{ live: maps.live, block, rect, alt, zoom }}
-                        extent={composition.extents.get(id)}
-                        background={composition.document.theme.colors.background}
-                        onDone={() => select(id)}
-                      />
-                    );
-                  }}
-                />
+          {!composition && !failed && <p>{texts.loading}</p>}
+          {composition &&
+            pages.map((page, i) => (
+              <div
+                key={definition.pages[i]?.id}
+                {...(pages.length > 1 && {
+                  role: 'group',
+                  'aria-label': pagesTexts.place(i + 1, pages.length),
+                })}
+                className={styles.sheet}
+                style={{ width: width * PX_PER_MM * zoom, height: height * PX_PER_MM * zoom }}
+              >
+                <div className={styles.scaled} style={{ transform: `scale(${zoom})` }}>
+                  <PageView
+                    page={page}
+                    document={composition.document}
+                    edges="trim"
+                    renderMap={({ id, rect, alt }) => {
+                      const block = blockOf(definition, id);
+                      if (!maps || block?.type !== 'map') return null;
+                      return (
+                        <maps.LiveMap
+                          {...{ live: maps.live, block, rect, alt, zoom }}
+                          extent={composition.extents.get(id)}
+                          background={composition.document.theme.colors.background}
+                          onDone={() => select(id)}
+                        />
+                      );
+                    }}
+                  />
+                </div>
               </div>
-            </div>
-          )}
+            ))}
         </section>
       </div>
       <div ref={host} className={styles.host} aria-hidden="true" />

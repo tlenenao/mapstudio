@@ -251,6 +251,8 @@ export const texts = {
     standfirst: 'Chapô',
     quote: 'Citation',
     note: 'Note de méthode',
+    summary: 'Sommaire',
+    method: 'Notes de méthode',
     pictogram: 'Pictogramme',
     image: 'Image',
     shape: 'Forme',
@@ -261,6 +263,7 @@ export const texts = {
       pictures: 'Images et pictogrammes',
       shapes: 'Formes',
       codes: 'QR code',
+      pages: 'Pages',
     },
     describe: 'Décrire l’image',
     empty: 'La page est vide. Commencez par insérer un bloc.',
@@ -438,6 +441,8 @@ export const texts = {
     notLoaded: 'Le choix du territoire n’a pas pu être chargé.',
   },
   page: {
+    // Of several, one without a title.
+    numbered: (page: number) => `Page ${page}`,
     title: 'Réglages généraux',
     template: 'Gabarit',
     templates: {
@@ -483,11 +488,14 @@ export const texts = {
     output: 'Fichier',
     outputs: {
       pdf: 'PDF, pour imprimer et partager',
-      'pdf-accessible': 'PDF accessible, pour les lecteurs d’écran',
+      'pdf-accessible': 'PDF accessible et d’archive, pour les lecteurs d’écran',
       'pdf-printer': 'PDF pour un imprimeur, en quatre encres',
       png: 'PNG, une image',
       svg: 'SVG, un dessin vectoriel',
     },
+    onPage: (page: number, problem: string) => `Page ${page}. ${sentence(problem)}`,
+    onlyPage: (page: number) =>
+      `Ce fichier contient seulement la page ${page}, celle qui est affichée. Pour toutes les pages, choisissez un PDF.`,
     accessible: 'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
     printer: {
       note: 'Avec fond perdu et traits de coupe. Conversion contrôlée par l’application, à faire valider par l’imprimeur.',
@@ -501,6 +509,10 @@ export const texts = {
       },
       mapRefused:
         'la carte ne peut pas être mise dans le fichier pour l’imprimeur. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, simplifiez-la : retirez ses dégradés, surtout le long des lignes, puis ses transparences, ses tons directs ou des couches.',
+      tooLong:
+        'la carte dessine trop d’objets pour le fichier de l’imprimeur. Retirez-en des couches, ou montrez une zone plus petite. Sinon, choisissez « PDF, pour imprimer et partager ».',
+      tooLongPage:
+        'Une page dessine trop d’objets pour le fichier de l’imprimeur. Dans ses cartes, retirez des couches ou montrez une zone plus petite. Sinon, choisissez « PDF, pour imprimer et partager ».',
       failures: {
         'map-refused':
           'Les cartes de la page, ensemble, sont trop lourdes pour le fichier de l’imprimeur. Retirez leurs dégradés, surtout le long des lignes, ou retirez-en une, puis réessayez.',
@@ -591,7 +603,7 @@ export const texts = {
         'le Portal n’a pas montré cette carte à MapStudio, qui n’a pas pu la vérifier. Réessayez dans un instant. Si cela recommence, ouvrez-la dans le Portal pour voir si vous y avez encore accès.',
       'map-too-large':
         'cette carte web est trop grande pour être vérifiée. Dans le Portal, retirez-en des couches ou des dessins, puis réessayez.',
-      'too-many-maps': 'la page a plus de quatre cartes. Retirez celles qui sont en trop, puis réessayez.',
+      'too-many-maps': 'sa page a plus de quatre cartes. Retirez celles qui sont en trop, puis réessayez.',
     },
     notMade: 'La page n’a pas pu être préparée. Rechargez l’application, puis réessayez.',
     failures: {
@@ -683,6 +695,7 @@ export const texts = {
       changed: 'Les données ont changé pendant la lecture.',
       refused: 'Cette demande ne peut pas être calculée.',
     },
+    allPages: 'Toutes les pages du document comptent ensemble, comme une seule.',
     refusals: {
       'unknown-field': 'Un champ de cet indicateur n’existe pas dans la couche.',
       'unknown-dimension': 'Ce regroupement n’existe pas pour cet indicateur.',

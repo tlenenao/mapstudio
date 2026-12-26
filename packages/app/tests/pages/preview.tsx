@@ -21,6 +21,10 @@ if (chart.data.from === 'catalogue')
   chart.data.request.groupBy = { kind: 'dimension', dimension: 'zone', limit: 10 };
 pageOf(base).blocks = [dataBlock('kpi', 'kpi', REPAIRS), chart];
 
+// `?page=1`: the same page, second of two.
+const PAGE = Number(new URLSearchParams(location.search).get('page'));
+if (PAGE) base.pages.unshift({ id: 'page-0', blocks: [dataBlock('kpi', 'first', REPAIRS)] });
+
 const metadata = { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 };
 const PERIOD: Action = { do: 'set-period', target: 'page', period: { kind: 'year', year: 2023 } };
 const PROPOSALS: Record<string, readonly Action[]> = {
@@ -51,7 +55,10 @@ function Proposal({ session, results, actions }: Props) {
   const { settings } = session;
   const [off, setOff] = useState(-1);
   const from = useMemo(() => ({ definition: base, results }), [results]);
-  const tools = useMemo(() => ({ settings, entities: new Map(), facts: new Map(), idOf }), [settings]);
+  const tools = useMemo(
+    () => ({ settings, entities: new Map(), facts: new Map(), page: PAGE, idOf }),
+    [settings],
+  );
   const proposed = useProposal(
     session,
     from,
@@ -62,7 +69,13 @@ function Proposal({ session, results, actions }: Props) {
   return (
     <>
       <div style={{ height: '40rem' }}>
-        <Preview session={session} proposed={proposed} metadata={metadata} entityName={() => undefined} />
+        <Preview
+          session={session}
+          page={PAGE}
+          proposed={proposed}
+          metadata={metadata}
+          entityName={() => undefined}
+        />
       </div>
       <Button onPress={() => setOff(actions.length - 1)}>Sans la dernière</Button>
       <ol>

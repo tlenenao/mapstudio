@@ -1,9 +1,9 @@
-import { newDefinition, pageOf } from '@mapstudio/core';
+import { type Block, type ComputedDocument, type Definition, newDefinition, pageOf } from '@mapstudio/core';
 import { type LayerRow, REPAIRS } from '@mapstudio/data/testing';
 import type { BrowserContext, Page } from '@playwright/test';
 import { addSources, dataBlock } from '../src/blocks/data-blocks.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { type Portal, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -115,4 +115,86 @@ test('two versions compared are judged by the thresholds of now', async ({ page,
   await versions.getByRole('button', { name: /^Comparer la version « Janvier »/ }).click();
   await expect(versions.getByRole('figure', { name: /^Janvier, le / })).toBeVisible();
   await expect(small(page)).toHaveCount(0);
+});
+
+const bar = (page: Page) => page.getByRole('region', { name: 'Pages', exact: true });
+const choose = async (page: Page, name: RegExp) => {
+  await dialog(page).getByRole('combobox', { name: 'Fichier' }).click();
+  await listbox(page).getByRole('option', { name }).click();
+};
+function exportsOf(page: Page) {
+  const asked: { document: ComputedDocument }[] = [];
+  return page
+    .route('**/api/definitions/*/exports', (route) => {
+      asked.push(route.request().postDataJSON());
+      return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' });
+    })
+    .then(() => asked);
+}
+/** The number is on the second page only. */
+function onSecondPage(service: { find: (id: string) => { definition: Definition } }) {
+  const { definition } = service.find(ID);
+  const { blocks } = pageOf(definition);
+  definition.pages = [
+    { id: 'page-1', blocks: [] },
+    { id: 'page-2', blocks },
+  ];
+}
+test('of several pages: a threshold raised stops the file of them all, and hides the number of a thumbnail', async ({
+  page,
+  portal,
+  service,
+}) => {
+  onSecondPage(service);
+  const asked = await exportsOf(page);
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  const thumbnail = bar(page).getByRole('option').nth(1).locator('[data-block="figure"]');
+  await expect(thumbnail).toContainText('2');
+  await page.getByRole('button', { name: 'Exporter…', exact: true }).click();
+  publish(portal);
+  // From the first page, which has no number.
+  await start(page).click();
+  await expect(dialog(page).getByRole('alert')).toContainText('un seuil de diffusion vient d’être relevé');
+  await expect(thumbnail).toContainText('Donnée protégée');
+  await bar(page).getByRole('option').nth(1).click();
+  await expect(drawn(page)).toBeVisible();
+  await expect(small(page)).toHaveCount(0);
+  await expectAccessible(page);
+  expect(asked).toEqual([]);
+});
+test('of several pages under a threshold: judged together, and the picture of one page too', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.indicators = [{ ...REPAIRS, disclosureThreshold: 5 }];
+  portal.tables = {
+    [LAYER]: Array.from({ length: 40 }, (_, i) => ({ ...(rows[0] as LayerRow), OBJECTID: i + 1 })),
+  };
+  const { definition } = service.find(ID);
+  const chart = (id: string, groupBy: object): Block => {
+    const block = dataBlock('chart', id, REPAIRS);
+    if (block.data.from === 'catalogue') Object.assign(block.data.request, { groupBy });
+    return { ...block, placement: { mode: 'grid', slot: 'main', order: 0, span: null } } as Block;
+  };
+  definition.pages = [
+    { id: 'page-1', blocks: [chart('zones', { kind: 'dimension', dimension: 'zone', limit: 4 })] },
+    { id: 'page-2', blocks: [chart('months', { kind: 'time', unit: 'month' })] },
+  ];
+  addSources(definition, 'sources');
+  const asked = await exportsOf(page);
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(sheet(page).locator('[data-block="zones"] svg')).toBeVisible();
+  // The two together would tell a small number: the second one is refused, wherever it is shown.
+  await bar(page).getByRole('option').nth(1).click();
+  await expect(sheet(page).locator('[data-block="months"]')).toContainText(
+    'Toutes les pages du document comptent ensemble',
+  );
+  await page.getByRole('button', { name: 'Exporter…', exact: true }).click();
+  await choose(page, /^PNG/);
+  await start(page).click();
+  await expect(dialog(page).getByRole('status')).toContainText('corrig');
+  expect(asked).toEqual([]);
 });

@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, type Definition, type PageTheme, pageOf, SKINS, themeOf } from '@mapstudio/core';
+import { DEFAULT_THEME, type Definition, type PageTheme, SKINS, themeOf } from '@mapstudio/core';
 import { type BlockData, isData } from './data/bindings.ts';
 import { slotAfterSlot } from './page/compose.ts';
 
@@ -27,7 +27,7 @@ export function ranked(
   if (definition.parameters.theme === DEFAULT_THEME.ref) return results;
   const ranks = new Map<string, number>();
   const all = new Map(results);
-  for (const block of slotAfterSlot(pageOf(definition))) {
+  for (const block of definition.pages.flatMap(slotAfterSlot)) {
     if (!isData(block) || block.data.from !== 'catalogue') continue;
     // Whatever its version.
     const [id = ''] = block.data.request.indicator.split('@');

@@ -48,12 +48,12 @@ test.each([null, [], { version: 1 }, { version: 1, pages: [null], metadata: null
     expect(exportRequestSchema.safeParse({ output: 'pdf', document: other }).success).toBe(false);
   },
 );
-test('several pages are refused until the renderer draws them all', () => {
+test('an edition and a PDF have as many pages as the document, a picture has one', () => {
   const [page] = document.pages;
   const pages = { ...document, pages: [page, page] };
-  expect(paths({ document: pages })).toEqual(['document.pages']);
-  const asked = exportRequestSchema.safeParse({ output: 'png', document: pages });
-  expect(asked.error?.issues).toMatchObject([
-    { path: ['document', 'pages'], message: 'several pages cannot be exported yet' },
-  ]);
+  expect(paths({ document: pages })).toEqual([]);
+  const issues = (output: string) =>
+    exportRequestSchema.safeParse({ output, document: pages }).error?.issues.map(({ message }) => message);
+  for (const output of ['pdf', 'pdf-accessible', 'pdf-printer']) expect(issues(output)).toBeUndefined();
+  for (const output of ['png', 'svg']) expect(issues(output)).toEqual(['a picture has one page']);
 });

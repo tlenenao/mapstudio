@@ -195,6 +195,7 @@ test('without an indicator, neither a figure nor a chart can be inserted', async
     ...['Tableau', 'Carte'],
     ...['Titre', 'Sous-titre', 'Sur-titre', 'Chapô', 'Texte', 'Citation', 'Note de méthode', 'Sources'],
     ...['Pictogramme', 'Image', 'Forme', 'QR code'],
+    'Ajouter une page',
   ]);
 });
 test('two blocks that ask the same thing send one request', async ({ page, portal }) => {

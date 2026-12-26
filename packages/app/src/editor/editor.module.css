@@ -230,3 +230,14 @@
   height: 1px;
   clip-path: inset(50%);
 }
+/* The pages, under the one shown. */
+.screen:has(> [data-pages]) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+
+  & > .message {
+    grid-row: 5;
+  }
+  & > [data-panel] {
+    grid-row-end: 6;
+  }
+}

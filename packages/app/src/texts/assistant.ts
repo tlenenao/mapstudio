@@ -19,6 +19,8 @@ const written: Record<WrittenRole, string> = {
   quote: 'une citation',
   note: 'une note de méthode',
   sources: 'des sources',
+  summary: 'un sommaire',
+  method: 'des notes de méthode',
 };
 
 export const angles: Record<Angle, string> = {

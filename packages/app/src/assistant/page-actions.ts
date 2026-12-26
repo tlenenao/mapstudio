@@ -8,7 +8,7 @@ import {
   type Variant,
   variantsOf,
 } from '@mapstudio/core';
-import { isData } from '../data/bindings.ts';
+import { dataBlocksOf } from '../data/bindings.ts';
 import { pageRecipes } from '../panel/PagePanel.tsx';
 import { labels } from '../texts/assistant.ts';
 import { texts } from '../texts.ts';
@@ -18,10 +18,10 @@ import { clean, indicatorOf } from './names.ts';
 
 const say = texts.page;
 
-/** The blocks whose data follow this setting of the page. */
+/** The blocks whose data follow this setting, on every page: they share it. */
 const following = (key: 'period' | 'entity', definition: Definition, tools: Tools): string[] =>
-  pageOf(definition).blocks.flatMap((block) => {
-    if (!isData(block) || block.data.from !== 'catalogue' || block.data.request[key] !== undefined) return [];
+  dataBlocksOf(definition).flatMap((block) => {
+    if (block.data.from !== 'catalogue' || block.data.request[key] !== undefined) return [];
     const isDated = indicatorOf(block.data.request.indicator, tools)?.date;
     return key === 'entity' || isDated ? [block.id] : [];
   });
@@ -46,8 +46,12 @@ export function setPageEntity(key: string | null, definition: Definition, tools:
 
 type OfPage = 'create' | 'set-template' | 'set-density' | 'set-theme' | 'set-format';
 export const PAGE_APPLIERS: { [N in OfPage]: Applier<Named<N>> } = {
-  // As the first steps of a new page, with the same choices. The skin and the tables of the page stay.
-  create: ({ subject, entity: key, period, format, angle }, _, { settings, entities, newId, settle }) => {
+  // As the first steps of a new page, with the same choices. The skin and the tables stay, with the title and the other pages if there are any.
+  create: (
+    { subject, entity: key, period, format, angle },
+    _,
+    { settings, entities, page, newId, settle },
+  ) => {
     const entity = key === null ? null : entities.get(key);
     if (entity === undefined) return null;
     const variants = variantsOf({ subject, entity, period, format }, { ...settings, templates: TEMPLATES });
@@ -69,7 +73,10 @@ export const PAGE_APPLIERS: { [N in OfPage]: Applier<Named<N>> } = {
       recipe: (draft) => {
         const { parameters, template, title, pages } = structuredClone(made);
         const { theme } = draft.parameters;
-        Object.assign(draft, { parameters: { ...parameters, theme }, template, title, pages });
+        Object.assign(draft, { parameters: { ...parameters, theme }, template });
+        const shown = pageOf(draft, page);
+        if (draft.pages.length > 1) shown.blocks = pages.flatMap(({ blocks }) => blocks);
+        else Object.assign(draft, { title, pages });
       },
     };
   },

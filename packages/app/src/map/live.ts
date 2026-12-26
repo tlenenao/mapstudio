@@ -80,6 +80,8 @@ export function createLive({
 }) {
   const closed = new AbortController();
   const entries = new Map<string, Entry>();
+  // What was said by the maps of the page that was left: it is composed without them, and they come back.
+  const left = new Map<string, Pick<Entry, 'seen' | 'spot'> & { webmap: string | null }>();
   const listeners = new Set<() => void>();
   const borrowers: Job[] = [];
   // The last one chosen is the last one.
@@ -98,7 +100,9 @@ export function createLive({
   let seen: ReadonlyMap<string, SeenMap> = new Map();
   const notify = () => {
     all = new Map([...entries].map(([id, { shown }]) => [id, shown]));
-    const now = new Map([...entries].flatMap(([id, { seen }]) => (seen ? [[id, seen] as const] : [])));
+    const now = new Map(
+      [...left, ...entries].flatMap(([id, { seen }]) => (seen ? [[id, seen] as const] : [])),
+    );
     if (now.size !== seen.size || [...now].some(([id, one]) => seen.get(id) !== one)) seen = now;
     for (const listener of listeners) listener();
   };
@@ -311,6 +315,7 @@ export function createLive({
     if (!places || !wanted) {
       if (!entry) return;
       entries.delete(id);
+      left.set(id, { seen: entry.seen, spot: entry.spot, webmap: entry.wanted.webmap });
       active = active.filter((other) => other !== id);
       if (doing?.entry === entry) doing.stop.abort();
       shut(entry);
@@ -332,12 +337,19 @@ export function createLive({
         entry.seen = null;
         notify();
       }
-    } else
+    } else {
+      const before = left.get(id);
+      const isSame = before?.webmap === wanted.webmap;
+      left.delete(id);
       entries.set(id, {
-        ...{ id, places, wanted, zoom, shown: NOTHING, seen: null, spot: '' },
+        ...{ id, places, wanted, zoom, shown: NOTHING },
+        ...{ seen: isSame ? before.seen : null, spot: isSame ? before.spot : '' },
         ...{ pictured: null, drawn: null, failed: null, map: null },
         ...{ version: ++versions, drawnVersion: 0 },
       });
+      // Another web map: what was said would lie.
+      if (before?.seen && !isSame) notify();
+    }
     void run();
   }
   async function activate(id: string): Promise<void> {

@@ -5,5 +5,6 @@ export * from './Dialog.tsx';
 export * from './Menu.tsx';
 export * from './Select.tsx';
 export * from './TextField.tsx';
+export * from './ThumbnailList.tsx';
 export * from './Toolbar.tsx';
 export * from './Tooltip.tsx';

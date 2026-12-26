@@ -432,3 +432,19 @@ test.each(['picture', 'live'])('a %s whose credit changes its own scale comes to
   live.refresh();
   expect(live.seen().get('a')?.attributions).toEqual(['Base']);
 });
+test('the map of a page that is left keeps what it said, for the page is still composed and exported', async () => {
+  const { live, places, show } = liveWith(1);
+  await settled();
+  const seen = live.seen().get('a');
+  expect(seen).toBeDefined();
+  live.show('a', null);
+  expect(live.seen().get('a')).toBe(seen);
+  show('a');
+  expect(live.seen().get('a')).toBe(seen);
+  await settled();
+  expect(live.pictureOf('a')).not.toBeNull();
+  // Changed from elsewhere to another web map: what was said would lie.
+  live.show('a', null);
+  live.show('a', places, place('z'.repeat(32)), 1);
+  expect(live.seen().has('a')).toBe(false);
+});

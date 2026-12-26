@@ -1,6 +1,7 @@
-import { type Block, blocksOfSlot, type Definition, pageOf } from '@mapstudio/core';
+import { type Block, blocksOfSlot, type Definition } from '@mapstudio/core';
 import type { WrittenRole } from '../blocks/data-blocks.ts';
 import { texts } from '../texts.ts';
+import { pageWith } from './placement.ts';
 
 const { announce, types } = texts.editor;
 const MAX_NAME = 40;
@@ -32,7 +33,7 @@ export function nameOf(block: Block): string {
 }
 
 export const blockOf = (definition: Definition, id: string): Block | undefined =>
-  pageOf(definition).blocks.find((block) => block.id === id);
+  definition.pages.flatMap(({ blocks }) => blocks).find((block) => block.id === id);
 
 // « Bloc Réparations, emplacement principal, 2 sur 3 ».
 export function placeOf(definition: Definition, id: string): string {
@@ -43,6 +44,6 @@ export function placeOf(definition: Definition, id: string): string {
     return announce.free(nameOf(block), millimetres.format(x), millimetres.format(y));
   }
   const { slot } = block.placement;
-  const ids = blocksOfSlot(pageOf(definition), slot).map((other) => other.id);
+  const ids = blocksOfSlot(pageWith(definition, id), slot).map((other) => other.id);
   return announce.slot(nameOf(block), slot, ids.indexOf(id) + 1, ids.length);
 }

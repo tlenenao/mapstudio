@@ -91,8 +91,9 @@ async function print(width, height, body) {
 }
 
 // The inks of a page at 72 dpi, in per cent: `at` one place, in millimetres of the trimmed page, or `inside` an area.
-function inksOf(file) {
-  const image = gs('-sDEVICE=pamcmyk32', '-r72', '-o', '-', file);
+function inksOf(file, page = 0) {
+  const pages = [`-dFirstPage=${page + 1}`, `-dLastPage=${page + 1}`];
+  const image = gs('-sDEVICE=pamcmyk32', '-r72', ...pages, '-o', '-', file);
   const end = image.indexOf('ENDHDR\n') + 7;
   const header = image.toString('latin1', 0, end);
   const width = Number(/WIDTH (\d+)/.exec(header)[1]);
@@ -202,82 +203,90 @@ await checkGradient('gradient-a3', 'a3-landscape', [420, 297], [-BLEED, -BLEED, 
 // The real exports: what the page draws around the format, then what the conversion keeps.
 for (const name of process.argv.slice(3)) {
   const [file, standard] = [join(folder, `${name}.pdf`), join(folder, `${name}-standard.pdf`)];
-  const page = (await PDFDocument.load(readFileSync(file), { updateMetadata: false })).getPage(0);
-  const sides = (box) => [box.x, box.y, box.width, box.height].map((points) => (points / 72) * 25.4);
-  const [trimmed] = (await PDFDocument.load(readFileSync(standard), { updateMetadata: false })).getPages();
-  const [, , width, height] = sides(trimmed.getMediaBox());
-  check(`${name}: the boxes`, () => {
-    const media = sides(page.getMediaBox());
-    for (const [box, inset] of [
-      [media, 0],
-      [sides(page.getBleedBox()), MARKS],
-      [sides(page.getTrimBox()), MARGIN],
-    ]) {
-      const wanted = [
-        ...[media[0] + inset, media[1] + inset],
-        ...[width, height].map((side) => side + 2 * (MARGIN - inset)),
-      ];
-      assert.ok(
-        box.every((value, i) => Math.abs(value - wanted[i]) < 0.05),
-        `${box} instead of ${wanted}`,
-      );
-    }
-    return media.map((side) => side.toFixed(2)).join(' ');
+  const pdf = await PDFDocument.load(readFileSync(file), { updateMetadata: false });
+  const document = JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8'));
+  check(`${name}: one description of the inks, for all the pages`, () => {
+    assert.equal(pdf.getPageCount(), document.pages.length);
+    assert.equal(pdf.catalog.lookup(PDFName.of('OutputIntents')).size(), 1);
   });
+  const sides = (box) => [box.x, box.y, box.width, box.height].map((points) => (points / 72) * 25.4);
+  const trimmed = (await PDFDocument.load(readFileSync(standard), { updateMetadata: false })).getPages();
   check(`${name}: the text of the standard PDF`, () => {
     // Another place on the sheet can change the order of two texts side by side. run.mjs checks where each line is.
     const [seen, expected] = [file, standard].map((path) => [...characters(path)].sort().join(''));
     assert.equal(seen, expected);
     return `${characters(file).length} characters`;
   });
-  const inks = inksOf(file);
-  check(`${name}: crop marks in black ink, and nothing else in their band`, () => {
-    const [far, low] = [width + BLEED, height + BLEED];
-    const across = width + 2 * MARGIN - 1;
-    const down = height + 2 * MARGIN - 1;
-    // Half a pixel away from the bleed, which covers a part of the next one.
-    const band = [
-      [-MARGIN, -MARGIN, across, MARKS - 0.5],
-      [-MARGIN, low + 0.5, across, MARKS - 1],
-      [-MARGIN, -MARGIN, MARKS - 0.5, down],
-      [far + 0.5, -MARGIN, MARKS - 1, down],
-    ].flatMap(inks.inside);
-    assert.ok(band.every(([c, m, y]) => c + m + y === 0));
-    const inked = band.filter(([, , , k]) => k > 0).length / band.length;
-    const marks = [
-      ...[0, width].flatMap((x) => [-BLEED - 5, low + 2].map((y) => [x - 0.5, y, 1, 3])),
-      ...[0, height].flatMap((y) => [-BLEED - 5, far + 2].map((x) => [x, y - 0.5, 3, 1])),
-    ];
-    for (const mark of marks)
-      assert.ok(
-        inks.inside(mark).some(([, , , k]) => k > 90),
-        `none at ${mark}`,
+  for (const [at, { blocks }] of document.pages.entries()) {
+    const label = document.pages.length > 1 ? `${name}, page ${at + 1}` : name;
+    const page = pdf.getPage(at);
+    const [, , width, height] = sides(trimmed[at].getMediaBox());
+    check(`${label}: the boxes`, () => {
+      const media = sides(page.getMediaBox());
+      for (const [box, inset] of [
+        [media, 0],
+        [sides(page.getBleedBox()), MARKS],
+        [sides(page.getTrimBox()), MARGIN],
+      ]) {
+        const wanted = [
+          ...[media[0] + inset, media[1] + inset],
+          ...[width, height].map((side) => side + 2 * (MARGIN - inset)),
+        ];
+        assert.ok(
+          box.every((value, i) => Math.abs(value - wanted[i]) < 0.05),
+          `${box} instead of ${wanted}`,
+        );
+      }
+      return media.map((side) => side.toFixed(2)).join(' ');
+    });
+    const inks = inksOf(file, at);
+    check(`${label}: crop marks in black ink, and nothing else in their band`, () => {
+      const [far, low] = [width + BLEED, height + BLEED];
+      const across = width + 2 * MARGIN - 1;
+      const down = height + 2 * MARGIN - 1;
+      // Half a pixel away from the bleed, which covers a part of the next one.
+      const band = [
+        [-MARGIN, -MARGIN, across, MARKS - 0.5],
+        [-MARGIN, low + 0.5, across, MARKS - 1],
+        [-MARGIN, -MARGIN, MARKS - 0.5, down],
+        [far + 0.5, -MARGIN, MARKS - 1, down],
+      ].flatMap(inks.inside);
+      assert.ok(band.every(([c, m, y]) => c + m + y === 0));
+      const inked = band.filter(([, , , k]) => k > 0).length / band.length;
+      const marks = [
+        ...[0, width].flatMap((x) => [-BLEED - 5, low + 2].map((y) => [x - 0.5, y, 1, 3])),
+        ...[0, height].flatMap((y) => [-BLEED - 5, far + 2].map((x) => [x, y - 0.5, 3, 1])),
+      ];
+      for (const mark of marks)
+        assert.ok(
+          inks.inside(mark).some(([, , , k]) => k > 90),
+          `none at ${mark}`,
+        );
+      assert.ok(inked < 0.02, `${(100 * inked).toFixed(1)} % of the band`);
+      return `${marks.length} marks`;
+    });
+    check(`${label}: black text uses the black ink alone`, () => {
+      const lines = blocks.flatMap(({ rect, content }) =>
+        (content.kind === 'text' ? content.paragraphs : (content.caption ?? []))
+          .filter(({ style }) => style.color === '#000000')
+          .flatMap(({ y, style, lines }) =>
+            lines.map(({ x, width, baseline }) => {
+              // The height of a small letter.
+              const height = 0.45 * style.size * (25.4 / 72);
+              return [rect.x + x, rect.y + y + baseline - height, width, height];
+            }),
+          ),
       );
-    assert.ok(inked < 0.02, `${(100 * inked).toFixed(1)} % of the band`);
-    return `${marks.length} marks`;
-  });
-  const document = JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8'));
-  check(`${name}: black text uses the black ink alone`, () => {
-    const lines = document.pages[0].blocks.flatMap(({ rect, content }) =>
-      (content.kind === 'text' ? content.paragraphs : (content.caption ?? []))
-        .filter(({ style }) => style.color === '#000000')
-        .flatMap(({ y, style, lines }) =>
-          lines.map(({ x, width, baseline }) => {
-            // The height of a small letter.
-            const height = 0.45 * style.size * (25.4 / 72);
-            return [rect.x + x, rect.y + y + baseline - height, width, height];
-          }),
-        ),
+      for (const line of lines) {
+        const seen = inks.inside(line);
+        // Some texts are over a colour.
+        const dark = seen.filter(([, , , k]) => k > 50);
+        assert.ok(dark.length > 0 && dark.every(([c, m, y]) => c + m + y === 0), `at ${line}`);
+      }
+      return `${lines.length} lines`;
+    });
+    check(`${label}: the background goes to the edge of the bleed`, () =>
+      near(inks.at([-BLEED, -BLEED, 1, 1]), inks.at([1, 1, 1, 1])),
     );
-    for (const line of lines) {
-      const seen = inks.inside(line);
-      // Some texts are over a colour.
-      const dark = seen.filter(([, , , k]) => k > 50);
-      assert.ok(dark.length > 0 && dark.every(([c, m, y]) => c + m + y === 0), `at ${line}`);
-    }
-    return `${lines.length} lines`;
-  });
-  check(`${name}: the background goes to the edge of the bleed`, () =>
-    near(inks.at([-BLEED, -BLEED, 1, 1]), inks.at([1, 1, 1, 1])),
-  );
+  }
 }

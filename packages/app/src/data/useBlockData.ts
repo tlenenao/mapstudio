@@ -7,7 +7,6 @@ import {
   type Indicator,
   MAX_SHAPES,
   neutralRequest,
-  pageOf,
   withPageThreshold,
   type ZoneShapes,
   type Zoning,
@@ -28,7 +27,7 @@ import { shallow } from 'zustand/shallow';
 import { note } from '../measures.ts';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
-import { type Ask, asksOf, type BlockData, isData, type Loaded, shownIn } from './bindings.ts';
+import { type Ask, asksOf, type BlockData, dataBlocksOf, type Loaded, shownIn } from './bindings.ts';
 import type { DataSession } from './open.ts';
 
 export type { BlockData } from './bindings.ts';
@@ -122,8 +121,6 @@ const onVisibility = (changed: () => void) => {
 
 export const todayIn = (timeZone: string): Temporal.PlainDate =>
   Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate();
-
-const dataBlocksOf = (definition: Definition) => pageOf(definition).blocks.filter(isData);
 
 // Another opening, or an export, may have read them again.
 const useThresholds = ({ subscribe, settings }: DataSession) =>
@@ -232,7 +229,12 @@ function judgedIn(
   const refused = new Map<string, string>();
   const asked = blocks.flatMap(({ id }, i): Asked[] => {
     const verdict = verdicts[i];
-    if (verdict && 'reason' in verdict) refused.set(id, texts.data.refusals[verdict.reason]);
+    if (verdict && 'reason' in verdict) {
+      const { refusals, allPages } = texts.data;
+      // A page must not give back what another one hides.
+      const isShared = definition.pages.length > 1 && verdict.reason.startsWith('protected-');
+      refused.set(id, `${refusals[verdict.reason]}${isShared ? ` ${allPages}` : ''}`);
+    }
     if (!verdict || 'reason' in verdict) return [];
     let rank = 0;
     return (asks[i] ?? []).map((ask) => {

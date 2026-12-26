@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { getEventListeners } from 'node:events';
 import { deflateSync } from 'node:zlib';
 import {
@@ -33,10 +34,10 @@ const times = (m: Matrix, n: Matrix): Matrix => [
   m[1] * n[4] + m[3] * n[5] + m[5],
 ];
 // What pdf.js would draw, in millimetres from the top left corner of the page.
-async function read(data: Uint8Array) {
+async function read(data: Uint8Array, at = 1) {
   const task = getDocument({ data: data.slice(), verbosity: 0 });
   const pdf = await task.promise;
-  const page = await pdf.getPage(1);
+  const page = await pdf.getPage(at);
   const list = await page.getOperatorList();
   const layers = await pdf.getOptionalContentConfig();
   const strokes: ({ color: string; visible: boolean } & Point)[] = [];
@@ -123,6 +124,7 @@ async function sheet(
 }
 const frame = (pdf: Uint8Array, rect: MapFrame['rect'], changes: Partial<MapFrame> = {}): MapFrame => ({
   id: 'main',
+  page: 0,
   rect,
   rotation: 0,
   background: '#eeeeee',
@@ -343,11 +345,54 @@ test('paints the page, the maps in their order, then what covers them', async ()
       .filter((color) => [BELOW, ABOVE, CROSSES.center, SHOWN].includes(color)),
   ).toEqual([BELOW, ...Array(4).fill(CROSSES.center), SHOWN, SHOWN, ABOVE]);
 });
+test('lays each map on its page, under what covers it there', async () => {
+  const [below, above] = [await sheet(BELOW, { pages: 3 }), await sheet(ABOVE, { pages: 3 })];
+  const maps = [frame(await mapPdf(ONE), ONE, { page: 1 }), frame(await mapPdf(TWO), TWO, { page: 1 })];
+  const file = await compose({ below, above, maps, offset: 0, band: 5 });
+  const [first, second, third] = [await read(file, 1), await read(file, 2), await read(file, 3)];
+  const places = maps.map((map) => expected(map));
+  expect(gap(second, places)).toBeLessThan(0.001);
+  for (const { strokes } of [first, third]) expect(strokes.map(({ color }) => color)).toEqual([BELOW, ABOVE]);
+  expect(second.strokes.at(-1)?.color).toBe(ABOVE);
+  // The band is cut out where there is a map only.
+  expect([first.clips, third.clips]).toEqual([[], []]);
+});
+test('writes what all the pages above draw once, and nothing for a page that paints nothing', async () => {
+  const pdf = await PDFDocument.create();
+  const [Width, Height, BitsPerComponent] = [100, 200, 8];
+  const image = pdf.context.register(
+    pdf.context.stream(randomBytes(20_000), {
+      ...{ Type: 'XObject', Subtype: 'Image', ColorSpace: 'DeviceGray' },
+      Width,
+      Height,
+      BitsPerComponent,
+    }),
+  );
+  for (const text of ['/Shared Do', '/Shared Do', '']) {
+    const page = pdf.addPage([A4.width * MM, A4.height * MM]);
+    page.node.setXObject(PDFName.of('Shared'), image);
+    page.node.addContentStream(pdf.context.register(pdf.context.stream(text)));
+  }
+  const below = await sheet(BELOW, { pages: 3 });
+  const file = await compose({ below, above: await pdf.save(), maps: [], offset: 0 });
+  expect(file.length).toBeLessThan(below.length + 30_000);
+  const pages = (await PDFDocument.load(file)).getPages();
+  expect(
+    pages.map(
+      ({ node }) => node.Resources()?.lookupMaybe(PDFName.of('XObject'), PDFDict)?.keys().length ?? 0,
+    ),
+  ).toEqual([1, 1, 0]);
+});
 test('refuses pages that do not match', async () => {
   const [below, above] = [await sheet(BELOW), await sheet(ABOVE, { height: 841 })];
   await expect(compose({ below, above, maps: [], offset: 0 })).rejects.toThrow('not the same size');
   const two = await sheet(BELOW, { pages: 2 });
-  await expect(compose({ below: two, above: null, maps: [], offset: 0 })).rejects.toThrow('2 pages');
+  await expect(compose({ below, above: two, maps: [], offset: 0 })).rejects.toMatchObject({
+    message: expect.stringContaining('2 pages instead of 1'),
+    statusCode: 500,
+  });
+  const lost = frame(await mapPdf(ONE), ONE, { page: 1 });
+  await expect(compose({ below, above: null, maps: [lost], offset: 0 })).rejects.toThrow('on page 2 of 1');
   const layered = await mapPdf({ ...A4, layers: true });
   for (const pages of [
     { below: layered, above: null },

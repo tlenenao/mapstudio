@@ -42,6 +42,7 @@ const tools = {
   },
   entities: new Map(),
   facts: new Map(),
+  page: 0,
   settle: ({ definition }: Variant) => definition,
 };
 const base = parseDefinition(
@@ -200,4 +201,26 @@ describe('the look of the next turn', () => {
     expect(contextOf).toHaveBeenCalledWith(without, keys);
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+it('marks, counts and names what changes on every page', () => {
+  const pages = parseDefinition({
+    ...base,
+    pages: [base.pages[0], { id: 'page-2', blocks: [dataBlock('kpi', 'second-1', REPAIRS)] }],
+  });
+  const after = proposal(YEAR, ADD)(pages, { page: 1 });
+  expect([...marksOf(pages, after).shown]).toEqual([
+    ['kpi-1', 'changed'],
+    ['chart-1', 'changed'],
+    ['second-1', 'changed'],
+    ['new-1', 'added'],
+  ]);
+  expect(after.definition.pages[1]?.blocks.map(({ id }) => id)).toEqual(['second-1', 'new-1']);
+  const total = (value: number) => new Map([['second-1', ready(resultOf({ total: value }))]]);
+  expect(changesOf(pages, after, { before: total(3), after: total(5) }, tools)).toMatchObject([
+    { block: 'second-1', value: { before: '3', after: '5' } },
+  ]);
+  const all = new Map(['kpi-1', 'chart-1'].map((id) => [id, ready(resultOf())]));
+  expect(isLoading(after.definition, all)).toBe(true);
+  expect(isLoading(after.definition, new Map([...all, ...total(5)]))).toBe(false);
 });

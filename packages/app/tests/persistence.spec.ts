@@ -733,6 +733,22 @@ test.describe('the editor', () => {
     await expect(block(page, 'note')).toHaveCount(0);
     await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(2);
   });
+  test('keeps a page added and its text across a reload at once', async ({ page, service }) => {
+    await edit(page);
+    await button(page, 'Ajouter une page').click();
+    await button(page, 'Titre').click();
+    await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
+    await page.keyboard.type('La suite');
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await expect(block(page, 'intro').first()).toBeVisible();
+    await expect(page.getByText('Ouverte dans un autre onglet')).toHaveCount(0);
+    await page.getByRole('option', { name: 'Page 2, La suite' }).click();
+    await online(page);
+    await expect
+      .poll(() => JSON.stringify(service.find(ID).definition.pages.map(({ blocks }) => blocks.length)))
+      .toBe('[3,1]');
+  });
   // The browser orders nothing between the last requests of a page and the first ones of the next.
   test('a reload whose last requests arrive late: the change is there, and the page is still editable', async ({
     page,

@@ -1,68 +1,18 @@
-import { type ChartProblem, pageOf, templateOf } from '@mapstudio/core';
+import { pageOf, templateOf } from '@mapstudio/core';
 import { Banner } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useStore } from 'zustand';
-import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
+import { SidePanel } from '../blocks/SidePanel.tsx';
 import type { MapSession } from '../map/open.ts';
 import { useMaps } from '../map/useMaps.ts';
-import type { Composition } from '../page/compose.ts';
 import { spaceOf } from '../page/content.ts';
 import { type PageSource, useComposition } from '../page/useComposition.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
 import { pageThemeOf } from '../theme.ts';
-import { blockOf, nameOf } from './announce.ts';
 import { Canvas } from './Canvas.tsx';
 import styles from './editor.module.css';
-import { reducedOf } from './placement.ts';
-
-const MAX_WARNINGS = 3;
-
-// The problems, then what the author asked for and the layout could not give.
-function warningsOf({ definition, layout, problems }: Composition, ofMaps: string[]): string[] {
-  const { reduced, unplaced, tooLong, crowded, others, problem, missingGlyphs, missingAlt, missingSources } =
-    texts.editor;
-  const all = [
-    ...problems.flatMap(({ block: id, kind, detail }) => {
-      const block = blockOf(definition, id);
-      const say = (text: string) => (block ? [problem(nameOf(block), text)] : []);
-      switch (kind) {
-        case 'error':
-        case 'partial':
-        case 'annotation':
-        case 'map-legend':
-          return say(detail);
-        case 'no-data':
-          return say(`${texts.blocks.problems['no-data']}.`);
-        case 'chart':
-          return say(`${texts.blocks.problems[detail as ChartProblem]}.`);
-        case 'missing-glyph':
-          return say(missingGlyphs(detail));
-        case 'missing-alt':
-          return say(missingAlt);
-        default:
-          return [];
-      }
-    }),
-    ...ofMaps,
-    ...(problems.some(isUncited) ? [missingSources] : []),
-    ...layout.unplaced.flatMap((id) => {
-      const block = blockOf(definition, id);
-      return block?.placement.mode === 'grid' ? [unplaced(nameOf(block), block.placement.slot)] : [];
-    }),
-    ...layout.overflowing.flatMap((id) => {
-      const block = blockOf(definition, id);
-      return block ? [tooLong(nameOf(block))] : [];
-    }),
-    ...reducedOf(pageOf(definition), layout).flatMap(({ id, wanted, obtained }) => {
-      const block = blockOf(definition, id);
-      return block ? [reduced(nameOf(block), wanted, obtained)] : [];
-    }),
-    ...(layout.crowded ? [crowded] : []),
-  ];
-  const left = all.length - MAX_WARNINGS;
-  return left > 0 ? [...all.slice(0, MAX_WARNINGS), others(left)] : all;
-}
+import { warningsOf } from './warnings.ts';
 
 export function EditorScreen({
   store,
@@ -98,7 +48,7 @@ export function EditorScreen({
   const [message, setMessage] = useState({ text: '', count: 0 });
   const announce = useCallback((text: string) => setMessage(({ count }) => ({ text, count: count + 1 })), []);
   const hasMap = useStore(store, ({ history }) =>
-    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
+    history.definition.pages.some(({ blocks }) => blocks.some(({ type }) => type === 'map')),
   );
   const entity = useStore(store, ({ history }) => history.definition.parameters.entity);
   const { maps, shown, seen, place, ...ofMaps } = useMaps(session, hasMap, entity);
@@ -110,12 +60,17 @@ export function EditorScreen({
   const blockSpace = useCallback(
     async (id: string) => {
       const { document } = (await composer?.settled()) ?? {};
-      const content = document?.pages[0]?.blocks.find((block) => block.id === id)?.content;
+      const content = document?.pages
+        .flatMap(({ blocks }) => blocks)
+        .find((block) => block.id === id)?.content;
       return content?.kind === 'drawing' ? spaceOf(content.drawing) : undefined;
     },
     [composer],
   );
 
+  const current = useStore(store, (state) => state.page);
+  // It may be older than the page added or removed.
+  const page = Math.min(current, (composition?.definition.pages.length ?? 1) - 1);
   const warnings = [
     ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
@@ -125,7 +80,11 @@ export function EditorScreen({
     ...(composition && pageThemeOf(composition.definition).unknown ? [texts.page.goneSkin] : []),
     ...(composition && !templateOf(composition.definition.template.ref) ? [texts.page.goneTemplate] : []),
     ...(composition
-      ? warningsOf(composition, maps?.warningsOf(pageOf(composition.definition).blocks, shown) ?? [])
+      ? warningsOf(
+          composition,
+          page,
+          maps?.warningsOf(pageOf(composition.definition, page).blocks, shown) ?? [],
+        )
       : []),
   ];
   return (
@@ -169,7 +128,7 @@ export function EditorScreen({
           again();
         }}
         spaceOf={blockSpace}
-        layout={composition?.layout}
+        layout={composition?.layouts[page]}
         announce={announce}
       >
         {/* Always mounted, as the other region: one added with its text may not be announced. */}

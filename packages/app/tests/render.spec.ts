@@ -1,5 +1,6 @@
 import type { ComputedBlock, ComputedDocument } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
+import { loadPdf } from '../../render/src/pdf.ts';
 import { blockOf, documentOf, lineOf, paragraphOf, textOf } from '../../render/src/testing/documents.ts';
 import { expect, test } from './fixtures.ts';
 
@@ -190,6 +191,29 @@ test('draws another document in place of the first one', async ({ page }) => {
   await draw(page, documentOf([blockOf(said('Avant'))]));
   await draw(page, documentOf([blockOf(said('Après'))]));
   await expect(page.locator('body')).toHaveText('Après');
+});
+test('draws each page of a document on its own sheet, at the size of a page alone', async ({ page }) => {
+  await page.goto('/tests/pages/reference.html');
+  await page.waitForFunction(() => 'report' in window);
+  const report = await page.evaluate(() => (window as unknown as { report: ComputedDocument }).report);
+  await page.goto('/render');
+  const drawn = async (document: ComputedDocument) => {
+    await draw(page, document);
+    return page
+      .locator('[data-page]')
+      .evaluateAll((sheets) =>
+        sheets.map((sheet) => [sheet.clientWidth, sheet.clientHeight, sheet.innerHTML]),
+      );
+  };
+  const together = await drawn(report);
+  expect(together).toHaveLength(3);
+  const numbers = page.locator('[data-page] [data-block^="folio-"]');
+  await expect(numbers).toHaveText(['Page\u00a01\u00a0sur\u00a03', /2.sur.3/, /3.sur.3/]);
+  const printed = await loadPdf(await page.pdf({ width: '210mm', height: '297mm' }));
+  expect(printed.getPageCount()).toBe(3);
+  // As if each one was alone.
+  for (const [i, one] of report.pages.entries())
+    expect(await drawn({ ...report, pages: [one] })).toEqual([together[i]]);
 });
 test('says that it cannot draw, then draws the next document', async ({ page }) => {
   const document = documentOf([blockOf(said('Après'))]);

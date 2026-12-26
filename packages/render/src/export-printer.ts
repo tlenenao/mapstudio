@@ -3,12 +3,15 @@ import type { Making } from './browsers.ts';
 import { printLayers } from './export-pdf.ts';
 import { failure } from './failure.ts';
 import { type MapFrame, overlay } from './overlay.ts';
+import { TOO_LONG } from './printer/black.ts';
 import { MARKS } from './printer/boxes.ts';
 import { type PrinterResult, toPrinterPdf } from './printer.ts';
 
+type Failed = Error & { block?: string; code?: string; statusCode?: number };
 /**
  * The page with its bleed and its crop marks, in the inks of `profile`: the path of an ICC profile. When the maps
- * make it fail, says which one, if one of them fails alone and if there is time left.
+ * make it fail, says which one, if one of them fails alone and if there is time left. A page too long to convert is
+ * refused at once.
  */
 export async function exportPrinterPdf(
   making: Making,
@@ -24,9 +27,10 @@ export async function exportPrinterPdf(
   try {
     return await convertWith(maps);
   } catch (error) {
-    const { block: named, message, statusCode } = error as Error & { block?: string; statusCode?: number };
+    const { block: named, code, message, statusCode } = error as Failed;
     // Too large a file is made of everything on the page.
-    if (signal.aborted || maps.length === 0 || named !== undefined || statusCode === 413) throw error;
+    if (signal.aborted || maps.length === 0 || named !== undefined || statusCode === 413 || code === TOO_LONG)
+      throw error;
     const fails = (some: readonly MapFrame[]) =>
       convertWith(some).then(
         () => false,
