@@ -18,7 +18,7 @@ import type { BlockData } from '../data/useBlockData.ts';
 import { labels } from '../texts/assistant.ts';
 import { suggestions as words } from '../texts/suggestions.ts';
 import { texts } from '../texts.ts';
-import { type Names, named } from './apply.ts';
+import { type Names, named } from './names.ts';
 
 export type Suggestion = { label: string; actions: readonly Action[] };
 export type SuggestInput = {
