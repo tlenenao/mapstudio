@@ -325,6 +325,18 @@ test('on a blank map, the order of the layers and a removal do not move the view
   await expect(page.locator('[data-map="live"]')).toHaveCount(1);
 });
 
+test('the background that is printed as an image is told without unfolding anything', async ({
+  page,
+  service,
+}) => {
+  service.seed(
+    ID,
+    pageOf(block({ basemap: { source: { from: 'item', item: BASEMAPS.image }, opacity: 1, grey: false } })),
+  );
+  await open(page);
+  await expect(settings(page).getByText('Ce fond sera imprimé en image.')).toBeVisible();
+});
+
 test('a layer is added from the Portal, filtered on the period of the page, and taken away', async ({
   page,
   service,
