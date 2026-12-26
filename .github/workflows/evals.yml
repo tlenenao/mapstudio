@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
-      - run: node packages/server/src/assistant/testing/run.ts --record captures.json
+      - run: node scripts/evaluate.mjs --record captures.json
         env:
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           EVAL_MODEL: ${{ vars.EVAL_MODEL }}
@@ -22,6 +22,15 @@ jobs:
       - run: cat .evals/*.md >> "$GITHUB_STEP_SUMMARY"
         if: always()
       # To be read by someone, then proposed in an ordinary merge request: this job never writes in the repository.
+      # The answers hold neither the key, which is taken out of them, nor real data: every page and every request is
+      # written in this repository. With them in `.evals`, the command goes on from where this job stopped.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: captures, path: captures.json, if-no-files-found: ignore, retention-days: 14 }
+        with:
+          {
+            name: answers,
+            path: "captures.json\n.evals/*.jsonl",
+            include-hidden-files: true,
+            if-no-files-found: ignore,
+            retention-days: 14,
+          }

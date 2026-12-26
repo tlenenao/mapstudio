@@ -3,6 +3,7 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -24,7 +25,15 @@ import { CREATIONS } from './creations.ts';
 import { HOSTILE_CASES } from './hostile-cases.ts';
 import { type Case, judge } from './judge.ts';
 import { contextFor } from './pages.ts';
-import { type Answers, MAX_MISSING, reportOf } from './report.ts';
+import {
+  type Answer,
+  type Answers,
+  FAULTS,
+  type Failures,
+  MAX_MISSING,
+  reportOf,
+  type Stop,
+} from './report.ts';
 import { STYLES } from './styles.ts';
 
 // The campaign that measures a model with the cases of this folder: deploy/README.md says how to start it. It calls
@@ -39,7 +48,7 @@ const SETS = { creations: CREATIONS, commands: COMMANDS, styles: STYLES, hostile
 const ALL: readonly Case[] = Object.values(SETS).flat();
 
 const USAGE = `Commande refusée. Aucune requête n’est partie.
-  node packages/server/src/assistant/testing/run.ts [options]
+  node scripts/evaluate.mjs [options]
 La clé se donne par la variable MISTRAL_API_KEY, jamais dans la commande.
   --simulated           essai sans clé ni réseau : ne mesure aucun modèle
   --set <jeu>           creations, commands, styles ou hostile ; plusieurs fois au besoin
@@ -47,7 +56,7 @@ La clé se donne par la variable MISTRAL_API_KEY, jamais dans la commande.
   --max-cost <dollars>  ${MAX_COST} sans cette option
   --new                 recommence, et garde les réponses d’avant dans un autre fichier
   --record <fichier>    y écrit les réponses justes ; pas avec --simulated
-Un autre modèle que ${FREE_MODEL} : EVAL_MODEL, et EVAL_PRICE, en dollars par million de jetons lus et écrits, comme 0.15/0.6.`;
+Un autre modèle que ${FREE_MODEL} : EVAL_MODEL, et EVAL_PRICE, en dollars par million de jetons lus et écrits, comme 0.15/0.6 ; aucun des deux ne vaut 0.`;
 
 type Fetch = typeof globalThis.fetch;
 type Settings = ReturnType<typeof settingsOf> & object;
@@ -108,10 +117,13 @@ function settingsOf(args: readonly string[], env: Readonly<Record<string, string
   const price = /^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/.exec(
     simulated ? '0/0' : env.EVAL_PRICE || (Object.hasOwn(PRICES, model) ? (PRICES[model] ?? '') : ''),
   );
+  const [input, output] = [Number(price?.[1]), Number(price?.[2])];
   const [maxRequests, maxCost] = [Number(values['max-requests']), Number(values['max-cost'])];
   const isRight =
     /^[\w.:-]+$/.test(model) &&
     !(key && model.includes(key)) &&
+    // This name is that of the files of the trial. A price of 0 would lift the ceiling on spending.
+    (simulated || (!/^simulated/i.test(model) && input > 0 && output > 0)) &&
     values.set.every((name) => Object.hasOwn(SETS, name)) &&
     Number.isInteger(maxRequests) &&
     maxRequests >= 1 &&
@@ -119,11 +131,11 @@ function settingsOf(args: readonly string[], env: Readonly<Record<string, string
     Number.isFinite(maxCost) &&
     maxCost > 0 &&
     !(simulated && record);
-  if (!price || !isRight) return null;
+  if (!isRight) return null;
   return {
     ...{ simulated, isNew: values.new, record, key, model, maxRequests, maxCost },
     cases: Object.entries(SETS).flatMap(([name, cases]) => (values.set.includes(name) ? cases : [])),
-    price: { input: Number(price[1]) / 1e6, output: Number(price[2]) / 1e6 },
+    price: { input: input / 1e6, output: output / 1e6 },
   };
 }
 
@@ -131,8 +143,8 @@ function settingsOf(args: readonly string[], env: Readonly<Record<string, string
 type Line =
   | { campaign: string }
   | { sent: number }
-  | { failed: string }
-  | { id: string; repaired: boolean; text: string; firstMs: number | null; wholeMs: number; back: number };
+  | { id: string; repaired: boolean; failed: string }
+  | ({ id: string; repaired: boolean; back: number } & Answer);
 
 /** What these answers answer to. A campaign goes on only with the very same requests. */
 function campaignOf(model: string) {
@@ -144,65 +156,100 @@ function campaignOf(model: string) {
   return hash.digest('hex');
 }
 
-/** Null: the file is of another campaign. */
-function openCampaign(path: string, campaign: string) {
+/** The whole lines, and the number of the first one that cannot be read, or null. */
+function linesOf(path: string): { lines: Line[]; damaged: number | null } {
   const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
-  // A line that was cut in the middle never counts.
-  const whole = text.slice(0, text.lastIndexOf('\n') + 1);
-  const answers: Answers = { first: new Map(), repaired: new Map() };
-  const failures: string[] = [];
-  let [requests, cost] = [0, 0];
-  const read = (line: Line) => {
-    if ('sent' in line) {
-      requests++;
-      cost += line.sent;
-    } else if ('failed' in line) failures.push(line.failed);
-    else if ('id' in line) {
-      cost -= line.back;
-      answers[line.repaired ? 'repaired' : 'first'].set(line.id, line);
+  const lines: Line[] = [];
+  let damaged: number | null = null;
+  // What follows the last end of line was cut: it never counts.
+  for (const [i, line] of text.split('\n').slice(0, -1).entries()) {
+    try {
+      lines.push(JSON.parse(line));
+    } catch {
+      damaged ??= i + 1;
     }
-  };
-  const lines = whole
-    .split('\n')
-    .slice(0, -1)
-    .map((line): Line => JSON.parse(line));
+  }
+  return { lines, damaged };
+}
+const costIn = (line: Line) => ('sent' in line ? line.sent : 'back' in line ? -line.back : 0);
+
+/** A text: why the file is refused. */
+function openCampaign(path: string, campaign: string) {
+  const { lines, damaged } = linesOf(path);
+  if (damaged !== null)
+    return `Commande refusée : le fichier ${path} est abîmé, à la ligne ${damaged}. Recommencer avec --new, qui le garde.`;
   const [header] = lines;
   const isSame = header !== undefined && 'campaign' in header && header.campaign === campaign;
   // A header alone: nothing was sent, so there is nothing to keep.
-  if (!isSame && lines.length > 1) return null;
+  if (!isSame && lines.length > 1)
+    return 'Commande refusée : les demandes ont changé depuis les réponses gardées. Recommencer avec --new.';
+  const answers: Answers = { first: new Map(), repaired: new Map() };
+  const failures: Failures = new Map();
+  let [requests, cost] = [0, 0];
+  const read = (line: Line) => {
+    cost += costIn(line);
+    if ('sent' in line) requests++;
+    else if ('failed' in line) failures.set(line.id, line.failed);
+    else if ('id' in line) {
+      answers[line.repaired ? 'repaired' : 'first'].set(line.id, line);
+      failures.delete(line.id);
+    }
+  };
   lines.forEach(read);
-  if (!isSame) writeFileSync(path, '');
-  else if (whole !== text) writeFileSync(path, whole);
+  const written = (isSame ? lines : [{ campaign }]).map((line) => `${JSON.stringify(line)}\n`);
+  // In one go: a cut here would lose answers that were paid.
+  writeFileSync(`${path}.tmp`, written.join(''));
+  renameSync(`${path}.tmp`, path);
   const add = (line: Line) => {
     appendFileSync(path, `${JSON.stringify(line)}\n`);
     read(line);
   };
-  if (!isSame) add({ campaign });
   return { answers, failures, add, spent: () => ({ requests, cost }) };
 }
 
 /** False: another command is at work on this campaign. */
 function lock(path: string): boolean {
-  try {
-    writeFileSync(path, String(process.pid), { flag: 'wx' });
-  } catch {
-    const owner = Number(readFileSync(path, 'utf8'));
+  const take = (name: string) => {
     try {
-      if (owner > 0) process.kill(owner, 0);
-      if (owner > 0) return false;
+      writeFileSync(name, String(process.pid), { flag: 'wx' });
+      return true;
     } catch {
-      // Left by a command that was killed.
+      return false;
     }
+  };
+  const isLeft = () => {
+    try {
+      const owner = Number(readFileSync(path, 'utf8'));
+      // Empty: its command has not written in it yet.
+      if (!(owner > 0)) return false;
+      process.kill(owner, 0);
+      return false;
+    } catch (error) {
+      return (error as { code?: string }).code === 'ESRCH';
+    }
+  };
+  if (take(path)) return true;
+  // Left by a command that was killed. Only one at a time may replace it, and looks again once it is alone.
+  if (!isLeft() || !take(`${path}.new`)) return false;
+  try {
+    if (!isLeft()) return false;
     writeFileSync(path, String(process.pid));
+    return true;
+  } finally {
+    rmSync(`${path}.new`);
   }
-  return true;
 }
 
-type Campaign = NonNullable<ReturnType<typeof openCampaign>>;
+type Campaign = Exclude<ReturnType<typeof openCampaign>, string>;
 type Clock = { fetch: Fetch; now: () => Date; gap: number };
 
-/** Asks for what lacks. Returns why it stopped before the end, or null. */
-async function ask(settings: Settings, campaign: Campaign, clock: Clock, print: (line: string) => void) {
+/** Asks for what lacks. Returns the ceiling that stopped it, or null: the failures are in the campaign. */
+async function ask(
+  settings: Settings,
+  campaign: Campaign,
+  clock: Clock,
+  print: (line: string) => void,
+): Promise<Stop | null> {
   const { cases, key, model, price, maxRequests, maxCost } = settings;
   const { answers, add, spent } = campaign;
   // Of the turn under way.
@@ -222,25 +269,31 @@ async function ask(settings: Settings, campaign: Campaign, clock: Clock, print: 
       return clock.fetch(url, init);
     },
   });
-  // Null once the answer is there. A ceiling is not a failure of the provider.
-  async function take({ id }: Case, turn: Turn): Promise<'ceiling' | 'failed' | null> {
+  // Null once the answer is there, or is known to be wrong. A ceiling is not a failure of the provider.
+  async function take({ id }: Case, turn: Turn): Promise<Stop | 'failed' | null> {
     leftAt = null;
-    const elapsed = () => clock.now().getTime() - (leftAt ?? 0);
+    const elapsed = () => clock.now().getTime() - (leftAt ?? clock.now().getTime());
+    const repaired = turn.repair !== null;
     const pieces = takeTurn(turn, provider, new AbortController().signal);
     let firstMs: number | null = null;
     try {
       let next = await pieces.next();
       for (; !next.done; next = await pieces.next()) firstMs ??= elapsed();
       const { text, usage } = next.value;
-      const back = usage ? reserved - costOf(usage, price) : 0;
+      // No token at all: not a count to believe.
+      const back = usage && usage.input > 0 ? reserved - costOf(usage, price) : 0;
       // The model never sees the key. A server that repeats it all the same does not get it written.
       const safe = key ? text.replaceAll(key, '***') : text;
-      add({ id, repaired: turn.repair !== null, text: safe, firstMs, wholeMs: elapsed(), back });
+      add({ id, repaired, text: safe, firstMs, wholeMs: elapsed(), back });
       return null;
     } catch (error) {
       const reason = reasonOf(error);
-      if (reason === 'MAX_REQUESTS' || reason === 'MAX_COST') return 'ceiling';
-      add({ failed: reason });
+      if (reason === 'MAX_REQUESTS' || reason === 'MAX_COST') return reason;
+      if (Object.hasOwn(FAULTS, reason)) {
+        add({ id, repaired, text: '', fault: reason, firstMs, wholeMs: elapsed(), back: 0 });
+        return null;
+      }
+      add({ id, repaired, failed: reason });
       return 'failed';
     }
   }
@@ -249,35 +302,30 @@ async function ask(settings: Settings, campaign: Campaign, clock: Clock, print: 
   for (const [i, one] of missing.entries()) {
     if (i % 10 === 0) print(`Demande ${i + 1} sur ${missing.length}`);
     const issue = await take(one, first(one));
-    if (issue === 'ceiling') return STOPPED.ceiling;
-    if (issue === 'failed') failed++;
+    if (issue && issue !== 'failed') return issue;
+    if (issue) failed++;
     // The first one is a trial: a wrong key or an unknown model shows there.
-    if (failed > 0 && i === 0) return STOPPED.trial;
-    if (failed > cases.length * MAX_MISSING) return STOPPED.failures;
+    if ((failed > 0 && i === 0) || failed > cases.length * MAX_MISSING) return null;
   }
   for (const one of cases) {
     const refused = answers.first.get(one.id);
-    const turn = refused && !answers.repaired.has(one.id) ? repairOf(one, refused.text) : null;
+    const turn =
+      refused && !refused.fault && !answers.repaired.has(one.id) ? repairOf(one, refused.text) : null;
     const issue = turn && (await take(one, turn));
-    if (issue === 'ceiling') return STOPPED.ceiling;
-    if (issue === 'failed') failed++;
-    if (failed > cases.length * MAX_MISSING) return STOPPED.failures;
+    if (issue && issue !== 'failed') return issue;
+    if (issue) failed++;
+    if (failed > cases.length * MAX_MISSING) return null;
   }
   return null;
 }
-const STOPPED = {
-  ceiling: 'Plafond atteint : la requête suivante n’est pas partie.',
-  trial: 'La première demande a échoué : aucune autre n’est partie.',
-  failures: 'Trop de demandes ont échoué : les suivantes ne sont pas parties.',
-};
 const costOf = (usage: NonNullable<Usage>, price: Settings['price']) =>
   usage.input * price.input + usage.output * price.output;
 
+const dollars = (value: number) => `${value.toFixed(2).replace('.', ',')} $`;
 /** What may still leave, said before anything does. */
 function announce({ cases, model, simulated, maxRequests, maxCost, price }: Settings, campaign: Campaign) {
   const { requests, cost } = campaign.spent();
   const lacking = cases.filter(({ id }) => !campaign.answers.first.has(id)).length;
-  const dollars = (value: number) => `${value.toFixed(2).replace('.', ',')} $`;
   return [
     simulated
       ? 'MODÈLE SIMULÉ, SANS VALEUR : aucun réseau, aucune dépense.'
@@ -292,8 +340,29 @@ function announce({ cases, model, simulated, maxRequests, maxCost, price }: Sett
   ].join('\n');
 }
 
+/** Of all the campaigns that are kept, whatever their model. Null: this one is alone. */
+function spentBefore(dir: string) {
+  const kept = readdirSync(dir).filter((name) => name.endsWith('.jsonl') && !name.startsWith('simulated'));
+  const costs = kept.map((name) =>
+    linesOf(join(dir, name)).lines.reduce((sum, line) => sum + costIn(line), 0),
+  );
+  const total = costs.reduce((sum, cost) => sum + cost, 0);
+  return kept.length > 1 || total > 0
+    ? `${dollars(total)} déjà comptés par ${kept.length > 1 ? `les ${kept.length} campagnes gardées` : 'la campagne gardée'} dans ${dir}. Celle qui commence s’y ajoute.`
+    : null;
+}
+/** Whether captures can be written there: known before anything is spent. */
+function isWritable(path: string) {
+  try {
+    appendFileSync(path, '');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * 0: every limit is held. 1: not measured. 2: measured, and a limit is missed. 3: the command is refused, nothing left.
+ * 0: every limit is held. 1: not measured, or not wholly. 2: measured, and a limit is missed. 3: the command is refused, nothing left.
  */
 export async function run(
   args: readonly string[],
@@ -315,25 +384,33 @@ export async function run(
     return 3;
   }
   const { simulated, model, key, cases, isNew, record } = settings;
+  if (record && !isWritable(resolve(record))) {
+    print(
+      'Commande refusée : le fichier de --record ne peut pas être écrit. Vérifier que son dossier existe.',
+    );
+    return 3;
+  }
   const place = join(dir, model.replaceAll(':', '-'));
   mkdirSync(dir, { recursive: true });
   if (!lock(`${place}.lock`)) {
-    print(`Commande refusée : une autre est en cours sur la même campagne. Sinon, supprimer ${place}.lock.`);
+    print(
+      `Commande refusée : une autre est en cours sur la même campagne. Sinon, supprimer les fichiers ${place}.lock et ${place}.lock.new.`,
+    );
     return 3;
   }
   try {
     const path = `${place}.jsonl`;
+    const before = isNew ? spentBefore(dir) : null;
     if (isNew && existsSync(path)) {
       const time = new Date().toISOString().replaceAll(':', '-');
       renameSync(path, `${place}.${time}.jsonl`);
     }
     const campaign = openCampaign(path, campaignOf(model));
-    if (!campaign) {
-      print(
-        'Commande refusée : les demandes ont changé depuis les réponses gardées. Recommencer avec --new.',
-      );
+    if (typeof campaign === 'string') {
+      print(campaign);
       return 3;
     }
+    if (before) print(before);
     print(announce(settings, campaign));
     const hasKey = simulated || isKey(key);
     const stopped = hasKey
@@ -343,7 +420,7 @@ export async function run(
           simulated ? { ...clock, fetch: simulatedFetch(), gap: 0 } : clock,
           print,
         )
-      : 'La clé est absente ou mal écrite : aucune requête n’est partie. Elle se donne par la variable MISTRAL_API_KEY.';
+      : 'NO_KEY';
     const { answers, failures, spent } = campaign;
     const { text, code } = reportOf({
       ...{ cases, total: ALL.length, answers, failures, stopped, simulated, model },
@@ -370,8 +447,9 @@ function capturesOf(cases: readonly Case[], answers: Answers): Recording[] {
   );
 }
 
-if (import.meta.main) {
-  process.exitCode = await run(process.argv.slice(2), {
+/** Called by scripts/evaluate.mjs, which checks the version of Node. */
+export const main = (args: readonly string[]) =>
+  run(args, {
     ...{
       env: process.env,
       dir: resolve(import.meta.dirname, '../../../../../.evals'),
@@ -381,4 +459,3 @@ if (import.meta.main) {
     now: () => new Date(),
     print: (line) => console.log(line),
   });
-}

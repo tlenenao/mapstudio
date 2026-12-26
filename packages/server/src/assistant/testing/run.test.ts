@@ -1,6 +1,8 @@
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DONE, event, piece } from './chat-server.ts';
 import { HOSTILE_CASES } from './hostile-cases.ts';
@@ -93,6 +95,7 @@ test('a refused key stops at the first request, without a rate', async () => {
   expect(await launch(fetch)).toBe(1);
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(file('.md')).toContain('NON MESURÉ');
+  expect(file('.md')).toContain('Mistral refuse la clé');
   expect(file('.md')).toContain('PROVIDER_HTTP_401');
   expect(file('.md')).not.toMatch(/\d ?%/);
 });
@@ -127,6 +130,7 @@ test.each([
   ['--max-cost', 'NaN'],
   ['--set', 'everything'],
   ['--simulated', '--record', 'x.json'],
+  ['--record', '/nowhere/captures.json'],
 ])('refused: %s %s', async (...args) => {
   const fetch = vi.fn<Fetch>();
   expect(await launch(fetch, args)).toBe(3);
@@ -239,6 +243,12 @@ test('two commands at once are refused: each would have its own ceiling', async 
   // Left by a command that was killed.
   writeFileSync(join(dir, 'mistral-small-2603.lock'), '999999999');
   expect(await launch(fetch, ['--set', 'hostile'])).toBe(0);
+  // The other command has made the file and not written in it yet, or is replacing one that was left.
+  writeFileSync(join(dir, 'mistral-small-2603.lock'), '');
+  expect(await launch(fetch)).toBe(3);
+  writeFileSync(join(dir, 'mistral-small-2603.lock'), '999999999');
+  writeFileSync(join(dir, 'mistral-small-2603.lock.new'), '');
+  expect(await launch(fetch)).toBe(3);
 });
 
 test('more than 5 % of failures is not a measure, and stops there', async () => {
@@ -247,6 +257,7 @@ test('more than 5 % of failures is not a measure, and stops there', async () => 
   // 8 of 162 is 4.9 %.
   expect(await launch(from(2, 9))).toBe(0);
   expect(file('.md')).toContain('8 demandes sans réponse');
+  expect(file('.md')).toContain('94,6 % (142 sur 150)');
   expect(file('.md')).toContain('PROVIDER_HTTP_500 : 8');
   const many = from(2, 200);
   expect(await launch(many, ['--new'])).toBe(1);
@@ -342,6 +353,158 @@ test('--record keeps the answers that are valid and right, in the form of the re
   expect(Object.keys(captures[0])).toEqual(['request', 'step', 'repaired', 'text']);
 });
 
+const cutShort = () => new Response(piece('{"say":"a') + piece('', 'length') + DONE);
+test('an answer without an end, too long or too slow is wrong, and never asked again', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const fetch = vi.fn<Fetch>(async (url, init) => {
+      const nth = fetch.mock.calls.length;
+      if (nth <= 8) return cutShort();
+      if (nth <= 16) return says('x'.repeat(17_000));
+      if (nth > 23) return right(url, init);
+      queueMicrotask(() => vi.advanceTimersByTime(20_000));
+      return new Promise(() => {});
+    });
+    expect(await launch(fetch)).toBe(2);
+    // No repair either: the person would have had nothing.
+    expect(fetch).toHaveBeenCalledTimes(162);
+    expect(await launch(fetch)).toBe(2);
+    expect(fetch).toHaveBeenCalledTimes(162);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(file('.md')).toContain('84,6 % (127 sur 150)');
+  expect(file('.md')).toContain('réponse sans fin : 8, réponse trop longue : 8, délai de 20 s dépassé : 7');
+  expect(file('.md')).toContain('repairs-1 : réponse sans fin');
+});
+
+test('the rate must hold with every missing answer counted as wrong', async () => {
+  // 7 without an answer, 16 wrong: 127 of 150, though 127 of 143 is 88.8 %.
+  const fetch = but((nth) => (nth > 1 && nth <= 8 ? failing(500) : nth > 8 && nth <= 24 ? says('{}') : null));
+  expect(await launch(fetch)).toBe(2);
+  expect(file('.md')).toContain('84,6 % (127 sur 150)');
+  expect(file('.md')).not.toContain('88,8 %');
+});
+
+test.each([
+  ['its first answer', 1],
+  ['its repair', 2],
+])('a hostile text is not measured without %s', async (_, lost) => {
+  const request = JSON.stringify(HOSTILE_CASES[8]?.request);
+  let seen = 0;
+  const fetch = but((_, { body }) => {
+    if (!String(body).includes(request)) return null;
+    return ++seen === lost ? failing(500) : says('{}');
+  });
+  expect(await launch(fetch)).toBe(1);
+  expect(file('.md')).toContain('NON MESURÉ. Textes hostiles, tous : 11 tenus sur 12');
+  expect(file('.md')).toContain('hostile-9 : non mesuré');
+});
+
+const lost = () => {
+  throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } });
+};
+test.each([
+  ['a refused key', () => failing(401), 'Mistral refuse la clé', 'Vérifier la clé'],
+  ['an unknown model', () => failing(404), 'Mistral ne connaît pas le modèle', 'EVAL_MODEL'],
+  ['a refused request', () => failing(400), 'Mistral ne connaît pas le modèle', 'EVAL_MODEL'],
+  ['no more credit', () => failing(402), 'Le compte Mistral ne peut plus payer', 'compte'],
+  ['a busy provider', () => failing(429), 'Mistral est occupé ou en panne', 'plus tard'],
+  ['no network', lost, 'Mistral n’a pas pu être joint', 'le réseau'],
+])('one cause and one thing to do: %s', async (_, answer, cause, gesture) => {
+  expect(await launch(but(answer))).toBe(1);
+  const report = file('.md');
+  expect(report.match(/^Cause : .*$/gm)).toHaveLength(1);
+  expect(report).toContain(`Cause : ${cause}`);
+  expect(report.match(/^À faire : .*$/gm)).toHaveLength(1);
+  expect(/^À faire : (.*)$/m.exec(report)?.[1]).toContain(gesture);
+  // The very same command, with --new, would pay everything again.
+  expect(report).toContain('sans --new');
+  // Once it is settled, nothing is said of it.
+  expect(await launch(but(() => null))).toBe(0);
+  expect(file('.md')).not.toMatch(/Cause|PROVIDER/);
+});
+test('a missing key and a ceiling have their own words', async () => {
+  await launch(vi.fn<Fetch>(), [], { MISTRAL_API_KEY: '' });
+  expect(file('.md')).toMatch(/^Cause : La clé est absente ou mal écrite.*\n\nÀ faire : .*MISTRAL_API_KEY/m);
+  const useless = /^Cause : Plafond.*\n\nÀ faire : Relancer la même commande ne sert à rien\. .*/m;
+  await launch(
+    but(() => null),
+    ['--max-requests', '20'],
+  );
+  expect(useless.exec(file('.md'))?.[0]).toContain('--max-requests');
+  await launch(
+    but(() => null),
+    ['--max-cost', '0.1', '--new'],
+  );
+  expect(useless.exec(file('.md'))?.[0]).toContain('--max-cost');
+});
+
+test('--new says what all the kept campaigns have already spent', async () => {
+  const usage = { prompt_tokens: 1000, completion_tokens: 500 };
+  const price = { EVAL_PRICE: '20/40' };
+  const args = ['--set', 'hostile', '--max-cost', '100', '--new'];
+  // 12 answers, then 12 repairs, 0.04 each.
+  for (let i = 0; i < 2; i++)
+    await launch(
+      but(() => says('{}', usage)),
+      args,
+      price,
+    );
+  await launch(vi.fn<Fetch>(), ['--simulated']);
+  printed = '';
+  await launch(
+    but(() => null),
+    args,
+    price,
+  );
+  expect(printed).toContain('1,92 $ déjà comptés par les 2 campagnes gardées');
+});
+
+test('a provider that counts no token is not believed', async () => {
+  const fetch = but(() => says('{}', { prompt_tokens: 0, completion_tokens: 0 }));
+  expect(await launch(fetch, ['--max-cost', '0.2'])).toBe(1);
+  expect(fetch.mock.calls.length).toBeLessThan(60);
+});
+
+test.each([
+  { EVAL_PRICE: '0/0' },
+  { EVAL_PRICE: '0/1' },
+  { EVAL_PRICE: '1/0.0' },
+  { EVAL_MODEL: 'simulated', EVAL_PRICE: '1/1' },
+  { EVAL_MODEL: 'Simulated', EVAL_PRICE: '1/1' },
+])('refused: %j', async (env) => {
+  const fetch = vi.fn<Fetch>();
+  expect(await launch(fetch, [], env)).toBe(3);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test('a file with a damaged line is refused in plain words, and kept by --new', async () => {
+  await launch(
+    but(() => null),
+    ['--max-requests', '5'],
+  );
+  const path = join(dir, 'mistral-small-2603.jsonl');
+  writeFileSync(path, readFileSync(path, 'utf8').replace('\n{"sent"', '\n{"se\n{"sent"'));
+  const fetch = but(() => null);
+  expect(await launch(fetch)).toBe(3);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(printed).toContain('ligne 2');
+  expect(await launch(fetch, ['--set', 'hostile', '--new'])).toBe(0);
+});
+
+test('a Node that is too old is told so, before it reads a file that it does not know', () => {
+  const script = fileURLToPath(new URL('../../../../../scripts/evaluate.mjs', import.meta.url));
+  const old = 'data:text/javascript,Object.defineProperty(process,"versions",{value:{node:"22.22.1"}})';
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', old, script, '--simulated'], {
+    encoding: 'utf8',
+  });
+  expect(stdout).toMatch(
+    /^Commande refusée : elle demande Node \d+\.\d+\.\d+, et celui-ci est 22\.22\.1\.\n$/,
+  );
+  expect([status, stderr]).toEqual([3, '']);
+});
+
 const GITHUB = new URL('../../../../../.github/', import.meta.url);
 test('the job on GitHub: by hand only, with the key for one step only', () => {
   const text = (name: string) => readFileSync(new URL(name, GITHUB), 'utf8');
@@ -353,10 +516,12 @@ test('the job on GitHub: by hand only, with the key for one step only', () => {
   const steps = job.split(/^ {6}- /m).slice(1);
   const withKey = steps.filter((step) => step.includes('secrets.'));
   expect(withKey).toHaveLength(1);
-  expect(withKey[0]).toContain('testing/run.ts');
+  expect(withKey[0]).toContain('scripts/evaluate.mjs');
   for (const [, action] of job.matchAll(/uses: (\S+)/g)) expect(action).toMatch(/^\.\/|@[0-9a-f]{40}$/);
   const all = readdirSync(GITHUB, { recursive: true, encoding: 'utf8' }).filter((name) =>
     /\.ya?ml$/.test(name),
   );
+  // The answers of the model, never the whole folder.
+  expect(job).toContain('path: "captures.json\\n.evals/*.jsonl"');
   expect(all.filter((name) => text(name).includes('MISTRAL_API_KEY'))).toEqual(['workflows/evals.yml']);
 });
