@@ -49,6 +49,10 @@ export const placementSchema = z.discriminatedUnion('mode', [
     rect: rectSchema,
     rotation: rotationSchema,
     z: z.int().min(0).max(999),
+    // Those of the grid that it left, which still say how large it is written; the density, while the page has
+    // none of its own.
+    slot: slotIdSchema.optional(),
+    density: densitySchema.optional(),
   }),
 ]);
 export type Placement = z.infer<typeof placementSchema>;

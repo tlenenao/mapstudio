@@ -128,6 +128,7 @@ export function resizeBlock(draft: Definition, id: string, span: Span): void {
   if (now?.cols !== next.cols || now.rows !== next.rows) block.placement.span = next;
 }
 
+/** Where the page shows it: placed on a larger one, it is brought back to the edge. */
 export function clampFree({ parameters }: Definition, rect: Rect): Rect {
   const { x, y } = withinPage(parameters.format, rect);
   return { ...rect, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };

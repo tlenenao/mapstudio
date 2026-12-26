@@ -1,6 +1,6 @@
 import { GRID_TEMPLATE, layoutPage, pageOf } from '@mapstudio/core';
 import { describe, expect, it } from 'vitest';
-import { blockOf } from './announce.ts';
+import { blockOf, placeOf } from './announce.ts';
 import { type CommandContext, commandOf, runCommand } from './keyboard.ts';
 import { createEditorStore } from './store.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
@@ -123,6 +123,18 @@ describe('runCommand', () => {
     run('ArrowDown', { shiftKey: true });
     expect(placement()).toMatchObject({ rect: { x: 12, y: 20 } });
     expect(store.getState().history.past).toHaveLength(1);
+  });
+  it('moves a block placed on a larger page from where it is seen', () => {
+    const { run, store, placement, said } = setup('f');
+    store.getState().change('x', (draft) => {
+      const block = blockOf(draft, 'f');
+      if (block?.placement.mode === 'free') block.placement.rect.x = 340;
+    });
+    run('ArrowLeft');
+    expect(placement()).toMatchObject({ rect: { x: 189, y: 10 } });
+    store.getState().undo();
+    expect(placeOf(store.getState().history.definition, 'f')).toContain('190');
+    expect(said).toHaveLength(1);
   });
   it('resizes from the size on the page, or from the size asked for when the page is late', () => {
     const { run, said, placement } = setup('a');

@@ -1,7 +1,7 @@
 import { type Block, blocksOfSlot, type Definition } from '@mapstudio/core';
 import type { WrittenRole } from '../blocks/data-blocks.ts';
 import { texts } from '../texts.ts';
-import { pageWith } from './placement.ts';
+import { clampFree, pageWith } from './placement.ts';
 
 const { announce, types } = texts.editor;
 const MAX_NAME = 40;
@@ -40,7 +40,7 @@ export function placeOf(definition: Definition, id: string): string {
   const block = blockOf(definition, id);
   if (!block) return '';
   if (block.placement.mode === 'free') {
-    const { x, y } = block.placement.rect;
+    const { x, y } = clampFree(definition, block.placement.rect);
     return announce.free(nameOf(block), millimetres.format(x), millimetres.format(y));
   }
   const { slot } = block.placement;

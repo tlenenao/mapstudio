@@ -3,6 +3,7 @@ export const placementTexts = {
   detach: 'Détacher de la grille',
   attach: 'Remettre dans la grille',
   inGrid: 'La grille place ce bloc. Détachez-le pour le poser où vous voulez.',
+  readLast: 'Un lecteur d’écran lit ce bloc après ceux de la grille, même s’il s’agit du titre.',
   noPlace: 'Ce bloc n’est pas affiché : la page n’a pas de place pour lui.',
   x: 'Distance du bord gauche, en mm',
   y: 'Distance du haut, en mm',
@@ -27,7 +28,7 @@ export const placementTexts = {
     stack: 'changer l’ordre des blocs',
   },
   announce: {
-    detached: (name: string) => `Bloc ${name} détaché de la grille`,
+    detached: (name: string) => `Bloc ${name} détaché de la grille. Il sera lu après les blocs de la grille`,
     turned: (degrees: string, isOne: boolean) => `Rotation ${degrees} degré${isOne ? '' : 's'}`,
     size: (name: string, width: string, height: string) => `Bloc ${name}, ${width} sur ${height} mm`,
     rank: (name: string, rank: number, count: number) =>

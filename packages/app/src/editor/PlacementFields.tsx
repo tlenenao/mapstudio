@@ -6,6 +6,7 @@ import { placementTexts as say } from '../texts/placement.ts';
 import { texts } from '../texts.ts';
 import { MAX_MM, MIN_MM, runFree, setFree } from './free.ts';
 import type { FreeCommand } from './keyboard.ts';
+import { clampFree } from './placement.ts';
 import styles from './placement-fields.module.css';
 import type { EditorStore } from './store.ts';
 
@@ -33,7 +34,7 @@ export function PlacementFields({
   const page = FORMATS[definition.parameters.format];
   const field = (key: 'x' | 'y' | 'width' | 'height') => {
     if (!isFree) return null;
-    const { rect } = placement;
+    const rect = clampFree(definition, placement.rect);
     const isAcross = key === 'x' || key === 'width';
     // Half of the block stays on the page, as with the pointer.
     const half = (isAcross ? rect.width : rect.height) / 2;
@@ -68,6 +69,7 @@ export function PlacementFields({
       )}
       {isFree && (
         <>
+          <p>{say.readLast}</p>
           <div className={styles.pair}>
             {field('x')}
             {field('y')}

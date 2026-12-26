@@ -4,6 +4,7 @@ import {
   blocksOfSlot,
   GRID_TEMPLATE,
   type Grid,
+  gridOf,
   type PageShape,
   type Template,
   type Want,
@@ -345,16 +346,16 @@ export const EVEN_GRID: Template = {
 // Large enough beside a figure that takes half of the page.
 const LARGER = 1.5;
 /** The size of a text, which this template may write larger. */
-export const bodyOf = ({ template, pages }: Definition, id: string, { body }: Grid): number =>
-  template.ref === 'figure@1' &&
-  pages.some(({ blocks }) =>
-    blocks.some(
-      ({ id: one, type, placement }) =>
-        one === id && type === 'text' && placement.mode === 'grid' && placement.slot === 'main',
-    ),
-  )
-    ? LARGER * body
-    : body;
+export function bodyOf(definition: Definition, id: string, { body }: Grid): number {
+  const { template, parameters, pages } = definition;
+  const block = pages.flatMap(({ blocks }) => blocks).find((one) => one.id === id);
+  const placement = block?.placement;
+  const density = placement?.mode === 'free' && template.density === 'auto' ? placement.density : undefined;
+  const own = density ? gridOf(parameters.format, density).body : body;
+  return template.ref === 'figure@1' && block?.type === 'text' && placement?.slot === 'main'
+    ? LARGER * own
+    : own;
+}
 
 /** How a text is written: here, the title of the key points is that of a block, as beside them. */
 export const roleOf = (definition: Definition, role: TextRole): TextRole =>

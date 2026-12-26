@@ -318,6 +318,19 @@ test('every page takes the new template, and its larger text', () => {
   const grid = gridOf('a4-portrait', 'standard');
   expect(bodyOf(both, 'w', grid)).toBeGreaterThan(grid.body);
 });
+test('out of the grid, a text keeps the size that its slot and its density gave it', () => {
+  const definition = definitionOf([block('note', 'w')], 'figure@1');
+  const at = { rect: { x: 0, y: 0, width: 50, height: 50 }, rotation: 0, z: 0 };
+  const written = pageOf(definition).blocks[0] as Block;
+  const [airy, dense] = [gridOf('a4-portrait', 'airy'), gridOf('a4-portrait', 'dense')];
+  written.placement = { mode: 'free', ...at };
+  expect(bodyOf(definition, 'w', airy)).toBe(airy.body);
+  written.placement = { mode: 'free', ...at, slot: 'main', density: 'dense' };
+  expect(bodyOf(definition, 'w', airy)).toBe(1.5 * dense.body);
+  // The one chosen for the whole page is for every text.
+  definition.template.density = 'airy';
+  expect(bodyOf(definition, 'w', airy)).toBe(1.5 * airy.body);
+});
 test('a page with a map is offered the templates made for it, and always the one that it has', () => {
   const refs = (definition: Definition) => templatesFor(definition).map(({ ref }) => ref);
   const map = newMapBlock('m', { mode: 'grid', slot: 'main', order: 0, span: null });
