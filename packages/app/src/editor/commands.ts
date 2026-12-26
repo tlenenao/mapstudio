@@ -11,6 +11,7 @@ export type PaletteContext = {
   zoom: (to: ZoomTo) => void;
   /** Of a block, or of the page. Undefined: nothing can be exported from here. */
   openExport: ((block?: string) => void) | undefined;
+  openPreview: () => void;
 };
 export type CommandEntry = {
   id: string;
@@ -62,6 +63,11 @@ export const COMMANDS: readonly CommandEntry[] = [
     ...{ id: 'export-block', label: exportTexts.openBlock, keys: null },
     isOffered: (context) => !!context.openExport && !!chosen(context),
     run: (context) => context.openExport?.(chosen(context)?.id),
+  },
+  {
+    ...{ id: 'preview', label: exportTexts.preview, keys: null },
+    isOffered: () => true,
+    run: ({ openPreview }) => openPreview(),
   },
   {
     ...{ id: 'export', label: exportTexts.open, keys: null },

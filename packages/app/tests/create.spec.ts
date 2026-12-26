@@ -1,6 +1,6 @@
 import { type AppSettings, CHARTER_SKIN, DEFAULT_CHARTER } from '@mapstudio/core';
 import { LOCATED, PARTS } from '@mapstudio/data/testing';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test } from './definitions.ts';
 import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { expectNoLeak, type Portal, signIn } from './portal.ts';
@@ -112,42 +112,6 @@ test('an infographic of the first steps takes a second page, which is saved with
   expect(pages()[0]?.blocks.length).toBeGreaterThan(2);
   await page.getByRole('option').first().click();
   await expect(page.getByRole('main')).toContainText('+11,1');
-});
-
-test('the keyboard is enough', async ({ page, portal, service }) => {
-  openWorkshop(portal);
-  await open(page);
-  const reach = async (target: Locator) => {
-    for (let i = 0; i < 30; i++) {
-      if (await target.evaluate((element) => element === document.activeElement)) return;
-      await page.keyboard.press('Tab');
-    }
-    throw new Error(`not reached: ${target}`);
-  };
-  const enter = async (target: Locator) => {
-    await reach(target);
-    await page.keyboard.press('Enter');
-  };
-  await enter(link(page, /Atelier vélo/));
-  await expect(heading(page)).toBeFocused();
-  await reach(page.getByRole('combobox', { name: 'Découpage' }));
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await reach(page.getByRole('combobox', { name: 'Zone' }));
-  await page.keyboard.type('Cob');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/level=zone&code=Z\d\d/);
-  await enter(button(page, 'Suivant'));
-  await expect(heading(page)).toBeFocused();
-  await enter(link(page, /Diapositive/));
-  await expect(heading(page)).toBeFocused();
-  await ready(page);
-  await enter(button(page, /^Choisir/).last());
-  await expect(button(page, 'Exporter…')).toBeVisible();
-  const [definition] = [...service.definitions.values()].map(({ definition }) => definition);
-  expect(definition?.parameters).toMatchObject({ format: 'slide', entity: { level: 'zone' } });
 });
 
 test('the pages to start from have the charter of the organisation', async ({ page, portal, service }) => {

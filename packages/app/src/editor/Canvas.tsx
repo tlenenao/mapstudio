@@ -803,6 +803,7 @@ export function Canvas({
             run: (command) => run(command, true),
             zoom: zoomBy,
             openExport: saving && openExport,
+            openPreview,
           }}
           asking={palette.asking}
           onClose={() => setPalette(null)}
