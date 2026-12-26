@@ -10,8 +10,11 @@
   & :is(h1, h2, h3, p, ul) {
     margin: 0;
   }
-  & h1 {
+  & :is(h1, h2) {
     font-size: var(--ms-text-title);
+  }
+  & h3 {
+    font-size: inherit;
   }
 }
 .list {
@@ -89,6 +92,12 @@
   gap: var(--ms-space-2);
   min-width: 0;
   min-height: 0;
+}
+.every {
+  max-width: 20rem;
+}
+.hidden {
+  composes: hidden from "../save/save.module.css";
 }
 .host {
   position: absolute;

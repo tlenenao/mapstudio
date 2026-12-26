@@ -167,14 +167,16 @@ function Compared({
       )}
       {!edition && !hasUnread && <p>{say.first}</p>}
       {/* Always there: a region added with its text may not be announced. */}
-      <Banner
-        tone="warning"
-        action={mayRetry(reading) && <Button onPress={() => retryAll(data, reading)}>{say.retry}</Button>}
-      >
-        {warnings.map((warning) => (
-          <div key={warning}>{warning}</div>
-        ))}
-      </Banner>
+      <div className={warnings.length > 0 ? '' : styles.hidden}>
+        <Banner
+          tone="warning"
+          action={mayRetry(reading) && <Button onPress={() => retryAll(data, reading)}>{say.retry}</Button>}
+        >
+          {warnings.map((warning) => (
+            <div key={warning}>{warning}</div>
+          ))}
+        </Banner>
+      </div>
       {failure && <Banner tone="error">{failure}</Banner>}
       <div className={styles.actions}>
         <Button ref={opener} variant="primary" onPress={openFreeze}>

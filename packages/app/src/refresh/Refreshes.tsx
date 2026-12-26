@@ -192,12 +192,14 @@ function Due({
         </h2>
         {open && (
           <>
-            <Select
-              label={say.every}
-              value={(every.has(open.id) ? every.get(open.id) : open.every) ?? 'never'}
-              options={EVERY}
-              onChange={(value) => chooseEvery(open, value === 'never' ? null : value)}
-            />
+            <div className={styles.every}>
+              <Select
+                label={say.every}
+                value={(every.has(open.id) ? every.get(open.id) : open.every) ?? 'never'}
+                options={EVERY}
+                onChange={(value) => chooseEvery(open, value === 'never' ? null : value)}
+              />
+            </div>
             <Draft
               key={`${open.id} ${turn}`}
               {...{ data, clients }}

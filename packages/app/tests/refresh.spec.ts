@@ -49,7 +49,12 @@ function definitionOf(i: number): Definition {
       ...{ rect: { x: 15, y: 15, width: 90, height: 40 }, rotation: 0, z: 0 },
     },
   });
-  // Without them, a page is not exported.
+  // Without a title, no accessible file. Without its sources, no file at all.
+  pageOf(definition).blocks.push({
+    ...{ id: 'title', mode: 'auto', alt: null, type: 'text', role: 'title' },
+    placement: { mode: 'free', rect: { x: 15, y: 70, width: 150, height: 15 }, rotation: 0, z: 1 },
+    text: [{ kind: 'body', align: 'left', runs: [{ text: `Bilan ${NAMES[i]}` }] }],
+  });
   addSources(definition, 'sources');
   return definition;
 }
@@ -155,14 +160,14 @@ test('three are due: counted in the library, compared, then frozen with the keyb
   await expectAccessible(page);
   await shoot(page, 'freeze');
   await name.fill(' ');
-  const start2 = dialog(page).getByRole('button', { name: 'Figer et exporter' });
-  await start2.press('Enter');
+  const freeze = dialog(page).getByRole('button', { name: 'Figer et exporter' });
+  await freeze.press('Enter');
   await expect(dialog(page).getByRole('alert')).toContainText('Donnez un nom à l’édition');
   expect(written(service)).toEqual([]);
   await name.fill('Bilan 2024');
   const download = page.waitForEvent('download');
-  await start2.press('Enter');
-  expect((await download).suggestedFilename()).toBe('Bilan Ateliers.pdf');
+  await freeze.press('Enter');
+  expect((await download).suggestedFilename()).toBe('Ateliers, année 2024.pdf');
   await expect(
     page.getByText('L’édition « Bilan 2024 » est figée, et son PDF est téléchargé.'),
   ).toBeVisible();
@@ -236,7 +241,7 @@ test('a locked text that cites the figure of before is named; two pages are both
     const [first] = definition.pages;
     if (!first) return;
     definition.pages.push({
-      ...structuredClone(first),
+      ...first,
       id: 'page-2',
       blocks: [
         {
@@ -253,7 +258,7 @@ test('a locked text that cites the figure of before is named; two pages are both
   await expect(cited).toHaveCount(1);
   await cited.press('Enter');
   await expect(draft(page).locator('[data-block="note"]')).toBeFocused();
-  await expect(draft(page).getByText('Avec 1 240 réparations, un record.')).toBeVisible();
+  await expect(draft(page).getByText('Avec 1 240 réparations, un record.').last()).toBeVisible();
   await page.getByRole('link', { name: 'Retoucher' }).click();
   await expect(page).toHaveURL(new RegExp(`/e/${idOf(0)}$`));
 });
@@ -350,6 +355,6 @@ test('the panel of the page has the same setting, and it can be undone', async (
   await expect(every).toHaveValue('year');
   await every.selectOption('tous les trimestres');
   await expect(every).toHaveValue('quarter');
-  await button(page, 'Annuler').click();
+  await button(page, 'Annuler (Ctrl+Z)').click();
   await expect(every).toHaveValue('year');
 });
