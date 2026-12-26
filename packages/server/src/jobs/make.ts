@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type AppSettings,
+  type ComposeImage,
   type ComposeRequest,
   type ComposeResponse,
   composeRequestSchema,
@@ -18,6 +20,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { createCatalogue } from '../catalogue/store.ts';
 import type { Config } from '../config.ts';
 import { ApiFailure } from '../failure.ts';
+import { bodyOf } from './body.ts';
 import { BlockFailed, readFigures, refsOf } from './data.ts';
 import { JobFailed, type Lease } from './store.ts';
 import type { JobRun } from './worker.ts';
@@ -72,9 +75,26 @@ export async function askRenderer(
   }
   throw new JobFailed('render');
 }
-async function composed(request: ComposeRequest, signal: AbortSignal, deps: MakeDeps) {
-  const body = JSON.stringify(request);
-  const init = () => ({ headers: { 'content-type': 'application/json' }, body });
+/** An image of the page, read already. */
+export type JobImage =
+  | { id: string; type: 'image/png' | 'image/jpeg'; bytes: Uint8Array }
+  | Extract<ComposeImage, { drawing: unknown }>;
+
+async function composed(
+  request: ComposeRequest,
+  images: readonly JobImage[],
+  signal: AbortSignal,
+  deps: MakeDeps,
+) {
+  const files = new Map<string, Uint8Array>();
+  const written = images.map((image) => {
+    if ('drawing' in image) return image;
+    const { bytes, ...rest } = image;
+    const base64 = randomUUID();
+    files.set(base64, bytes);
+    return { ...rest, base64 };
+  });
+  const init = bodyOf({ ...request, ...(written.length > 0 && { images: written }) }, files);
   const response = await askRenderer('/compose', init, signal, deps);
   const { success, data } = composeResponseSchema.safeParse(await response.json().catch(() => null));
   signal.throwIfAborted();
@@ -104,7 +124,12 @@ export async function indicatorsOf(
  * figures that the page shows. No partial page: a block that fails stops it, and names itself.
  */
 export async function makePage(
-  { definition, layout, run }: { definition: Definition; layout: FrozenLayout | null; run: JobRun },
+  {
+    definition,
+    layout,
+    run,
+    images = [],
+  }: { definition: Definition; layout: FrozenLayout | null; run: JobRun; images?: readonly JobImage[] },
   deps: MakeDeps,
 ): Promise<Made> {
   const { catalogue, config, log } = deps;
@@ -153,7 +178,7 @@ export async function makePage(
         ...{ entityName, licences, defaultLicence },
       },
     });
-    const answer = await composed(request, signal, deps);
+    const answer = await composed(request, images, signal, deps);
     return { ...answer, results: Object.fromEntries(results.map(({ block, result }) => [block, result])) };
   } catch (error) {
     signal.throwIfAborted();

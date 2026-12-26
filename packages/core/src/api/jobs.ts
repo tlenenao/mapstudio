@@ -123,6 +123,8 @@ export const jobFailureSchema = z.enum([
   'changed',
   // Something is missing on a page, or it would tell something false.
   'page',
+  // Those of the page weigh too much together.
+  'heavy-images',
   // One file cannot hold all the pages.
   'too-large',
   // The exports of the day are spent.

@@ -1,10 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ComposeRequest, Definition, Indicator, JobPlan } from '@mapstudio/core';
 import { drawn, LOCATED, layerAnswer, ZONES } from '@mapstudio/data/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { createAssets } from '../assets/store.ts';
 import { ApiFailure } from '../failure.ts';
 import { JobFailed } from '../jobs/store.ts';
 import type { JobRun } from '../jobs/worker.ts';
@@ -52,7 +53,7 @@ describeWithDatabase('the atlas of a page', () => {
   });
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await pool.query('truncate definitions, files, file_pieces, exports, audit, quotas cascade');
+    await pool.query('truncate definitions, files, file_pieces, exports, audit, quotas, assets cascade');
   });
 
   const deps = (): AtlasDeps => ({
@@ -70,11 +71,12 @@ describeWithDatabase('the atlas of a page', () => {
       trustedUrls: ['https://portal.example/server'],
       deployment: { ...config.deployment, zonings: ZONINGS },
     },
-    quotas: { of: async () => 1 },
+    quotas: { of: async () => 1 } as unknown as AtlasDeps['quotas'],
     log: { warn: (fields: object) => warned.push(fields) } as unknown as AtlasDeps['log'],
     fetch: (async (url: URL, init: RequestInit) => {
       if (url.pathname === '/join') return network(new URL('/join', address), init);
-      const sent = JSON.parse(String(init.body));
+      // A body with files comes piece by piece.
+      const sent = JSON.parse(await new Response(init.body, { duplex: 'half' } as ResponseInit).text());
       if (url.pathname === '/render') {
         const { title } = sent.document;
         const file = `[${title}]`;
@@ -210,6 +212,52 @@ describeWithDatabase('the atlas of a page', () => {
     expect(await ask({ definition: await stored(model(), 'basil') })).toEqual(['changed', undefined]);
     expect(await ask({}, { quotas: { of: async () => 0 } })).toEqual(['export-quota', undefined]);
     expect(composed).toEqual([]);
+  });
+  const image = (id: string, asset: string): Definition['pages'][number]['blocks'][number] => ({
+    ...{ id, type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+    placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+  });
+  const added = async (bytes: Buffer, type: 'image/png' | 'application/json', owner = 'amber') => {
+    const own = { ...deps(), quotas: { of: async () => 1000 } } as unknown as Parameters<
+      typeof createAssets
+    >[0];
+    const user = { username: owner, groups: [] } as unknown as Parameters<
+      ReturnType<typeof createAssets>['add']
+    >[0];
+    return (await createAssets(own).add(user, { type, width: 1, height: 1, bytes })).id;
+  };
+  test('the images of the page go with each page that names them, once each', async () => {
+    const bytes = randomBytes(100_000);
+    const drawing = { tag: 'svg', attributes: { viewBox: '0 0 1 1' }, children: [] };
+    const [logo, sign] = [
+      await added(bytes, 'image/png'),
+      await added(Buffer.from(JSON.stringify(drawing)), 'application/json'),
+    ];
+    const page = model();
+    page.pages[0]?.blocks.push(image('one', logo), image('two', logo), image('three', sign));
+    await atlasKind(deps())(runOf(await stored(page)));
+    const [cover, , entity] = composed;
+    expect(entity?.images).toEqual([
+      { id: logo, type: 'image/png', base64: bytes.toString('base64') },
+      { id: sign, drawing },
+    ]);
+    // They stay with the page of an entity.
+    expect(cover?.images).toBeUndefined();
+  });
+  test('images too heavy together, or that are not those of the author: nothing is made', async () => {
+    const heavy = await Promise.all([1, 2, 3].map(() => added(randomBytes(6 * 1024 * 1024), 'image/png')));
+    const page = model();
+    page.pages[0]?.blocks.push(...heavy.map((asset, i) => image(`image-${i}`, asset)));
+    expect(await failureOf(atlasKind(deps())(runOf(await stored(page))))).toEqual([
+      'heavy-images',
+      undefined,
+    ]);
+    const other = model();
+    other.pages[0]?.blocks.push(image('one', await added(randomBytes(10), 'image/png', 'basil')));
+    expect(await failureOf(atlasKind(deps())(runOf(await stored(other))))).toEqual(['page', undefined]);
+    expect(composed).toEqual([]);
+    expect(warned).toMatchObject([{ reason: 'HEAVY_IMAGES' }, { reason: 'NO_IMAGE' }]);
   });
   test('a cancellation leaves neither a file nor a trace', async () => {
     const stop = new AbortController();

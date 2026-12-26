@@ -15,6 +15,7 @@ import {
   writtenSchema,
 } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
+import { assetDrawingSchema } from './assets.ts';
 import { timeZoneSchema } from './envelope.ts';
 
 // Apart from `index.ts`, as in `export.ts`: between the service and the renderer, and the page that it opens.
@@ -47,6 +48,18 @@ const blockResultSchema = z.strictObject({
   shapes: zoneShapesSchema.nullable(),
 });
 
+/** Of the images of a page as they were imported, all together: once written in base64, they fit in the request. */
+export const MAX_COMPOSE_IMAGES_BYTES = 16 * 1024 * 1024;
+/** An image that the page names: its bytes, or a drawing that is already clean. */
+export const composeImageSchema = z.union([
+  z.strictObject({
+    ...{ id: idSchema, type: z.enum(['image/png', 'image/jpeg']) },
+    base64: z.base64().min(1),
+  }),
+  z.strictObject({ id: idSchema, drawing: assetDrawingSchema }),
+]);
+export type ComposeImage = z.infer<typeof composeImageSchema>;
+
 const { name, sentence } = indicatorSchema.shape;
 /** A page to compose, with its figures: aggregated and already masked. Neither a row, nor a token, nor the address of a layer. */
 export const composeRequestSchema = z
@@ -60,6 +73,8 @@ export const composeRequestSchema = z
       theme: pageThemeSchema,
       timeZone: timeZoneSchema,
       metadata: writtenSchema,
+      // One that is missing is said to be so on the page.
+      images: z.array(composeImageSchema).max(20).optional(),
       results: z
         .unknown()
         .refine((input) => withinLimits(input, MAX_COMPOSE_VALUES, MAX_TEXT), {

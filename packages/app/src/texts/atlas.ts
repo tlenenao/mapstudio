@@ -28,7 +28,6 @@ export const texts = {
     protected:
       'Ces données ont un seuil de protection : elles ne peuvent pas être réunies dans un atlas. En comparant ses pages, on retrouverait les petits nombres masqués.',
     map: 'Cette page contient une carte web : un atlas ne peut pas encore la dessiner pour chaque entité.',
-    image: 'Cette page contient une image importée : un atlas ne peut pas encore la reprendre.',
     'no-zoning': 'Les indicateurs de cette page ne se répartissent dans aucun zonage.',
     'not-own': 'Seule la personne à qui appartient cette infographie peut en faire un atlas.',
   },

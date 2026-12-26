@@ -161,12 +161,6 @@ export function planAtlas(
   });
 }
 
-/**
- * A block that the service cannot draw by itself yet: a web map, or an image that only the author can read. Null:
- * the page can be repeated.
- */
-export const undrawnIn = ({ pages }: Definition): 'map' | 'image' | null => {
-  const blocks = pages.flatMap((page) => page.blocks);
-  if (blocks.some(({ type }) => type === 'map')) return 'map';
-  return blocks.some((block) => block.type === 'image' && block.asset !== null) ? 'image' : null;
-};
+/** The service cannot draw a web map by itself yet. */
+export const hasMap = ({ pages }: Definition): boolean =>
+  pages.some(({ blocks }) => blocks.some(({ type }) => type === 'map'));

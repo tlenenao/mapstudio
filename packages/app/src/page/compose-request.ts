@@ -11,6 +11,21 @@ import { createMeasurer } from '../text/freeze.ts';
 import { ranked } from '../theme.ts';
 import type { About } from './auto-text.ts';
 import { compose } from './compose.ts';
+import type { ObjectSource } from './objects.ts';
+
+/** Those that came with the page. `again`: something came, the page is to be composed once more. */
+function sourceOf(images: ComposeRequest['images'], again: () => void): ObjectSource {
+  const known = new Map(images?.map((image) => [image.id, image]));
+  return {
+    ...{ key: {}, tries: 0, again },
+    async read(asset) {
+      const image = known.get(asset);
+      if (!image) throw Object.assign(new Error('No such image'), { code: 'not-found' });
+      if ('drawing' in image) return image.drawing;
+      return new Blob([Uint8Array.fromBase64(image.base64)], { type: image.type });
+    },
+  };
+}
 
 /** Composes a page as the editor does, without anything of the editor. The renderer adds the thumbnail. */
 export async function composeRequest(request: ComposeRequest): Promise<Omit<ComposeResponse, 'thumbnail'>> {
@@ -34,15 +49,22 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
   // As that of the editor: measured there, never drawn.
   Object.assign(host.style, { position: 'absolute', visibility: 'hidden', contain: 'strict' });
   try {
-    const composition = await compose(
-      {
-        ...{ definition: asked, theme, timeZone, metadata },
-        results: ranked(asked, results),
-        about: { ...about, versions },
-      },
-      await createMeasurer(host, request.layout),
-      null,
-    );
+    let came = Promise.withResolvers<void>();
+    const objects = sourceOf(request.images, () => came.resolve());
+    const input = {
+      ...{ definition: asked, theme, timeZone, metadata, objects },
+      results: ranked(asked, results),
+      about: { ...about, versions },
+    };
+    const measurer = await createMeasurer(host, request.layout);
+    const pictures = new Set(pageOf(asked).blocks.flatMap(({ id, type }) => (type === 'image' ? [id] : [])));
+    let composition = await compose(input, measurer, null);
+    // Each image is read, then drawn at its size: the page says so meanwhile.
+    while (composition.problems.some(({ block, kind }) => kind === 'loading' && pictures.has(block))) {
+      await came.promise;
+      came = Promise.withResolvers();
+      composition = await compose(input, measurer, composition);
+    }
     const { definition, page, problems } = composition;
     const composed: ComputedDocument = composition.document;
     return {

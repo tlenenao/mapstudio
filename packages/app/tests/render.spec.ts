@@ -300,6 +300,36 @@ test('says what the page could not show, and composes the rest of it', async ({ 
   expect(answer.problems).toContainEqual({ block: 'body-main', kind: 'missing-glyph', detail: '漢' });
   expect(wordsIn(answer.document, 'body-main')).toContain('Atelier');
 });
+test('draws the images that come with the page, and says which one did not come', async ({ page }) => {
+  const image = (asset: string, y: number): Block => ({
+    ...{ id: `image-${asset}`, type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+    placement: { mode: 'free', rect: { x: 20, y, width: 20, height: 20 }, rotation: 0, z: 0 },
+  });
+  const base64 = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(400, 400);
+    const pen = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
+    pen.fillStyle = '#b4470f';
+    pen.fillRect(0, 0, 400, 400);
+    return new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer()).toBase64();
+  });
+  const rect = { x: 0, y: 0, width: 10, height: 10, fill: '#0f47b4' };
+  const drawing = {
+    ...{ tag: 'svg', attributes: { viewBox: '0 0 10 10' } },
+    children: [{ tag: 'rect', attributes: rect, children: [] }],
+  } as const;
+  const answer = await composed(page, {
+    ...requestOf(image('logo', 20), image('sign', 60), image('gone', 100)),
+    images: [
+      { id: 'logo', type: 'image/png', base64 },
+      { id: 'sign', drawing: structuredClone(drawing) as never },
+    ],
+  });
+  expect(answer.problems.map(({ block, kind }) => [block, kind])).toEqual([['image-gone', 'error']]);
+  // The page is still the one that was composed.
+  expect(await paintAt(page, 30, 30)).toBe('rgb(180, 71, 15)');
+  expect(await paintAt(page, 30, 70)).toBe('rgb(15, 71, 180)');
+});
 test('uses the lines saved with the page while its text is the same', async ({ page }) => {
   const request = requestOf(text('body', 'main', 'Texte de l’auteur'));
   const { definition, document, layout } = await composed(page, request);

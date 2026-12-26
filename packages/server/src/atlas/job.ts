@@ -6,6 +6,7 @@ import {
   capacityOf,
   type Definition,
   entityDefinition,
+  hasMap,
   type JobFailure,
   type JobPlan,
   type JobResult,
@@ -14,7 +15,6 @@ import {
   parseDefinition,
   planAtlas,
   serviceDefinition,
-  undrawnIn,
 } from '@mapstudio/core';
 import { createDataClient, createTrust } from '@mapstudio/data';
 import type { Kysely } from 'kysely';
@@ -25,14 +25,14 @@ import { exportsToday, KEPT_MS } from '../exports/routes.ts';
 import { ApiFailure } from '../failure.ts';
 import { createFiles, type KeptFile, removeFiles } from '../files/store.ts';
 import { MAX_JOB_ROWS } from '../jobs/data.ts';
+import { readImages } from '../jobs/images.ts';
 import { askRenderer, indicatorsOf, type MakeDeps, makePage } from '../jobs/make.ts';
 import { JobFailed } from '../jobs/store.ts';
 import type { JobRun } from '../jobs/worker.ts';
 import type { QuotaStore } from '../quotas/store.ts';
 
 type AtlasPlan = Extract<JobPlan, { kind: 'atlas' }>;
-export type AtlasDeps = MakeDeps &
-  Pick<Dependencies, 'database' | 'newId'> & { quotas: Pick<QuotaStore, 'of'> };
+export type AtlasDeps = MakeDeps & Pick<Dependencies, 'database' | 'newId'> & { quotas: QuotaStore };
 
 // Those of `/join`: see join.ts of the renderer.
 const MAX_PARTS = 30;
@@ -72,8 +72,7 @@ export const atlasKind =
     if ((await exportsToday(author, deps)) >= (await quotas.of(author, 'exports')))
       throw new JobFailed('export-quota');
     const definition = await baseOf(database, author, plan);
-    const undrawn = undrawnIn(definition);
-    if (undrawn) throw new JobFailed(undrawn === 'map' ? 'print' : 'page');
+    if (hasMap(definition)) throw new JobFailed('print');
     /** The thresholds are read each time: one may have been published since. */
     const planOf = async (entities: readonly AtlasEntity[]) => {
       const indicators = [...(await indicatorsOf(definition, deps)).values()];
@@ -105,6 +104,7 @@ export const atlasKind =
     const [pages, ...others] = await planOf(entities);
     if (!pages || others.length > 0) throw new JobFailed('too-large');
 
+    const images = await readImages(definition, run, deps);
     const words = {
       title: definition.title.text || 'Atlas',
       date: dayIn(now(), config.timeZone),
@@ -143,7 +143,10 @@ export const atlasKind =
           ? entityDefinition(definition, plan.level, page.entity)
           : serviceDefinition(definition, page, words);
       const { document, problems } = await makePage(
-        { definition: own, layout: null, run: { ...run, done } },
+        {
+          ...{ definition: own, layout: null, run: { ...run, done } },
+          images: page.kind === 'entity' ? images : [],
+        },
         deps,
       );
       // An entity without data keeps its page, which says so.
