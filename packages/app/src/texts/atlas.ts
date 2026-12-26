@@ -25,6 +25,13 @@ export const texts = {
   close: 'Fermer',
   again: 'Réessayer',
   notRead: 'La page ou ses entités n’ont pas pu être lues. Réessayez dans un instant.',
+  maps: 'Lecture des cartes…',
+  /** `why`: a whole sentence. */
+  map: (name: string, why: string) => (name ? `Carte « ${name} » : ${why}` : why),
+  oneScale: (title: string) =>
+    `la couche « ${title || 'sans nom'} » ne peut pas être imprimée à l’échelle de chaque entité : une partie de son dessin dépend de l’échelle, ou n’est pas lue sur un serveur. Masquez-la, ou choisissez une étendue fixe pour cette carte.`,
+  projections:
+    'elle n’a pas la même projection qu’une autre carte de la page. Choisissez des cartes de même projection, ou une étendue fixe pour l’une d’elles.',
   notSaved: 'La page n’est pas enregistrée : l’atlas en a besoin. Enregistrez-la, puis réessayez.',
   refusals: {
     nothing: 'Choisissez au moins une entité.',
@@ -33,7 +40,6 @@ export const texts = {
       'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités, ou un format plus grand.',
     protected:
       'Ces données ont un seuil de protection : elles ne peuvent pas être réunies dans un atlas. En comparant ses pages, on retrouverait les petits nombres masqués.',
-    map: 'Cette page contient une carte web : un atlas ne peut pas encore la dessiner pour chaque entité.',
     'no-zoning': 'Les indicateurs de cette page ne se répartissent dans aucun zonage.',
     'not-own': 'Seule la personne à qui appartient cette infographie peut en faire un atlas.',
   },

@@ -1,7 +1,17 @@
-import { type Block, type Definition, type Indicator, newDefinition, pageOf } from '@mapstudio/core';
+import {
+  type Block,
+  type Definition,
+  type Indicator,
+  type JobPlan,
+  neutralLayer,
+  newDefinition,
+  newMapBlock,
+  pageOf,
+} from '@mapstudio/core';
 import { LOCATED, repairsIn, SECTOR_ROWS, SECTORS, ZONE_ROWS, ZONES } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
 import { dataBlock } from '../src/blocks/data-blocks.ts';
+import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { type Jobs, simulateJobs } from './jobs.ts';
@@ -32,6 +42,16 @@ const test = served.extend<{ jobs: Jobs; hasJobs: boolean }>({
     };
     service.seed(ID, model());
     await use(await simulateJobs(context, portal));
+  },
+});
+test.use({
+  // As in map-editor.spec.ts: no graphics card on the machines of the tests.
+  launchOptions: {
+    args: [
+      '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
+    ],
   },
 });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -152,6 +172,49 @@ test('a page that fails: its entity is told', async ({ page, jobs }) => {
   await expect(panel(page)).toContainText('Une page est incomplète');
   await expect(panel(page)).toContainText('Arrêté à l’entité de code Z05.');
   await expect(button(page, 'Télécharger le PDF')).toHaveCount(0);
+});
+test.describe('a page with maps', () => {
+  const mapTest = test.extend<{ maps: Maps }>({
+    maps: [async ({ context, portal }, use) => use(await simulateMaps(context, portal)), { auto: true }],
+  });
+  mapTest.describe.configure({ timeout: 120_000 });
+  const withMap = (webmap: string): Definition => {
+    const definition = model();
+    const rect = { x: 15, y: 100, width: 100, height: 70 };
+    const placement = { mode: 'free', rect, rotation: 0, z: 1 } as const;
+    const layer = neutralLayer('zones', ADDRESSES.zones);
+    const filters = [{ field: 'code', test: { is: 'entity' as const } }];
+    const layers = [{ ...layer, filters }];
+    pageOf(definition).blocks.push({ ...newMapBlock('map', placement, webmap), alt: 'Carte', layers });
+    return definition;
+  };
+  mapTest('each one goes with the plan, without a token', async ({ page, jobs, service, maps, context }) => {
+    service.seed(ID, withMap(WEBMAPS.simple));
+    await openMenu(page);
+    await item(page).click();
+    await expect(button(page, 'Continuer')).toBeEnabled({ timeout: 60_000 });
+    await expectAccessible(page);
+    await button(page, 'Continuer').click();
+    const opening = context.waitForEvent('page');
+    await button(page, 'Autoriser et lancer').click();
+    await opening;
+    await expect(panel(page)).toContainText('Le travail va commencer');
+    const [plan] = jobs.plans as Extract<JobPlan, { kind: 'atlas' }>[];
+    expect(plan?.prints?.map(({ block }) => block)).toEqual(['map']);
+    expect(JSON.stringify(plan)).not.toMatch(/access-\d|refresh-\d|server-\d/);
+    // Without its entity, the filtered layer shows nothing.
+    expect(plan?.prints?.[0]?.template).toContain('1=0');
+    // The service prints it, not this page.
+    expect(maps.prints).toEqual([]);
+  });
+  mapTest('one that cannot be drawn is named, and there is no atlas', async ({ page, jobs, service }) => {
+    service.seed(ID, withMap(WEBMAPS.forbidden));
+    await openMenu(page);
+    await item(page).click();
+    await expect(dialog(page).getByRole('alert')).toContainText('Carte « Carte »', { timeout: 60_000 });
+    await expect(button(page, 'Continuer')).toHaveCount(0);
+    expect(jobs.plans).toEqual([]);
+  });
 });
 test.describe('a service without long jobs', () => {
   test.use({ hasJobs: false });

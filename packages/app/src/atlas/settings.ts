@@ -4,7 +4,6 @@ import {
   capacityOf,
   type Definition,
   type DefinitionRecord,
-  hasMap,
   type JobPlan,
   MAX_ATLAS_ENTITIES,
   planAtlas,
@@ -33,7 +32,6 @@ export function zoningsOf(definition: Definition, { zonings, indicators }: Offer
 /** What no choice of entities would change. The service checks it all again, with the thresholds of that moment. */
 export function refusalOf({ access, definition }: DefinitionRecord, offered: Offered): string | null {
   if (access !== 'own') return say['not-own'];
-  if (hasMap(definition)) return say.map;
   if (pagesOf(definition, offered, []) === 'protected') return say.protected;
   return zoningsOf(definition, offered).length === 0 ? say['no-zoning'] : null;
 }

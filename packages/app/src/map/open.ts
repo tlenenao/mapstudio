@@ -17,16 +17,30 @@ export type Maps = typeof import('@mapstudio/map');
 // Told by its code only: the message of the browser may hold an address.
 const failure = (code: MapProblem) => Object.assign(new Error(code), { code });
 
-/** The SDK, started for this person. It weighs more than the editor: only once a map is to be drawn. */
-export async function mapsOf(
+let last: { auth: MapSession['auth']; maps: Promise<Maps> } | null = null;
+/**
+ * The SDK, started for this person. It weighs more than the editor: only once a map is to be drawn. Without
+ * `onProblem`: as it was already started, for the maps of the page go on being told of theirs.
+ */
+export async function mapsOf(session: MapSession, onProblem?: () => void): Promise<Maps> {
+  if (!onProblem && last?.auth === session.auth) return last.maps;
+  const mine = { auth: session.auth, maps: startedFor(session, onProblem) };
+  last = mine;
+  // Another try may work.
+  mine.maps.catch(() => {
+    if (last === mine) last = null;
+  });
+  return mine.maps;
+}
+async function startedFor(
   { auth, portalUrl, settings: { trustedUrls, publicUrls } }: MapSession,
-  onProblem: () => void,
+  onProblem: (() => void) | undefined,
 ): Promise<Maps> {
   if (!new OffscreenCanvas(1, 1).getContext('webgl2')) throw failure('no-webgl');
   const maps = await import('@mapstudio/map').catch(() => Promise.reject(failure('sdk-missing')));
   if (!('openMap' in maps)) throw failure('absent');
   await maps.startMaps({
-    ...{ auth, portalUrl, trustedUrls, publicUrls, onProblem },
+    ...{ auth, portalUrl, trustedUrls, publicUrls, ...(onProblem && { onProblem }) },
     ...{ assetsUrl: '/sdk/', fontsUrl: '/glyphs/' },
   });
   return maps;
