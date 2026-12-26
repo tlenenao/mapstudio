@@ -36,10 +36,10 @@ export type Flow = {
   /** The map had a filter. The figures are without it: this is said at every step. */
   isFilterLeft: boolean;
 };
-export type Offered = Pick<AppSettings, 'subjects' | 'indicators' | 'zonings'>;
+export type Offered = Pick<AppSettings, 'subjects' | 'indicators' | 'zonings' | 'thresholds'>;
 
-export const catalogueOf = ({ subjects, indicators, zonings }: Offered): Catalogue => ({
-  ...{ subjects, indicators, zonings, templates: TEMPLATES },
+export const catalogueOf = ({ subjects, indicators, zonings, thresholds }: Offered): Catalogue => ({
+  ...{ subjects, indicators, zonings, thresholds, templates: TEMPLATES },
 });
 /** Those that have something to show, from this layer if there is one. */
 export const subjectsOf = ({ subjects, indicators }: Offered, layer: string | null = null) =>

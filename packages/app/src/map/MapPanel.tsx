@@ -7,7 +7,6 @@ import {
   neutralLayer,
   policyFor,
   policyProblems,
-  protectedLayers,
   StyleRefusal,
   type StyleSpec,
 } from '@mapstudio/core';
@@ -123,16 +122,15 @@ function LayerPanel({
   const { id } = block;
   const { key } = chosen;
   const { settings } = session;
-  const { indicators, policies } = settings;
+  const { indicators, policies, protectedLayers } = settings;
   const { freeColors, labelFonts } = settings.maps;
   const layer = settingOf(block, chosen);
   const style = layer?.style ?? null;
   // The same object until the skin of the page changes.
   const { theme } = pageThemeOf(store.getState().history.definition);
-  const hidden = useMemo(() => protectedLayers(indicators), [indicators]);
   const refusal = (layer: LayerFacts, setting: LayerSetting = neutralLayer(layer.key, addressOf(layer))) =>
     policyProblems({ setting, facts: layer }, policies, {
-      ...{ freeColors, labelFonts, protectedLayers: hidden },
+      ...{ freeColors, labelFonts, protectedLayers },
     })[0]?.kind;
 
   const last = useRef(facts);
@@ -194,11 +192,11 @@ function LayerPanel({
   const [negative, setNegative] = useState<readonly string[]>([]);
   const context = useMemo(
     () => ({
-      ...{ theme, freeColors, policies, protectedLayers: hidden },
+      ...{ theme, freeColors, policies, protectedLayers },
       isRatio: ratiosOf(chosen.url, indicators),
       negative: field !== null && negative.includes(field),
     }),
-    [theme, freeColors, policies, hidden, chosen.url, indicators, field, negative],
+    [theme, freeColors, policies, protectedLayers, chosen.url, indicators, field, negative],
   );
   const fail = (error: unknown) => {
     if (!(error instanceof DefinitionError)) return setError(whyNotStyled(error));

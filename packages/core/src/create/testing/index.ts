@@ -105,7 +105,7 @@ export const TEMPLATES: Template[] = [
 
 export const CATALOGUE: Catalogue = {
   subjects: [subjectOf('repairs', { name: 'Réparations' }), subjectOf('stock'), subjectOf('members')],
-  ...{ indicators: INDICATORS, zonings: ZONINGS, templates: TEMPLATES },
+  ...{ indicators: INDICATORS, zonings: ZONINGS, thresholds: [], templates: TEMPLATES },
 };
 export const CHOICE: Choice = {
   ...{

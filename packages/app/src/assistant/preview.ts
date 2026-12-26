@@ -11,11 +11,12 @@ import {
   pageOf,
   settle,
   type Variant,
+  withPageThreshold,
 } from '@mapstudio/core';
-import { type BlockData, inputIn, isData } from '../data/bindings.ts';
+import { type BlockData, type DataBlock, inputIn, isData } from '../data/bindings.ts';
 import { preview as words } from '../texts/assistant.ts';
 import { type Applied, applierOf, type ListTools, type Refused, toolsAt } from './apply.ts';
-import { type Names, named } from './names.ts';
+import { indicatorOf, type Names, named } from './names.ts';
 import type { Keys, Look } from './turns.ts';
 
 type Results = ReadonlyMap<string, BlockData>;
@@ -73,9 +74,14 @@ export function marksOf(base: Definition, { steps, definition }: Steps): Marks {
 
 /** `value`: null when it is protected on either side, for its difference would tell it. */
 export type FigureChange = { block: string; name: string; value: { before: string; after: string } | null };
-// As the words of a chart: one masked group would be the total minus the others.
-const isProtected = ({ totalMasked, points }: DataResult) =>
-  totalMasked === true || points.filter(({ masked }) => masked).length === 1;
+/** As on one page: the rule never lets two totals of a layer with a threshold stand side by side. */
+function isProtected({ data }: DataBlock, names: Names): boolean {
+  if (data.from !== 'catalogue') return false;
+  const indicator = indicatorOf(data.request.indicator, names);
+  if (!indicator) return true;
+  const [applied] = withPageThreshold([{ indicator, spread: false }], names.settings.thresholds);
+  return applied?.disclosureThreshold !== null;
+}
 /** The totals of the blocks that change, before and after. Only once both are there, and only if they differ. */
 export function changesOf(
   base: Definition,
@@ -84,6 +90,7 @@ export function changesOf(
   names: Names,
 ): readonly FigureChange[] {
   const { shown } = marksOf(base, after);
+  const blocks = new Map(pageOf(base).blocks.map((block) => [block.id, block]));
   const resultOf = (from: Results, id: string) => {
     const data = from.get(id);
     return data?.status === 'ready' ? data.loaded.result : null;
@@ -93,7 +100,9 @@ export function changesOf(
     const [old, next] = [resultOf(results.before, block.id), resultOf(results.after, block.id)];
     if (!old || !next) return [];
     const about = { block: block.id, name: named(block, names) };
-    if (isProtected(old) || isProtected(next)) return [{ ...about, value: null }];
+    const was = blocks.get(block.id);
+    if ((was && isData(was) && isProtected(was, names)) || isProtected(block, names))
+      return [{ ...about, value: null }];
     const write = (result: DataResult) =>
       result.total === null ? words.missing : formatNumber(result.total, result);
     const value = { before: write(old), after: write(next) };

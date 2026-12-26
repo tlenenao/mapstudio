@@ -15,7 +15,7 @@ import type { Page } from '@playwright/test';
 import { layerAt } from './arcgis/layers.ts';
 import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible, listbox } from './fixtures.ts';
+import { expect, expectAccessible, flick, listbox } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -272,6 +272,11 @@ test('a limit moves with the keyboard up to its neighbour, and with the pointer'
   // One gesture, one step.
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await values())[3]).toBe(before);
+  // Released before the screen has drawn the move.
+  await flick(slider(page, 4), [0.5, 0.5], [0.5 + 25 / box.width, 0.5]);
+  await expect.poll(async () => (await values())[3]).toBeGreaterThan(before);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await values())[3]).toBe(before);
 
   const field = settings(page).getByRole('textbox', { name: 'Limite 1' });
   await field.fill(`${second + 1}`.replace('.', ','));
@@ -382,6 +387,29 @@ test('what a policy refuses is not there, and a protected layer cannot be styled
   await pick(page, 'Couche', 'Repairs');
   await expect(settings(page)).toContainText('masque les petits nombres de cette couche');
   await expect(select(page, 'Champ à montrer')).toHaveCount(0);
+});
+
+test('a layer that only an old version protects: neither its limits, its labels nor its numbers', async ({
+  page,
+  portal,
+  service,
+  maps,
+}) => {
+  const source = { layerUrl: ADDRESSES.zones, label: 'Zones' };
+  portal.versions = [{ content: { ...REPAIRS, id: 'old', source, disclosureThreshold: 5 }, retired: true }];
+  // Styled before the threshold: the panel would count what each class holds.
+  service.seed(ID, pageOf(styled(CLASSES, drawn('ratio'))));
+  await open(page);
+  await expect(settings(page)).toContainText('masque les petits nombres de cette couche');
+  await expect(settings(page).getByRole('slider')).toHaveCount(0);
+  await expect(select(page, 'Champ à montrer')).toHaveCount(0);
+  await expect(settings(page).getByText('Étiquettes')).toHaveCount(0);
+  // Another layer of the map can be read, once the panel has had the time to ask.
+  await pick(page, 'Couche', 'Repairs');
+  await expect(select(page, 'Champ à montrer')).toBeVisible();
+  const isCount = ({ url, params }: (typeof maps.requests)[number]) =>
+    url.endsWith('/generateRenderer') || !!params.outStatistics;
+  expect(maps.requests.filter(isCount)).toEqual([]);
 });
 
 test('a filter, the legend and the labels of a layer', async ({ page, service }) => {

@@ -29,6 +29,7 @@ import { isAutoSources, isAutoText } from '../blocks/data-blocks.ts';
 import { writeText } from '../blocks/rich-text.ts';
 import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import { questionOf } from '../data/bindings.ts';
+import type { DataSession } from '../data/open.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import type { PageMaps } from '../map/useMaps.ts';
 import { type Composition, decorIdOf } from '../page/compose.ts';
@@ -95,6 +96,7 @@ export function Canvas({
   composition,
   settled,
   saving,
+  renew,
   onExportLost,
   maps,
   announce,
@@ -106,6 +108,7 @@ export function Canvas({
   settled: () => Promise<Composition>;
   // For the export.
   saving: Saving | undefined;
+  renew: DataSession['renew'] | undefined;
   onExportLost: ((isLost: boolean) => void) | undefined;
   // Null until they are loaded.
   maps: PageMaps | null;
@@ -739,6 +742,7 @@ export function Canvas({
           composition={composition}
           settled={settled}
           saving={saving}
+          renew={renew}
           {...(exported === undefined && { opener })}
           // The bar of an open text would cover it.
           onFocus={() => store.getState().edit(null)}

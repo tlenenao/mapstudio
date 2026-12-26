@@ -10,13 +10,21 @@ export type DataSession = {
   data: DataClient;
   // In memory only.
   cache: QueryClient;
+  /** Reads the settings again. True: a threshold went up, and the pages are judged again. Rejects without an answer. */
+  renew: () => Promise<boolean>;
+  subscribe: (changed: () => void) => () => void;
 };
 
 const passes = (error: unknown) =>
   error instanceof DataError && ['unreachable', 'timeout'].includes(error.code);
 
 /** Only for `openSession`, which loads this module on demand: the library does without it. */
-export function openData(auth: Auth, config: AppConfig, settings: AppSettings): DataSession {
+export function openData(
+  auth: Auth,
+  config: AppConfig,
+  settings: AppSettings,
+  read: () => Promise<AppSettings>,
+): DataSession {
   const cache = new QueryClient({
     defaultOptions: {
       queries: {
@@ -44,7 +52,23 @@ export function openData(auth: Auth, config: AppConfig, settings: AppSettings): 
     // The settings only name the servers beside the Portal.
     trustedUrls: [config.portalUrl, ...settings.trustedUrls],
     now: Date.now,
+    thresholds: () => settings.thresholds,
     zonings: settings.zonings,
   });
-  return { auth, portalUrl: config.portalUrl, settings, data, cache };
+  const listeners = new Set<() => void>();
+  const renew = async () => {
+    const [now, before] = [await read(), settings.thresholds];
+    if (JSON.stringify(now) === JSON.stringify(settings)) return false;
+    // The same object: the page that is open holds it.
+    Object.assign(settings, now);
+    for (const listener of listeners) listener();
+    return now.thresholds.some(
+      ({ layer, threshold }) => threshold > (before.find((one) => one.layer === layer)?.threshold ?? 0),
+    );
+  };
+  const subscribe = (changed: () => void) => {
+    listeners.add(changed);
+    return () => void listeners.delete(changed);
+  };
+  return { auth, portalUrl: config.portalUrl, settings, data, cache, renew, subscribe };
 }

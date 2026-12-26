@@ -148,6 +148,15 @@ const indicator: Labels = {
     none: 'Aucun, les valeurs se lisent telles quelles',
     invalid: fieldName,
   },
+  'dimensions.*.values': {
+    label: 'Toutes les valeurs du regroupement',
+    help: 'Seulement si les petits effectifs sont protégés et que ce regroupement n’est pas un zonage. Dans l’ordre : deux valeurs qui se suivent peuvent être montrées ensemble.',
+    item: 'Valeur',
+    add: 'Ajouter une valeur',
+    invalid: 'Deux valeurs ont le même code, ou il y en a plus de 50.',
+  },
+  'dimensions.*.values.*.code': { label: 'Valeur dans la couche', invalid: 'De 1 à 200 caractères.' },
+  'dimensions.*.values.*.label': { label: 'Nom affiché', invalid: 'De 1 à 120 caractères.' },
   'dimensions.*.zoning': {
     label: 'Zonage du regroupement',
     help: 'Si ses valeurs sont les entités d’un zonage.',
@@ -222,10 +231,11 @@ const indicator: Labels = {
   disclosureThreshold: {
     label: 'Protection des petits effectifs',
     help: 'Un très petit effectif peut permettre de reconnaître une personne. Si les lignes de la couche parlent de personnes, demandez à qui en est responsable quel seuil appliquer.',
-    none: 'Aucun masquage : tous les chiffres sont montrés, même 1 ou 2',
-    some: 'Masquer les effectifs inférieurs à …',
+    none: 'Aucune protection : tous les chiffres sont montrés, même 1 ou 2',
+    some: 'Protéger les effectifs inférieurs à …',
     inner: 'Seuil',
-    amount: 'De 3 à 1000. Avec 5, les effectifs de 1 à 4 sont masqués ; zéro reste affiché.',
+    amount:
+      'De 3 à 1000. Avec 5, un groupe de 1 à 4 cas est montré avec ses voisins. Une page n’a alors qu’une période et un regroupement, sans second regroupement ni référence. Le seuil vaut pour tous les indicateurs de la couche, et une version suivante ne peut pas le baisser.',
   },
 };
 

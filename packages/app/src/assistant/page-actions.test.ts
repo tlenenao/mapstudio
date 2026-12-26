@@ -27,6 +27,7 @@ const settings = {
   zonings: [],
   skins: [...SKINS],
   timeZone: 'UTC',
+  thresholds: [],
 };
 const ZONE_A = { level: 'zone', code: 'A' };
 function toolsOf(changes: Partial<Tools> = {}): Tools {

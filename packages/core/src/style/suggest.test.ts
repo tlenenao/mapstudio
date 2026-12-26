@@ -43,7 +43,7 @@ const hiding = (layerUrl: string, disclosureThreshold: number | null = 5) =>
   protectedLayers([
     {
       ...{ id: 'repairs', name: 'Réparations', references: [], disclosureThreshold },
-      source: { layerUrl, label: 'Zones' },
+      source: { layerUrl },
     },
   ]);
 const POLICY: LayerPolicy = {

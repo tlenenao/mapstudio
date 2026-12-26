@@ -1,4 +1,4 @@
-import { type CatalogueKind, effectiveThreshold } from '@mapstudio/core';
+import type { CatalogueKind } from '@mapstudio/core';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { keepFocus } from '../focus.ts';
@@ -342,9 +342,9 @@ export function EntryForm<T extends { id: string; name?: string }>({
 
   // The form keeps a number as it is typed.
   const thresholdOf = (from: object | null) =>
-    Number(String(own(from, 'disclosureThreshold') ?? '').replaceAll(/\s/g, '')) || null;
+    Number(String(own(from, 'disclosureThreshold') ?? '').replaceAll(/\s/g, '')) || 0;
   const [typed, published] = [thresholdOf(draft), thresholdOf(previous)];
-  const isRaised = previous !== null && effectiveThreshold(typed, published) !== published;
+  const isRaised = previous !== null && typed > published;
   const mayPublish = !trial || (tried && tried.status !== 'running');
   return (
     <>

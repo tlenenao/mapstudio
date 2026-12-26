@@ -1,6 +1,7 @@
+import { layerThresholdSchema } from '../disclosure/threshold.ts';
 import { formatIdSchema, frozenLayoutSchema, idSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
-import { refusalKindSchema } from '../style/policy.ts';
+import { protectedLayerSchema, refusalKindSchema } from '../style/policy.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
 import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
 import { accessSchema } from './sharing.ts';
@@ -40,6 +41,10 @@ export const appSettingsSchema = z.strictObject({
   // An unknown one throws at each use.
   timeZone: z.string().refine(isTimeZone),
   ...catalogueFields,
+  // Of the whole catalogue, for `withPageThreshold`: every version counts, those that are no longer offered too.
+  thresholds: z.array(layerThresholdSchema),
+  // The same for the maps, with the indicator to sign for.
+  protectedLayers: z.array(protectedLayerSchema),
   ...deploymentFields,
   // Those of the person who asks.
   rights: z.array(rightSchema),

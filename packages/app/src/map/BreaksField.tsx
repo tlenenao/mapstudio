@@ -32,13 +32,20 @@ export function BreaksField({
   onCommit: (limits: readonly number[]) => void;
 }): ReactNode {
   const scale = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<readonly number[] | null>(null);
+  const [draft, setDrawn] = useState<readonly number[] | null>(null);
+  // The release may come before the move is drawn.
+  const latest = useRef(draft);
+  const setDraft = (next: readonly number[] | null) => {
+    latest.current = next;
+    setDrawn(next);
+  };
   const limits = draft ?? written;
   const ends = [bins[0]?.from ?? 0, bins.at(-1)?.to ?? 0] as const;
   const [low, high] = ends;
   const commit = () => {
+    const next = latest.current;
     setDraft(null);
-    if (draft && JSON.stringify(draft) !== JSON.stringify(written)) onCommit(draft);
+    if (next && JSON.stringify(next) !== JSON.stringify(written)) onCommit(next);
   };
   const press = (i: number) => (event: KeyboardEvent) => {
     const steps = KEYS[event.key];

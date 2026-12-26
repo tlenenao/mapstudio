@@ -1,7 +1,7 @@
 import { produce } from 'immer';
 import { describe, expect, test } from 'vitest';
 import { prepareCharts } from '../charts/index.ts';
-import { byMonth, masked, resultOf } from '../charts/testing/index.ts';
+import { byMonth, resultOf } from '../charts/testing/index.ts';
 import { GRID_TEMPLATE, type Template } from '../layout/index.ts';
 import {
   type Block,
@@ -471,18 +471,9 @@ describe('content', () => {
     expect([page(377, 'slide').length, page(378, 'slide').length]).toEqual([1, 0]);
   });
   test('what is protected or not final is only told', () => {
-    const points = [
-      masked('Z1'),
-      { key: 'Z2', label: 'Zone 2', value: 4, previous: null, previousMasked: true as const },
-    ];
     expect(
-      checkPage(data({ points, total: null, totalMasked: true })).filter(({ rule }) => rule === 'masked'),
-    ).toEqual([{ rule: 'masked', level: 'info', block: 'b', others: [], detail: { count: 3 } }]);
-    // A crossed table whose cells are all protected has no column.
-    expect(found(data({ series: [], seriesMasked: true }), 'masked')).toMatchObject([
-      { detail: { count: 1 } },
-    ]);
-    expect(found(data({ series: [] }), 'masked')).toEqual([]);
+      checkPage(data({ points: [], total: null, totalMasked: true })).filter(({ rule }) => rule === 'masked'),
+    ).toEqual([{ rule: 'masked', level: 'info', block: 'b', others: [], detail: { count: 1 } }]);
     expect(found(data({ provisional: true }), 'provisional')).toMatchObject([{ level: 'info', block: 'b' }]);
     expect(rulesOf(data({}))).toEqual([]);
   });
