@@ -86,6 +86,20 @@ test.beforeEach(({ portal }) => {
   };
 });
 
+test('a zone without a code is not in the list, which says so', async ({ page, portal, service }) => {
+  const nameless = { OBJECTID: 99, code: ' ', name: 'Perdue', sector_code: 'S1', residents: 10 };
+  portal.tables[ZONES.source.layerUrl] = [...ZONE_ROWS, nameless];
+  service.seed(ID, pageWith({}));
+  await open(page);
+  await choose(page, 'Territoire', 'Un territoire choisi');
+  await choose(page, 'Découpage', 'Zone');
+  await expect(settings(page).getByText('1 zone sans code n’est pas affichée.')).toBeVisible();
+  const field = page.getByRole('combobox', { name: 'Zone' });
+  await field.fill('perdue');
+  await expect(page.getByText('Aucun territoire ne correspond.')).toBeVisible();
+  await field.fill('emer');
+  await expect(page.getByRole('option')).toHaveText(['Émeraude']);
+});
 test('the territory of the page: the blocks that follow it change together, with one question', async ({
   page,
   portal,
@@ -207,6 +221,16 @@ for (const [how, keys] of Object.entries({
     for (const key of keys) await page.keyboard.press(key);
     await expect(field).toHaveValue('');
     await page.keyboard.type('indi', { delay: 30 });
+    await expect(field).toHaveValue('indi');
+    await expect(page.getByRole('option')).toHaveText(['Indigo']);
+    // The panel scrolls under the list: what is typed stays.
+    await field.evaluate(
+      (input) =>
+        new Promise((done) => {
+          window.addEventListener('scroll', () => requestAnimationFrame(done), { once: true, capture: true });
+          input.closest('aside')?.scrollBy(0, 30);
+        }),
+    );
     await expect(field).toHaveValue('indi');
     await expect(page.getByRole('option')).toHaveText(['Indigo']);
     // Left there, it is still the one that was chosen.

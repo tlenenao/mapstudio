@@ -325,7 +325,13 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       const { code } = mapError(error);
       // Read by a service of Esri, on a server that the settings do not name.
       if (layer.type === 'kml') return 'unsupported';
-      if (code === 'forbidden' || code === 'redirected' || code === 'unsupported') return code;
+      if (
+        code === 'forbidden' ||
+        code === 'sign-in-needed' ||
+        code === 'redirected' ||
+        code === 'unsupported'
+      )
+        return code;
       return code === 'not-found' ? 'missing' : 'unreachable';
     }
     // The drawing of the web map may read a field that is gone, as that of a style.

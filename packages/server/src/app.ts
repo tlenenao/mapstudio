@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import type { Kysely } from 'kysely';
 import { assetRoutes } from './assets/routes.ts';
 import { createAssets } from './assets/store.ts';
+import { assistantRoutes } from './assistant/routes.ts';
 import { auditRoutes } from './audit.ts';
 import { binRoutes } from './bin/routes.ts';
 import { createBin } from './bin/store.ts';
@@ -19,6 +20,7 @@ import { ApiFailure, reasonOf } from './failure.ts';
 import { fileRoutes } from './files/routes.ts';
 import { createFiles } from './files/store.ts';
 import { createIdentity } from './identity.ts';
+import { eraseGrant } from './jobs/grants.ts';
 import { jobRoutes } from './jobs/routes.ts';
 import { createJobs, type Grants } from './jobs/store.ts';
 import { createWorker, type JobKinds } from './jobs/worker.ts';
@@ -123,9 +125,21 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const catalogue = createCatalogue(dependencies);
       const { grants, jobKinds: kinds = {} } = dependencies;
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
-        const { trustedUrls, timeZone, deployment } = config;
+        const { trustedUrls, publicUrls, timeZone, deployment } = config;
+        const assistant = config.assistant && {
+          provider: config.assistant.provider === 'simulated' ? ('simulated' as const) : ('model' as const),
+        };
         const offered = await catalogue.offered(log);
-        return { trustedUrls, timeZone, ...offered, ...deployment, rights: user.rights, jobs: !!grants };
+        return {
+          trustedUrls,
+          publicUrls,
+          timeZone,
+          ...offered,
+          ...deployment,
+          rights: user.rights,
+          assistant,
+          jobs: !!grants && Object.keys(kinds).length > 0,
+        };
       });
       catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);
@@ -141,11 +155,22 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       measureRoutes(api, counters, dependencies);
       quotaRoutes(api, quotas);
       opsRoutes(api, running, dependencies);
+      if (config.assistant) assistantRoutes(api, config.assistant, dependencies);
       fileRoutes(api, createFiles(dependencies), store);
       auditRoutes(api, dependencies.database);
       noticeRoutes(api, dependencies);
       binRoutes(api, createBin(dependencies));
-      if (!grants) return jobRoutes(api, null);
+      if (!grants) {
+        app.addHook('onListen', async () => {
+          try {
+            const left = await createJobs({ ...dependencies, destroy: eraseGrant }).switchOff();
+            if (left > 0) app.log.warn({ jobs: left }, 'jobs stopped: JOBS_KEY is no longer set');
+          } catch (error) {
+            app.log.error({ reason: reasonOf(error) }, 'jobs not stopped: JOBS_KEY is no longer set');
+          }
+        });
+        return jobRoutes(api, null);
+      }
       const jobs = createJobs({ ...dependencies, destroy: (trx, job) => grants.destroy(trx, job) });
       const worker = createWorker({ jobs, lease: grants.lease, log: app.log, kinds });
       app.addHook('onListen', async () => worker.start());

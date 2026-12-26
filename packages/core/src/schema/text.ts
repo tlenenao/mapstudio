@@ -25,6 +25,9 @@ export const textRoleSchema = z.enum([
   'takeaways',
   'quote',
   'note',
+  // Of a document of several pages. Always automatic: written by hand, they become `body`.
+  'summary',
+  'method',
 ]);
 export type TextRole = z.infer<typeof textRoleSchema>;
 

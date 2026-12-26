@@ -1,13 +1,16 @@
 import { expect, test } from 'vitest';
 import type { Question } from '../charts/index.ts';
+import { kpiBlock } from '../quality/testing/index.ts';
 import {
   type ChartKind,
   chartKindSchema,
   dataRequestSchema,
   type Indicator,
+  neutralRequest,
+  newDefinition,
   type Period,
 } from '../schema/index.ts';
-import { askFor, requestFor, usableOf } from './requests.ts';
+import { askFor, requestFor, requestsIn, usableOf } from './requests.ts';
 import { CATALOGUE, CHOICE, dimensionOf, indicatorOf, REFERENCE } from './testing/index.ts';
 
 const date = { field: 'day', precision: 'day', finest: 'month' } as const;
@@ -31,6 +34,26 @@ const QUESTIONS: Question[] = [
 const ask = (question: Question, kind: ChartKind | null = null, changes: Partial<Indicator> = {}) =>
   requestFor(question, kind, { ...FULL, ...changes });
 
+test('what several pages ask, each request once, in their order', () => {
+  const asking = (id: string, indicator: string) => {
+    const request = { ...neutralRequest(), indicator, groupBy: { kind: 'none' }, compare: 'none' } as const;
+    const block = kpiBlock(id, { mode: 'grid', slot: 'hero', order: 0, span: null });
+    return { ...block, data: { from: 'catalogue' as const, request } };
+  };
+  const definition = {
+    ...newDefinition('p'),
+    pages: [
+      { id: 'p', blocks: [asking('a', 'stock@1'), asking('b', 'repairs@1')] },
+      { id: 'q', blocks: [asking('c', 'members@1')] },
+      { id: 'r', blocks: [asking('d', 'stock@1')] },
+    ],
+  };
+  expect(requestsIn(definition).map(({ indicator }) => indicator)).toEqual([
+    'stock@1',
+    'repairs@1',
+    'members@1',
+  ]);
+});
 test('every question and every form has a valid request when the indicator allows it', () => {
   const all = [
     ...QUESTIONS.map((question) => ask(question)),

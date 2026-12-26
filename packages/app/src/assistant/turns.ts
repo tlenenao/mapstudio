@@ -180,7 +180,8 @@ export async function talk(
     }
   } catch (error) {
     // Also when it was stopped: nothing is shown then.
-    return show({ status: 'fallback', reason: codeOf(error) === 'quota' ? 'quota' : 'unavailable' });
+    const isQuota = ['quota', 'assistant-quota'].includes(codeOf(error));
+    return show({ status: 'fallback', reason: isQuota ? 'quota' : 'unavailable' });
   }
 }
 

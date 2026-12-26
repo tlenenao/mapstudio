@@ -5,6 +5,7 @@ import { createCatalogue } from './catalogue/store.ts';
 import { loadConfig, loadIndicators } from './config.ts';
 import { openDatabase } from './database.ts';
 import { reasonOf } from './failure.ts';
+import { createGrants } from './jobs/grants.ts';
 import { migrate } from './migrate.ts';
 
 const TIMEOUT_MS = 2000;
@@ -22,6 +23,9 @@ const now = () => new Date();
 // On failure the process stops, as above.
 await createCatalogue({ database, now }).seed(() => loadIndicators(process.env));
 
+const { jobsKey: key, publicUrl } = config;
+const grants = key && publicUrl ? createGrants({ ...config, database, fetch, now, key, publicUrl }) : null;
+
 const app = buildServer(
   {
     ping: async () => {
@@ -37,6 +41,7 @@ const app = buildServer(
     fetch,
     now,
     newId: randomUUID,
+    ...(grants && { grants }),
   },
   {},
 );

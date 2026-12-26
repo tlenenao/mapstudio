@@ -1,4 +1,5 @@
 import type {
+  ApiErrorCode,
   CatalogueKind,
   Definition,
   ExportOutput,
@@ -10,8 +11,10 @@ import type {
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import type { AuditTable } from './audit.ts';
+import type { SharesTable } from './definitions/shares.ts';
 import type { EditionTables } from './editions/store.ts';
 import type { FileTables } from './files/store.ts';
+import type { JobGrantsTable } from './jobs/grants.ts';
 import type { JobsTable } from './jobs/store.ts';
 import type { NotificationTable } from './notifications/store.ts';
 
@@ -55,6 +58,10 @@ export type Database = {
     layout: ColumnType<FrozenLayout | null, string | null, string | null>;
     created_at: Date;
   };
+  /** The groups of the Portal that reach an infographic, beside its owner. */
+  definition_shares: SharesTable;
+  /** The images that their own owner put in an infographic, even if it no longer names them: a version may. */
+  definition_assets: { definition_id: string; asset_id: string };
   /** One row for each file given: its trace. The count of the day is in the audit. */
   exports: {
     id: string;
@@ -112,13 +119,31 @@ export type Database = {
   counters: { day: ColumnType<Date, string, never>; name: string; bucket: number; count: number };
   /** What was changed only. An empty name: everyone. */
   quotas: { username: string; kind: QuotaKind; value: number };
+  /** One row for each call of the assistant: its trace, and the count of the day. No text of anyone. */
+  assistant_calls: {
+    id: string;
+    author: string;
+    provider: string;
+    model: string;
+    prompt_version: string;
+    step: number;
+    repaired: boolean;
+    /** `open`: in progress, or cut a moment ago. `valid`, `invalid`: the answer. `left`: the person. */
+    status: 'open' | 'valid' | 'invalid' | 'left' | ApiErrorCode;
+    // As the provider counts them. Not named tokens: the check of the backups looks for that word.
+    input_units: number | null;
+    output_units: number | null;
+    ms: number | null;
+    created_at: Date;
+  };
   /** One row at most. */
   purge_clock: { single: ColumnType<true, never, never>; trusted_at: Date; date: Date; seen_at: Date };
   audit: AuditTable;
   notifications: NotificationTable;
   /** The long jobs: one row for each, that its author reads and cancels. */
   jobs: JobsTable;
-  edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };
+  edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date; since: Date };
+  job_grants: JobGrantsTable;
 } & FileTables &
   EditionTables;
 

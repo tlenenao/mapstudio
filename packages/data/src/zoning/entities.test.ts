@@ -93,15 +93,24 @@ test.each<[string, LayerRow[]]>([
   ['given twice', [{ code: 'Z01' }, { code: 'Z01' }]],
   ['given twice, as a text and as a number', [{ code: '1' }, { code: 1 }]],
   ['given twice, but for spaces', [{ code: 'Z01' }, { code: 'Z01 ' }]],
-  ['null', [{ code: null }]],
-  ['made of spaces', [{ code: '  ' }]],
-  ['empty', [{ code: '' }]],
   ['one of ours', [{ code: '__others__' }]],
   ['one of ours', [{ code: '__none__' }]],
 ])('a code %s is refused', async (_, rows) => {
   serve(rows.map((row, i) => ({ OBJECTID: i + 1, name: 'x', sector_code: 'S1', residents: 1, ...row })));
   expect(await errorOf(read())).toBe('unexpected');
 });
+test.each([null, '', '  '])(
+  'a row without a code (%j) is set aside, and the others are read',
+  async (code) => {
+    const more = [1, 2].map((i) => ({ OBJECTID: 100 + i, code, name: 'x', sector_code: 'S1', residents: 5 }));
+    serve([...ZONE_ROWS, ...more]);
+    const found = await read();
+    expect(found.filter((row) => row.code)).toHaveLength(ZONE_ROWS.length);
+    expect(found.filter((row) => !row.code)).toEqual(
+      Array(2).fill({ code: '', name: 'x', parent: 'S1', denominators: { residents: 5 } }),
+    );
+  },
+);
 test('a denominator that is not a number is refused', async () => {
   serve(ZONE_ROWS.map((row) => ({ ...row, residents: 'many' })));
   expect(await errorOf(read())).toBe('unexpected');

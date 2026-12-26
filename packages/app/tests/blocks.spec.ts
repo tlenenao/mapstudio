@@ -184,7 +184,7 @@ test('the last letters typed are found again when the page is left at once', asy
     'Bilan de fin',
   );
 });
-test('without an indicator, only maps and texts can be inserted', async ({ page, portal }) => {
+test('without an indicator, neither a figure nor a chart can be inserted', async ({ page, portal }) => {
   portal.indicators = [];
   await page.goto(`/e/${ID}`);
   await signIn(page);
@@ -193,9 +193,8 @@ test('without an indicator, only maps and texts can be inserted', async ({ page,
   );
   await expect(settings(page).getByRole('toolbar').getByRole('button')).toHaveText([
     'Carte',
-    'Titre',
-    'Sous-titre',
-    'Texte',
+    ...['Titre', 'Sous-titre', 'Sur-titre', 'Chapô', 'Texte', 'Citation', 'Note de méthode', 'Sources'],
+    ...['Pictogramme', 'Image', 'Forme', 'QR code'],
   ]);
 });
 test('two blocks that ask the same thing send one request', async ({ page, portal }) => {

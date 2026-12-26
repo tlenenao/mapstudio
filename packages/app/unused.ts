@@ -114,6 +114,25 @@ export const UNUSED: [RegExp, (source: string) => string][] = [
         refuse(['hasNextPage', 'hasPreviousPage', 'infiniteQueryBehavior']),
       ),
   ],
+  // What is dropped in a text, which its editor refuses.
+  [
+    /[/\\]prosemirror-view[/\\]dist[/\\]index\.js$/,
+    (source) => instead(source, /^function handleDrop\([\s\S]*?^}/m, `function handleDrop() ${REFUSE}`),
+  ],
+  // The steps that change one attribute, or the marks of a whole node. The commands of TipTap write the node again.
+  [
+    /[/\\]prosemirror-transform[/\\]dist[/\\]index\.js$/,
+    (source) =>
+      replaced(source, [
+        ...['AddNodeMarkStep', 'RemoveNodeMarkStep', 'AttrStep', 'DocAttrStep'].flatMap((name): Part[] => [
+          [new RegExp(`^class ${name} extends Step \\{[\\s\\S]*?^}`, 'm'), `class ${name} {}`],
+          [new RegExp(`^Step\\.jsonID\\("\\w+", ${name}\\);\\n`, 'm'), ''],
+        ]),
+        ...['setNodeAttribute', 'setDocAttribute', 'addNodeMark', 'removeNodeMark'].map(
+          (name): Part => [new RegExp(`^ {4}${name}\\(.*\\) \\{\\n[\\s\\S]*?^ {4}\\}\\n`, 'm'), ''],
+        ),
+      ]),
+  ],
   // Requests of the REST library: only `rawRequest` is called, with none of its former options, and the list of the servers
   // that need a first request for their cookies, which only `request` fills, stays empty.
   [
@@ -147,6 +166,39 @@ export const UNUSED: [RegExp, (source: string) => string][] = [
         ].join('\n'),
       ),
   ],
+  // What React Aria does for a list whose lines are dragged, or that asks for more of them at its end: ours have neither. And
+  // the menus that open with a long press or with the right button.
+  [
+    /[/\\]react-aria-components[/\\]dist[/\\]private[/\\]ListBox\.mjs$/,
+    (source) =>
+      replaced(source, [
+        [
+          /^ {4}if \(isListDraggable && dragAndDropHooks\) \{\n[\s\S]*?^ {4}\}\n/m,
+          `    if (dragAndDropHooks) ${REFUSE}\n`,
+        ],
+        [/^ {4}if \(isListDroppable && dragAndDropHooks\) \{\n[\s\S]*?^ {4}\}\n/m, ''],
+        [/(?<=function [$\w]+\$var\$ListBoxDropIndicatorWrapper\(.*\) )\{[\s\S]*?^}/m, REFUSE],
+        [/(?<=function ListBoxLoadingIndicator\(.*\) )\{[\s\S]*?^}/m, REFUSE],
+      ]),
+  ],
+  [
+    /[/\\]react-aria[/\\]dist[/\\]private[/\\]interactions[/\\]useLongPress\.mjs$/,
+    (source) =>
+      only(
+        source,
+        /^export \{[$\w]+ as useLongPress\};/m,
+        `export function useLongPress({ isDisabled }) { if (!isDisabled) ${REFUSE} return { longPressProps: {} }; }`,
+      ),
+  ],
+  [
+    /[/\\]react-aria[/\\]dist[/\\]private[/\\]interactions[/\\]useContextMenu\.mjs$/,
+    (source) =>
+      only(
+        source,
+        /^export \{[$\w]+ as useContextMenu\};/m,
+        'export const useContextMenu = () => ({ contextMenuProps: {} });',
+      ),
+  ],
   // The rules of typing and of pasting, and the <style> element: the editor of a text turns them off. Its lists are its own.
   [
     /[/\\]@tiptap[/\\]core[/\\]dist[/\\]index\.js$/,
@@ -173,6 +225,29 @@ export const UNUSED: [RegExp, (source: string) => string][] = [
       ]),
   ],
 ];
+// The messages of these packages, in English: no screen shows them. The class of an error and where it comes from remain in
+// the console. Kept: those of the classes of ProseMirror, whose text says that a step failed, and those that TipTap compares.
+const READ = /^(?:not in this build$|\[tiptap error\]: Invalid )/;
+const TALKATIVE =
+  /[/\\]node_modules[/\\](?:prosemirror-|@tiptap[/\\]|@tanstack[/\\]|react-(?:aria|stately)|@esri[/\\]arcgis-rest)[^\0]*\.m?js$/;
+type Syntax = { type: string; start: number; end: number; [key: string]: unknown };
+/** The parts of a file that only tell something to a developer. */
+function messagesOf(node: unknown): (readonly [start: number, end: number, by: string])[] {
+  if (Array.isArray(node)) return node.flatMap(messagesOf);
+  if (typeof node !== 'object' || node === null) return [];
+  const { type, start, end, callee, arguments: given } = node as Syntax & Record<'callee', Syntax>;
+  const args = given as Syntax[] | undefined;
+  if (type === 'NewExpression' && /^(?:Range|Reference|Syntax|Type)?Error$/.test(`${callee.name}`)) {
+    const [first] = args ?? [];
+    return args?.length === 1 && first && !READ.test(`${first.value}`) ? [[first.start, first.end, '']] : [];
+  }
+  if (type === 'CallExpression' && callee.type === 'MemberExpression') {
+    const { object, property } = callee as Syntax & Record<'object' | 'property', Syntax>;
+    if (object.name === 'console' && /^(?:warn|error)$/.test(`${property.name}`))
+      return [[start, end, 'void 0']];
+  }
+  return Object.values(node).flatMap(messagesOf);
+}
 export function withoutUnused(unused = UNUSED): Plugin {
   const left = new Set(unused);
   return {
@@ -182,7 +257,16 @@ export function withoutUnused(unused = UNUSED): Plugin {
       const part = unused.find(([file]) => file.test(id));
       if (!part) return null;
       left.delete(part);
-      return part[1](readFileSync(id, 'utf8'));
+      try {
+        return part[1](readFileSync(id, 'utf8'));
+      } catch (error) {
+        throw new Error(`${id}: ${(error as Error).message}`, { cause: error });
+      }
+    },
+    transform(code, id) {
+      if (!TALKATIVE.test(id)) return null;
+      const parts = messagesOf(this.parse(code).body).toSorted(([a], [b]) => b - a);
+      return parts.reduce((text, [start, end, by]) => text.slice(0, start) + by + text.slice(end), code);
     },
     generateBundle() {
       if (left.size > 0)

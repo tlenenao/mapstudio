@@ -22,12 +22,18 @@ function Entities({
   code: string | null;
   onChange: (code: string) => void;
 }) {
-  const options = useMemo(() => rows.map(({ code, name }) => ({ value: code, label: name })), [rows]);
-  if (rows.length === 0) return <p>{say.empty}</p>;
+  const options = useMemo(
+    () => rows.flatMap(({ code, name }) => (code ? { value: code, label: name } : [])),
+    [rows],
+  );
+  const left = rows.length - options.length;
+  const note = left > 0 && <p>{say.withoutCode(left)}</p>;
+  if (options.length === 0) return note || <p>{say.empty}</p>;
   return (
     <>
       <ComboBox label={capital(zoning.singular)} value={code} {...{ options, onChange }} {...say.list} />
       {code !== null && !rows.some((row) => row.code === code) && <p>{say.goneEntity(code)}</p>}
+      {note}
     </>
   );
 }

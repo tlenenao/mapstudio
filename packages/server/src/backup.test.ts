@@ -24,7 +24,7 @@ describeWithDatabase('the backup', () => {
     expect(await saved()).toEqual([]);
   });
   test('would be caught with one under another name', async () => {
-    await sql`create table job_grants (id int); create table job_keys (sealed_token bytea)`.execute(database);
+    await sql`create table job_keys (sealed_token bytea)`.execute(database);
     expect(await saved()).toEqual(['job_keys']);
   });
 });

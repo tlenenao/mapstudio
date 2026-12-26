@@ -98,6 +98,13 @@ test('the files stay out of Chromium: the page draws none, and two of 40 MB woul
   expect(prints).toMatchObject([{ drawn: { ...document, files: [] } }]);
   expect(document.files).toEqual(files);
 });
+test('the images of the page go to Chromium, which draws them', async () => {
+  const { page, prints } = pageOf();
+  const photo = { id: 'photo', type: 'image/png' as const, base64: 'AAAA' };
+  const document = documentOf([], { files: [{ id: 'map', type: 'application/pdf', base64: 'AAAA' }, photo] });
+  await printPage(page, document);
+  expect(prints).toMatchObject([{ drawn: { ...document, files: [photo] } }]);
+});
 test('the same page is printed again, above the maps: without its background', async () => {
   const { page, prints } = pageOf();
   const [below, above] = [documentOf([], { title: 'below' }), documentOf([], { title: 'above' })];

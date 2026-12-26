@@ -30,6 +30,7 @@ function warningsOf({ definition, layout, problems }: Composition, ofMaps: strin
         case 'error':
         case 'partial':
         case 'annotation':
+        case 'map-legend':
           return say(detail);
         case 'no-data':
           return say(`${texts.blocks.problems['no-data']}.`);
@@ -67,6 +68,7 @@ export function EditorScreen({
   store,
   settings,
   session,
+  definitionId,
   entities,
   versions,
   results,
@@ -79,9 +81,11 @@ export function EditorScreen({
   composerRef,
   onComposed,
   measurer,
-}: PageSource & {
+}: Omit<PageSource, 'images' | 'maps' | 'place'> & {
   // For the maps. Without it, they are only a frame.
   session?: MapSession;
+  // Where it is stored: the images of someone else are read through it.
+  definitionId?: string;
   // Reads again the data that failed. The forms of chart are asked for again here.
   onRetry: () => void;
   // The session, at the top of the screen.
@@ -93,8 +97,15 @@ export function EditorScreen({
 }): ReactNode {
   const [message, setMessage] = useState({ text: '', count: 0 });
   const announce = useCallback((text: string) => setMessage(({ count }) => ({ text, count: count + 1 })), []);
+  const hasMap = useStore(store, ({ history }) =>
+    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
+  );
+  const entity = useStore(store, ({ history }) => history.definition.parameters.entity);
+  const { maps, shown, seen, place, ...ofMaps } = useMaps(session, hasMap, entity);
   const { host, composer, composition, failed, again } = useComposition({
+    ...{ maps: maps ? seen : undefined, place },
     ...{ store, settings, entities, versions, results, metadata, saved, composerRef, onComposed, measurer },
+    images: session && { auth: session.auth, definition: definitionId },
   });
   const blockSpace = useCallback(
     async (id: string) => {
@@ -105,13 +116,12 @@ export function EditorScreen({
     [composer],
   );
 
-  const hasMap = useStore(store, ({ history }) =>
-    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
-  );
-  const { maps, shown, ...ofMaps } = useMaps(session, hasMap);
   const warnings = [
     ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
+    ...([...versions.values()].some((version) => version.status === 'ready' && version.isRaised)
+      ? [texts.data.raisedThreshold]
+      : []),
     ...(composition && pageThemeOf(composition.definition).unknown ? [texts.page.goneSkin] : []),
     ...(composition && !templateOf(composition.definition.template.ref) ? [texts.page.goneTemplate] : []),
     ...(composition
@@ -153,11 +163,12 @@ export function EditorScreen({
         reopenable={maps ? [...shown.values()].filter(maps.mayReopen).length : 0}
         mayRetry={ofMaps.failed}
         onRetry={() => {
-          if (ofMaps.failed) ofMaps.retry();
+          ofMaps.retry();
           onRetry();
           again();
         }}
         spaceOf={blockSpace}
+        layout={composition?.layout}
         announce={announce}
       >
         {/* Always mounted, as the other region: one added with its text may not be announced. */}

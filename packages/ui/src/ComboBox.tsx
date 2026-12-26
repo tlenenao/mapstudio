@@ -58,6 +58,9 @@ export function ComboBox({
       onChange={(key) => {
         // Null: its name is erased, to write another one.
         if (key === null) return;
+        // The list closes when what is around it scrolls, by the click that brought the field into view for example.
+        // What is being typed stays, and the list opens again.
+        if (window.event?.type === 'scroll') return;
         setTyped(null);
         if (key !== value) onChange(`${key}`);
       }}

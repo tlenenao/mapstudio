@@ -16,7 +16,7 @@ import styles from './versions.module.css';
  */
 export function PagePreview({
   label,
-  record: { definition, layout, updatedAt, revision },
+  record: { id, definition, layout, updatedAt, revision },
   data,
 }: {
   label: string;
@@ -33,6 +33,7 @@ export function PagePreview({
   });
   const [metadata] = useState({ author: '', date: updatedAt, revision });
   const { host, composition, failed } = useComposition({
+    images: { auth: data.auth, definition: id },
     ...{ store, settings: data.settings, entities: data.data.entities, metadata, saved: layout },
     ...{ versions: useVersions(data, definition), results: useBlockData(data, definition) },
   });

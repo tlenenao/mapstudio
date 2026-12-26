@@ -958,9 +958,23 @@ describe('what real servers answer', () => {
     serve(layerOf(values([1]).map((row) => ({ ...row, zone_name: ' ' }))));
     expect((await run(REPAIRS, byZone)).points).toMatchObject([{ key: 'Z1', label: 'Z1' }]);
   });
-  test('a code made of spaces is not a nameless group', async () => {
-    serve(layerOf(make(1).map((row) => ({ ...row, zone_code: ' ', zone_name: ' ' }))));
-    const { points } = await run(REPAIRS, byZone);
-    expect(points).toMatchObject([{ key: ' ', label: 'Non renseigné' }]);
+  // Null, empty and blank: whoever fills the table makes no difference between them.
+  const uncoded = [null, '', ' '].map((zone_code, rank) => ({
+    ...{ zone_code, zone_name: rank === 2 ? ' ' : null },
+    ...{ OBJECTID: 100 + rank, outcome: 'fixed', parts: 1, wait_min: [1, 2, 9][rank] ?? null },
+    repaired_on: Date.UTC(2024, 5, 1),
+  }));
+  test.each<[string, Indicator, DataRequest, number]>([
+    ['a count', REPAIRS, byZone, 3],
+    ['a mean', WAIT_TIME, byZone, 4],
+    ['a percentile', { ...WAIT_P90, measure: { ...WAIT_P90.measure, percentile: 0.5 } as never }, byZone, 2],
+    ['the spread of a mean', WAIT_TIME, byZoneSpread, 4],
+  ])('the rows without a code are one group: %s', async (_, indicator, request, value) => {
+    serve(layerOf([...make(3), ...uncoded]));
+    const { points } = await run(indicator, request);
+    expect(points).toHaveLength(4);
+    expect(points.filter(({ key }) => !key.startsWith('Z'))).toEqual([
+      expect.objectContaining({ key: '__none__', label: 'Non renseigné', value }),
+    ]);
   });
 });

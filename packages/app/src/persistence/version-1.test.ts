@@ -59,6 +59,7 @@ const OLD_FORM = [
 async function leave(changes: Partial<Draft> = {}): Promise<Draft> {
   const base: DefinitionRecord = {
     ...{ id: ID, revision: 1, updatedAt: '2025-12-31T09:00:00.000Z', definition: BEFORE, layout: null },
+    ...{ access: 'own', owner: 'demo', editor: null, editingSince: null },
   };
   const draft = {
     ...{ base, username: 'demo', tab: OLD_TAB, pending: OLD_FORM, batch: null, layout: null },
@@ -135,7 +136,7 @@ test('a draft of version 2 keeps its maps, with the changes that wait on them', 
     } as JsonPatch),
   ];
   service.seed(ID, before);
-  await leave({ base: { ...service.find(ID), id: ID }, pending });
+  await leave({ base: { ...service.find(ID), id: ID, access: 'own' }, pending });
   const tab = openTab(service);
   const { definition } = await tab.sync.open();
   await tab.sync.flush();

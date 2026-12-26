@@ -12,7 +12,6 @@ import {
   indicatorsOf,
   MAX_EXPORT_BYTES,
   MAX_RESULTS_BYTES,
-  pageOf,
   sourcesOf,
 } from '@mapstudio/core';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -78,11 +77,14 @@ function readRequest(body: Buffer) {
   return { name, results, summary: summaryOf(document), document: memberOf(body, 'document') };
 }
 function requireBlocks(definition: Definition, results: EditionResults): void {
-  const blocks = new Set(pageOf(definition).blocks.map(({ id }) => id));
+  const blocks = new Set(definition.pages.flatMap(({ blocks }) => blocks.map(({ id }) => id)));
   if (!results.every(({ block }) => blocks.has(block))) throw new ApiFailure('invalid');
 }
 
-/** Within the routes of the exports, whose parser gives each body as it came. */
+/**
+ * For the owner alone: the figures of an edition were computed with their rights. Within the routes of the exports,
+ * whose parser gives each body as it came.
+ */
 export function editionRoutes(
   app: FastifyInstance,
   store: ReturnType<typeof createStore>,
@@ -92,12 +94,6 @@ export function editionRoutes(
   const editions = createEditions(dependencies);
   const catalogue = createCatalogue(dependencies);
 
-  /** An edition is reached through its infographic. */
-  async function reach(request: FastifyRequest) {
-    const edition = await editions.find(idOf(request));
-    await store.revisionOf(request.user, edition.definitionId);
-    return edition;
-  }
   /** Of the exact versions that the page reads, even retired. */
   async function layersOf(definition: Definition, log: FastifyBaseLogger): Promise<string[]> {
     const indicators: Indicator[] = [];
@@ -119,11 +115,11 @@ export function editionRoutes(
   app.get('/refreshes', async ({ user, log }) => ({ items: await due(user, log) }));
   app.get('/definitions/:id/editions', async (request) => {
     const id = idOf(request);
-    await store.revisionOf(request.user, id);
+    await store.requireAccess(request.user, id, 'own');
     return { items: await editions.list(id) };
   });
   app.get('/editions/:id', async (request): Promise<EditionRecord> => {
-    const { definitionId, summary } = await reach(request);
+    const { definitionId, summary } = await editions.find(request.user, idOf(request));
     return { ...summary, definitionId, ...(await editions.content(summary.id)) };
   });
 
@@ -134,7 +130,7 @@ export function editionRoutes(
       inPlace(request, reply, async (place) => {
         const { username } = request.user;
         const definitionId = idOf(request);
-        const present = await store.read(request.user, definitionId);
+        const present = await store.read(request.user, definitionId, 'own');
         const { definition, revision } = present;
         const judged = await allow(request, definition);
         const whole = await place.read();
@@ -179,7 +175,7 @@ export function editionRoutes(
     (request, reply) =>
       inPlace(request, reply, async (place) => {
         const { username } = request.user;
-        const { definitionId, summary } = await reach(request);
+        const { definitionId, summary } = await editions.find(request.user, idOf(request));
         const { output } = parse(editionFileRequestSchema, outline(await place.read(MAX_FILE_REQUEST)));
         const known = summary.files.find((file) => file.output === output);
         if (known) return known;

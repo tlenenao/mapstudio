@@ -3,7 +3,9 @@ import {
   type CatalogueEntry,
   type CatalogueKind,
   catalogueContentSchemas,
+  effectiveThreshold,
   type Indicator,
+  indicatorSchema,
   type LayerPolicy,
   sameExactAddress,
 } from '@mapstudio/core';
@@ -17,6 +19,26 @@ import type { User } from '../identity.ts';
 
 type Row = Omit<Selectable<Database['catalogue_entries']>, 'owner' | 'created_by'>;
 const COLUMNS = ['kind', 'id', 'version', 'content', 'retired', 'created_at'] as const;
+/** What the last version of the entry says, whether the rest of it can be read or not. */
+const LATEST_THRESHOLD = sql<unknown>`(
+  select last.content -> 'disclosureThreshold' from catalogue_entries as last
+  where last.kind = catalogue_entries.kind and last.id = catalogue_entries.id
+  order by last.version desc limit 1)`.as('latest_threshold');
+const thresholdSchema = indicatorSchema.shape.disclosureThreshold;
+
+/** The only thing of a published version that changes: the secret of small numbers comes first. */
+function withThreshold<K extends CatalogueKind>(
+  entry: CatalogueEntry<CatalogueContent[K]>,
+  latest: unknown,
+): CatalogueEntry<CatalogueContent[K]> {
+  if (entry.kind !== 'indicator' || !entry.content) return entry;
+  const content = entry.content as Indicator;
+  const asked = content.disclosureThreshold;
+  const disclosureThreshold = effectiveThreshold(asked, thresholdSchema.safeParse(latest).data ?? null);
+  if (disclosureThreshold === asked) return entry;
+  const raised = { ...content, disclosureThreshold } as CatalogueContent[K];
+  return { ...entry, raisedThreshold: true, content: raised };
+}
 
 export function createCatalogue({ database, now }: { database: Kysely<Database>; now: () => Date }) {
   // Named in the log once, not at each request.
@@ -27,7 +49,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
     { id, version, retired, created_at, content }: Row,
     log: FastifyBaseLogger,
   ): CatalogueEntry<CatalogueContent[K]> {
-    const entry = { kind, id, version, retired, createdAt: created_at.toISOString() };
+    const entry = { kind, id, version, retired, createdAt: created_at.toISOString(), raisedThreshold: false };
     // TypeScript does not relate a schema chosen by a generic kind to the content of that kind.
     const schema = catalogueContentSchemas[kind] as unknown as z.ZodType<CatalogueContent[K]>;
     const { data } = schema.safeParse(content);
@@ -106,10 +128,17 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       };
     },
 
-    async read(kind: CatalogueKind, id: string, version: number, log: FastifyBaseLogger) {
+    /** With the threshold that applies. `asPublished`: with its own, for who publishes the next one. */
+    async read(
+      kind: CatalogueKind,
+      id: string,
+      version: number,
+      log: FastifyBaseLogger,
+      asPublished = false,
+    ) {
       const row = await database
         .selectFrom('catalogue_entries')
-        .select(COLUMNS)
+        .select([...COLUMNS, LATEST_THRESHOLD])
         .where('kind', '=', kind)
         .where('id', '=', id)
         .where('version', '=', version)
@@ -117,7 +146,8 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       if (!row) throw new ApiFailure('not-found');
       const entry = entryOf(kind, row, log);
       if (!entry.content) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
-      return entry;
+      const applied = withThreshold(entry, row.latest_threshold);
+      return asPublished ? { ...applied, content: entry.content } : applied;
     },
 
     /**

@@ -15,7 +15,7 @@ import {
 } from 'pdf-lib';
 import { getDocument, VerbosityLevel } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { expect, test } from 'vitest';
-import { type ArchiveFacts, accessible, makeAccessible, markArtifacts } from './accessible.ts';
+import { accessible, makeAccessible, markArtifacts } from './accessible.ts';
 import { failure } from './failure.ts';
 import { nextChild } from './testing/child.ts';
 import { blockOf, documentOf, documentOfPages, lineOf, paragraphOf, textOf } from './testing/documents.ts';
@@ -255,8 +255,11 @@ test('says nothing of an author without a name', async () => {
   expect(xmp).toContain('dc:title');
   expect(xmp).not.toContain('dc:creator');
 });
-const archived = async (facts?: ArchiveFacts) => {
-  const file = await makeAccessible(await printed(), documentOf(), facts);
+const archived = async (facts: object = {}) => {
+  const document = documentOf();
+  // Not parsed: the schema refuses the characters that some of them have.
+  const told = { ...document, metadata: { ...document.metadata, ...facts } };
+  const file = await makeAccessible(await printed(), told);
   const xmp = Buffer.from(xmpOf(await load(file)), 'latin1').toString('utf8');
   // As another program reads both.
   const task = getDocument({ data: file.slice(), verbosity: VerbosityLevel.ERRORS });
@@ -282,15 +285,12 @@ test('an archive tells its sources and the date of its data, apart from that of 
   const idOf = async (bytes: Uint8Array) => String((await load(bytes)).context.trailerInfo.ID);
   expect(await idOf(file)).not.toBe(await idOf((await archived()).file));
 });
-test.each([undefined, { sources: [], dataDate: null }])(
-  'an archive without facts says none',
-  async (facts) => {
-    const { xmp, custom, metadata } = await archived(facts);
-    expect(xmp).not.toMatch(/dc:(source|date)/);
-    expect(custom).toEqual({ Revision: '7' });
-    expect(metadata.get('dc:title')).toBe(documentOf().title);
-  },
-);
+test('an archive without a source says none', async () => {
+  const { xmp, custom, metadata } = await archived();
+  expect(xmp).not.toMatch(/dc:(source|date)/);
+  expect(custom).toEqual({ Revision: '7' });
+  expect(metadata.get('dc:title')).toBe(documentOf().title);
+});
 test('any source leaves the description readable', async () => {
   const { xmp, metadata } = await archived({ sources: ['<b>&"\u0001\ud800'], dataDate: null });
   expect(xmp).toContain('<dc:source>&lt;b&gt;&amp;"\ufffd</dc:source>');

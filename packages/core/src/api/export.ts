@@ -1,4 +1,4 @@
-import { type ComputedDocument, computedDocumentSchema } from '../schema/index.ts';
+import { type ComputedDocument, computedDocumentSchema, idSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { request } from './envelope.ts';
 
@@ -6,12 +6,31 @@ import { request } from './envelope.ts';
 
 // A page with its maps does not fit in the 2 MB of the other requests. For the service and the renderer alike.
 export const MAX_EXPORT_BYTES = 40 * 1024 * 1024;
+/** Of the images of a page, together: the rest of the request is for its maps. */
+export const MAX_IMAGES_BYTES = 12 * 1024 * 1024;
 // Of the file made, for both too. An A3 page of noise at 300 dpi is a PNG of 52 MB.
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 export const exportOutputSchema = z.enum(['pdf', 'png', 'svg', 'pdf-accessible', 'pdf-printer']);
 export type ExportOutput = z.infer<typeof exportOutputSchema>;
+// The renderer draws one page: of several, the others would be missing without a word.
+export const drawnDocumentSchema = computedDocumentSchema.refine(({ pages }) => pages.length === 1, {
+  path: ['pages'],
+  error: 'several pages cannot be exported yet',
+});
 export const exportRequestSchema = request(
-  z.strictObject({ output: exportOutputSchema, document: computedDocumentSchema }),
+  z
+    .strictObject({
+      output: exportOutputSchema,
+      document: drawnDocumentSchema,
+      // This one alone, at its own size.
+      block: idSchema.optional(),
+    })
+    .refine(
+      ({ output, document, block }) =>
+        block === undefined ||
+        (output === 'svg' && document.pages.some(({ blocks }) => blocks.some(({ id }) => id === block))),
+      { error: 'one block of the page, as SVG only' },
+    ),
 );
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
 

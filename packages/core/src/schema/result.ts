@@ -68,6 +68,8 @@ export const dataResultSchema = z
     provisional: z.literal(true).optional(),
     // The threshold that it was computed with. Absent: none.
     disclosureThreshold: z.int().positive().optional(),
+    // Zones without a code, which are no point: the total counts them.
+    uncodedZones: z.int().positive().optional(),
     // From a typed table: `indicator` is then `typed@1`.
     typed: z.literal(true).optional(),
     split: z

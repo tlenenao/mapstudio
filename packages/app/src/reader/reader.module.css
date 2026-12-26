@@ -1,0 +1,65 @@
+.reader {
+  display: grid;
+  grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+  gap: var(--ms-space-2);
+  box-sizing: border-box;
+  height: 100vh;
+  padding: var(--ms-space-3);
+
+  @media (max-width: 45rem) {
+    height: auto;
+  }
+}
+.header,
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-2);
+}
+.header {
+  justify-content: space-between;
+}
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--ms-text-title);
+}
+.mode {
+  margin: 0;
+  color: var(--ms-color-muted);
+}
+/* The export dialog is placed in it. */
+.desk {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.canvas {
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  box-sizing: border-box;
+  min-height: 0;
+  padding: var(--ms-space-5);
+  border: 1px solid var(--ms-color-line);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-hover);
+
+  &:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+  }
+}
+.sheet {
+  margin: 0 auto;
+  box-shadow: 0 0 0 1px var(--ms-color-line);
+}
+.scaled {
+  transform-origin: 0 0;
+}
+.host {
+  position: absolute;
+  visibility: hidden;
+  contain: strict;
+}

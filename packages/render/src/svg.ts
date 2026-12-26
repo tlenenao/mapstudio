@@ -26,11 +26,16 @@ const quoted = (family: FontFamily) => `'${family}'` as const;
 type Quoted = ReturnType<typeof quoted>;
 const styleKey = (family: Quoted, weight: number, italic: boolean) => `${family} ${weight} ${italic}`;
 
-/** Same picture as the page view. A file of its own: fonts and maps are inside, nothing is asked for. */
-export function documentToSvg(document: ComputedDocument, fonts: FontFiles): string {
-  // Exactly one: see the schema.
+/**
+ * Same picture as the page view. A file of its own: fonts and maps are inside, nothing is asked for. `only`: the
+ * identifier of a block, alone, straight and at its size.
+ */
+export function documentToSvg(document: ComputedDocument, fonts: FontFiles, only?: string): string {
+  // Exactly one: see `drawnDocumentSchema`.
   const page = document.pages[0] as ComputedDocument['pages'][0];
-  const { width, height } = FORMATS[page.format];
+  const alone = page.blocks.find(({ id }) => id === only);
+  const { width, height } = alone?.rect ?? FORMATS[page.format];
+  const shown = alone ? [{ ...alone, rect: { ...alone.rect, x: 0, y: 0 }, rotation: 0 }] : page.blocks;
   const { theme, files } = document;
   const used = new Set<string>();
 
@@ -91,12 +96,16 @@ export function documentToSvg(document: ComputedDocument, fonts: FontFiles): str
         // Within an image, a script never runs and a link is never followed.
         return [background, element('image', { ...frame, href: `data:${file.type};base64,${file.base64}` })];
       }
+      case 'image': {
+        const file = files.find(({ id }) => id === content.file);
+        return file ? [element('image', { ...frame, href: `data:${file.type};base64,${file.base64}` })] : [];
+      }
       case 'shape':
         return [element('rect', { ...shapeOf(rect, content.shape), fill: content.fill })];
     }
   }
 
-  const blocks = page.blocks.map((block) => {
+  const blocks = shown.map((block) => {
     const { x, y, width, height } = block.rect;
     const turn = block.rotation === 0 ? '' : ` rotate(${block.rotation} ${width / 2} ${height / 2})`;
     const named = block.alt === null ? { 'aria-hidden': true } : { role: 'img', 'aria-label': block.alt };

@@ -1,5 +1,4 @@
 import {
-  type BlockType,
   type ComputedBlock,
   type ComputedPage,
   convert,
@@ -12,24 +11,18 @@ import {
   type SvgNode,
   tooHeavyMap,
 } from '@mapstudio/core';
-import type { BlockProblem, Composition } from '../page/compose.ts';
+import { type BlockProblem, type Composition, decorIdOf } from '../page/compose.ts';
 import { stopsAtEdge } from '../page/edges.ts';
 import { covers, shapeOf } from '../page/layers.ts';
 
 // The others stop the export: something is missing on the page, or it would tell something false.
-const WARNINGS: readonly BlockProblem['kind'][] = ['no-data', 'annotation', 'missing-alt', 'no-bleed'];
-// The page only shows a frame with their name: `contentOf`. The task that draws one changes its line.
-const NOT_DRAWN: Record<BlockType, boolean> = {
-  text: false,
-  kpi: false,
-  chart: false,
-  map: false,
-  table: false,
-  pictogram: true,
-  image: true,
-  shape: false,
-  qr: true,
-};
+const WARNINGS: readonly BlockProblem['kind'][] = [
+  'no-data',
+  'annotation',
+  'map-legend',
+  'missing-alt',
+  'no-bleed',
+];
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.
 const WITH_SVG: readonly ExportOutput[] = ['svg', 'pdf-accessible'];
 
@@ -129,19 +122,21 @@ function unheard({ format, blocks }: ComputedPage, needsTitle: boolean): BlockPr
 export function preflight(
   { definition, document, problems: found }: Composition,
   output: ExportOutput,
+  // This one alone.
+  only?: string,
 ): { blocking: BlockProblem[]; warnings: BlockProblem[] } {
   const file = WITH_SVG.includes(output) ? 'svg' : 'pdf';
   // A drawing keeps its place among the blocks: nothing is laid over the page.
   const problems = found.filter(({ kind }) => file === 'pdf' || kind !== 'map-overlap');
   const drawn = new Map(document.pages[0]?.blocks.map(({ id, content }) => [id, content]));
-  const told = new Set(problems.filter(({ kind }) => !WARNINGS.includes(kind)).map(({ block }) => block));
+  const reported = new Set(problems.filter(({ kind }) => !WARNINGS.includes(kind)).map(({ block }) => block));
   const undrawn = pageOf(definition).blocks.flatMap((block): BlockProblem[] => {
     const { id, type } = block;
     const content = drawn.get(id);
-    if (!content || told.has(id)) return [];
+    if (!content || reported.has(id)) return [];
     const isTyped = block.type === 'table' && block.data.from === 'table';
-    if (NOT_DRAWN[type] || isTyped || (type === 'shape' && content.kind === 'drawing'))
-      return [{ block: id, kind: 'not-drawn', detail: '' }];
+    // The page only shows a frame with its name.
+    if (isTyped) return [{ block: id, kind: 'not-drawn', detail: '' }];
     if (type !== 'map') return [];
     return content.kind === 'map' && content.files[file] !== null
       ? []
@@ -162,15 +157,23 @@ export function preflight(
     [...problems, ...undrawn].some(
       (other) => other.block === block && [kind, 'not-drawn'].includes(other.kind),
     );
+  // What is around a map belongs to it, and is told once with it.
+  const owners = new Map(pageOf(definition).blocks.map(({ id }) => [decorIdOf(id), id]));
+  const ofSheet = [
+    ...atEdge.map(({ id }): BlockProblem => ({ block: id, kind: 'no-bleed', detail: '' })),
+    ...(isAccessible && page ? unheard(page, needsTitle) : []),
+  ].map((problem) => ({ ...problem, block: owners.get(problem.block) ?? problem.block }));
+  const isFirst = ({ block, kind, detail }: BlockProblem, i: number) =>
+    i === ofSheet.findIndex((o) => o.block === block && o.kind === kind && o.detail === detail);
   const all = [
     ...problems,
     ...undrawn,
     ...(heavy ? [{ block: heavy, kind: 'heavy-map', detail: '' } as const] : []),
     ...(remote ? [{ block: remote, kind: 'remote-picture', detail: '' } as const] : []),
-    ...atEdge.map(({ id }) => ({ block: id, kind: 'no-bleed', detail: '' }) as const),
-    ...(isAccessible && page ? unheard(page, needsTitle).filter((problem) => !isTold(problem)) : []),
+    ...ofSheet.filter((problem, i) => isFirst(problem, i) && !isTold(problem)),
   ];
   const isWarning = ({ kind }: BlockProblem) =>
     WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
-  return { blocking: all.filter((problem) => !isWarning(problem)), warnings: all.filter(isWarning) };
+  const told = only === undefined ? all : all.filter(({ block }) => block === only);
+  return { blocking: told.filter((problem) => !isWarning(problem)), warnings: told.filter(isWarning) };
 }

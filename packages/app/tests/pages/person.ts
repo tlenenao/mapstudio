@@ -31,13 +31,16 @@ export async function signIn(): Promise<void> {
 }
 export const problems: string[] = [];
 export const told: [code: string, layer: string | null][] = [];
-export async function start(trustedUrls = ['https://portal.example/server']): Promise<void> {
+export async function start(
+  trustedUrls = ['https://portal.example/server'],
+  publicUrls: string[] = [],
+): Promise<void> {
   // On demand, as in the application.
   const { startMaps } = await import('@mapstudio/map');
   await startMaps({
     auth,
     portalUrl: 'https://portal.example/portal',
-    trustedUrls,
+    ...{ trustedUrls, publicUrls },
     ...{ assetsUrl: '/sdk/', fontsUrl: '/glyphs/' },
     onProblem: ({ message, code, layer }) => {
       problems.push(message);

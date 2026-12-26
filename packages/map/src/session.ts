@@ -104,9 +104,10 @@ export async function lacksFiles(signal: AbortSignal): Promise<boolean> {
   return (await Promise.all(NEEDED.map((file) => lacks(file).catch(() => false)))).includes(true);
 }
 
-/** The SDK writes the tokens of the layers in a print: to call just before it does. */
-export async function renewCredentials(): Promise<void> {
+/** The SDK writes the tokens of the layers in a print: to call just before it does. Returns the one of now. */
+export async function renewCredentials(): Promise<string> {
   if (!installed) throw new Error('startMaps comes first');
   const session = await current.auth.freshToken().catch((error: unknown) => Promise.reject(mapError(error)));
   register(identity, current, session);
+  return session.token;
 }

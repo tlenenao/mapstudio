@@ -1,0 +1,261 @@
+import {
+  type BlockOf,
+  type ComputedBlock,
+  describeMap,
+  drawDecor,
+  type Entity,
+  groundFactor,
+  type LayerFacts,
+  legendOf,
+  type MapExtent,
+  neutralLayer,
+  type PageTheme,
+  type Rect,
+  type RichText,
+  type SvgNode,
+  type ZoneShapes,
+} from '@mapstudio/core';
+import type { ZoneExtent } from '@mapstudio/data';
+import type { MapHome } from '@mapstudio/map';
+import { heightOf, type Measurer } from '../text/freeze.ts';
+import { mapTexts } from '../texts/map.ts';
+import type { BlockProblem } from './compose.ts';
+
+/** What an open map says of itself. Never one of its rows. */
+export type SeenMap = {
+  /** From the bottom to the top, each with its drawing in the web map or in its service. */
+  layers: readonly { facts: LayerFacts; original: unknown }[];
+  attributions: readonly string[];
+  /** Where the web map is by itself. */
+  home: MapHome | null;
+};
+type Area = ZoneExtent & { wkid: number };
+/** Where the entity of the page is. `area` null: it has no contour. `shapes`: with its neighbours. */
+export type EntityPlace = { entity: Entity } & (
+  | { status: 'loading' | 'failed' }
+  | { status: 'ready'; area: Area | null; shapes: ZoneShapes | null }
+);
+
+const say = mapTexts.page;
+
+/** Those of all the maps, in one line. Nothing without any. */
+export function creditsOf(maps: readonly (SeenMap | undefined)[]): RichText {
+  const all = maps.flatMap((seen) => seen?.attributions ?? []);
+  const told = new Set(all.map((text) => text.replace(/[\p{Cc}\s]+/gu, ' ').trim()).filter(Boolean));
+  return told.size === 0
+    ? []
+    : [{ kind: 'body', align: 'left', runs: [{ text: say.credits([...told].join(' ; ')) }] }];
+}
+
+type Size = { width: number; height: number };
+const MARGIN = 1.05;
+// Denominator: an entity that is a point would have none.
+const CLOSEST = 500;
+function around({ xmin, ymin, xmax, ymax, wkid }: Area, frame: Size): MapExtent {
+  const scale = Math.max((xmax - xmin) / frame.width, (ymax - ymin) / frame.height) * 1000 * MARGIN;
+  const step = 10 ** (Math.floor(Math.log10(scale)) - 1);
+  // Two digits, never closer than what holds the entity.
+  const rounded = scale > CLOSEST ? Math.ceil(scale / step) * step : CLOSEST;
+  return { x: (xmin + xmax) / 2, y: (ymin + ymax) / 2, wkid, scale: rounded };
+}
+// Millimetres.
+const LOCATOR = 20;
+const DETAIL = 0.1;
+const DOT = 0.9;
+// Of what a document can hold in one drawing.
+const LONGEST = 200_000;
+type Rings = readonly (readonly (readonly [number, number])[])[];
+function boxOf(rings: Rings): ZoneExtent {
+  const box = { xmin: Infinity, ymin: Infinity, xmax: -Infinity, ymax: -Infinity };
+  for (const [x, y] of rings.flat()) {
+    box.xmin = Math.min(box.xmin, x);
+    box.ymin = Math.min(box.ymin, y);
+    box.xmax = Math.max(box.xmax, x);
+    box.ymax = Math.max(box.ymax, y);
+  }
+  return box;
+}
+/** The entity among its neighbours. Null: it would not say where it is. */
+function locatorOf({ zones }: ZoneShapes, { code }: Entity, { colors }: PageTheme): SvgNode | null {
+  const own = zones.filter((zone) => zone.code.trim() === code.trim()).flatMap(({ rings }) => rings);
+  const all = zones.flatMap(({ rings }) => rings);
+  if (own.length === 0 || own.length === all.length) return null;
+  const { xmin, ymin, xmax, ymax } = boxOf(all);
+  const scale = LOCATOR / Math.max(xmax - xmin, ymax - ymin);
+  const write = (rings: Rings) => {
+    let d = '';
+    for (const ring of rings) {
+      let last = [Infinity, Infinity] as const;
+      const kept = ring.flatMap(([x, y]) => {
+        const at = [(x - xmin) * scale, (ymax - y) * scale] as const;
+        if (Math.hypot(at[0] - last[0], at[1] - last[1]) < DETAIL) return [];
+        last = at;
+        return [at.map((side) => side.toFixed(2)).join(',')];
+      });
+      if (kept.length > 2) d += `M${kept.join('L')}Z`;
+    }
+    return d;
+  };
+  const [around, inside] = [write(all), write(own)];
+  if (around.length > LONGEST) return null;
+  const line = { stroke: colors.muted, 'stroke-width': 0.1 };
+  const path = (d: string, fill: string): SvgNode => ({
+    ...{ tag: 'path', children: [] },
+    attributes: { d, fill, 'fill-rule': 'evenodd', ...line },
+  });
+  const box = boxOf(own);
+  // Too small to be seen by its shape.
+  const isDot = Math.max(box.xmax - box.xmin, box.ymax - box.ymin) * scale < 2 * DOT;
+  const [cx, cy] = [(box.xmin + box.xmax) / 2 - xmin, ymax - (box.ymin + box.ymax) / 2];
+  return {
+    tag: 'svg',
+    attributes: { viewBox: `0 0 ${(xmax - xmin) * scale} ${(ymax - ymin) * scale}` },
+    children: [
+      path(around, colors.surface),
+      isDot
+        ? {
+            tag: 'circle',
+            attributes: { cx: cx * scale, cy: cy * scale, r: DOT, fill: colors.primary },
+            children: [],
+          }
+        : path(inside, colors.primary),
+    ],
+  };
+}
+
+// ponytail: the definition cannot hold a choice of them yet. When it does, it replaces this.
+const DECOR = { legend: 'below', scaleBar: true, north: true, locator: true } as const;
+// Between the map and its credits. Millimetres.
+const GAP = 1;
+const LONGEST_ALT = 2000;
+/** The words of the author, then those of the map: whole sentences, as many as there is room for. */
+function altOf(own: string | null, name: string | undefined, told: string): string {
+  const all = [own, name].flatMap((text) => (text?.trim() ? [text.trim().replace(/([^.!?…])$/, '$1.')] : []));
+  const text = [...all, told].join(' ');
+  return text.length <= LONGEST_ALT ? text : text.slice(0, LONGEST_ALT).replace(/[^.]*$/, '');
+}
+
+export type ComposedMap = {
+  /** Of the map alone, on the page. */
+  rect: Rect;
+  /** Over the whole block, after the map. */
+  decor: ComputedBlock['content'] | null;
+  /** Null: that of the block. */
+  alt: string | null;
+  /** Of an automatic one. Null: that of the web map. Undefined: not known yet, the map waits. */
+  extent: MapExtent | null | undefined;
+  problems: Omit<BlockProblem, 'block'>[];
+};
+/** A map with what is around it. `credits`: only when no block of sources gives them. */
+export async function composeMap(
+  { alt, extent: chosen, placement }: BlockOf<'map'>,
+  rect: Rect,
+  {
+    seen,
+    entity,
+    place,
+    credits,
+    theme,
+    body,
+    measurer,
+  }: {
+    seen: SeenMap | undefined;
+    entity: Entity | null;
+    place: EntityPlace | null;
+    credits: RichText;
+    theme: PageTheme;
+    body: number;
+    measurer: Measurer;
+  },
+): Promise<ComposedMap> {
+  const isPlaced = !!entity && place?.entity.level === entity.level && place.entity.code === entity.code;
+  const isWaiting = !!entity && (!isPlaced || place.status === 'loading');
+  const ready = isPlaced && place.status === 'ready' ? place : null;
+  const problems: ComposedMap['problems'] = [];
+  const isFailed = isPlaced && place.status === 'failed';
+  if (chosen === 'auto' && isFailed) problems.push({ kind: 'error', detail: say.placeFailed });
+  else if (isFailed || (ready?.area && !ready.shapes))
+    problems.push({ kind: 'annotation', detail: say.noLocator });
+  if (chosen === 'auto' && ready && !ready.area) problems.push({ kind: 'annotation', detail: say.noPlace });
+  const extentIn = (frame: Size): MapExtent | null => {
+    if (chosen !== 'auto') return { x: chosen.x, y: chosen.y, wkid: chosen.wkid, scale: chosen.scale };
+    if (ready?.area) return around(ready.area, frame);
+    if (!seen?.home) return null;
+    const { x, y, wkid, scale, width, height } = seen.home;
+    // As the map itself does.
+    const fitting = Math.max(width / frame.width, height / frame.height) * 1000;
+    return { x, y, wkid, scale: scale ?? fitting };
+  };
+  const extentFor = (frame: Size) => (isWaiting ? undefined : ready?.area ? around(ready.area, frame) : null);
+  const bare = { rect, decor: null, alt: null, extent: extentFor(rect), problems };
+  if (!seen || (chosen === 'auto' && isWaiting) || !extentIn(rect)) return bare;
+
+  const note = await measurer.freeze({ text: credits, role: 'note', width: rect.width, theme, body });
+  const noted = note.length > 0 ? heightOf(note) + GAP : 0;
+  // However long they are, half the block stays for the map.
+  const size = { width: rect.width, height: Math.max(rect.height - noted, rect.height / 2) };
+  const locator = ready?.shapes ? locatorOf(ready.shapes, ready.entity, theme) : null;
+  const legendsAt = (scale: number) =>
+    seen.layers.flatMap(({ facts, original }) => {
+      // Groups, tiles and images have no drawing to tell.
+      if (facts.geometry === null) return [];
+      const { key, url, visible = null, opacity = null } = facts;
+      const setting = { ...neutralLayer(key, url), visible, opacity };
+      return legendOf({ setting, facts, original }, theme, scale) ?? [];
+    });
+  const drawnIn = (frame: Size, legends?: ReturnType<typeof legendsAt>) => {
+    const extent = extentIn(frame) as MapExtent;
+    // In the projection of the web map, where the same ground has another scale.
+    const there = { ...extent, wkid: seen.home?.wkid ?? extent.wkid };
+    const told = legends ?? legendsAt((extent.scale * groundFactor(extent)) / groundFactor(there));
+    const drawn = drawDecor({
+      ...{ size, body, legends: told, decor: DECOR, extent, rotation: 0, insets: [], locator, theme },
+      measurer: measurer.measureText,
+    });
+    return { ...drawn, legends: told, extent };
+  };
+  // The legend takes room from the map, whose scale then changes, and with it perhaps the layers that are shown.
+  const second = drawnIn(drawnIn(size).frame);
+  const { frame, decor, overflow, legends, extent } = drawnIn(second.frame, second.legends);
+
+  for (const { facts } of seen.layers)
+    if (facts.problem && facts.visible !== false)
+      problems.push({
+        kind: 'map-source',
+        detail:
+          facts.problem === 'forbidden'
+            ? say.refused(facts.title)
+            : mapTexts.layer(facts.title, facts.problem),
+      });
+  if (overflow || rect.height - noted < size.height)
+    problems.push({ kind: 'map-legend', detail: say.noRoom });
+
+  // Around the middle of the block, with which it turns.
+  const angle = ((placement.mode === 'free' ? placement.rotation : 0) * Math.PI) / 180;
+  const [dx, dy] = [(frame.width - rect.width) / 2, (frame.height - rect.height) / 2];
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const name = ready?.shapes?.zones.find(({ code }) => code.trim() === entity?.code.trim())?.name;
+  return {
+    rect: {
+      x: rect.x - dx + dx * cos - dy * sin,
+      y: rect.y - dy + dx * sin + dy * cos,
+      ...{ width: frame.width, height: frame.height },
+    },
+    decor:
+      decor || note.length > 0
+        ? {
+            kind: 'drawing',
+            caption: note.map((one) => ({ ...one, y: one.y + rect.height - noted + GAP })),
+            drawingRect: { x: 0, y: 0, ...size },
+            drawing: decor ?? {
+              tag: 'svg',
+              attributes: { viewBox: `0 0 ${size.width} ${size.height}` },
+              children: [],
+            },
+          }
+        : null,
+    alt: altOf(alt, name, describeMap(legends, { extent, rotation: 0 })),
+    extent: extentFor(frame),
+    problems,
+  };
+}
