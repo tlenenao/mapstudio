@@ -1,12 +1,14 @@
 import type { Auth } from '@mapstudio/auth';
 import type { JobView } from '@mapstudio/core';
-import { Button, Dialog } from '@mapstudio/ui';
-import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
+import { Button } from '@mapstudio/ui';
+import { type ComponentProps, type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { codeOf, createRequest } from '../persistence/api.ts';
 import { createJobsClient, type JobsClient } from '../persistence/jobs.ts';
 import { leaving } from '../persistence/leave.ts';
 import { jobTexts } from '../texts/jobs.ts';
 import styles from './jobs.module.css';
+import type LeavingDialog from './Leaving.tsx';
+import type { Choice } from './Leaving.tsx';
 import { isOver, jobNews, useJob } from './useJob.ts';
 
 const say = jobTexts.progress;
@@ -15,9 +17,7 @@ const STEPS = ['data', 'maps', 'page', 'file'] as const;
 const LEAVE_MS = 5000;
 const RETRY_MS = 10_000;
 
-type Choice = 'go-on' | 'cancel' | 'stay';
-type Asked = { title: string; answer: (choice: Choice) => void };
-const focus = (button: HTMLButtonElement | null) => button?.focus();
+type Asked = ComponentProps<typeof LeavingDialog> & { Leaving: typeof LeavingDialog };
 
 /** Before the sign-out: afterwards, the cancellation could no longer be signed. */
 function useLeaving(client: JobsClient): ReactNode {
@@ -26,17 +26,19 @@ function useLeaving(client: JobsClient): ReactNode {
     const settle = async (): Promise<boolean> => {
       leaving.farewell = '';
       let job: JobView | null;
+      let Leaving: typeof LeavingDialog;
       try {
         job = await client.active(AbortSignal.timeout(LEAVE_MS));
+        // Without an authorisation, nothing goes on.
+        if (!job || job.state === 'prepared') return true;
+        Leaving = (await import('./Leaving.tsx')).default;
       } catch (error) {
         if (codeOf(error) !== 'jobs-off') leaving.farewell = jobTexts.leaving.unknown;
         return true;
       }
-      // Without an authorisation, nothing goes on.
-      if (!job || job.state === 'prepared') return true;
       const { id, title } = job;
       const choice = await new Promise<Choice>((answer) =>
-        setAsked({ title: title || say.untitled, answer }),
+        setAsked({ Leaving, title: title || say.untitled, answer }),
       );
       setAsked(null);
       if (choice === 'cancel')
@@ -50,23 +52,7 @@ function useLeaving(client: JobsClient): ReactNode {
       if (leaving.settle === settle) leaving.settle = null;
     };
   }, [client]);
-  return (
-    <Dialog
-      title={jobTexts.leaving.title}
-      isOpen={asked !== null}
-      onClose={() => asked?.answer('stay')}
-      actions={
-        <>
-          <Button onPress={() => asked?.answer('cancel')}>{jobTexts.leaving.cancel}</Button>
-          <Button ref={focus} variant="primary" onPress={() => asked?.answer('go-on')}>
-            {jobTexts.leaving.goOn}
-          </Button>
-        </>
-      }
-    >
-      {asked && jobTexts.leaving.text(asked.title)}
-    </Dialog>
-  );
+  return asked && <asked.Leaving title={asked.title} answer={asked.answer} />;
 }
 
 /** The job of the person, above every screen. Nothing at all without one. */
