@@ -1,5 +1,6 @@
 import { type DataResult, type SvgNode, TOGETHER } from '../../schema/index.ts';
 import { tint } from '../../theme/colors.ts';
+import { endsIn, isOutside, outsideNote } from '../axis.ts';
 import { ASCENT, clean, element, legend, MIDDLE, max, namesOf, type Pen, round, shorten } from '../draw.ts';
 import { OTHERS } from '../points.ts';
 import { drawAxis } from '../scales.ts';
@@ -20,17 +21,19 @@ import {
 import { type Reading, readingOf } from './reading.ts';
 
 type Joined = {
+  outside: number;
   dots: { key: string; label: string; isGroup: boolean; values: number[] }[];
   notes: string[];
 };
 // A group is placed if every indicator shows it. The others are counted, by reason, without their name.
-function join({ result, others }: ChartInput, sized: boolean): Joined {
+function join({ result, others, options }: ChartInput, sized: boolean): Joined {
   const sides = [result, ...others.slice(0, sized ? 2 : 1)].map((one) => byKey(one));
   const keys = new Set(sides.flatMap((side) => [...side.keys()]));
   // It is not made of the same groups in each result, and holds some of those that are missing.
   const rest = keys.delete(OTHERS);
   const dots: Joined['dots'] = [];
-  let [missing, flat] = [0, 0];
+  let [missing, flat, outside] = [0, 0, 0];
+  const ends = endsIn(sized ? 'bubble' : 'scatter', options);
   for (const key of keys) {
     const marks = sides.map((side) => side.get(key));
     if (sides.some((side) => !side.has(key) && side.has(OTHERS))) continue;
@@ -38,6 +41,7 @@ function join({ result, others }: ChartInput, sized: boolean): Joined {
       const values = marks.flatMap((mark) => mark?.value ?? []);
       if (values.length < sides.length) missing++;
       else if (sized && (values[2] as number) <= 0) flat++;
+      else if (ends && isOutside(ends, values[0] as number)) outside++;
       else dots.push({ key, label: marks[0]?.label ?? key, isGroup: !!marks[0]?.members, values });
     }
   }
@@ -50,7 +54,7 @@ function join({ result, others }: ChartInput, sized: boolean): Joined {
     ...(flat ? [`${count(flat, 'groupe', 'groupes')} de taille nulle ou négative`] : []),
     ...(rest ? ['Groupes de « Autres » non placés'] : []),
   ];
-  return { dots, notes };
+  return { dots, notes, outside };
 }
 const unrelated =
   (sized: boolean) =>
@@ -192,7 +196,11 @@ const relation = (sized: boolean) => (input: ChartInput) => {
   const measures = [input.result, ...input.others.slice(0, sized ? 2 : 1)];
   const [forX, forY, forSize] = measures.map(readingOf) as [Reading, Reading, Reading | undefined];
   const titles = titlesOf(measures);
-  const { dots, notes } = join(input, sized);
+  const { dots, notes: said, outside } = join(input, sized);
+  const notes = outside > 0 ? [...said, outsideNote(outside)] : said;
+  const ends = endsIn(sized ? 'bubble' : 'scatter', input.options);
+  const { title } = input.options.axis;
+  if (title) titles[0] = clean(title, 80);
   const column = (i: number) => dots.map(({ values }) => values[i] as number);
   const largest = sized ? max(column(2)) : 0;
   const sizes = forSize ? sizesOf(largest, forSize.unit) : [];
@@ -241,7 +249,7 @@ const relation = (sized: boolean) => (input: ChartInput) => {
       const axisY = openAxis(pen, column(1), forY.unit, span, forY.format, false);
       if (!axisY) return null;
       const left = axisY.width + 0.8 * em;
-      const x = axisUnder(pen, column(0), forX, { from: left + pad, to: width - pad });
+      const x = axisUnder(pen, column(0), forX, { from: left + pad, to: width - pad }, ends);
       if (!x) return null;
       const y = (value: number) => bottom - pad - ((value - axisY.low) / (axisY.high - axisY.low)) * span;
 
@@ -378,9 +386,11 @@ export const DOTS: Family = {
     ...{ name: 'Nuage de points', question: 'related' },
     score: (input) => (join(input, false).dots.length < 8 ? 0.4 : 0.8),
     ...{ problems: unrelated(false), draw: relation(false), describe: describeRelation(false) },
+    outside: (input) => join(input, false).outside,
   },
   bubble: {
     ...{ name: 'Graphique à bulles', question: 'related', score: () => 0.7 },
     ...{ problems: unrelated(true), draw: relation(true), describe: describeRelation(true) },
+    outside: (input) => join(input, true).outside,
   },
 };

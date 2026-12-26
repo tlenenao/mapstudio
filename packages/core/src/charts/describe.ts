@@ -1,10 +1,19 @@
 import type { ChartKind, DataResult } from '../schema/index.ts';
+import { endsIn, outsideNote } from './axis.ts';
 import { chartMessage, NO_FIGURE, NO_TABLE } from './chart.ts';
 import { clean, type DrawContext } from './draw.ts';
 import type { FigureKind } from './figures.ts';
 import { changeOf, formatAmount, formatNumber, formatRange } from './numbers.ts';
 import { marksOf, NONE, noData, OTHERS, PROTECTED } from './points.ts';
-import { annotationsText, hasPanels, loadedFigures, loadedTable, panelsText, shapeOf } from './registry.ts';
+import {
+  annotationsText,
+  hasPanels,
+  loadedFigures,
+  loadedTable,
+  outsideOf,
+  panelsText,
+  shapeOf,
+} from './registry.ts';
 import type { ChartInput } from './shape.ts';
 import type { TableDecor } from './table.ts';
 
@@ -56,6 +65,19 @@ export function describeKpi(label: string, result: DataResult): string {
   );
 }
 
+/** An axis that the author cut: a slope seems steeper than it is. */
+function axisText(kind: ChartKind, input: ChartInput): string {
+  const { from = null, to = null } = endsIn(kind, input.options) ?? {};
+  const outside = outsideOf(kind, input);
+  return join(
+    [
+      from !== null && from > 0 && `L’axe des valeurs commence à ${write(from, input.result)}.`,
+      to !== null && to < 0 && `L’axe des valeurs s’arrête à ${write(to, input.result)}.`,
+      outside > 0 && `${outsideNote(outside)}.`,
+    ],
+    ' ',
+  );
+}
 /** With the context of the drawing, also says which annotations find no room in it. */
 export function describeChart(kind: ChartKind, input: ChartInput, context?: DrawContext): string {
   const { result } = input;
@@ -75,7 +97,9 @@ export function describeChart(kind: ChartKind, input: ChartInput, context?: Draw
   if (instead) return `${form}. ${join(about, ', ')}. ${instead}.`;
   const annotations = annotationsText(kind, input, context);
   const special = hasPanels(kind, input) ? panelsText(input) : shape?.describe?.(input);
-  if (special !== undefined) return join([`${form}. ${join(about, ', ')}. ${special}`, annotations], ' ');
+  const axis = axisText(kind, input);
+  if (special !== undefined)
+    return join([`${form}. ${join(about, ', ')}. ${special}`, axis, annotations], ' ');
 
   const marks = marksOf(result);
   const own = marks.filter(({ key }) => key !== NONE && key !== OTHERS);
@@ -106,6 +130,7 @@ export function describeChart(kind: ChartKind, input: ChartInput, context?: Draw
       others?.value != null && `Autres : ${write(others.value, result)}.`,
       missing > 0 && `${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`,
       total !== null && `${additivity === 'sum' ? 'Total' : 'Ensemble'} : ${write(total, result)}.`,
+      axis,
       annotations,
     ],
     ' ',

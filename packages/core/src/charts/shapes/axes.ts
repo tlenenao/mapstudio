@@ -1,5 +1,6 @@
-import type { DataPoint, DataResult, SvgNode } from '../../schema/index.ts';
+import type { ChartOptions, DataPoint, DataResult, SvgNode } from '../../schema/index.ts';
 import { readable } from '../../theme/colors.ts';
+import { between } from '../axis.ts';
 import { ASCENT, clean, element, type LegendItem, max, type Pen, round } from '../draw.ts';
 import { formatNumber } from '../numbers.ts';
 import { type Mark, marksOf } from '../points.ts';
@@ -54,10 +55,14 @@ export function axisUnder(
   values: readonly number[],
   { unit, format }: { unit: number; format(value: number): string },
   { from, to }: { from: number; to: number },
+  // Those that the author chose. The values are between them.
+  ends: Pick<ChartOptions['axis'], 'from' | 'to'> | null = null,
 ) {
-  const side = max([Math.min(...values), Math.max(...values)].map((value) => pen.measure(format(value)))) / 2;
+  const all = [...values, ...[ends?.from, ends?.to].flatMap((end) => end ?? [])];
+  const side = max([Math.min(...all), Math.max(...all)].map((value) => pen.measure(format(value)))) / 2;
   const end = Math.min(to, pen.width - side - 0.5 * pen.em);
-  const axis = end - from < 0.2 * pen.width ? null : openAxis(pen, values, unit, end - from, format, true);
+  const open = end - from < 0.2 * pen.width ? null : openAxis(pen, all, unit, end - from, format, true);
+  const axis = open && ends ? between(open, ends, format) : open;
   if (!axis || axis.width / 2 > Math.min(from, pen.width - end)) return null;
   const at = (value: number) => from + ((value - axis.low) / (axis.high - axis.low)) * (end - from);
   const draw = (top: number, bottom: number): SvgNode[] => [
