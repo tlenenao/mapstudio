@@ -12,6 +12,7 @@ type Demo = {
       };
     };
     results: Map<string, unknown>;
+    versions: Map<string, unknown>;
   };
 };
 const open = async (page: Page) => {
@@ -222,4 +223,62 @@ test('the axis of a line and its values, from the settings to the page', async (
   await expect(advanced(page)).toHaveText('Avancé · 2');
   await expectAccessible(page);
   await shot(page, 'axis-after');
+});
+
+test('the filter of a block, with the keys, in two groups', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const { store, versions } = (window as unknown as Demo).editor;
+    const zone = {
+      ...{ id: 'zone', name: 'Zone', field: 'zone_code', zoning: null },
+      values: ['Nord', 'Sud', 'Est'].map((label) => ({ code: label.toLowerCase(), label })),
+    };
+    const wait = { id: 'wait', name: 'Attente', field: 'wait_min', zoning: null };
+    const indicator = {
+      ...{ id: 'repairs', version: 1, name: 'Réparations', dimensions: [zone, wait], references: [] },
+      ...{ measure: { kind: 'count' }, date: null, entityFields: {}, disclosureThreshold: null },
+      source: { layerUrl: 'https://portal.example/0', label: 'Atelier' },
+    };
+    versions.set('repairs@1', { status: 'ready', indicator, retired: false, isRaised: false });
+    store.getState().select(['repairs']);
+  });
+  await advanced(page).click();
+  await tab(page, 'Mise en page').press('ArrowRight');
+  await expect(tab(page, 'Données')).toBeFocused();
+  await expect(page.getByText('Toutes les lignes sont comptées.')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('checkbox', { name: 'Nord' }).press('Space');
+  await page.getByRole('checkbox', { name: 'Sud' }).press('Space');
+  await page.getByRole('button', { name: 'Ajouter la condition' }).press('Enter');
+  await expect(page.getByText('Zone : Nord, Sud')).toBeVisible();
+  await expect(advanced(page)).toHaveText('Avancé · 1');
+
+  await page.getByLabel('Critère').selectOption({ label: 'Attente' });
+  await page.getByLabel('Garder').selectOption({ label: 'Entre deux bornes comprises' });
+  await field(page, 'À partir de').fill('20');
+  await field(page, 'Jusqu’à').fill('5');
+  await page.getByLabel('Ajouter dans').selectOption({ label: 'Un nouveau groupe' });
+  await page.getByRole('button', { name: 'Ajouter la condition' }).click();
+  await expect(page.getByText('La première borne dépasse la seconde.')).toBeVisible();
+  await field(page, 'Jusqu’à').fill('60');
+  await page.getByRole('button', { name: 'Ajouter la condition' }).click();
+  await page.getByLabel('Entre les groupes').selectOption({ label: 'Un seul groupe suffit' });
+  await expectAccessible(page);
+  await shot(page, 'panel-data');
+  const filterIn = async () => {
+    const block = (await definitionIn(page)).pages[0]?.blocks.find(({ id }) => id === 'repairs');
+    return block?.type === 'chart' && block.data.from === 'catalogue' ? block.data.request.filter : null;
+  };
+  expect(await filterIn()).toEqual({
+    match: 'any',
+    groups: [
+      { match: 'all', conditions: [{ op: 'in', dimension: 'zone', values: ['nord', 'sud'] }] },
+      { match: 'all', conditions: [{ op: 'between', dimension: 'wait', from: 20, to: 60 }] },
+    ],
+  });
+  await page.getByRole('button', { name: 'Retirer la condition : Zone' }).click();
+  await expect(page.getByText('Zone : Nord, Sud')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Rétablir par défaut' }).click();
+  expect(await filterIn()).toBeNull();
+  await expect(advanced(page)).toHaveText('Avancé');
 });

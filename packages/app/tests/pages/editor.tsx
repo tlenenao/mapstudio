@@ -136,7 +136,9 @@ const composeNow = (previous: Composition | null) => {
   const { timeZone } = settings;
   return compose({ definition, theme: DEFAULT_THEME, results, metadata, timeZone }, real, previous);
 };
-Object.assign(window, { editor: { store, changes, measure, composeNow, frozenLayoutOf, composer, results } });
+Object.assign(window, {
+  editor: { store, changes, measure, composeNow, frozenLayoutOf, composer, results, versions },
+});
 // Set by a test before the page opens.
 const { saved = null } = window as { saved?: FrozenLayout };
 
