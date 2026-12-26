@@ -72,7 +72,7 @@ function world(first: LayerStyle | null = null) {
     live: {
       activate: async () => {},
       shownOf: () => ({ isLive: it.isLive, problem: it.isLive ? null : 'too-heavy' }) as Shown,
-      dataOf: () => it.data && { ...it.data, widthMm: 100, heightMm: 100 },
+      dataOf: () => it.data && { ...it.data, widthMm: 100, heightMm: 100, isStale: false },
       withMap: async (_, use) => {
         await quiet;
         return use({} as OpenMap, it.data?.version ?? 0);

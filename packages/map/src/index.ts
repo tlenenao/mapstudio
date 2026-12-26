@@ -1,7 +1,7 @@
 export { MapError, type MapErrorCode } from './errors.ts';
 export { labelledIn, tryLabel } from './labels.ts';
 export type { Backdrop } from './layers.ts';
-export { type PrintRequest, printMap } from './print.ts';
+export { type PrintedMap, type PrintRequest, printMap } from './print.ts';
 export { fontsOf } from './print-fonts.ts';
 export { forgetStatistics, type MapSetup, startMaps } from './session.ts';
 export type { MapState } from './state.ts';

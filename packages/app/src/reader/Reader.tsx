@@ -193,6 +193,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
           <ExportDialog
             {...{ composition, saving, opener }}
             settled={composer.settled}
+            prints={maps?.prints}
             onSelect={select}
             onClose={() => setExportDialog(null)}
           />

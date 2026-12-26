@@ -118,6 +118,10 @@ export type BlockProblem = {
     | 'map-fields'
     // A part of what is around a map finds no room.
     | 'map-legend'
+    // A print would lose a part of a map, or a policy refuses one of its layers.
+    | 'map-print'
+    // A part of a map is an image in the file.
+    | 'map-image'
     // Only for the PDF for a printer, from `preflight`: it touches the edge of the page and cannot go on in the bleed.
     | 'no-bleed'
     // Only for the accessible PDF, from `preflight`. The first two are of the page: their block is ''.
@@ -134,6 +138,8 @@ export type BlockProblem = {
   detail: string;
   // Of `error` and `partial`: another try would fail the same way.
   isLasting?: true;
+  // Of `map-print`: the key of a layer that can be hidden, which solves it.
+  layer?: string;
 };
 export type Composition = {
   // What was composed: the one of the editor may already be newer.
@@ -151,6 +157,10 @@ export type Composition = {
   extents: ReadonlyMap<string, MapExtent | null>;
   // The filters of their layers, as their services read them.
   wheres: ReadonlyMap<string, Record<string, string>>;
+  // Where what is around each map draws something, in the block of the map. Absent: perhaps everywhere.
+  decors?: ReadonlyMap<string, readonly Rect[]>;
+  // What the maps said of themselves when the page was composed.
+  maps?: ReadonlyMap<string, SeenMap> | undefined;
 };
 
 // A plain rectangle or line needs no drawing.
@@ -455,6 +465,7 @@ export async function compose(
   };
   const extents = new Map<string, MapExtent | null>();
   const wheres = new Map<string, Record<string, string>>();
+  const decors = new Map<string, readonly Rect[]>();
   const ofMaps: BlockProblem[] = [];
   const { entity, period } = definition.parameters;
   const today =
@@ -484,6 +495,7 @@ export async function compose(
     composed.set(block.id, map);
     if (map.extent !== undefined) extents.set(block.id, map.extent);
     wheres.set(block.id, map.where);
+    decors.set(block.id, map.boxes);
   }
   for (const block of placed) {
     const whole = layout.rects[block.id] as Rect;
@@ -612,7 +624,7 @@ export async function compose(
     facts: now.facts,
     written: now.texts,
     isWaiting,
-    ...{ extents, wheres },
+    ...{ extents, wheres, decors, maps },
   };
 }
 

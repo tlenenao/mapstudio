@@ -30,6 +30,8 @@ type Entry = {
   shown: Shown;
   /** What it says of itself, since it was first open. The same one until something changes. */
   seen: SeenMap | null;
+  /** To be said again: the map is opened again. */
+  isStale: boolean;
   /** Where it said it. */
   spot: string;
   /** Of what is in the picture, then in the live map, then of what failed. */
@@ -49,13 +51,20 @@ const MOST = 2;
 /** For the page to be composed with what a map says. Later than that, the map is only photographed twice. */
 const composing = () => new Promise<void>((resolve) => setTimeout(resolve, 100));
 const NOTHING: Shown = { picture: null, isLive: false, problem: null, lacks: [], lacksBackground: false };
+/** What a map says of itself now. */
+export const toldBy = (map: OpenMap): SeenMap => ({
+  layers: map.layers().map((facts) => ({ facts, original: map.original(facts.key) })),
+  ...{ background: map.background(), print: map.printFacts() },
+  attributions: [...new Set(map.attributions())],
+  ...{ home: map.home(), written: map.written() },
+});
 const keyOf = ({ wanted }: Entry) => JSON.stringify(wanted);
 /** Where, and of which data. With only another style, or another background, the picture stays until the next one. */
 const spotOf = ({ layers, basemap, ...place }: Place) => JSON.stringify(place);
 // A picture is the same at any zoom of the page.
 // A filter put back is drawn again: the live map then always gets the last version.
 const liveKeyOf = (entry: Entry) => `${entry.zoom} ${entry.version} ${keyOf(entry)}`;
-const codeOf = (error: unknown): MapProblem => {
+export const codeOf = (error: unknown): MapProblem => {
   const { code } = (error ?? {}) as { code?: string };
   return code && Object.hasOwn(mapTexts.problems, code) ? (code as MapProblem) : 'unreachable';
 };
@@ -122,17 +131,15 @@ export function createLive({
   });
   /** True: it says something new. Told with the next change of what is shown. */
   function look(entry: Entry, map: OpenMap): boolean {
+    entry.isStale = false;
     const { extent } = entry.wanted;
     const spot = JSON.stringify([extent?.x, extent?.y]);
     // A credit takes room from the map, whose scale then changes, and with it perhaps the layers to credit. Around the
     // same place, one that was needed stays, or the two would change each other without end.
     const before = entry.spot === spot ? (entry.seen?.attributions ?? []) : [];
     entry.spot = spot;
-    const now: SeenMap = {
-      layers: map.layers().map((facts) => ({ facts, original: map.original(facts.key) })),
-      attributions: [...new Set([...before, ...map.attributions()])],
-      home: map.home(),
-    };
+    const told = toldBy(map);
+    const now = { ...told, attributions: [...new Set([...before, ...told.attributions])] };
     if (JSON.stringify(now) === JSON.stringify(entry.seen)) return false;
     entry.seen = now;
     return true;
@@ -185,9 +192,14 @@ export function createLive({
     }
   }
   /** Opens a map for this work only. */
-  async function borrow<T>(entry: Entry, signal: AbortSignal, use: (map: OpenMap) => Promise<T>): Promise<T> {
-    fit(entry.places.picture, entry.wanted, 1);
-    const map = await maps.openMap(entry.places.picture, entry.wanted, signal);
+  async function borrow<T>(
+    place: HTMLElement,
+    wanted: Place,
+    signal: AbortSignal,
+    use: (map: OpenMap) => Promise<T>,
+  ): Promise<T> {
+    fit(place, wanted, 1);
+    const map = await maps.openMap(place, wanted, signal);
     // What waits for it then ends.
     signal.addEventListener('abort', map.close, { once: true });
     try {
@@ -203,7 +215,7 @@ export function createLive({
     during(entry, false, async (signal) => {
       let key = keyOf(entry);
       try {
-        await borrow(entry, signal, async (map) => {
+        await borrow(entry.places.picture, entry.wanted, signal, async (map) => {
           for (;;) {
             if (look(entry, map)) {
               // The page makes room for the legend: the map is drawn at that size before its picture is taken.
@@ -336,7 +348,7 @@ export function createLive({
       }
     } else
       entries.set(id, {
-        ...{ id, places, wanted, zoom, shown: NOTHING, seen: null, spot: '' },
+        ...{ id, places, wanted, zoom, shown: NOTHING, seen: null, isStale: false, spot: '' },
         ...{ pictured: null, drawn: null, failed: null, map: null },
         ...{ version: ++versions, drawnVersion: 0 },
       });
@@ -357,12 +369,17 @@ export function createLive({
     /** Makes a map live, or keeps it so. Resolves once it is, or has failed: the other maps may not be ready. */
     activate,
     shownOf: (id: string): Shown => entries.get(id)?.shown ?? NOTHING,
-    /** What the page asks for, drawn or not yet. `version` changes with the data. Undefined: the block is gone. */
-    dataOf(id: string): (Pick<Place, 'webmap' | 'widthMm' | 'heightMm'> & { version: number }) | undefined {
+    /**
+     * What the page asks for, drawn or not yet. `version` changes with the data. `isStale`: what is `seen` is of before
+     * the map was opened again. Undefined: the block is gone.
+     */
+    dataOf(
+      id: string,
+    ): (Pick<Place, 'webmap' | 'widthMm' | 'heightMm'> & { version: number; isStale: boolean }) | undefined {
       const entry = entries.get(id);
       if (!entry) return;
       const { webmap, widthMm, heightMm } = entry.wanted;
-      return { webmap, widthMm, heightMm, version: entry.version };
+      return { webmap, widthMm, heightMm, version: entry.version, isStale: entry.isStale };
     },
     /** Where a map is by itself, on paper. Null: not known, or its page says where. */
     homeOf(id: string): MapExtent | null {
@@ -373,6 +390,8 @@ export function createLive({
       const fitting = Math.max(width / wanted.widthMm, height / wanted.heightMm) * 1000;
       return { x, y, wkid, scale: scale ?? fitting };
     },
+    /** What the page asks a map to show, drawn or not yet. */
+    wantedOf: (id: string): Place | undefined => entries.get(id)?.wanted,
     /** By block. The same one until something changes. */
     all: () => all,
     /** By block, what each map says of itself, once it was open. The same one until something changes. */
@@ -418,7 +437,7 @@ export function createLive({
       const entry = entries.get(id);
       if (!entry) return;
       shut(entry);
-      Object.assign(entry, { failed: null, pictured: null, version: ++versions });
+      Object.assign(entry, { failed: null, pictured: null, isStale: true, version: ++versions });
       say(entry, { isLive: false, problem: null, lacks: [], lacksBackground: false });
       await run();
     },
@@ -455,12 +474,34 @@ export function createLive({
         const { map, version, drawnVersion } = entry;
         await (map
           ? use(map, drawnVersion)
-          : borrow(entry, closed.signal, (opened) => use(opened, version))
+          : borrow(entry.places.picture, entry.wanted, closed.signal, (opened) => use(opened, version))
         ).then(resolve, reject);
       };
       borrowers.push(work);
       void run();
       return promise;
+    },
+    /**
+     * Another map of a block, in this state, for this work only. It holds up no other map, whatever its time, and nobody
+     * can move it.
+     */
+    async withCopy<T>(
+      id: string,
+      wanted: Place,
+      signal: AbortSignal,
+      use: (map: OpenMap) => Promise<T>,
+    ): Promise<T> {
+      const all = AbortSignal.any([signal, closed.signal]);
+      await calm.whenCalm(all);
+      const entry = entries.get(id);
+      if (!entry) throw new Error('No such map');
+      const place = entry.places.picture.cloneNode() as HTMLElement;
+      entry.places.picture.after(place);
+      try {
+        return await borrow(place, wanted, all, use);
+      } finally {
+        place.remove();
+      }
     },
     close(): void {
       stopMoving();

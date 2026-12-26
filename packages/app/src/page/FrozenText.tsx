@@ -60,7 +60,7 @@ function Paragraph({ paragraph, printing }: { paragraph: FrozenParagraph; printi
 }
 
 // Draws the lines where they were frozen: the browser neither breaks nor justifies anything.
-// `printing`: in /render, without the hidden copy for assistive technologies.
+// `printing`: in /render and in the preview of a printer sheet, without the hidden copy for assistive technologies.
 export function FrozenText({
   paragraphs,
   printing = false,

@@ -29,9 +29,10 @@ function maps(): Plugin {
       if (included)
         execFileSync(process.execPath, [resolve(root, '../../scripts/sdk-assets.mjs'), `${root}/public/sdk`]);
     },
-    // Without the maps, their package is an empty module: `'openMap' in module` tells the two apart.
-    resolveId: (id) => (!included && id === '@mapstudio/map' ? '\0no-maps' : null),
-    load: (id) => (id === '\0no-maps' ? 'export {};' : null),
+    // Without the maps, their package is an empty module: `'openMap' in module` tells the two apart. The filters are
+    // only written for an open map.
+    resolveId: (id) => (!included && /^@mapstudio\/map(\/where)?$/.test(id) ? '\0no-maps' : null),
+    load: (id) => (id === '\0no-maps' ? 'export const whereOf = null;' : null),
     // Read by scripts/weights.mjs.
     generateBundle(_options, bundle) {
       const files = Object.values(bundle).filter(

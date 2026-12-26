@@ -42,8 +42,10 @@ const layer = (title: string, changes: Partial<LayerFacts> = {}, original: unkno
 });
 const seen = (changes: Partial<SeenMap> = {}): SeenMap => ({
   layers: [layer('Quartiers')],
+  ...{ background: [], print: { rotation: 0, layers: [], basemap: { raster: false, grey: false } } },
   attributions: ['Atelier du plan'],
   home: { x: 0, y: 0, wkid: 3857, width: 60_000, height: 10_000, scale: null },
+  written: '',
   ...changes,
 });
 const square = (x: number, size: number): [number, number][] => [
@@ -371,4 +373,38 @@ test('a map shows where its inset is', async () => {
   expect(JSON.stringify(decor?.content)).toContain(DEFAULT_THEME.colors.accent);
   expect(extents.get('n')?.scale).toBe(100_000);
   expect((await composed([main, sources('Relevé')])).decor).toBeUndefined();
+});
+test('an inset in another projection has no frame, and the map says so', async () => {
+  const inset = (wkid: number) =>
+    mapBlock({
+      ...{ id: 'n', link: { block: 'm', as: 'inset' }, decor: OLD, extent: { ...EXTENT, wkid } },
+      placement: { mode: 'free', rect: { x: 150, y: 40, width: 60, height: 50 }, rotation: 0, z: 2 },
+    });
+  const told = async (wkid: number) =>
+    (
+      await composed([mapBlock({ extent: EXTENT, decor: OLD }), inset(wkid), sources('Relevé')], {
+        others: { n: seen() },
+      })
+    ).problems;
+  expect(await told(2154)).toMatchObject([
+    { block: 'm', kind: 'annotation', detail: expect.stringContaining('projection') },
+  ]);
+  // The same one, under its older number.
+  expect(await told(102100)).toEqual([]);
+});
+test('a filter on a layer that cannot be filtered is told as such: the layer is still drawn', async () => {
+  const filters = [{ field: 'made', test: { is: 'period' as const, period: null } }];
+  const told = async (changes: Partial<LayerFacts>, visible: boolean | null = null) =>
+    composed([mapBlock({ layers: [setting('Zones', { filters, visible })] }), sources('Relevé')], {
+      maps: seen({ layers: [layer('Zones', { ...DATED, ...changes })] }),
+    });
+  for (const facts of [{ geometry: null, fields: [] }, { isFiltered: false }]) {
+    const { problems, wheres } = await told(facts);
+    expect(problems).toMatchObject([
+      { block: 'm', kind: 'map-fields', detail: expect.stringContaining('affichée en entier') },
+    ]);
+    expect(wheres.get('m')).toEqual({});
+    expect((await told(facts, false)).problems).toEqual([]);
+  }
+  expect((await told({ isFiltered: true })).problems).toEqual([]);
 });

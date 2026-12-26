@@ -133,10 +133,10 @@ export function useComposition({
         results: ranked(definition, results),
         metadata,
         timeZone: settings.timeZone,
+        today: todayIn(settings.timeZone).toString(),
         objects: source && { ...source, tries },
         maps,
         place,
-        today: todayIn(settings.timeZone).toString(),
         about: { ...settings, versions, entityName, isBehind: questionOf(definition) !== question },
       });
       composer.settled().catch(() => setFailed(true));

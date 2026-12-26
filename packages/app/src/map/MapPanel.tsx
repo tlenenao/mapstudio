@@ -466,10 +466,12 @@ function LayerPanel({
       <details>
         <summary>{say.advanced.title}</summary>
         <div className={styles.group}>
-          <details>
-            <summary>{say.advanced.layers}</summary>
-            <FilterFields {...section} />
-          </details>
+          {(section.chosen.isFiltered !== false || !!section.layer?.filters.length) && (
+            <details>
+              <summary>{say.advanced.layers}</summary>
+              <FilterFields {...section} />
+            </details>
+          )}
           <RenderSection {...section} />
           <LabelsSection {...section} />
         </div>

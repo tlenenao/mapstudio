@@ -14,10 +14,12 @@ import {
   type MapExtent,
   neutralLayer,
   type PageTheme,
+  type PrintFacts,
   type Rect,
   type RichText,
   resolvePeriod,
   sameExactAddress,
+  sameProjection,
   type ZoneShapes,
 } from '@mapstudio/core';
 import type { ZoneExtent } from '@mapstudio/data';
@@ -32,9 +34,15 @@ import type { BlockProblem } from './compose.ts';
 export type SeenMap = {
   /** From the bottom to the top, each with its drawing in the web map or in its service. */
   layers: readonly { facts: LayerFacts; original: unknown }[];
+  /** The layers of its background. */
+  background: readonly LayerFacts[];
+  /** What a print would lose. */
+  print: PrintFacts;
   attributions: readonly string[];
   /** Where the web map is by itself. */
   home: MapHome | null;
+  /** Another text when the web map was saved with anything else. */
+  written: string;
 };
 type Area = ZoneExtent & { wkid: number };
 /** Where the entity of the page is. `area` null: it has no contour. `shapes`: with its neighbours. */
@@ -85,6 +93,8 @@ export type ComposedMap = {
   rect: Rect;
   /** Over the whole block, after the map. */
   decor: ComputedBlock['content'] | null;
+  /** Where the decor draws something, in the block. */
+  boxes: readonly Rect[];
   /** Null: that of the block. */
   alt: string | null;
   /** Null: that of the web map. Undefined: not known yet, the map waits. */
@@ -171,6 +181,10 @@ export async function composeMap(
         mapTexts.layer(facts.title, facts.problem),
       );
     if (filters.length === 0 || (facts.problem && facts.fields.length === 0)) continue;
+    if (!(facts.isFiltered ?? facts.geometry !== null)) {
+      tell('map-fields', say.notFiltered(facts.title));
+      continue;
+    }
     // On demand, as few maps have filters. Without its file, the layer is not drawn.
     const kit = await import('@mapstudio/map/where').catch(() => null);
     if (!kit) {
@@ -189,7 +203,9 @@ export async function composeMap(
     }
   }
   const shows = isLate ? null : extentIn(rect);
-  const bare = { rect, decor: null, alt: null, extent: extentFor(rect), shows, where, problems };
+  const bare = { rect, decor: null, boxes: [], alt: null, extent: extentFor(rect), shows, where, problems };
+  if (shows && insets.some(({ extent }) => !sameProjection(shows, extent)))
+    problems.push({ kind: 'annotation', detail: say.noInset });
   if (!seen || !shows) return bare;
 
   const note = await measurer.freeze({ text: credits, role: 'note', width: rect.width, theme, body });
@@ -216,7 +232,7 @@ export async function composeMap(
   };
   // The legend takes room from the map, whose scale then changes, and with it perhaps the layers that are shown.
   const second = drawnIn(drawnIn(size).frame);
-  const { frame, decor, overflow, legends, extent } = drawnIn(second.frame, second.legends);
+  const { frame, decor, boxes, overflow, legends, extent } = drawnIn(second.frame, second.legends);
 
   if (overflow || rect.height - noted < size.height)
     problems.push({ kind: 'map-legend', detail: say.noRoom });
@@ -245,6 +261,10 @@ export async function composeMap(
             },
           }
         : null,
+    boxes: [
+      ...boxes,
+      ...(noted > 0 ? [{ x: 0, y: rect.height - noted, width: rect.width, height: noted }] : []),
+    ],
     alt: altOf(
       alt,
       name,

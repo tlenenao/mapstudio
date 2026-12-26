@@ -8,7 +8,7 @@ import type MapView from '@arcgis/core/views/MapView.js';
 import { MapError, type MapErrorCode, mapError, NOT_ASKED, statusOf } from './errors.ts';
 import { isOfFormat, isWhole, type PrintFormat, pixelsOf, readable, sizeOf, unpacked } from './print-size.ts';
 import { renewCredentials } from './session.ts';
-import { plainAddress } from './state.ts';
+import { type MapState, plainAddress } from './state.ts';
 import { type OpenMap, shownBy, viewOf, within } from './view.ts';
 
 /** `url`: of the task that prints, on a server of the settings. */
@@ -98,7 +98,7 @@ async function writtenFor(
   map: OpenMap,
   request: PrintRequest,
   service: Awaited<ReturnType<typeof getPrintCache>>,
-): Promise<Awaited<ReturnType<typeof getGpPrintParams>>> {
+): Promise<{ parameters: Awaited<ReturnType<typeof getGpPrintParams>>; state: MapState }> {
   for (;;) {
     const { state, labels } = shownBy(map);
     // An empty page would come back for it.
@@ -108,16 +108,16 @@ async function writtenFor(
     // The zoom of the page may change alone.
     if (now.state !== state || now.labels.ratio !== labels.ratio) continue;
     parameters.Web_Map_as_JSON = finished(String(parameters.Web_Map_as_JSON), labels);
-    return parameters;
+    return { parameters, state };
   }
 }
 
 type Answer = { results?: { value?: unknown }[] };
-/** Runs the task, and gives the address of the file. A job that nobody waits for any more is cancelled. */
-async function run(map: OpenMap, request: PrintRequest, signal: AbortSignal): Promise<string> {
+/** Runs the task, and gives the address of the file, with what it shows. A job that nobody waits for any more is cancelled. */
+async function run(map: OpenMap, request: PrintRequest, signal: AbortSignal) {
   const { url } = request;
   const service = await getPrintCache(url, { signal });
-  const parameters = await writtenFor(map, request, service);
+  const { parameters, state } = await writtenFor(map, request, service);
   signal.throwIfAborted();
   let value: unknown;
   if ((await getMode(url)) === 'sync')
@@ -139,7 +139,7 @@ async function run(map: OpenMap, request: PrintRequest, signal: AbortSignal): Pr
   }
   const file = (value as { url?: unknown } | undefined)?.url;
   if (typeof file !== 'string' || /^data:/i.test(file)) throw new MapError('print-failed', null, 'no file');
-  return file;
+  return { file, state };
 }
 
 async function checkFile(bytes: Uint8Array, request: PrintRequest, tokens: readonly string[]): Promise<void> {
@@ -191,23 +191,25 @@ function printError(map: OpenMap, error: unknown): { error: MapError; isPassing:
   return { error: new MapError(isPassing ? 'unreachable' : 'print-failed', layer), isPassing };
 }
 
-async function printOnce(map: OpenMap, request: PrintRequest, signal: AbortSignal): Promise<Uint8Array> {
+/** `state`: the one that the file shows. */
+export type PrintedMap = { bytes: Uint8Array; state: MapState };
+async function printOnce(map: OpenMap, request: PrintRequest, signal: AbortSignal): Promise<PrintedMap> {
   const before = await renewCredentials();
-  const address = await run(map, request, signal);
+  const { file, state } = await run(map, request, signal);
   // With the token of now, in a header, and only to a server of the settings.
-  const { data } = await esriRequest(address, { responseType: 'array-buffer', signal });
+  const { data } = await esriRequest(file, { responseType: 'array-buffer', signal });
   if ((data as ArrayBuffer).byteLength > HEAVIEST) throw new MapError('print-failed', null, 'too large');
   const bytes = new Uint8Array(data as ArrayBuffer);
   // It may have been renewed on the way.
   await checkFile(bytes, request, [before, await renewCredentials()]);
-  return bytes;
+  return { bytes, state };
 }
 
 /**
  * Prints what this map shows, at the scale of its frame, on no background. The errors say nothing of what the service
  * answered. A map that moves is printed where it was last told to be: call `settle` before.
  */
-export function printMap(map: OpenMap, request: PrintRequest, signal: AbortSignal): Promise<Uint8Array> {
+export function printMap(map: OpenMap, request: PrintRequest, signal: AbortSignal): Promise<PrintedMap> {
   const once = (all: AbortSignal) =>
     printOnce(map, request, all).catch((error: unknown) => {
       all.throwIfAborted();

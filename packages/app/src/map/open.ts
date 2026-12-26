@@ -1,9 +1,11 @@
+import { createPortalContents } from '@mapstudio/data';
 import type { DataSession } from '../data/open.ts';
 import type { MapProblem } from '../texts/map.ts';
 import { createCalm } from './calm.ts';
 import { createLive } from './live.ts';
+import { createPrints } from './prints.ts';
 
-export { mapBlock, pickMap } from './block.ts';
+export { hideLayer, mapBlock, pickMap } from './block.ts';
 export { LiveMap } from './LiveMap.tsx';
 export { MapPicker } from './MapPicker.tsx';
 export { MapSettings } from './MapSettings.tsx';
@@ -66,7 +68,17 @@ export function openPageMaps(session: MapSession) {
     maps: { openMap: async (...given) => (await start()).openMap(...given) },
     calm,
   });
-  const { auth } = session;
+  const { auth, portalUrl, settings } = session;
+  const contents = createPortalContents({
+    ...{ tokens: auth, portalUrl, trustedUrls: [portalUrl, ...settings.trustedUrls] },
+    ...settings.maps,
+  });
+  const prints = createPrints({
+    ...{ live, settings, locks: navigator.locks },
+    // Null on a server that is not trusted: the map holds the tokens of its layers.
+    service: async (signal) => (await contents.readGallery(signal)).printUrl,
+    printMap: async (...given) => (await start()).printMap(...given),
+  });
   let wasAway = false;
   const stopListening = auth.subscribe(() => {
     const isAway = auth.getState().status !== 'signed-in';
@@ -74,9 +86,7 @@ export function openPageMaps(session: MapSession) {
     wasAway = isAway;
   });
   return {
-    live,
-    calm,
-    fonts,
+    ...{ live, calm, fonts, prints },
     /** The SDK, once it has started. */
     start,
     close(): void {

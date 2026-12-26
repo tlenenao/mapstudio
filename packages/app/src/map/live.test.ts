@@ -76,12 +76,14 @@ function liveWith(count: number) {
       },
       backdrop: () => ({ urls: [], isRaster: false, hasReference: false, tiled: [] }),
       layers: () => [{ title: 'Zones', problem: world.lacking.get(name) ?? null }] as unknown as LayerFacts[],
+      background: () => [],
       hasBackground: () => true,
       isLost: () => world.lost.has(name),
       settle: () => void calls.push(`settle ${name}`),
       ...{ original: () => null, printFacts: () => ({}) as never },
       attributions: () => world.credits.get(name)?.(state) ?? [],
       home: () => world.homes.get(name) ?? null,
+      written: () => '',
       picture: async () => {
         calls.push(`picture ${name}`);
         return new Blob([name]);

@@ -109,7 +109,7 @@ const view = {
     if (abortAfter !== undefined) setTimeout(() => asking.abort(), abortAfter);
     const { printMap } = await import('@mapstudio/map');
     return printMap(opened(), request, asking.signal).then(
-      (file) => ({ file: Array.from(file, (byte) => String.fromCharCode(byte)).join('') }),
+      ({ bytes }) => ({ file: Array.from(bytes, (byte) => String.fromCharCode(byte)).join('') }),
       (error) => ({
         failure: error.name === 'AbortError' ? error.name : { code: error.code, layer: error.layer },
         said: whole(error),

@@ -297,6 +297,22 @@ test('two linked maps show the same place, each in its own period, and one shows
     .toMatchObject({ extent: { wkid: 3857 } });
   expect(service.find(ID).definition.pages[0]?.blocks[1]).toMatchObject({ extent: 'auto' });
   await page.keyboard.press('Escape');
+
+  // The first one is removed: the second one stays where it was, on the page and once saved.
+  const kept = await scaleOf('after');
+  const [source] = service.find(ID).definition.pages[0]?.blocks ?? [];
+  await page.locator('[data-frame="before"]').click();
+  await page.locator('[data-frame="before"]').press('Delete');
+  await expect(page.locator('[data-frame="before"]')).toHaveCount(0);
+  await page.evaluate(() => void dispatchEvent(new Event('online')));
+  await expect
+    .poll(() => service.find(ID).definition.pages[0]?.blocks[0])
+    .toMatchObject({ id: 'after', link: null, extent: (source as BlockOf<'map'>).extent });
+  await expect.poll(() => scaleOf('after'), { timeout: 60_000 }).toBe(kept);
+  await expect(inState(page, 'waiting')).toHaveCount(0, { timeout: 60_000 });
+  expect(await scaleOf('after')).toBe(kept);
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)' }).click();
+  await expect.poll(() => scaleOf('before'), { timeout: 60_000 }).toBe(kept);
   // One step.
   await page.getByRole('button', { name: 'Annuler (Ctrl+Z)' }).click();
   await expect.poll(() => scaleOf('before'), { timeout: 60_000 }).toBe(scale);
