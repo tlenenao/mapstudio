@@ -138,6 +138,20 @@ const budgets = [
     modules: ['src/map/open.ts'],
     with: [...editor, basicCharts, choices],
   },
+  // Once Ctrl+K is pressed.
+  {
+    screen: 'palette of commands',
+    limit: 10,
+    modules: ['src/editor/Palette.tsx', 'src/assistant/command.ts'],
+    with: editor,
+  },
+  // Once it is asked for.
+  {
+    screen: 'assistant',
+    limit: 45,
+    modules: ['src/assistant/Assistant.tsx'],
+    with: [...editor, basicCharts],
+  },
   // Once the page has one of them, and once one is selected.
   {
     screen: 'pictograms, images, shapes and QR codes',

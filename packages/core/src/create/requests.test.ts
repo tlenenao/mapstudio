@@ -205,6 +205,13 @@ test('with a threshold, only what the page asks, by a known list', () => {
   // Its groups are not known to everyone, but those of a zoning are.
   expect(askFor('who-leads', kept, page)?.groupBy).toMatchObject({ dimension: 'sector' });
   expect(askFor('what-share', kept, page)?.groupBy).toMatchObject({ dimension: 'sector' });
+  // Those of a list that the catalogue gives are.
+  const values = [{ code: 'a', label: 'A' }];
+  const listed = {
+    ...kept,
+    dimensions: kept.dimensions.map((one) => (one.id === 'kind' ? { ...one, values } : one)),
+  };
+  expect(askFor('what-share', listed, page)?.groupBy).toMatchObject({ dimension: 'kind' });
   expect(askFor('against', kept, page)).toMatchObject({ reference: null });
   expect(askFor('related', kept, page)).toBeNull();
   // The month of the page has a single point, and another period would be another question.

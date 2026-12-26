@@ -49,6 +49,10 @@ export type Saving = {
   duplicate(): Promise<string>;
   dropUnreadable(): Promise<void>;
   flush(): Promise<void>;
+  /** Called before each send and before the page goes: what the screen still keeps is added then. */
+  beforeLeaving(release: () => void): void;
+  /** Does what `beforeLeaving` was given. */
+  release(): void;
   /** `ApiClient.exportFile`, for this infographic. */
   exportFile(request: ExportRequest, signal: AbortSignal): Promise<ExportedFile>;
   /** On `pagehide`. */
@@ -66,6 +70,7 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
   let lines: FrozenLayout | null = null;
   let definition: Definition | null = null;
   let closing: Promise<void> | null = null;
+  let release = () => {};
   // Otherwise it would find the lock of its own page, or give up the lock that it has just taken.
   const before = [...savings].filter((saving) => saving.id === id).map((saving) => saving.close());
 
@@ -109,6 +114,7 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     await sync.discard();
   }
   async function close(): Promise<void> {
+    release();
     const { pending, readOnly, status, unwritten } = sync.getState();
     // Offline, `sync.close()` tries once more: enough for what this device keeps.
     if (pending > 0 && !readOnly && (status !== 'offline' || unwritten > 0)) await sync.flush();
@@ -154,9 +160,19 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     read: () => deps.api.read(id),
     duplicate: () => deps.api.copy(id),
     dropUnreadable: sync.dropUnreadable,
-    flush: sync.flush,
+    flush() {
+      release();
+      return sync.flush();
+    },
+    beforeLeaving(next) {
+      release = next;
+    },
+    release: () => release(),
     exportFile: (request, signal) => deps.api.exportFile(id, request, signal),
-    leavePage: () => void sync.close(),
+    leavePage() {
+      release();
+      void sync.close();
+    },
     close: () => {
       if (!closing) {
         closing = close();
@@ -198,6 +214,8 @@ export function useSync(id: string, auth: Auth): { saving: Saving | null; view: 
       if (document.visibilityState === 'hidden') flush();
     };
     const onLeaving = (event: BeforeUnloadEvent) => {
+      // Before it is asked whether something would be lost.
+      saving.release();
       if (saving.getView().state.unwritten > 0) event.preventDefault();
     };
     document.addEventListener('visibilitychange', onHidden);

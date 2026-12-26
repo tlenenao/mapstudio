@@ -96,6 +96,9 @@
   margin: 0;
   font-size: var(--ms-text-title);
 }
+.under {
+  display: contents;
+}
 /* The last button of the bar, at its other end: what it opens leaves most of the page in view. */
 .end {
   margin-inline-start: auto;

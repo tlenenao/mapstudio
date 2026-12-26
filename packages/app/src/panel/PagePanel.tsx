@@ -3,7 +3,6 @@ import {
   type Definition,
   type Density,
   densitySchema,
-  type Entity,
   EVEN_GRID,
   FORMATS,
   type FormatId,
@@ -26,6 +25,7 @@ import type { EditorActions } from '../editor/store.ts';
 import { texts } from '../texts.ts';
 import { skinTheme } from '../theme.ts';
 import styles from './panel.module.css';
+import { pageRecipes } from './recipes.ts';
 
 const say = texts.page;
 
@@ -121,22 +121,6 @@ function Sketches({
     </div>
   );
 }
-
-/** What the choices of this panel do, here and for the assistant. */
-export const pageRecipes = {
-  entity: (entity: Entity | null) => (draft: Definition) => {
-    draft.parameters.entity = entity;
-  },
-  format: (format: FormatId) => (draft: Definition) => {
-    draft.parameters.format = format;
-  },
-  density: (density: Definition['template']['density']) => (draft: Definition) => {
-    draft.template.density = density;
-  },
-  theme: (ref: string) => (draft: Definition) => {
-    draft.parameters.theme = ref;
-  },
-};
 
 /** The settings of the page, when no block is selected. */
 export function PagePanel({

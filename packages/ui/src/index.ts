@@ -3,6 +3,7 @@ export * from './Button.tsx';
 export * from './ComboBox.tsx';
 export * from './Dialog.tsx';
 export * from './Menu.tsx';
+export * from './plain.ts';
 export * from './Select.tsx';
 export * from './TextField.tsx';
 export * from './Toolbar.tsx';
