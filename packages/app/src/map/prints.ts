@@ -1,4 +1,11 @@
-import { type BlockOf, type ComputedDocument, type ExportOutput, pageOf, type Rect } from '@mapstudio/core';
+import {
+  type BlockOf,
+  type ComputedDocument,
+  type ExportOutput,
+  pageOf,
+  type Rect,
+  withMapFiles,
+} from '@mapstudio/core';
 import type { OpenMap, printMap } from '@mapstudio/map';
 import { nameOf } from '../editor/announce.ts';
 import { fileOf } from '../export/preflight.ts';
@@ -34,31 +41,15 @@ export type Printed = { document: ComputedDocument } | { failed: Failed } | { la
 type Outcome = { bytes: Uint8Array } | Exclude<Printed, { document: unknown }>;
 const LATE = { late: true } as const;
 
-type Files = ReadonlyMap<string, ComputedDocument['files'][number]>;
 const mapsOf = ({ definition }: Composition) =>
   pageOf(definition).blocks.filter(({ type }) => type === 'map');
-/** The document with these files, by block, in place of the frames of the maps. */
-function withFiles({ document }: Composition, files: Files): ComputedDocument {
-  const { background } = document.theme.colors;
-  const pages = document.pages.map((page) => ({
-    ...page,
-    blocks: page.blocks.map((block) => {
-      const file = files.get(block.id);
-      if (!file) return block;
-      const use = file.type === 'application/pdf' ? 'pdf' : 'svg';
-      const names = { pdf: null, svg: null, [use]: file.id };
-      return { ...block, content: { kind: 'map' as const, files: names, background } };
-    }),
-  }));
-  return { ...document, pages, files: [...files.values()] };
-}
 /** What lies over a map and under a later one: the file could not show it. */
 function overlaps(composition: Composition): BlockProblem[] {
   const maps = mapsOf(composition);
   // As they will be.
   const type = 'application/pdf' as const;
   const files = new Map(maps.map(({ id }) => [id, { id, type, base64: '' }]));
-  const [page] = withFiles(composition, files).pages;
+  const [page] = withMapFiles(composition.document, files).pages;
   if (!page) return [];
   const found: BlockProblem[] = [];
   const isMap = new Set(maps.map(({ id }) => id));
@@ -232,7 +223,7 @@ export function createPrints({
       }
       const heaviest = [...weights].toSorted(([, a], [, b]) => b - a);
       const total = heaviest.reduce((sum, [, weight]) => sum + weight, 0);
-      if (total <= HEAVIEST_TOGETHER) return { document: withFiles(composition, files) };
+      if (total <= HEAVIEST_TOGETHER) return { document: withMapFiles(composition.document, files) };
       const names = heaviest.slice(0, 2).map(([id, weight]) => {
         const block = mapsOf(composition).find((one) => one.id === id);
         return printTexts.weight(block ? nameOf(block) : '', weight);

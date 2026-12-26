@@ -66,3 +66,15 @@ test.each<[string, object, string]>([
 ])('refuses %s', (_label, changes, path) => {
   expect(paths(changes)).toContain(path);
 });
+
+test('takes what the maps say of themselves, and nothing else of them', () => {
+  const facts = {
+    ...{ key: 'zones', url: null, title: 'Zones', geometry: 'polygon', nameField: null, problem: null },
+    ...{ fields: [{ name: 'code', alias: 'Code', kind: 'text' }], sublayers: [], visible: true, opacity: 1 },
+  };
+  const seen = { block: 'map', layers: [{ facts, original: null }], attributions: ['IGN'], home: null };
+  const place = { area: { xmin: 1, ymin: 1, xmax: 1, ymax: 1, wkid: 3857 }, shapes: null };
+  expect(paths({ maps: { seen: [seen], place } })).toEqual([]);
+  expect(paths({ maps: { seen: [{ ...seen, rows: [] }], place } })).toEqual(['maps.seen.0']);
+  expect(paths({ maps: { seen: Array(5).fill(seen), place } })).toEqual(['maps.seen']);
+});

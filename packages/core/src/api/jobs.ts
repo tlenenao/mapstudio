@@ -2,6 +2,7 @@ import { entitySchema, idSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { request, revisionSchema, uuidSchema } from './envelope.ts';
 import { exportOutputSchema } from './export.ts';
+import { seenMapSchema } from './maps.ts';
 
 const coordinate = z.number().min(-1e9).max(1e9);
 export const extentSchema = z
@@ -52,6 +53,16 @@ export const printTemplateSchema = z.strictObject({
   template: z.string().max(1_000_000, { abort: true }).refine(isTokenless, { error: 'not JSON, or a token' }),
 });
 export type PrintTemplate = z.infer<typeof printTemplateSchema>;
+/**
+ * A map to print for each entity. Its template has every layer that the page may show, each with its range of scales,
+ * that the service judges at the scale of each entity, and `NO_ROWS` in place of the filter that the entity decides.
+ */
+export const atlasPrintSchema = printTemplateSchema.extend({
+  seen: seenMapSchema.refine((seen) => isTokenless(JSON.stringify(seen)), { error: 'a token' }),
+});
+export type AtlasPrint = z.infer<typeof atlasPrintSchema>;
+/** At the end of the filter of such a layer: it shows nothing until the filter is known. */
+export const NO_ROWS = '(1=0)';
 
 /** With its summary and its index, an atlas of A4 pages is then one volume: see `planAtlas`. */
 export const MAX_ATLAS_ENTITIES = 280;
@@ -87,6 +98,15 @@ export const jobPlanSchema = request(
         .max(MAX_ATLAS_ENTITIES, { abort: true })
         .refine((codes) => new Set(codes).size === codes.length, { error: 'duplicate code' }),
       order: z.enum(['name', 'code']),
+      // One for each map of the page. Absent: it has none.
+      prints: z
+        .array(atlasPrintSchema)
+        .min(1)
+        .max(4, { abort: true })
+        .refine((prints) => new Set(prints.map(({ block }) => block)).size === prints.length, {
+          error: 'duplicate block',
+        })
+        .optional(),
     }),
   ]),
 );
@@ -125,6 +145,8 @@ export const jobFailureSchema = z.enum([
   'page',
   // Those of the page weigh too much together.
   'heavy-images',
+  // A printed map is too heavy, or all those of a page together.
+  'heavy-map',
   // One file cannot hold all the pages.
   'too-large',
   // The exports of the day are spent.

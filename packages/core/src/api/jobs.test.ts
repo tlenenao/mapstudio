@@ -61,6 +61,22 @@ test('an atlas: each entity once, and no more than the summary can hold', () => 
   // The names come from the zoning, not from the browser.
   expect(accepts({ ...atlas(['Z1']), names: ['Zone 1'] })).toBe(false);
 });
+test('an atlas with maps: one template for each, without a token anywhere', () => {
+  const seen = { layers: [], attributions: [], home: null };
+  const print = { block: 'map', template: '{"mapOptions":{}}', seen };
+  const atlas = (...prints: unknown[]) => ({
+    ...{ kind: 'atlas', definition, revision: 1, level: 'zone', order: 'name', codes: ['Z1'], prints },
+  });
+  expect(accepts(atlas(print, { ...print, block: 'other' }))).toBe(true);
+  expect([atlas(), atlas(print, print)].map(accepts)).toEqual([false, false]);
+  const facts = {
+    ...{ key: 'a', url: null, title: '', geometry: null, fields: [], nameField: null, sublayers: null },
+    problem: null,
+  };
+  const drawn = (original: unknown) => ({ ...print, seen: { ...seen, layers: [{ facts, original }] } });
+  expect(accepts(atlas(drawn({ type: 'simple' })))).toBe(true);
+  expect(accepts(atlas(drawn({ url: 'https://a.example/x?token=abc' })))).toBe(false);
+});
 test('the view of a job holds no plan', () => {
   const view = {
     ...{ id: definition, kind: 'export', state: 'done', title: 'Titre', done: 1, total: 1, step: null },

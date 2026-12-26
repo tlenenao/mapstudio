@@ -34,6 +34,25 @@ export const exportRequestSchema = request(
 );
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
 
+/** The document with these files, by block, in place of the frames of its maps. */
+export function withMapFiles(
+  document: ComputedDocument,
+  files: ReadonlyMap<string, ComputedDocument['files'][number]>,
+): ComputedDocument {
+  const { background } = document.theme.colors;
+  const pages = document.pages.map((page) => ({
+    ...page,
+    blocks: page.blocks.map((block) => {
+      const file = files.get(block.id);
+      if (!file) return block;
+      const use = file.type === 'application/pdf' ? 'pdf' : 'svg';
+      const names = { pdf: null, svg: null, [use]: file.id };
+      return { ...block, content: { kind: 'map' as const, files: names, background } };
+    }),
+  }));
+  return { ...document, pages, files: [...document.files, ...files.values()] };
+}
+
 // What changed in the PDF for a printer although it was made. Without a schema: the application reads them.
 export const EXPORT_WARNINGS = ['gradient-rasterized', 'transparency-shift', 'hidden-content'] as const;
 export type ExportWarning = (typeof EXPORT_WARNINGS)[number];

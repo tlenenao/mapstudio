@@ -8,6 +8,7 @@ import {
   indicatorSchema,
   licenceSchema,
   MAX_ZONES,
+  mapExtentSchema,
   pageThemeSchema,
   refSchema,
   subjectSchema,
@@ -17,6 +18,7 @@ import {
 import { z } from '../schema/zod.ts';
 import { assetDrawingSchema } from './assets.ts';
 import { timeZoneSchema } from './envelope.ts';
+import { seenMapSchema } from './maps.ts';
 
 // Apart from `index.ts`, as in `export.ts`: between the service and the renderer, and the page that it opens.
 
@@ -60,6 +62,23 @@ export const composeImageSchema = z.union([
 ]);
 export type ComposeImage = z.infer<typeof composeImageSchema>;
 
+const side = z.number().min(-1e9).max(1e9);
+const composeMapsSchema = z.strictObject({
+  // What each map says of itself. Its file is not there: it is printed once the page says where.
+  seen: z
+    .array(seenMapSchema.extend({ block: idSchema }))
+    .min(1)
+    .max(4),
+  // Of the entity of the page: its extent, null without a contour, and its contour among its neighbours.
+  place: z.strictObject({
+    area: z
+      .strictObject({ xmin: side, ymin: side, xmax: side, ymax: side, wkid: z.int().positive() })
+      .nullable(),
+    shapes: zoneShapesSchema.nullable(),
+  }),
+});
+export type ComposeMaps = z.infer<typeof composeMapsSchema>;
+
 const { name, sentence } = indicatorSchema.shape;
 /** A page to compose, with its figures: aggregated and already masked. Neither a row, nor a token, nor the address of a layer. */
 export const composeRequestSchema = z
@@ -77,6 +96,8 @@ export const composeRequestSchema = z
       metadata: writtenSchema,
       // One that is missing is said to be so on the page.
       images: z.array(composeImageSchema).max(20).optional(),
+      // Of an atlas, whose maps are printed apart. Absent: a map stays an empty frame.
+      maps: composeMapsSchema.optional(),
       results: z
         .unknown()
         .refine((input) => withinLimits(input, MAX_COMPOSE_VALUES, MAX_TEXT), {
@@ -122,6 +143,18 @@ export const composeResponseSchema = z.strictObject({
       z.strictObject({ block: z.string().max(64), kind: z.string().max(40), detail: z.string() }),
     )
     .max(2000),
+  // Of each map: where it is, null when its author chose it, and the filters of its layers, in SQL.
+  maps: z
+    .array(
+      z.strictObject({
+        ...{ block: idSchema, extent: mapExtentSchema.nullable() },
+        filters: z
+          .array(z.strictObject({ layer: z.string().max(2000), sql: z.string().max(100_000) }))
+          .max(100),
+      }),
+    )
+    .max(4)
+    .optional(),
   // A PNG, 480 pixels wide.
   thumbnail: z.base64().max(1_000_000),
 });
