@@ -55,7 +55,7 @@ describeWithDatabase('the series of an infographic', () => {
   });
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await pool.query('truncate definitions, series, audit, assets cascade');
+    await pool.query('truncate definitions, series, audit, assets, jobs cascade');
   });
 
   const deps = (): SeriesDeps => ({
@@ -116,13 +116,40 @@ describeWithDatabase('the series of an infographic', () => {
     step: async (done, step) => void steps.push(`${done} ${step}`),
     ...changes,
   });
+  /** As the worker does: the job of this run is the one of its author. */
+  const play = (own: SeriesDeps) => async (run: JobRun) => {
+    const { id, author, plan } = run;
+    await pool.query(
+      `update jobs set state = 'done', run = null, beat_at = null, ended_at = now()
+        where author = $1 and id <> $2 and state = 'running'`,
+      [author, id],
+    );
+    await pool.query(
+      `insert into jobs (id, author, kind, title, state, plan, total, run, beat_at, created_at, started_at)
+        values ($1, $2, 'series', 'Vélos', 'running', $3, 1, $1, now(), now(), now()) on conflict do nothing`,
+      [id, author, JSON.stringify(plan)],
+    );
+    return seriesKind(own)(run);
+  };
   const failureOf = (promise: Promise<unknown>) =>
     promise.then(
       () => 'no error',
       (error) => (error instanceof JobFailed ? error.failure : error.message),
     );
   const quotas = createQuotas(database);
-  const series = createSeries({ database, config, quotas, now: () => new Date('2026-01-15T12:00:00Z') });
+  const catalogue: SeriesDeps['catalogue'] = {
+    offered: (...asked) => deps().catalogue.offered(...asked),
+    read: (...asked) => deps().catalogue.read(...asked),
+  };
+  const { log } = deps();
+  const series = createSeries({
+    database,
+    config,
+    quotas,
+    catalogue,
+    log,
+    now: () => new Date('2026-01-15T12:00:00Z'),
+  });
   const board = async (id: string, owner = 'amber') => (await series.read(owner, id)).items;
   const statesOf = async (id: string) => (await board(id)).map(({ state }) => state);
   const born = async () =>
@@ -131,7 +158,7 @@ describeWithDatabase('the series of an infographic', () => {
   test('one infographic of its author for each entity, written as its page is composed', async () => {
     const definition = await stored(model());
     const run = runOf(definition);
-    expect(await seriesKind(deps())(run)).toEqual({ series: run.id });
+    expect(await play(deps())(run)).toEqual({});
     const items = await board(run.id);
     // The one without data says why, and stops none of the others.
     expect(items.map(({ name }) => name)).toEqual(CODES.map(nameOf));
@@ -176,7 +203,7 @@ describeWithDatabase('the series of an infographic', () => {
       now--;
       return {};
     };
-    await seriesKind(deps())(runOf(await stored(model()), CODES.slice(0, 4)));
+    await play(deps())(runOf(await stored(model()), CODES.slice(0, 4)));
     expect(most).toBe(1);
     expect(Math.max(...seen)).toBeGreaterThan(0);
   });
@@ -184,7 +211,7 @@ describeWithDatabase('the series of an infographic', () => {
     const definition = model();
     definition.pages.push({ id: 'page-2', blocks: [chart('second')] });
     const run = runOf(await stored(definition), ['Z01']);
-    await seriesKind(deps())(run);
+    await play(deps())(run);
     expect(composed[0]?.results.map(({ block }) => block)).toEqual(['total', 'zones', 'second']);
     expect((await born())[0].definition.pages).toHaveLength(2);
     expect((await pool.query('select detail from audit')).rows).toEqual([{ detail: { pages: 2 } }]);
@@ -202,7 +229,7 @@ describeWithDatabase('the series of an infographic', () => {
         ? { problems: [{ block: 'total', kind: 'overflow', detail: '' }] }
         : { problems: [{ block: 'zones', kind: 'missing-alt', detail: '' }] };
     const run = runOf(await stored(definition), ['Z01', 'Z02', 'Z03']);
-    await seriesKind(deps())(run);
+    await play(deps())(run);
     const other = { block: 'said', kind: 'other-entity', detail: '' };
     expect(await board(run.id)).toMatchObject([
       { state: 'review', problems: [other] },
@@ -220,24 +247,24 @@ describeWithDatabase('the series of an infographic', () => {
       if (composed.length === 9) stop.abort(new Error('dead'));
       return {};
     };
-    expect(await failureOf(seriesKind(deps())({ ...run, signal: stop.signal }))).toBe('dead');
+    expect(await failureOf(play(deps())({ ...run, signal: stop.signal }))).toBe('dead');
     const before = await born();
     expect(before.length).toBeGreaterThan(5);
     expect(before.length).toBeLessThan(10);
     compose = () => ({});
     // The original changes meanwhile: the series does not.
     await pool.query('update definitions set revision = 2 where id = $1', [definition]);
-    expect(await seriesKind(deps())({ ...run, done: 3 })).toEqual({ series: run.id });
+    expect(await play(deps())({ ...run, done: 3 })).toEqual({});
     expect(await born()).toHaveLength(19);
     expect((await born()).map(({ id }) => id)).toEqual(expect.arrayContaining(before.map(({ id }) => id)));
     expect(await statesOf(run.id)).not.toContain('waiting');
   });
   test('two runs of one job at the same moment: each page once', async () => {
     const run = runOf(await stored(model()), CODES.slice(0, 4));
-    await seriesKind(deps())(run);
+    await play(deps())(run);
     await pool.query("delete from definitions where title <> 'Vélos'");
     await pool.query("update series_items set state = 'waiting'");
-    await Promise.allSettled([seriesKind(deps())(run), seriesKind(deps())(run)]);
+    await Promise.allSettled([play(deps())(run), play(deps())(run)]);
     expect(await born()).toHaveLength(4);
   });
   test('cancelled at the seventh: what is made stays, and the others are not born', async () => {
@@ -247,7 +274,7 @@ describeWithDatabase('the series of an infographic', () => {
       if (done === 7) stop.abort(new Error('cancelled'));
       stop.signal.throwIfAborted();
     };
-    expect(await failureOf(seriesKind(deps())({ ...run, signal: stop.signal, step }))).toBe('cancelled');
+    expect(await failureOf(play(deps())({ ...run, signal: stop.signal, step }))).toBe('cancelled');
     const states = await statesOf(run.id);
     expect(states.filter((state) => state === 'ready')).toHaveLength(7);
     expect(states.filter((state) => state === 'waiting')).toHaveLength(8);
@@ -257,7 +284,7 @@ describeWithDatabase('the series of an infographic', () => {
     const definition = await stored(model());
     const run = runOf(definition, ['Z01', 'Z02', 'Z03']);
     compose = (code) => (code === 'Z02' ? new Response(null, { status: 500 }) : {});
-    await seriesKind(deps())(run);
+    await play(deps())(run);
     expect(composed).toHaveLength(5);
     expect(await board(run.id)).toMatchObject([
       { state: 'ready' },
@@ -278,30 +305,28 @@ describeWithDatabase('the series of an infographic', () => {
       'Vélos',
     ]);
     const again = { ...run, id: randomUUID(), plan };
-    expect(await seriesKind(deps())(again)).toEqual({ series: run.id });
+    expect(await play(deps())(again)).toEqual({});
     expect(await statesOf(run.id)).toEqual(['ready', 'ready', 'ready']);
     // The same job, taken again after its end.
-    await seriesKind(deps())(again);
+    await play(deps())(again);
     expect(await born()).toHaveLength(3);
     // Never over what is there: its author may have changed it.
     await expect(series.retry('amber', run.id, 2)).rejects.toMatchObject({ code: 'in-use' });
     // That of someone else does not exist.
     await expect(series.retry('basil', run.id, 2)).rejects.toMatchObject({ code: 'not-found' });
-    expect(await failureOf(seriesKind(deps())({ ...again, id: randomUUID(), author: 'basil' }))).toBe(
-      'changed',
-    );
+    expect(await failureOf(play(deps())({ ...again, id: randomUUID(), author: 'basil' }))).toBe('changed');
   });
   test('data with a threshold: nothing is read, nor made, for the series can give back what a page hides', async () => {
     const definition = await stored(model());
     thresholds = [{ layer: LOCATED.source.layerUrl, threshold: 5 }];
-    expect(await failureOf(seriesKind(deps())(runOf(definition)))).toBe('protected');
+    expect(await failureOf(play(deps())(runOf(definition)))).toBe('protected');
     thresholds = [];
     indicators = [{ ...LOCATED, disclosureThreshold: 5 }];
-    expect(await failureOf(seriesKind(deps())(runOf(definition)))).toBe('protected');
+    expect(await failureOf(play(deps())(runOf(definition)))).toBe('protected');
     // Also on another page than the first.
     const second = pageWith();
     second.pages.push({ id: 'page-2', blocks: [chart('zones')] });
-    expect(await failureOf(seriesKind(deps())(runOf(await stored(second))))).toBe('protected');
+    expect(await failureOf(play(deps())(runOf(await stored(second))))).toBe('protected');
     expect([calls, composed, (await pool.query('select id from series')).rows]).toEqual([[], [], []]);
   });
   test('a threshold published meanwhile stops the series, and takes its pictures away', async () => {
@@ -310,7 +335,7 @@ describeWithDatabase('the series of an infographic', () => {
       if (composed.length === 4) thresholds = [{ layer: LOCATED.source.layerUrl, threshold: 5 }];
       return {};
     };
-    expect(await failureOf(seriesKind(deps())(run))).toBe('protected');
+    expect(await failureOf(play(deps())(run))).toBe('protected');
     const items = await board(run.id);
     expect(items.filter(({ state }) => state === 'ready').length).toBeLessThan(4);
     expect(items.some(({ hasThumbnail }) => hasThumbnail)).toBe(false);
@@ -327,7 +352,7 @@ describeWithDatabase('the series of an infographic', () => {
       return { token: TOKEN };
     };
     const lease = { freshToken: token, refresh: token };
-    expect(await failureOf(seriesKind(deps())({ ...run, lease }))).toBe('session');
+    expect(await failureOf(play(deps())({ ...run, lease }))).toBe('session');
     expect(await statesOf(run.id)).toContain('waiting');
     expect(await statesOf(run.id)).not.toContain('failed');
   });
@@ -335,9 +360,9 @@ describeWithDatabase('the series of an infographic', () => {
     const definition = await stored(model());
     const run = runOf(definition);
     const plan = { ...run.plan, revision: 2 } as JobPlan;
-    expect(await failureOf(seriesKind(deps())({ ...run, plan }))).toBe('changed');
-    expect(await failureOf(seriesKind(deps())({ ...run, author: 'basil' }))).toBe('changed');
-    expect(await failureOf(seriesKind(deps())(runOf(definition, ['Z01', "x' or 1=1"])))).toBe('source');
+    expect(await failureOf(play(deps())({ ...run, plan }))).toBe('changed');
+    expect(await failureOf(play(deps())({ ...run, author: 'basil' }))).toBe('changed');
+    expect(await failureOf(play(deps())(runOf(definition, ['Z01', "x' or 1=1"])))).toBe('source');
     expect((await pool.query('select id from series')).rows).toEqual([]);
   });
   test('the images of the original are in each infographic, and stay with it', async () => {
@@ -356,7 +381,14 @@ describeWithDatabase('the series of an infographic', () => {
     // Put there by its owner, who may change this infographic.
     await pool.query('insert into definition_assets values ($1, $2)', [definition, theirs.id]);
     await pool.query('insert into definition_assets values ($1, $2)', [definition, mine.id]);
-    await seriesKind(own)(runOf(definition, ['Z01', 'Z02']));
+    // The original may leave meanwhile: the series kept its images.
+    compose = async () => {
+      await pool.query('update definitions set deleted_at = now() where id = $1', [definition]);
+      return {};
+    };
+    const run = runOf(definition, ['Z01', 'Z02']);
+    await play(own)(run);
+    expect(await statesOf(run.id)).toEqual(['ready', 'ready']);
     const { rows: assets } = await pool.query('select id, owner from assets');
     const amber = assets.filter(({ owner }) => owner === 'amber').map(({ id }) => id);
     expect(amber).toHaveLength(2);
@@ -372,14 +404,129 @@ describeWithDatabase('the series of an infographic', () => {
       expect(given.map(({ asset_id }) => asset_id).toSorted()).toEqual(amber.toSorted());
     }
   });
+  test('cancelled, or given away, while a page is composed: this page is not born', async () => {
+    const [cancel, give] = [
+      `update jobs set state = 'cancelled', run = null, beat_at = null, ended_at = now() where state = 'running'`,
+      `update series set owner = 'basil'`,
+    ];
+    for (const change of [cancel, give]) {
+      composed = [];
+      const run = runOf(await stored(model()), CODES.slice(5, 11));
+      let before = 0;
+      compose = async () => {
+        if (composed.length === 3) {
+          // The two before are written meanwhile.
+          await vi.waitFor(async () => expect(await born()).toHaveLength(2));
+          before = 2;
+          await pool.query(change);
+        }
+        return {};
+      };
+      expect(await failureOf(play(deps())(run)), change).not.toBe('no error');
+      expect((await born()).length, change).toBe(before);
+      const states = (await pool.query('select state from series_items where series_id = $1', [run.id])).rows;
+      expect(
+        states.filter(({ state }) => state !== 'waiting'),
+        change,
+      ).toHaveLength(before);
+      // It does not try again and again.
+      expect(composed.length).toBeLessThan(5);
+      await pool.query("delete from definitions where title <> 'Vélos'");
+    }
+  });
+  test('cancelled before its first page: there is no board', async () => {
+    const run = runOf(await stored(model()), ['Z01']);
+    const step: JobRun['step'] = async () =>
+      void (await pool.query(
+        "update jobs set state = 'cancelled', run = null, beat_at = null, ended_at = now() where id = $1",
+        [run.id],
+      ));
+    expect(await failureOf(play(deps())({ ...run, step }))).not.toBe('no error');
+    expect((await pool.query('select id from series')).rows).toEqual([]);
+  });
+  test('an image that is lost on the way is told', async () => {
+    const own = deps();
+    const user = { username: 'amber', groups: [] } as unknown as User;
+    const { id: asset } = await createAssets(own).add(user, {
+      ...{ type: 'image/png', width: 1, height: 1, bytes: randomBytes(100) },
+    });
+    const image: Block = {
+      ...{ id: 'emblem', type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+      placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+    };
+    const run = runOf(await stored(model(image)), ['Z01']);
+    compose = async () => {
+      await pool.query('delete from assets');
+      return {};
+    };
+    await play(own)(run);
+    expect(await board(run.id)).toMatchObject([
+      { state: 'review', problems: [{ block: 'emblem', kind: 'lost-image', detail: '' }] },
+    ]);
+  });
+  test('a page made again while the first one comes back from the bin: the first one stays', async () => {
+    const run = runOf(await stored(model()), ['Z01', 'Z02']);
+    await play(deps())(run);
+    const [first] = await board(run.id);
+    await pool.query('update definitions set deleted_at = now() where id = $1', [first?.definition]);
+    const { plan } = await series.retry('amber', run.id, 1);
+    await pool.query('update definitions set deleted_at = null where id = $1', [first?.definition]);
+    expect(await play(deps())({ ...run, id: randomUUID(), plan })).toEqual({});
+    expect(await born()).toHaveLength(2);
+    expect((await board(run.id))[0]).toEqual(first);
+  });
+  test('a name that the database refuses does not stop the series', async () => {
+    const row = zones[1] as Record<string, unknown>;
+    const before = row.name;
+    row.name = 'Bas\u0000il';
+    try {
+      const run = runOf(await stored(model()), ['Z01', 'Z02', 'Z03']);
+      expect(await failureOf(play(deps())(run))).toBe('no error');
+      const items = await board(run.id);
+      expect(items.map(({ name }) => name)).toEqual(['Amber', 'Basil', 'Cobalt']);
+      expect(items.filter(({ state }) => state === 'ready').length).toBeGreaterThanOrEqual(2);
+      expect(items.map(({ state }) => state)).not.toContain('waiting');
+    } finally {
+      row.name = before;
+    }
+  });
+  test('a threshold published after the end closes the pictures', async () => {
+    const run = runOf(await stored(model()), ['Z01', 'Z02']);
+    await play(deps())(run);
+    expect(`${await series.thumbnail('amber', run.id, 1)}`).toBe('a picture');
+    // Nothing can be said of them without their indicator: closed, but kept.
+    indicators = [];
+    await expect(series.thumbnail('amber', run.id, 1)).rejects.toMatchObject({ code: 'not-found' });
+    expect((await board(run.id)).some(({ hasThumbnail }) => hasThumbnail)).toBe(false);
+    indicators = [LOCATED];
+    expect((await board(run.id)).every(({ hasThumbnail }) => hasThumbnail)).toBe(true);
+
+    thresholds = [{ layer: LOCATED.source.layerUrl, threshold: 5 }];
+    await expect(series.thumbnail('amber', run.id, 1)).rejects.toMatchObject({ code: 'not-found' });
+    expect(await board(run.id)).toMatchObject([
+      { state: 'ready', hasThumbnail: false },
+      { state: 'ready', hasThumbnail: false },
+    ]);
+    // For good.
+    thresholds = [];
+    expect((await board(run.id)).some(({ hasThumbnail }) => hasThumbnail)).toBe(false);
+  });
   test('three in one day: the fourth is refused', async () => {
     for (let i = 0; i < 3; i++) {
       await series.requireRoom('amber');
-      await seriesKind(deps())(runOf(await stored(model()), ['Z01']));
+      await play(deps())(runOf(await stored(model()), ['Z01']));
     }
     await expect(series.requireRoom('amber')).rejects.toMatchObject({ code: 'series-quota' });
     await series.requireRoom('basil');
-    const tomorrow = createSeries({ database, config, quotas, now: () => new Date('2026-01-16T10:00:00Z') });
+    const tomorrow = createSeries({
+      database,
+      config,
+      quotas,
+      catalogue,
+      log,
+      now: () => new Date('2026-01-16T10:00:00Z'),
+    });
     await tomorrow.requireRoom('amber');
   });
 });

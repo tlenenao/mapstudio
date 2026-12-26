@@ -14,7 +14,7 @@ export type SeriesState = z.infer<typeof seriesStateSchema>;
 export const seriesProblemSchema = z.strictObject({
   // '' for the page itself.
   block: z.string().max(64),
-  // One of the editor, or `other-entity`: a fixed text names the entity of the original.
+  // One of the editor, or `other-entity`: a fixed text names the entity of the original; or `lost-image`: it is gone.
   kind: z.string().max(40),
   detail: z.string().max(500),
 });

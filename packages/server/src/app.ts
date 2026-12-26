@@ -187,7 +187,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       noticeRoutes(api, dependencies);
       binRoutes(api, createBin(dependencies));
       transferRoutes(api, dependencies, grants ? (trx, job) => grants.destroy(trx, job) : eraseGrant);
-      const series = createSeries({ ...dependencies, quotas });
+      const series = createSeries({ ...dependencies, quotas, catalogue, log: app.log });
       if (!grants) {
         seriesRoutes(api, series, null);
         const left = createJobs({ ...dependencies, destroy: eraseGrant });

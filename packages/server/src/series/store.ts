@@ -7,9 +7,12 @@ import {
 } from '@mapstudio/core';
 import { type ColumnType, type Generated, type Kysely, sql } from 'kysely';
 import type { Dependencies } from '../app.ts';
+import { unprotected } from '../atlas/job.ts';
 import type { Database, Json } from '../database.ts';
+import { readStored } from '../definitions/store.ts';
 import { countOn, exportsToday, LONGEST_DAY_MS } from '../exports/routes.ts';
 import { ApiFailure } from '../failure.ts';
+import { JobFailed } from '../jobs/store.ts';
 import type { QuotaStore } from '../quotas/store.ts';
 
 export type SeriesTables = {
@@ -45,21 +48,36 @@ export const seenDefinition = sql<
 
 export type SeriesStore = ReturnType<typeof createSeries>;
 export function createSeries({
+  catalogue,
+  log,
   database,
   config,
   now,
   quotas,
-}: Pick<Dependencies, 'database' | 'config' | 'now'> & { quotas: Pick<QuotaStore, 'of'> }) {
+}: Pick<Dependencies, 'database' | 'config' | 'now'> &
+  Parameters<typeof unprotected>[3] & { quotas: Pick<QuotaStore, 'of'> }) {
   /** Only for its owner: that of another person does not exist. */
   async function rowOf(owner: string, id: string) {
     const row = await database
       .selectFrom('series')
-      .select(['id', 'title', 'source', 'revision', 'level', 'created_at'])
+      .select(['id', 'title', 'source', 'revision', 'level', 'definition', 'created_at'])
       .where('id', '=', id)
       .where('owner', '=', owner)
       .executeTakeFirst();
     if (!row) throw new ApiFailure('not-found');
     return row;
+  }
+  /** The pictures show figures beside one another: a threshold may have been published since they were drawn. */
+  async function mayShow({ id, definition }: { id: string; definition: unknown }): Promise<boolean> {
+    try {
+      await unprotected(readStored(id, definition), [], { by: 'code' }, { catalogue, log });
+      return true;
+    } catch (error) {
+      if (!(error instanceof JobFailed)) throw error;
+      // Of an indicator that the catalogue no longer has, nothing can be said: only closed.
+      if (error.failure === 'protected') await eraseThumbnails(database, id);
+      return false;
+    }
   }
   const itemsOf = (id: string) =>
     database
@@ -83,26 +101,30 @@ export function createSeries({
     },
 
     async read(owner: string, id: string): Promise<Series> {
-      const { title, created_at } = await rowOf(owner, id);
+      const row = await rowOf(owner, id);
+      const { title, created_at } = row;
       const items = await itemsOf(id).orderBy('n').execute();
+      const isShown = items.some(({ hasThumbnail }) => hasThumbnail) && (await mayShow(row));
       const most = await quotas.of(owner, 'exports');
       const exportsLeft = Math.max(0, most - (await exportsToday(owner, { database, config, now })));
       return {
         ...{ id, title, createdAt: created_at.toISOString(), exportsLeft },
-        items: items.map(({ code: _, ...item }) => item),
+        items: items.map(({ code: _, hasThumbnail, ...item }) => ({
+          ...item,
+          hasThumbnail: hasThumbnail && isShown,
+        })),
       };
     },
 
     async thumbnail(owner: string, id: string, n: number): Promise<Buffer> {
+      const series = await rowOf(owner, id);
       const row = await database
         .selectFrom('series_items')
-        .innerJoin('series', 'series.id', 'series_id')
         .select('thumbnail')
-        .where('series.id', '=', id)
-        .where('owner', '=', owner)
+        .where('series_id', '=', id)
         .where('n', '=', n)
         .executeTakeFirst();
-      if (!row?.thumbnail) throw new ApiFailure('not-found');
+      if (!row?.thumbnail || !(await mayShow(series))) throw new ApiFailure('not-found');
       return row.thumbnail;
     },
 
