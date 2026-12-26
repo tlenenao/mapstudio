@@ -168,9 +168,23 @@ export const toLimits = (spec: StyleSpec, limits: readonly number[]): StyleSpec 
   limits: [...limits],
 });
 
-/** What the catalogue says of the fields of a layer: a ratio, an amount, or nothing. */
-export function ratiosOf(url: string | null, indicators: AppSettings['indicators']) {
+// Whole words, once the accents are gone. A digit ends a word: « part2024 ».
+const RATIO =
+  /%|(?<![a-z])(p(our)? 1[ 0]*0(?!\d)|(taux|part|ratio|densite|moyenne|mediane|par habitant|indice|pct|rate|percent)(?![a-z]))/;
+const saysRatio = (text: string) =>
+  RATIO.test(
+    text
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .replace(/[^a-z\d%]+/g, ' '),
+  );
+/** Which fields of a layer are ratios. The catalogue has the last word, then the alias and the name. Null: not known. */
+export function ratiosOf(url: string | null, indicators: AppSettings['indicators'], fields: Fields) {
   const known = new Map<string, boolean>();
+  for (const { name, alias } of fields)
+    if (saysRatio(alias) || saysRatio(name)) known.set(name.toLowerCase(), true);
   for (const { source, measure, additivity } of indicators) {
     if (url === null || additivity === 'none' || !('field' in measure)) continue;
     if (sameLayer(source.layerUrl, url)) known.set(measure.field.toLowerCase(), additivity === 'ratio');

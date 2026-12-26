@@ -219,10 +219,10 @@ function LayerPanel({
   const context = useMemo(
     () => ({
       ...{ theme, freeColors, policies, protectedLayers: hidden },
-      isRatio: ratiosOf(chosen.url, indicators),
+      isRatio: ratiosOf(chosen.url, indicators, chosen.fields),
       negative: field !== null && negative.includes(field),
     }),
-    [theme, freeColors, policies, hidden, chosen.url, indicators, field, negative],
+    [theme, freeColors, policies, hidden, chosen.url, chosen.fields, indicators, field, negative],
   );
   const fail = (error: unknown) => {
     if (!(error instanceof DefinitionError)) return setError(whyNotStyled(error));
