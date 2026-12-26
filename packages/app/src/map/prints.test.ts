@@ -64,6 +64,10 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
     onSymbols: () => {},
     /** Waited for by each opening. */
     openGate: Promise.resolve() as Promise<unknown>,
+    /** Waited for by each picture. */
+    pictureGate: Promise.resolve() as Promise<unknown>,
+    /** The person is still doing something. */
+    calmGate: Promise.resolve() as Promise<unknown>,
     fails: new Set<string>(),
     /** Of the web map in the Portal. */
     home: { x: 0, y: 0, wkid: 3857, width: 10, height: 10, scale: 1000 },
@@ -91,7 +95,10 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
       movable: (listener: typeof world.onMove) => {
         world.onMove = listener;
       },
-      picture: async () => new Blob([name]),
+      picture: async () => {
+        await world.pictureGate;
+        return new Blob([name]);
+      },
       close: () => void open.delete(name),
     } as unknown as OpenMap;
     states.set(map, { name, state });
@@ -99,7 +106,7 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
   };
   const live = createLive({
     maps: { openMap },
-    calm: { whenCalm: async () => {}, close() {} },
+    calm: { whenCalm: async () => void (await world.calmGate), close() {} },
     composed: async () => {},
   });
   const element = () => ({ style: {}, cloneNode: element, after() {}, remove() {} });
@@ -639,4 +646,87 @@ test('another background is not taken for a change of the web map while the page
   await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toEqual({ late: true });
   await settled();
   await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
+});
+
+const { basemap: BASEMAP } = newMapBlock('a', { mode: 'free', rect, rotation: 0, z: 1 }, 'a'.repeat(32));
+const NONE = { basemap: { source: { from: 'none' as const }, opacity: 1, grey: false } };
+/** Two others are chosen while the person is still busy, and `first` leaves the live maps. */
+async function chooseTwoOthers(page: ReturnType<typeof pageWith>, before = () => {}) {
+  const busy = Promise.withResolvers<void>();
+  page.calmGate = busy.promise;
+  before();
+  const chosen = [page.live.activate('b'), page.live.activate('c')];
+  await settled();
+  busy.resolve();
+  await Promise.all(chosen);
+  await settled();
+}
+test('a background undone, then two other maps chosen at once: the map is drawn again for its print', async () => {
+  const page = pageWith(['a', 'b', 'c']);
+  await settled();
+  await page.live.activate('a');
+  page.change('a', NONE);
+  await settled();
+  await chooseTwoOthers(page, () => page.change('a', { basemap: BASEMAP }));
+  expect(page.live.dataOf('a')?.isStale).toBe(false);
+  expect(page.live.shownOf('a')).toMatchObject({ problem: null, picture: expect.any(String) });
+  await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
+  expect(page.asked[0]).toMatchObject({ name: 'a', state: { basemap: BASEMAP } });
+});
+test('a live map left before the pictures of its legend are there is opened again for them', async () => {
+  const page = pageWith(['a', 'b', 'c']);
+  await settled();
+  const legend = Promise.withResolvers<void>();
+  page.onSymbols = () => legend.promise;
+  await page.live.activate('a');
+  await chooseTwoOthers(page);
+  legend.resolve();
+  await settled();
+  expect(page.live.dataOf('a')?.isStale).toBe(false);
+});
+test('a map given up while its picture is taken, then put back as before, is drawn again', async () => {
+  const page = pageWith(['a', 'b']);
+  await settled();
+  const picture = Promise.withResolvers<void>();
+  page.pictureGate = picture.promise;
+  page.change('a', NONE);
+  await settled();
+  page.pictureGate = Promise.resolve();
+  const chosen = page.live.activate('b');
+  page.change('a', { basemap: BASEMAP });
+  picture.resolve();
+  await chosen;
+  await settled();
+  expect(page.live.dataOf('a')?.isStale).toBe(false);
+});
+test('a map whose picture fails then is not opened without end', async () => {
+  const page = pageWith(['a', 'b', 'c']);
+  await settled();
+  await page.live.activate('a');
+  page.change('a', NONE);
+  await settled();
+  page.pictureGate = Promise.reject(new Error('lost'));
+  page.pictureGate.catch(() => {});
+  await chooseTwoOthers(page, () => page.change('a', { basemap: BASEMAP }));
+  expect(page.live.shownOf('a').problem).toBe('unreachable');
+});
+test('the wait for a map that never comes ends, and its next try starts from nothing', async () => {
+  const page = pageWith(['a']);
+  const drawing = Promise.withResolvers<void>();
+  page.pictureGate = drawing.promise;
+  vi.useFakeTimers();
+  try {
+    const wait = page.prints.patience(page.compose());
+    let turns = 0;
+    let late = null;
+    while (!late && ++turns < 5000) {
+      const turn = wait();
+      await vi.advanceTimersByTimeAsync(100);
+      late = await turn;
+    }
+    expect(turns).toBe(800);
+    expect(late).toEqual({ block: 'a', detail: printTexts.late, mayRetry: true });
+  } finally {
+    vi.useRealTimers();
+  }
 });

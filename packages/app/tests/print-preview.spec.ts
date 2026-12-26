@@ -283,3 +283,80 @@ test('the preview, the screen and the file of the export engine show the same ma
     expect(x).toBeGreaterThan(HALF_MM);
   }
 });
+
+test('a background undone, then two other maps chosen at once: the preview ends', async ({
+  page,
+  service,
+}) => {
+  const names = ['Un', 'Deux', 'Trois'];
+  const maps = names.map((alt, i): Block => {
+    const rect = { x: 20, y: 30 + i * 80, width: 100, height: 70 };
+    return {
+      ...newMapBlock(`m${i}`, { mode: 'free', rect, rotation: 0, z: i + 1 }, WEBMAPS.simple),
+      alt,
+    };
+  });
+  service.seed(ID, pageOf(...maps));
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(page.locator('[data-map="picture"]')).toHaveCount(3, { timeout: 60_000 });
+  const block = (name: string) => page.getByRole('button', { name: `Bloc ${name}`, exact: true });
+  await block('Un').click();
+  await expect(page.locator('[data-map="live"]')).toHaveCount(1, { timeout: 60_000 });
+  const settings = page.getByRole('complementary', { name: 'Réglages' });
+  await settings.locator('summary', { hasText: 'Fond de carte' }).click();
+  const none = settings.getByRole('button', { name: 'Aucun fond', exact: true });
+  await none.click();
+  await expect(none).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(3000); // The live map is drawn without its background.
+  await page.keyboard.press('Control+z');
+  await block('Deux').click();
+  await block('Trois').click();
+  await openPreview(page);
+  await expect(inState(page, 'printed')).toHaveCount(3, { timeout: 60_000 });
+});
+
+test.describe('a map that never comes', () => {
+  const press = (page: Page, type: 'pointerdown' | 'pointerup') =>
+    page.evaluate(
+      (type) => document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 77 })),
+      type,
+    );
+  test.beforeEach(async ({ page, service }) => {
+    service.seed(ID, pageOf(map(WEBMAPS.simple)));
+    await page.clock.install();
+    await page.goto(`/e/${ID}`);
+    // While a button is down, no map is drawn.
+    await press(page, 'pointerdown');
+    await signIn(page);
+    await press(page, 'pointerdown');
+  });
+  const LATE = 'cette carte met trop de temps à se dessiner';
+
+  test('the preview says it, and tries again', async ({ page }) => {
+    await openPreview(page);
+    await expect(inState(page, 'waiting')).toBeVisible();
+    await page.clock.fastForward(90_000);
+    await expect(inState(page, 'failed')).toContainText(LATE);
+    await expectAccessible(page);
+    await press(page, 'pointerup');
+    await preview(page).getByRole('button', { name: 'Réessayer', exact: true }).press('Enter');
+    await expect(preview(page).getByRole('region', { name: 'Page imprimée' })).toBeFocused();
+    await expect(inState(page, 'printed')).toBeVisible({ timeout: 60_000 });
+  });
+  test('the export says it, and tries again', async ({ page }) => {
+    await page.route('**/api/definitions/*/exports', (route) =>
+      route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' }),
+    );
+    await page.getByRole('button', { name: 'Exporter…', exact: true }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Exporter la page' });
+    await dialog.getByRole('button', { name: 'Exporter', exact: true }).press('Enter');
+    await expect(dialog.getByRole('status')).toContainText('Étape 2 sur 4');
+    await page.clock.fastForward(90_000);
+    await expect(dialog.getByRole('alert')).toContainText(LATE);
+    await press(page, 'pointerup');
+    const file = page.waitForEvent('download', { timeout: 60_000 });
+    await dialog.getByRole('button', { name: 'Réessayer', exact: true }).press('Enter');
+    await file;
+  });
+});

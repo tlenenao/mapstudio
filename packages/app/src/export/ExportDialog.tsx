@@ -25,8 +25,6 @@ import { download, fileNameOf } from './file.ts';
 import { onlyPage, preflight } from './preflight.ts';
 
 const say = exportTexts;
-// Before the page is asked for again, when a map is still being drawn.
-const PAUSE = 100;
 // Typed here: a new code without its text does not compile.
 const FAILURES: Record<FailureCode, string> = say.failures;
 // By the reason of the service. The other ones are changed in the settings of the map.
@@ -178,7 +176,7 @@ export default function ExportDialog({
   /** This one alone, in SVG and at its size. */
   block?: string | undefined;
   /** The files of the maps. Without them, a page with a map cannot be exported. */
-  prints?: Pick<Prints, 'print' | 'problemsOf'> | undefined;
+  prints?: Pick<Prints, 'patience' | 'print' | 'problemsOf'> | undefined;
   /** The button that opens it. Without it, the closing gives the focus back to what had it. */
   opener?: RefObject<HTMLElement | null>;
   freezing?: Freezing | undefined;
@@ -350,6 +348,7 @@ export default function ExportDialog({
       // What its maps were printed from: the service judges it.
       let printed: PrintTemplate[] | undefined;
       const step = (text: string) => running.current === stop && setMessage(text);
+      let wait: ReturnType<Prints['patience']> | undefined;
       // Again when it has changed meanwhile: the file and its revision are those of one state.
       for (;;) {
         sent = await settled();
@@ -376,8 +375,11 @@ export default function ExportDialog({
             return end(stop, { failed: detail, block, retry: mayRetry });
           }
           if ('late' in made) {
-            await new Promise((resolve) => setTimeout(resolve, PAUSE));
-            continue;
+            wait ??= prints.patience(file);
+            const late = await wait();
+            if (stop.signal.aborted) return;
+            if (!late) continue;
+            return end(stop, { failed: late.detail, block: late.block || null, retry: true });
           }
           step(printTexts.steps.compose);
           // Its maps are kept: another turn only prints what changed meanwhile.

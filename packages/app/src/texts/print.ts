@@ -74,6 +74,7 @@ export const printTexts = {
     'aucun service d’impression de confiance n’est réglé. Demandez à la personne qui gère MapStudio d’en choisir un.',
   changed:
     'cette carte a changé dans le Portal depuis son ouverture. La page vient de l’actualiser : regardez-la, puis exportez de nouveau.',
+  late: 'cette carte met trop de temps à se dessiner. Vérifiez votre connexion, puis réessayez.',
   moving:
     'cette carte a encore changé pendant son impression. Attendez qu’elle ne bouge plus, puis exportez de nouveau.',
   /** Of a map whose legend, or scale, is under a later map. */

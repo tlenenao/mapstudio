@@ -72,6 +72,8 @@ export const codeOf = (error: unknown): MapProblem => {
 };
 
 const lookOf = ({ layers, basemap }: Place) => JSON.stringify([layers, basemap]);
+/** What is `seen` is not of what is wanted now. */
+const isLate = ({ isStale, look, wanted }: Entry) => isStale || look !== lookOf(wanted);
 
 /** As many pixels as on the screen: a map is not a drawing, which stays sharp once scaled. */
 function fit({ style }: HTMLElement, { widthMm, heightMm }: Place, zoom: number): void {
@@ -317,7 +319,11 @@ export function createLive({
       return entries.get(borrower.id)?.map ? job : withRoom(job);
     }
     const next = known.find(
-      (entry) => !active.includes(entry.id) && ![entry.failed, entry.pictured].includes(keyOf(entry)),
+      (entry) =>
+        !active.includes(entry.id) &&
+        entry.failed !== keyOf(entry) &&
+        // The picture of before may be there already, when a change is undone.
+        (entry.pictured !== keyOf(entry) || isLate(entry)),
     );
     return next ? withRoom(takePicture(next)) : null;
   }
@@ -422,7 +428,7 @@ export function createLive({
         widthMm,
         heightMm,
         version: entry.version,
-        isStale: entry.isStale || entry.look !== lookOf(entry.wanted),
+        isStale: isLate(entry),
       };
     },
     /** Where a map is by itself, on paper. Null: not known, or its page says where. */
