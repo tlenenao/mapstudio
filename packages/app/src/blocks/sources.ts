@@ -16,7 +16,8 @@ export const typedDay = ({ source }: Pick<DataResult, 'source'>): string => dayO
  * `mentions`: what holds for all of them.
  */
 export function sourcesText(
-  results: readonly Pick<DataResult, 'source' | 'provisional' | 'typed'>[],
+  results: readonly (Pick<DataResult, 'source' | 'provisional' | 'typed'> &
+    Partial<Pick<DataResult, 'filter' | 'name'>>)[],
   timeZone: string,
   mentions: readonly string[] = [],
 ): RichText {
@@ -45,6 +46,7 @@ export function sourcesText(
   const entries = [...asked, ...typed];
   if (entries.length === 0) return [];
   const last = [
+    ...new Set(results.flatMap(({ filter, name = '' }) => (filter ? [texts.sources.filtered(name)] : []))),
     ...(results.some(({ provisional }) => provisional) ? [texts.blocks.mentions.provisional] : []),
     ...mentions,
   ];

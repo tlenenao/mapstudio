@@ -13,6 +13,7 @@ import {
 } from '@mapstudio/core';
 import { Button, Select } from '@mapstudio/ui';
 import { Fragment, type KeyboardEvent, type ReactNode, useId, useState } from 'react';
+import { type DataBlock, isData } from '../data/bindings.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import { PlacementFields } from '../editor/PlacementFields.tsx';
 import type { EditorStore } from '../editor/store.ts';
@@ -22,6 +23,7 @@ import { advancedTexts as say } from '../texts/advanced.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import { texts } from '../texts.ts';
 import styles from './advanced.module.css';
+import type { Known } from './data/FilterFields.tsx';
 import { advancedPaths, resetTab, type Tab, tabsOf } from './defaults.ts';
 
 type Licences = Pick<AppSettings, 'licences' | 'defaultLicence'>;
@@ -123,6 +125,7 @@ function MapTab({
 }
 
 const loadChart = () => import('./ChartTab.tsx');
+const loadData = () => import('./data/FilterFields.tsx');
 
 // A cell that is thinner holds nothing.
 const MIN_CELL = 3;
@@ -220,6 +223,7 @@ export function AdvancedPanel({
   page,
   licences,
   layout,
+  known,
   announce,
 }: {
   store: EditorStore;
@@ -230,6 +234,7 @@ export function AdvancedPanel({
   page: number;
   licences: Licences;
   layout: PageLayout | undefined;
+  known: Known;
   announce: (text: string) => void;
 }): ReactNode {
   const id = useId();
@@ -312,6 +317,11 @@ export function AdvancedPanel({
                 })
               }
             />
+          )}
+          {tab === 'data' && isData(block ?? undefined) && (
+            <OnDemand load={loadData} notLoaded={texts.blocks.notLoaded}>
+              {({ DataTab }) => <DataTab {...{ block: block as DataBlock, known, change }} />}
+            </OnDemand>
           )}
           {tab === 'chart' && block?.type === 'chart' && (
             <OnDemand load={loadChart} notLoaded={texts.blocks.notLoaded}>

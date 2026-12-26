@@ -11,17 +11,22 @@ import {
   WITH_ICON,
   WITH_LABELS,
 } from '@mapstudio/core';
+import { isData } from '../data/bindings.ts';
 import { blockOf } from '../editor/announce.ts';
 import { attachBlock } from '../editor/free.ts';
 
-export type Tab = 'layout' | 'chart' | 'map' | 'text' | 'export';
+export type Tab = 'layout' | 'data' | 'chart' | 'map' | 'text' | 'export';
 
 /** Those that have something to set. `block` null: the page. */
 export function tabsOf(block: Block | null): readonly Tab[] {
   if (!block) return ['layout', 'text', 'export'];
   if (block.type === 'map') return ['layout', 'map'];
-  if (block.type !== 'chart') return ['layout'];
-  return Object.keys(neutralIn(block)).length > 0 ? ['layout', 'chart'] : ['layout'];
+  return [
+    'layout',
+    // A typed table and a statistic of the author have no filter.
+    ...(isData(block) && block.data.from === 'catalogue' ? ['data' as const] : []),
+    ...(block.type === 'chart' && Object.keys(neutralIn(block)).length > 0 ? ['chart' as const] : []),
+  ];
 }
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -44,6 +49,8 @@ function partsOf(definition: Definition, tab: Tab, block: Block | null, page: nu
     if (tab !== 'export') return [];
     return [{ path: '/export', holder: definition.export, neutral: { bleed: sent.bleed } }];
   }
+  if (tab === 'data' && isData(block) && block.data.from === 'catalogue')
+    return [{ path: '/data/request', holder: block.data.request, neutral: { filter: null } }];
   if (tab === 'chart' && block.type === 'chart')
     return [{ path: '/options', holder: block.options, neutral: neutralIn(block) }];
   if (tab !== 'map' || block.type !== 'map') return [];

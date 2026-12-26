@@ -289,6 +289,18 @@ test('the key of the cache changes with everything that changes the result', () 
   ];
   expect(new Set([first, ...others]).size).toBe(7);
 });
+test('the same filter, written in another order, is the same question', () => {
+  const filtered = (values: string[]): DataRequest => ({
+    ...alone,
+    filter: {
+      match: 'all',
+      groups: [{ match: 'all', conditions: [{ op: 'in', dimension: 'outcome', values }] }],
+    },
+  });
+  const key = (request: DataRequest) => JSON.stringify(queryKey(REPAIRS, request, scope, 'a'));
+  expect(key(filtered(['a', 'b']))).toBe(key(filtered(['b', 'a'])));
+  expect(key(filtered(['a']))).not.toBe(key(alone));
+});
 test.each([
   [8.7e15, null],
   [-1, null],

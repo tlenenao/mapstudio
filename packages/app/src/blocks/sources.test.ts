@@ -85,3 +85,14 @@ test('a table typed on the page has its own day, whatever the time zone, once', 
     'Source : Comptage (donnée saisie, 10 janvier 2026).',
   ]);
 });
+
+test('says which figures are not of every row, once each', () => {
+  const one = { source: source('A', null), name: 'Réparations (Issue : fixed)', filter: 'Issue : fixed' };
+  const lines = sourcesText([one, one, { source: source('A', null) }], 'UTC').map(
+    ({ runs }) => runs[0]?.text,
+  );
+  expect(lines).toEqual([
+    'Source : A (données interrogées le 15 janvier 2026).',
+    'Chiffres filtrés : Réparations (Issue : fixed).',
+  ]);
+});

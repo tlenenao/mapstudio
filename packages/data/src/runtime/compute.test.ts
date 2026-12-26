@@ -837,3 +837,63 @@ describe('a period under way', () => {
     expect(resultOf(REPAIRS, byZone(3, { period }))).not.toHaveProperty('provisional');
   });
 });
+
+describe('the least, the greatest and the spread', () => {
+  const of = (kind: 'min' | 'max' | 'stddev'): Indicator => ({
+    ...WAIT_TIME,
+    measure: { kind, field: 'wait_min' },
+  });
+  // The sample one, as ArcGIS computes it.
+  const deviation = (numbers: number[]) => {
+    const mean = numbers.reduce((a, b) => a + b, 0) / numbers.length;
+    return Math.sqrt(numbers.reduce((sum, one) => sum + (one - mean) ** 2, 0) / (numbers.length - 1));
+  };
+  const waits = { A: [3, 9, 6, 6], B: [20, 1, 4], C: [7], D: [2, 100] };
+  const rows = Object.entries(waits).flatMap(([zone, numbers]) =>
+    make(zone, numbers.length, (rank) => ({ wait_min: numbers[rank] ?? null })),
+  );
+  const empty = make('E', 2, () => ({ wait_min: null }));
+  const other = [...waits.B, ...waits.C, ...waits.D];
+  const noStatistics: LayerCapabilities = { ...layer, statistics: false };
+  test.each([
+    ['given by the layer', layer],
+    ['from the rows', noStatistics],
+  ])('%s: by group, over the others together, and over everything', (_, layer) => {
+    const options = { rows: [...rows, ...empty], layer };
+    const all = Object.values(waits).flat();
+    const least = resultOf(of('min'), byZone(9), options);
+    expect(byKey(least)).toEqual({ A: 3, B: 1, C: 7, D: 2, E: null });
+    expect(least.total).toBe(1);
+    expect(byKey(resultOf(of('max'), byZone(2), options))).toEqual({ A: 9, __others__: 100 });
+    const spread = resultOf(of('stddev'), byZone(9), options);
+    // One value has none.
+    expect(byKey(spread)).toEqual({
+      ...{ A: close(deviation(waits.A)), B: close(deviation(waits.B)) },
+      ...{ C: null, D: close(deviation(waits.D)), E: null },
+    });
+    expect(spread.total).toBeCloseTo(deviation(all), 9);
+    expect(byKey(resultOf(of('stddev'), byZone(2), options))).toEqual({
+      ...{ A: close(deviation(waits.A)), __others__: close(deviation(other)) },
+    });
+  });
+  test('by month, from the days', () => {
+    const days = [1, 5, 9].flatMap((wait, i) =>
+      make('A', 1, () => ({ wait_min: wait, repaired_on: Date.UTC(2024, 5, i + 1) })),
+    );
+    const result = resultOf(of('stddev'), byTime('month'), { rows: days });
+    expect(result.points[5]?.value).toBeCloseTo(4, 9);
+  });
+});
+
+describe('the filter of a block', () => {
+  const filter: DataRequest['filter'] = {
+    match: 'all',
+    groups: [{ match: 'all', conditions: [{ op: 'in', dimension: 'outcome', values: ['fixed'] }] }],
+  };
+  test('only its rows, and the name says so', () => {
+    const rows = [...make('A', 3), ...make('A', 2, () => ({ outcome: 'failed' }))];
+    const result = resultOf(REPAIRS, { ...alone, filter }, { rows });
+    expect(result.total).toBe(3);
+    expect([result.name, result.filter]).toEqual(['Réparations (Issue : fixed)', 'Issue : fixed']);
+  });
+});

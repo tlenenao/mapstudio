@@ -230,6 +230,13 @@ const budgets = [
     modules: ['src/advanced/ChartTab.tsx'],
     with: [...editor, 'src/advanced/AdvancedPanel.tsx'],
   },
+  // Its tab of the data: the filter of a block.
+  {
+    screen: 'panel of the advanced mode, data',
+    limit: 5,
+    modules: ['src/advanced/data/FilterFields.tsx'],
+    with: [...editor, 'src/advanced/AdvancedPanel.tsx'],
+  },
   // Several blocks: to select, to align and to copy them.
   {
     screen: 'advanced mode, several blocks',

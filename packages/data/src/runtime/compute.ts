@@ -13,6 +13,7 @@ import {
 } from '@mapstudio/core/schema';
 import { type Counts, countKey, type SharedGroup } from '../disclosure/groups.ts';
 import type { LayerCapabilities } from '../planner/capabilities.ts';
+import { wordsOf } from '../planner/filter.ts';
 import { conditionOf, DataError, type Plan, type PlannedQuery, SPREAD } from '../planner/plan.ts';
 
 export type Cell = string | number | null;
@@ -47,6 +48,7 @@ export function columnsOf({ shape, measure, groupFields, spread }: PlannedQuery)
   if (shape === 'rows') return [...new Set(measure.kind === 'count' ? fields : [...fields, measure.field])];
   const statistics: Partial<Record<SimpleMeasure['kind'], string[]>> = {
     ...{ sum: ['c', 's'], mean: ['c', 's'], percentile: ['c', 'p'] },
+    ...{ min: ['c', 'least'], max: ['c', 'most'], stddev: ['c', 's', 'vari'] },
   };
   const names = ['n', ...(statistics[measure.kind] ?? []), ...(spread ? Object.keys(SPREAD) : [])];
   // The layer would answer with one value for two columns.
@@ -84,6 +86,11 @@ type Tally = {
   // Values that are not null, and their sum.
   c: number;
   s: number;
+  // The squares of their distances to their mean, together.
+  squares: number;
+  // Beyond any number without a value.
+  least: number;
+  most: number;
   // Percentile given by the layer. Undefined: not given.
   p: number | null | undefined;
   // Those of SPREAD, given by the layer. Null: two groups were merged.
@@ -95,6 +102,9 @@ const emptyTally = (): Tally => ({
   n: 0,
   c: 0,
   s: 0,
+  squares: 0,
+  least: Number.POSITIVE_INFINITY,
+  most: Number.NEGATIVE_INFINITY,
   p: undefined,
   spread: undefined,
   values: [],
@@ -113,15 +123,29 @@ function tallyOf(row: Table[number], { shape, measure, spread }: PlannedQuery): 
   if (shape === 'rows') {
     const value = numberOf(row, measure.field);
     if (value === null) return tally;
-    return { ...tally, c: 1, s: value, values: spread || measure.kind === 'percentile' ? [value] : [] };
+    return {
+      ...tally,
+      c: 1,
+      s: value,
+      least: value,
+      most: value,
+      values: spread || measure.kind === 'percentile' ? [value] : [],
+    };
   }
-  const name = measure.kind === 'percentile' ? 'p' : 's';
+  const names = { percentile: 'p', min: 'least', max: 'most', stddev: 'vari', sum: 's', mean: 's' } as const;
+  const name = names[measure.kind];
   const statistic = numberOf(row, name);
   tally.c = countOf(row, 'c');
   // Some layers give 0 for the sum of nothing. Any other contradiction is an answer that cannot be read.
-  if (tally.c > tally.n || (tally.c === 0 ? !!statistic : statistic === null)) throw unexpected();
+  // One value has no variance.
+  const isNone = tally.c === 0 || (name === 'vari' && tally.c === 1);
+  if (tally.c > tally.n || (isNone ? !!statistic : statistic === null)) throw unexpected();
   if (name === 's') tally.s = statistic ?? 0;
-  else tally.p = tally.c === 0 ? null : statistic;
+  else if (name === 'p') tally.p = tally.c === 0 ? null : statistic;
+  else if (name === 'vari') {
+    tally.s = numberOf(row, 's') ?? 0;
+    tally.squares = Math.max(0, statistic ?? 0) * (tally.c - 1);
+  } else if (tally.c > 0) tally[name] = statistic as number;
   if (spread && tally.c > 0) {
     tally.spread = Object.keys(SPREAD).map((column) => numberOf(row, column) ?? Number.NaN);
     // Interpolated one by one: two equal ones may differ by their last digit.
@@ -139,6 +163,13 @@ function merge(into: Tally, tally: Tally): void {
     into.p = tally.p;
   }
   if (tally.spread !== undefined) into.spread = into.spread === undefined ? tally.spread : null;
+  if (into.c > 0 && tally.c > 0) {
+    const apart = into.s / into.c - tally.s / tally.c;
+    into.squares += (apart * apart * into.c * tally.c) / (into.c + tally.c);
+  }
+  into.squares += tally.squares;
+  into.least = Math.min(into.least, tally.least);
+  into.most = Math.max(into.most, tally.most);
   into.n += tally.n;
   into.c += tally.c;
   into.s += tally.s;
@@ -166,11 +197,13 @@ function resultOf(tally: Tally, measure: SimpleMeasure): number | null {
       return tally.c === 0 ? null : tally.s / tally.c;
     case 'percentile':
       return tally.p !== undefined ? tally.p : percentileOf(tally.values, measure.percentile);
-    // Refused by the plan.
     case 'min':
+      return tally.c === 0 ? null : tally.least;
     case 'max':
+      return tally.c === 0 ? null : tally.most;
+    // Of a sample, as the layers give it.
     case 'stddev':
-      throw unexpected();
+      return tally.c < 2 ? null : Math.sqrt(tally.squares / (tally.c - 1));
   }
 }
 function spreadOf({ c, spread, values }: Tally): Pick<DataPoint, 'spread'> {
@@ -504,9 +537,11 @@ export function compute({
     return { kind: 'dimension' as const, dimension, name };
   }
 
+  const filter = request.filter && wordsOf(request.filter, indicator, domains);
   return {
     indicator: `${indicator.id}@${indicator.version}`,
-    name: indicator.name,
+    // Wherever the figure goes, its name says that it is not of every row.
+    ...(filter ? { name: `${indicator.name} (${filter})`, filter } : { name: indicator.name }),
     unit: indicator.unit,
     decimals: indicator.decimals,
     additivity: indicator.additivity,

@@ -7,5 +7,6 @@ export function messageOf(error: unknown): string {
   const { errors, refusals, unread } = texts.data;
   if (error instanceof ApiFailure) return error.code === 'unauthenticated' ? errors.token : unread;
   if (!(error instanceof DataError)) return errors.unexpected;
-  return error.reason ? refusals[error.reason] : errors[error.code];
+  if (!error.reason) return errors[error.code];
+  return `${error.about ? `« ${error.about} » : ` : ''}${refusals[error.reason]}`;
 }

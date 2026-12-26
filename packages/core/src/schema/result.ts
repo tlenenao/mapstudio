@@ -58,6 +58,8 @@ export const dataResultSchema = z
     provisional: z.literal(true).optional(),
     // Zones without a code, which are no point: the total counts them.
     uncodedZones: z.int().positive().optional(),
+    // Which rows it counts, in words that its name holds too. Absent: all of them.
+    filter: z.string().optional(),
     // How many groups « Autres » holds. Absent with a threshold: with their sum, it could give a small value away.
     foldedGroups: z.int().positive().optional(),
     // From a typed table: `indicator` is then `typed@1`.

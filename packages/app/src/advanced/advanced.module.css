@@ -13,9 +13,24 @@
   padding: 0;
   border: 0;
 
-  & h3 {
+  & h3,
+  & h4 {
     margin: 0;
     font-size: var(--ms-text-body);
+  }
+}
+.list {
+  display: grid;
+  gap: var(--ms-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: flex;
+    gap: var(--ms-space-2);
+    align-items: center;
+    justify-content: space-between;
   }
 }
 .choice {

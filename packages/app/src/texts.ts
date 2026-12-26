@@ -596,8 +596,9 @@ export const texts = {
       'not-normalisable':
         'Cette valeur ne peut pas être rapportée à ce dénominateur. Choisissez une entité, ou un regroupement par entité.',
       'filter-not-computable':
-        'Un des indicateurs de ce bloc n’a pas le critère du filtre. Changez le filtre, ou retirez cet indicateur.',
-      'not-computable': 'Cette demande ne peut pas encore être calculée.',
+        'Le filtre emploie un critère qu’un des indicateurs de ce bloc n’a pas, ou n’a plus. Changez le filtre, ou retirez cet indicateur.',
+      'filter-wrong-value': 'le filtre a une valeur que ce critère ne peut pas avoir. Changez le filtre.',
+      'filter-too-long': 'Le filtre a trop de valeurs. Retirez-en.',
       // Of a source with a threshold: what to take away.
       'protected-period': `${GUARDED} une seule période pour toute la page. Donnez à ce bloc la période de la page.`,
       'protected-entity': `${GUARDED} un seul territoire pour toute la page. Donnez à ce bloc celui de la page.`,
@@ -617,6 +618,8 @@ export const texts = {
     updated: (label: string, day: string) => `Source : ${label} (données du ${day}).`,
     queried: (label: string, day: string) => `Source : ${label} (données interrogées le ${day}).`,
     typed: (label: string, day: string) => `Source : ${label} (donnée saisie, ${day}).`,
+    // Not of all its rows.
+    filtered: (name: string) => `Chiffres filtrés : ${name}`,
   },
   notFound: { title: 'Page introuvable', home: 'Revenir à la bibliothèque' },
 } as const;

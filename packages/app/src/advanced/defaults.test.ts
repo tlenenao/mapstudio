@@ -49,8 +49,8 @@ test('a tab only shows what there is to set', () => {
   expect(tabsOf(newMapBlock('map', GRID))).toEqual(['layout', 'map']);
   if (chart.type !== 'chart') throw new Error('no chart');
   for (const kind of ['line', 'bar', 'ranking', 'scatter'] as const)
-    expect(tabsOf({ ...chart, kind })).toEqual(['layout', 'chart']);
-  expect(tabsOf({ ...chart, kind: 'donut' })).toEqual(['layout']);
+    expect(tabsOf({ ...chart, kind })).toEqual(['layout', 'data', 'chart']);
+  expect(tabsOf({ ...chart, kind: 'donut' })).toEqual(['layout', 'data']);
 });
 test('a map: each setting counts, and its tab alone is given back, of this block alone', () => {
   const definition = holding([newMapBlock('a', FREE), newMapBlock('b', GRID)]);
@@ -107,7 +107,7 @@ test('an icon waits for a form that draws it, and ends that no form follows can 
   expect(paths()).toEqual(['/options/labels']);
   resetTab(definition, 'chart', 'chart');
   block.kind = 'donut';
-  expect(tabsOf(block)).toEqual(['layout']);
+  expect(tabsOf(block)).toEqual(['layout', 'data']);
   block.kind = 'pictograms';
   expect(paths()).toEqual(['/options/icon']);
   block.kind = 'bar';

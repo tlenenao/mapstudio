@@ -6,7 +6,6 @@ import {
   type GroupBy,
   type Indicator,
   type Measure,
-  mayFilter,
   type Period,
   previousRange,
   resolvePeriod,
@@ -15,6 +14,7 @@ import {
   startIn,
 } from '@mapstudio/core/schema';
 import type { LayerCapabilities } from './capabilities.ts';
+import { isNumber, isText, quoted, whereOf } from './filter.ts';
 
 export const MAX_QUERIES = 60;
 export const MAX_ROWS = 100_000;
@@ -45,9 +45,11 @@ export type RefusalReason =
   | 'split-not-computable'
   | 'spread-not-computable'
   | 'not-normalisable'
-  | 'not-computable'
   // One of the indicators of a block does not have the dimension of its filter.
   | 'filter-not-computable'
+  // A value that its field cannot have.
+  | 'filter-wrong-value'
+  | 'filter-too-long'
   // A page asks more of a layer with a threshold than what `disclosure/page.ts` allows.
   | 'protected-period'
   | 'protected-entity'
@@ -80,7 +82,7 @@ export type PlannedQuery = {
   // The percentiles of SPREAD are asked too.
   spread?: true;
   // Names of the statistics: `n` rows, `s` sum of the field, `p` percentile of the field, `c` values of the
-  // field that are not null, and those of SPREAD.
+  // field that are not null, `least`, `most` and `vari` (variance) of the field, and those of SPREAD.
   params: Readonly<Record<string, string>>;
 };
 export type Plan =
@@ -94,15 +96,12 @@ export type Plan =
       layerTimeZone: string;
       queries: readonly PlannedQuery[];
     }
-  | { kind: 'refused'; reason: RefusalReason };
+  // `about`: the name of what is refused.
+  | { kind: 'refused'; reason: RefusalReason; about?: string };
 
 type GroupField = PlannedQuery['groupFields'][number];
 // What one query covers.
 type Part = { bucket: string | null; range: DayRange; groupFields: GroupField[] };
-
-const TEXT_TYPES = ['String', 'GUID', 'GlobalID'];
-const NUMBER_TYPES = ['OID', 'SmallInteger', 'Integer', 'BigInteger', 'Single', 'Double'];
-const isOneOf = (types: string[], type = '') => types.some((name) => type === `esriFieldType${name}`);
 
 const refuse = (reason: RefusalReason): Plan => ({ kind: 'refused', reason });
 const addDays = (day: string, days: number) => Temporal.PlainDate.from(day).add({ days }).toString();
@@ -129,8 +128,8 @@ export const conditionOf = ({ where }: Pick<Indicator, 'where'>, measure: Simple
  * as texts, so "01" is not the number 1.
  */
 export function entityCondition(field: string, type: string | undefined, code: string): string | null {
-  if (isOneOf(TEXT_TYPES, type)) return `${field} = '${code.replaceAll("'", "''")}'`;
-  if (isOneOf(NUMBER_TYPES, type) && /^(0|-?[1-9]\d*)$/.test(code)) return `${field} = ${code}`;
+  if (isText(type)) return `${field} = ${quoted(code)}`;
+  if (isNumber(type) && /^(0|-?[1-9]\d*)$/.test(code)) return `${field} = ${code}`;
   return null;
 }
 
@@ -147,8 +146,15 @@ function statisticsOf(measure: SimpleMeasure, objectIdField: string, spread: boo
     onStatisticField: field,
     outStatisticFieldName: name,
   });
-  if (measure.kind === 'sum' || measure.kind === 'mean') {
-    statistics.push({ statisticType: 'sum', onStatisticField: measure.field, outStatisticFieldName: 's' });
+  const plain = (field: string, statisticType: string, outStatisticFieldName: string) =>
+    statistics.push({ statisticType, onStatisticField: field, outStatisticFieldName });
+  if (measure.kind === 'sum' || measure.kind === 'mean' || measure.kind === 'stddev') {
+    plain(measure.field, 'sum', 's');
+    // Unlike a standard deviation, it can be merged with that of another group.
+    if (measure.kind === 'stddev') plain(measure.field, 'var', 'vari');
+    statistics.push(count(measure.field, 'c'));
+  } else if (measure.kind === 'min' || measure.kind === 'max') {
+    plain(measure.field, measure.kind, measure.kind === 'min' ? 'least' : 'most');
     statistics.push(count(measure.field, 'c'));
   } else if (measure.kind === 'percentile') {
     statistics.push(percentile(measure.field, measure.percentile, 'p'));
@@ -223,10 +229,14 @@ export function planRequest(
   const { groupBy, splitBy, compare } = request;
   const { date } = indicator;
   const terms = termsOf(indicator.measure);
-  if (!mayFilter(request.filter, indicator.dimensions)) return refuse('filter-not-computable');
-  // The definition can say them. Ignored, they would give the figure of something else.
-  if (request.filter !== null || terms.some(({ measure }) => ['min', 'max', 'stddev'].includes(measure.kind)))
-    return refuse('not-computable');
+  if (indicator.disclosureThreshold !== null) {
+    // Whoever asks: what it leaves out is found by subtraction, and an end is the value of a single row.
+    if (request.filter) return refuse('protected-request');
+    if (terms.some(({ measure }) => ['min', 'max', 'stddev'].includes(measure.kind)))
+      return refuse('protected-measure');
+  }
+  const filtered = request.filter ? whereOf(request.filter, indicator, layer.fields) : '';
+  if (typeof filtered !== 'string') return { kind: 'refused', ...filtered };
   const entity = entityOf(request, scope);
 
   const dimensionOf = (by: GroupBy | SplitBy | null) =>
@@ -281,8 +291,8 @@ export function planRequest(
   };
   const during = ({ from, to }: DayRange) =>
     date ? `${date.field} >= ${bound(from)} AND ${date.field} < ${bound(addDays(to, 1))}` : '';
-  const whereOf = (measure: SimpleMeasure, range: DayRange) =>
-    [indicator.where, measure.where, ofEntity, during(range)]
+  const rowsIn = (measure: SimpleMeasure, range: DayRange) =>
+    [indicator.where, measure.where, filtered, ofEntity, during(range)]
       .filter(Boolean)
       .map((condition) => `(${condition})`)
       .join(' AND ') || '1=1';
@@ -345,7 +355,7 @@ export function planRequest(
     { range, groupFields }: Part,
     spread: boolean,
   ): PlannedQuery['params'] {
-    const params = { ...common, where: whereOf(measure, range) };
+    const params = { ...common, where: rowsIn(measure, range) };
     const fields = groupFields.map(({ field }) => field);
     if (needsRows(measure, spread)) {
       const outFields = list([layer.objectIdField, ...fields, ...measured(measure)]);
@@ -406,9 +416,12 @@ export class DataError extends Error {
     | 'changed'
     | 'refused';
   reason: RefusalReason | null;
-  constructor(code: DataError['code'], reason: RefusalReason | null = null) {
+  /** The name of what is refused. */
+  about: string | null;
+  constructor(code: DataError['code'], reason: RefusalReason | null = null, about: string | null = null) {
     super(reason ? `${code}: ${reason}` : code);
     this.code = code;
     this.reason = reason;
+    this.about = about;
   }
 }
