@@ -3,8 +3,8 @@ import { BIN_DAYS } from '@mapstudio/core';
 import { Banner, Button, Dialog } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { keepFocus } from '../focus.ts';
-import { codeOf, createRequest } from '../persistence/api.ts';
-import { type Binned, createBinClient } from '../persistence/bin.ts';
+import { codeOf, createRequest, mayBeCreated } from '../persistence/api.ts';
+import { type Binned, createBinClient, PAGE } from '../persistence/bin.ts';
 import styles from '../routes/library.module.css';
 import { problemOf } from '../save/cause.tsx';
 import { momentOf } from '../save/moment.ts';
@@ -13,8 +13,6 @@ import { libraryTexts } from '../texts/library.ts';
 import { texts } from '../texts.ts';
 import { nameOf } from './Item.tsx';
 
-// That of the service.
-const PAGE = 50;
 const DAY_MS = 86_400_000;
 const lineOf = (id: string) => `bin-${id}`;
 
@@ -43,9 +41,11 @@ export default function Bin({
   const [items, setItems] = useState<Binned[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [unread, setUnread] = useState<{ text: string; action: ReactNode; turn: number } | null>(null);
-  const [asked, setAsked] = useState<Binned | null>(null);
-  // Before the next render as well.
-  const busy = useRef(false);
+  const [asked, setAsked] = useState<{ item: Binned; hasChanged: boolean } | null>(null);
+  // Each line on its own. Before the next render as well.
+  const busy = useRef(new Set<string>());
+  // A list asked for before they went still has them.
+  const gone = useRef(new Set<string>());
   const reads = useRef(0);
 
   // The line whose first button takes the focus once it is there.
@@ -61,13 +61,14 @@ export default function Bin({
     async (before?: string) => {
       const turn = ++reads.current;
       try {
-        const page = await bin.list(before);
+        const all = await bin.list(before);
         // Only the last one asked for counts, in whatever order they come.
         if (turn !== reads.current) return;
+        const page = all.filter(({ id }) => !gone.current.has(id));
         const known = new Set(page.map(({ id }) => id));
         if (before) next.current = page[0]?.id ?? null;
         setItems((old) => (before && old ? [...old.filter(({ id }) => !known.has(id)), ...page] : page));
-        setHasMore(page.length >= PAGE);
+        setHasMore(all.length >= PAGE);
         setUnread(null);
       } catch (error) {
         if (turn !== reads.current) return;
@@ -88,29 +89,52 @@ export default function Bin({
   }, [read]);
 
   const drop = (id: string) => {
+    gone.current.add(id);
     setItems((old) => old?.filter((item) => item.id !== id) ?? null);
     keepFocus(title);
   };
-  /** One at a time: a second press would tell a failure about what was just done. */
-  const once = async (work: () => Promise<void>) => {
-    if (busy.current) return;
-    busy.current = true;
+  /** A second press would tell a failure about what was just done. */
+  const once = async ({ id }: Binned, work: () => Promise<unknown>) => {
+    if (busy.current.has(id)) return;
+    busy.current.add(id);
     try {
       await work();
     } finally {
-      busy.current = false;
+      busy.current.delete(id);
     }
   };
+  // Gone or changed meanwhile, or an answer that was lost: only a new reading tells what is true.
+  const isUnsure = (error: unknown) => mayBeCreated(error) || ['not-found', 'in-use'].includes(codeOf(error));
+  /** Tells what became of it, unless it is still in the bin: then as it is now. */
+  const look = async (item: Binned): Promise<Binned | null> => {
+    const name = nameOf(item);
+    let found: Awaited<ReturnType<typeof bin.find>>;
+    try {
+      found = await bin.find(item.id);
+    } catch (error) {
+      const check = () => once(item, async () => (await look(item)) && tell(say.still(name)));
+      const again = <Button onPress={() => void check()}>{say.check}</Button>;
+      const { text, action } = problemOf(error, () => '', again);
+      tell(`${say.unsure(name)} ${text}`.trim(), 'error', action);
+      return null;
+    }
+    if (typeof found === 'object') {
+      const now = found;
+      setItems((old) => old?.map((one) => (one.id === now.id ? now : one)) ?? null);
+      return now;
+    }
+    tell(found === 'library' ? libraryTexts.restored(name) : say.gone(name));
+    if (found === 'library') onRestored(item.id);
+    drop(item.id);
+    return null;
+  };
   const restore = (item: Binned) =>
-    once(async () => {
+    once(item, async () => {
       const name = nameOf(item);
       try {
         await bin.restore(item.id);
       } catch (error) {
-        if (codeOf(error) === 'not-found') {
-          tell(say.gone(name), 'error');
-          return drop(item.id);
-        }
+        if (isUnsure(error) && !(await look(item))) return;
         const again = <Button onPress={() => void restore(item)}>{libraryTexts.retry}</Button>;
         const { text, action } = problemOf(error, (cause) => libraryTexts.notRestored(name, cause), again);
         return tell(text, 'error', action);
@@ -120,16 +144,16 @@ export default function Bin({
       drop(item.id);
     });
   const erase = (item: Binned) =>
-    once(async () => {
+    once(item, async () => {
       const name = nameOf(item);
       setAsked(null);
       try {
-        await bin.deleteForever(item.id, item.editions > 0);
+        await bin.deleteForever(item.id, item.editions);
       } catch (error) {
-        if (codeOf(error) === 'in-use') {
-          tell(say.nowFrozen(name), 'error');
-          return read();
-        }
+        const now = isUnsure(error) ? await look(item) : item;
+        if (!now) return;
+        // Not what the person agreed to: asked again, with what is there now.
+        if (codeOf(error) === 'in-use') return setAsked({ item: now, hasChanged: true });
         const { text, action } = problemOf(error, (cause) => say.notErased(name, cause));
         return tell(text, 'error', action);
       }
@@ -165,7 +189,10 @@ export default function Bin({
                 <Button aria-label={say.restoreOne(nameOf(item))} onPress={() => void restore(item)}>
                   {say.restore}
                 </Button>
-                <Button aria-label={say.eraseOne(nameOf(item))} onPress={() => setAsked(item)}>
+                <Button
+                  aria-label={say.eraseOne(nameOf(item))}
+                  onPress={() => setAsked({ item, hasChanged: false })}
+                >
                   {say.erase}
                 </Button>
               </div>
@@ -180,19 +207,20 @@ export default function Bin({
       )}
       {asked && (
         <Dialog
-          title={say.question(nameOf(asked))}
+          title={say.question(nameOf(asked.item))}
           isOpen
           onClose={() => setAsked(null)}
           actions={
             <>
               <Button onPress={() => setAsked(null)}>{say.cancel}</Button>
-              <Button variant="danger" onPress={() => void erase(asked)}>
+              <Button variant="danger" onPress={() => void erase(asked.item)}>
                 {say.erase}
               </Button>
             </>
           }
         >
-          {say.means(asked.editions)}
+          {asked.hasChanged && <p>{say.changed}</p>}
+          <p>{say.means(asked.item.editions)}</p>
         </Dialog>
       )}
     </>

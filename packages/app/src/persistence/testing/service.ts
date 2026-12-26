@@ -197,7 +197,7 @@ export function createFakeService() {
     }
     if (name === 'GET bin') return [200, { items: listBin(query.get('before')) }];
     if (name === 'DELETE bin') {
-      if (binned(id).editions > 0 && query.get('editions') !== 'delete')
+      if (binned(id).editions !== Number(query.get('editions') ?? 0))
         throw new Refusal(409, { error: 'in-use' });
       bin.delete(id);
       return [204, null];

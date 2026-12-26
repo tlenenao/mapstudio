@@ -88,16 +88,95 @@ test('deleted for good after a question, which names the editions', async ({ pag
   expect([...service.bin.keys()]).toEqual([idOf(1)]);
 });
 
-test('an edition made since the list was read is not deleted unseen', async ({ page, service }) => {
-  drop(service, 1, 'Budget', 2);
+/** Presses the button of the line, then that of the question. */
+async function erase(page: Page, name: string) {
+  await button(page, `Supprimer définitivement « ${name} »`).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer définitivement' }).click();
+}
+/** As from another tab. */
+function putBack(service: FakeService, i: number) {
+  const binned = service.bin.get(idOf(i));
+  if (!binned) throw new Error('not in the bin');
+  const { deletedAt: _, editions: __, ...stored } = binned;
+  service.bin.delete(idOf(i));
+  service.definitions.set(idOf(i), stored);
+}
+
+test('editions made since the list was read are not deleted unseen: asked again', async ({
+  page,
+  service,
+}) => {
+  drop(service, 1, 'Budget', 2, 1);
   await open(page);
   await expect(lines(page)).toHaveCount(1);
-  Object.assign(service.bin.get(idOf(1)) ?? {}, { editions: 1 });
-  await button(page, 'Supprimer définitivement « Budget »').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer définitivement' }).click();
-  await expect(page.getByRole('alert')).toContainText('« Budget » a des éditions figées');
-  await expect(lines(page)).toHaveText([/gardée avec son édition figée/]);
+  Object.assign(service.bin.get(idOf(1)) ?? {}, { editions: 4 });
+  await erase(page, 'Budget');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Rien n’a encore été supprimé');
+  await expect(dialog).toContainText('ses 4 éditions figées');
   expect(service.bin.size).toBe(1);
+  await shoot(page, 'corbeille-question-changee');
+  await dialog.getByRole('button', { name: 'Garder dans la corbeille' }).click();
+  await expect(lines(page)).toHaveText([/gardée avec ses 4 éditions figées/]);
+  await erase(page, 'Budget');
+  await expect(page.getByText('« Budget » est supprimée définitivement.')).toBeVisible();
+  expect(service.bin.size).toBe(0);
+});
+
+test('restored elsewhere, then deleted or restored here: what is true is told', async ({ page, service }) => {
+  for (const [i, name] of ['Budget', 'Bilan', 'Vélos'].entries()) drop(service, i + 1, name, i + 1);
+  await open(page);
+  await expect(lines(page)).toHaveCount(3);
+  putBack(service, 1);
+  await erase(page, 'Budget');
+  await expect(page.getByText('« Budget » est de nouveau dans votre bibliothèque.')).toBeVisible();
+  putBack(service, 2);
+  await button(page, 'Restaurer « Bilan »').click();
+  await expect(page.getByText('« Bilan » est de nouveau dans votre bibliothèque.')).toBeVisible();
+  service.bin.delete(idOf(3));
+  await erase(page, 'Vélos');
+  await expect(
+    page.getByText('« Vélos » n’est plus dans la corbeille ni dans votre bibliothèque.'),
+  ).toBeVisible();
+  await expect(page.getByText('La corbeille est vide.')).toBeVisible();
+  expect(service.definitions.size).toBe(2);
+});
+
+test('an answer that is lost: read again before anything is told', async ({ page, service }) => {
+  for (const [i, name] of ['Budget', 'Bilan', 'Vélos'].entries()) drop(service, i + 1, name, i + 1);
+  await open(page);
+  service.fate = ({ name }) => (['DELETE bin', 'POST restore'].includes(name) ? 'lost' : 'served');
+  await erase(page, 'Budget');
+  await expect(page.getByText('« Budget » n’est plus dans la corbeille ni')).toBeVisible();
+  await button(page, 'Restaurer « Bilan »').click();
+  await expect(page.getByText('« Bilan » est de nouveau dans votre bibliothèque.')).toBeVisible();
+  await expect(lines(page)).toHaveText([/^Vélos/]);
+  // The reading fails too: nobody knows.
+  service.fate = ({ name }) => (name === 'GET bin' ? 'unreachable' : 'lost');
+  await erase(page, 'Vélos');
+  await expect(page.getByRole('alert')).toContainText('on ne sait pas si « Vélos »');
+  await expect(page.getByRole('alert')).not.toContainText('n’a pas été supprimée');
+  await expect(lines(page)).toHaveCount(1);
+  service.fate = () => 'served';
+  await button(page, 'Vérifier').click();
+  await expect(page.getByText('« Vélos » n’est plus dans la corbeille ni')).toBeVisible();
+  await expect(lines(page)).toHaveCount(0);
+});
+
+test('two lines at once, each on its own', async ({ page, service }) => {
+  drop(service, 1, 'Budget', 2);
+  drop(service, 2, 'Bilan', 3);
+  await open(page);
+  const held = Promise.withResolvers<void>();
+  service.fate = async ({ name }) => {
+    if (name === 'POST restore') await held.promise;
+    return 'served' as const;
+  };
+  await button(page, 'Restaurer « Budget »').dblclick();
+  await button(page, 'Restaurer « Bilan »').click();
+  held.resolve();
+  await expect(page.getByText('La corbeille est vide.')).toBeVisible();
+  expect(service.calls.filter(({ name }) => name === 'POST restore')).toHaveLength(2);
 });
 
 test('what fails is told, and tried again', async ({ page, service }) => {

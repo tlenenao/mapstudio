@@ -13,7 +13,7 @@ export const binTexts = {
   kept: (editions: number) => `gardée avec ${frozen(editions)}`,
   restore: 'Restaurer',
   restoreOne: (title: string) => `Restaurer « ${title} »`,
-  gone: (title: string) => `« ${title} » n’est plus dans la corbeille.`,
+  gone: (title: string) => `« ${title} » n’est plus dans la corbeille ni dans votre bibliothèque.`,
   erase: 'Supprimer définitivement',
   eraseOne: (title: string) => `Supprimer définitivement « ${title} »`,
   question: (title: string) => `Supprimer définitivement « ${title} » ?`,
@@ -25,7 +25,11 @@ export const binTexts = {
   erased: (title: string) => `« ${title} » est supprimée définitivement.`,
   notErased: (title: string, cause: string) =>
     `« ${title} » n’a pas été supprimée définitivement : ${cause}.`,
-  nowFrozen: (title: string) =>
-    `« ${title} » a des éditions figées, faites depuis l’affichage de cette liste. Rien n’a été supprimé : relisez la ligne, puis recommencez.`,
+  changed:
+    'Ses éditions figées ont changé depuis l’affichage de la liste. Rien n’a encore été supprimé : voici ce qui le serait maintenant.',
+  unsure: (title: string) =>
+    `MapStudio n’a pas confirmé la demande : on ne sait pas si « ${title} » est encore dans la corbeille.`,
+  check: 'Vérifier',
+  still: (title: string) => `« ${title} » est toujours dans la corbeille.`,
   more: 'Afficher la suite',
 } as const;
