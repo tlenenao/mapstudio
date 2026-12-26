@@ -231,7 +231,11 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
 
   async function prepare(state: MapState, signal: AbortSignal): Promise<() => void> {
     // The first ones, before the view draws them: once only, and never with another drawing.
-    if (!loaded) await loadAll(own, signal);
+    if (!loaded) {
+      // With the layers and not after them, which costs seconds on a slow server. The view tells its failure.
+      if (state.basemap.source.from === 'web-map') ownBackground?.load().catch(() => {});
+      await loadAll(own, signal);
+    }
     const changes = differences(applied, state);
     const has = (kind: (typeof changes)[number]['kind']) => changes.some((change) => change.kind === kind);
     const wanted = state.layers.filter((setting) => setting.added);
