@@ -87,7 +87,7 @@ export function createJudge(
         await pause();
       }
   }
-  /** All that this map draws, or null when the Portal does not show a part of it. */
+  /** All that this map draws, or why the service could not see a part of it. */
   async function sourcesOf(
     asked: Asked,
     {
@@ -96,19 +96,20 @@ export function createJudge(
       basemap: { source },
     }: Extract<Definition['pages'][number]['blocks'][number], { type: 'map' }>,
     { seen }: Rules,
-  ): Promise<Source[] | null> {
+  ): Promise<Source[] | 'map-not-seen' | 'map-too-large'> {
     const found = layers.filter(({ added }) => added).map(addedSource);
     const isOwn = source.from === 'web-map';
     const add = (map: WebMap | 'too-large' | null | undefined, isWanted: (one: Source) => boolean) => {
-      if (!map || map === 'too-large') return false;
+      if (!map || map === 'too-large') return map ? 'map-too-large' : 'map-not-seen';
       found.push(...map.sources.filter(isWanted));
-      return true;
+      return null;
     };
-    if (webmap !== null && !add(seen.get(webmap), ({ isBase }) => isOwn || !isBase)) return null;
+    const why = webmap === null ? null : add(seen.get(webmap), ({ isBase }) => isOwn || !isBase);
+    if (why) return why;
     if (source.from === 'web-map' || source.from === 'none') return found;
     const item = source.from === 'item' ? source.item : maps.basemap;
     const base = item === null ? await asked.seeMap(USUAL_BASEMAP, false) : seen.get(item);
-    return add(base, ({ isBase }) => isBase) ? found : null;
+    return add(base, ({ isBase }) => isBase) ?? found;
   }
   /**
    * A template comes from a browser: it is judged as the web map that it is, then each of its layers must be one that

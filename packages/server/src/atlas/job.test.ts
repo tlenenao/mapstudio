@@ -100,7 +100,8 @@ describeWithDatabase('the atlas of a page', () => {
       config.deployment,
       () => new Date(),
     ),
-    readMap: async () => null,
+    // The background that the Portal gives to all.
+    readMap: async () => webMapOf({ operationalLayers: [] }),
     quotas: { of: async () => 1 } as unknown as AtlasDeps['quotas'],
     log: { warn: (fields: object) => warned.push(fields) } as unknown as AtlasDeps['log'],
     fetch: (async (url: URL, init: RequestInit) => {
@@ -443,7 +444,7 @@ describeWithDatabase('the atlas of a page', () => {
     const own = deps();
     own.readMap = async (_user, token, one) => {
       // The background that the Portal gives to all is apart.
-      if (one !== item) return null;
+      if (one !== item) return webMapOf({ operationalLayers: [] });
       asked.push({ token, at: rendered.length });
       if (token === TOKEN && isRenewed) return null;
       return webMapOf({ operationalLayers: [zones, ...(isChanged ? [{ id: 'more', url: layer }] : [])] });
@@ -510,7 +511,7 @@ describeWithDatabase('the atlas of a page', () => {
         const own = deps();
         let reads = 0;
         own.readMap = async (_user, _token, item) => {
-          if (item === USUAL_BASEMAP) return null;
+          if (item === USUAL_BASEMAP) return webMapOf({ operationalLayers: [] });
           const added = isChanged ? [{ id: 'more', url: layer }] : [];
           if (++reads === 3 && moment === 'judgement') change();
           return webMapOf({ operationalLayers: [{ id: 'zones', url: ZONES_LAYER }, ...added] });

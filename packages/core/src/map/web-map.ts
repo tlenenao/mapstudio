@@ -20,6 +20,9 @@ export type Source = {
   isBase: boolean;
   from: string[] | null;
   filters: [string, string][];
+  /** The layers of a map image that the map shows, and those that it hides: by their numbers, when it says so. */
+  shown?: string[];
+  hidden?: string[];
   /** Of the services that draw its symbols. */
   pictures?: string[];
   /** Its rows are in the map: the SDK gives them a name of its own. */
@@ -282,6 +285,13 @@ export const sublayersOf = (layer: Record<string, unknown>) =>
     const { mapLayerId } = isObject(definition.source) ? definition.source : {};
     return { number: String(mapLayerId ?? one.id), definition };
   });
+/** Those that a map image shows, by their numbers and not by their names in the map. Null: it does not say it. */
+export function shownIn(layer: Record<string, unknown>): string[] | null {
+  if (!Array.isArray(layer.visibleLayers)) return null;
+  const ids = partsOf(layer.layers).map((one) => String(one.id));
+  const numbers = new Map(sublayersOf(layer).map(({ number }, i) => [ids[i], number]));
+  return layer.visibleLayers.map((id) => numbers.get(String(id)) ?? String(id));
+}
 function filtersOf(layer: Record<string, unknown>, kind: string): [string, string][] {
   const asText = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
   if (kind === 'ArcGISMapServiceLayer')
@@ -339,6 +349,13 @@ function* readLayers(
       ...{ key, kind: kind.slice(0, MAX_KEY), isBase, from: null },
       filters: filtersOf(layer, kind).map(([number, text]) => [number.slice(0, 20), text && mark(text)]),
     };
+    if (kind === 'ArcGISMapServiceLayer') {
+      const shown = shownIn(layer);
+      const isHidden = partsOf(layer.layers).map((one) => one.defaultVisibility === false);
+      const hidden = sublayersOf(layer).flatMap(({ number }, i) => (isHidden[i] ? [number] : []));
+      if (shown) source.shown = shown.map((number) => number.slice(0, 20));
+      else if (hidden.length > 0) source.hidden = hidden.map((number) => number.slice(0, 20));
+    }
     sources.push(source);
     if (PUBLIC_KINDS.has(kind)) {
       source.from = [];

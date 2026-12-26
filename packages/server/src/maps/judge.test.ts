@@ -71,7 +71,7 @@ type Given = {
   webMap?: object | null;
   webmap?: string | null;
   layers?: LayerSetting[];
-  source?: { from: 'web-map' | 'default' | 'none' };
+  source?: { from: 'web-map' | 'default' | 'none' } | { from: 'item'; item: string };
   policies?: Partial<LayerPolicy>[];
   hidden?: string[];
   isAtlas?: boolean;
@@ -171,7 +171,6 @@ test.each<[string, object]>([
   ['the rows of a CSV', { id: 'csv', featureCollection: FC }],
   ['drawings, under a name of the SDK', { id: 'notes_0', featureCollection: FC }],
   ['groups of points, as a picture', { id: 'plain', type: 'image', extent: {} }],
-  ['a layer whose address is in its item', { ...plain, id: 'item', url: `${HOST}/Item/FeatureServer/0` }],
   ['tiles', { id: 'tiles', layerType: 'ArcGISTiledMapServiceLayer', url: TILES }],
   [
     'vector tiles, under a name of the SDK',
@@ -419,12 +418,17 @@ test('a picture of a map passes beside a protected layer, and its layer does not
   expect(await judged([{ id: 'plain', type: 'image' }], { hidden, webMap })).toBe('passes');
   expect(await judged([{ ...plain, url: REPAIRS }], { hidden, webMap })).toBe('protected');
 });
-test('a map that the Portal does not show is judged alone', async () => {
-  const webMap = null;
-  expect(await judged([plain], { webMap })).toBe('passes');
-  expect(await judged([{ ...plain, popupInfo: {} }], { webMap })).toBe('label');
-  expect(await judged([labelled({ labelExpression: '[secret]' })], { webMap, ...NAMES })).toBe('label');
-  expect(await judged([plain], { webMap, hidden: [REPAIRS] })).toBe('map-not-seen');
+test('what cannot be compared is refused, protected or not', async () => {
+  const unseen: Given[] = [{ webMap: null }, { source: { from: 'item', item: 'b'.repeat(32) } }];
+  for (const given of unseen)
+    for (const layer of [plain, kept('1=1'), { ...plain, url: REPAIRS }]) {
+      expect(await judged([layer], given)).toBe('map-not-seen');
+      expect(await judged([layer], { ...given, hidden: [REPAIRS] })).not.toBe('passes');
+    }
+  // Its item says the address, and the map does not.
+  const item = { ...plain, id: 'item', url: `${HOST}/Item/FeatureServer/0` };
+  expect(await judged([item])).toBe('unknown-source');
+  expect(await judged([{ ...item, url: REPAIRS }], { hidden: [REPAIRS] })).toBe('unknown-source');
 });
 
 test.each([0, 1, 2, 3])(
@@ -472,4 +476,91 @@ test('a legend tells nothing more than its layers', async () => {
   });
   expect(await judged([plain], {}, legend('plain'))).toBe('passes');
   expect(await judged([plain], {}, legend('hidden'))).toBe('other-layer');
+});
+
+const AGE = 'age < 10';
+test.each(['-age < 100', '+age < 109', '(age < 100', `(${AGE}) OR (1=1)`, `(${AGE}`, `${AGE})`, `x${AGE}0`])(
+  'a filter that only holds that of the map is refused: %s',
+  async (sql) => {
+    const defined = (definitionExpression: string) => ({
+      ...plain,
+      layerDefinition: { definitionExpression },
+    });
+    const webMap = {
+      operationalLayers: [defined(AGE), image(sublayer(2, AGE)), photo(AGE)],
+    };
+    for (const isAtlas of [false, true]) {
+      expect(await judged([defined(AGE)], { webMap, isAtlas })).toBe('passes');
+      expect(await judged([defined(sql)], { webMap, isAtlas })).toBe('filter');
+      expect(await judged([image(sublayer(2, sql))], { webMap, isAtlas })).toBe('filter');
+      expect(await judged([photo(sql)], { webMap, isAtlas })).toBe('filter');
+    }
+    const layers = [{ ...neutralLayer('plain', TOOLS), filters: filters.slice(0, 1) }];
+    const wide = { webMap, layers };
+    expect(await judged([defined(`(${AGE}) AND ((${A}))`)], wide)).toBe('passes');
+    expect(await judged([defined(`${sql} AND ((${A}))`)], wide)).toBe('filter');
+    expect(await judged([defined(`${sql} AND (1=0)`)], { ...wide, isAtlas: true })).toBe('filter');
+  },
+);
+test('the filter of the map is one group before that of the page', async () => {
+  const own = '(a = 1) OR (b = 2)';
+  const defined = (definitionExpression: string) => ({ ...plain, layerDefinition: { definitionExpression } });
+  const layers = [{ ...neutralLayer('plain', TOOLS), filters: filters.slice(0, 1) }];
+  const given = { webMap: { operationalLayers: [defined(own)] }, layers };
+  expect(await judged([defined(`(${own}) AND ((${A}))`)], given)).toBe('passes');
+  expect(await judged([defined(`${own} AND ((${A}))`)], given)).toBe('filter');
+  expect(await judged([defined(`(${own}) AND (1=0)`)], { ...given, isAtlas: true })).toBe('passes');
+  expect(await judged([defined(`${own} AND (1=0)`)], { ...given, isAtlas: true })).toBe('filter');
+});
+test('a layer of a map image that the map hides is refused', async () => {
+  const all = { ...image({ id: 2 }, { id: 9, layerDefinition: { source: { mapLayerId: 5 } } }) };
+  const webMap = { operationalLayers: [{ ...all, visibleLayers: [0, 2, 9] }] };
+  // By its number, whatever its name.
+  expect(await judged([image(sublayer(2), { ...sublayer(5), id: 9 })], { webMap })).toBe('passes');
+  expect(await judged([{ ...image(sublayer(2)), visibleLayers: [2] }], { webMap })).toBe('passes');
+  for (const layer of [
+    ...[image(sublayer(7)), image(sublayer(2), sublayer(7)), image({ ...sublayer(7), id: 2 })],
+    ...[
+      { ...image(sublayer(2)), visibleLayers: [7] },
+      { ...image(), layers: undefined },
+    ],
+  ])
+    expect(await judged([layer], { webMap })).toBe('other-layer');
+  const hidden = { operationalLayers: [image({ id: 2 }, { id: 7, defaultVisibility: false })] };
+  expect(await judged([image(sublayer(2))], { webMap: hidden })).toBe('passes');
+  expect(await judged([image(sublayer(7))], { webMap: hidden })).toBe('other-layer');
+});
+test.each<[string, object]>([
+  ['an address', { url: `${TOOLS}?where=1%3D1` }],
+  ['an address, escaped', { url: `${TOOLS}?f=json&%77here=1%3D1` }],
+  ['the layer', { where: '1=1' }],
+  ['the layer, as its definition', { definitionExpression: '1=1' }],
+  ['more parameters', { customLayerParameters: { Where: '1=1' } }],
+])('a question in %s is refused', async (_, more) => {
+  expect(await judged([{ ...plain, ...more }])).toBe('filter');
+});
+test.each([
+  ['DomainName($feature, "name")', 'passes'],
+  ["Upper(domaincode($feature,'name')) + $feature.name", 'passes'],
+  ['DomainName($feature, "secret")', 'label'],
+  ['DomainName($feature, f)', 'label'],
+  ['function DomainName(f, x) { return f.secret } DomainName($feature, "name")', 'label'],
+  ['var domainName = Text; DomainName($feature, "name")', 'label'],
+])('the name of a value follows the policy: %s', async (expression, kind) => {
+  expect(await judged([labelled({ labelExpressionInfo: { expression } })], NAMES)).toBe(kind);
+});
+test('labels are read at once, however long', async () => {
+  const long = 300_000;
+  const start = performance.now();
+  for (const label of [
+    { labelExpression: '['.repeat(long) },
+    { labelExpression: '[a'.repeat(long) },
+    { labelExpressionInfo: { value: '{'.repeat(long) } },
+    { labelExpressionInfo: { expression: "$feature['".repeat(long / 10) } },
+    { labelExpressionInfo: { expression: 'DomainName('.repeat(long / 11) } },
+    { where: 'a'.repeat(long) },
+  ])
+    expect(await judged([labelled(label)], NAMES)).toBe('label');
+  // Never several seconds: the service would answer to nobody.
+  expect(performance.now() - start).toBeLessThan(2000);
 });

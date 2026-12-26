@@ -19,6 +19,7 @@ import {
   type RefusalKind,
   type Source,
   serviceOf,
+  shownIn,
   sublayersOf,
   whereOf,
 } from '@mapstudio/core';
@@ -31,7 +32,7 @@ const PRINTED_KINDS: Partial<Record<string, string>> = {
 };
 const MAPS = 'ArcGISMapServiceLayer';
 const IMAGES = 'ArcGISImageServiceLayer';
-// What the print service would add to its own questions.
+// What the print service would add to its own questions, or put in their place: nobody can say what it does of it.
 const QUESTIONS = /^(?:where|layerDefs|layers|dynamicLayers|mosaicRule|definitionExpression)$/i;
 
 // A picture that a service keeps for its symbols, and not one that it draws from rows.
@@ -91,12 +92,8 @@ function isFrom({ id, kind, isPicture, shown }: Printed, source: Source): boolea
   if (isPicture && !shown) return source.hasRows || (source.key !== '' && id.startsWith(source.key));
   const addresses = shown && addressesIn(shown, kind);
   const isSameKind = kind === (PRINTED_KINDS[source.kind] ?? source.kind);
-  if (!source.from) {
-    // Not a layer under the name of another one: a feature layer always says its address.
-    const isOther = addresses?.some(canReadAddress);
-    return isSameKind && (isNamed || (source.key === '' && !isOther));
-  }
-  if (!addresses) return false;
+  // The map does not say what it draws: see `unknown-source`.
+  if (!source.from || !addresses) return false;
   if (addresses.length === 0) return isSameKind && source.from.length === 0 && !source.hasRows;
   const known = new Set(source.from);
   return addresses.every((address) => {
@@ -109,8 +106,11 @@ function isFrom({ id, kind, isPicture, shown }: Printed, source: Source): boolea
   });
 }
 
-/** One group, or several that are all wanted: nothing in it changes what comes after. */
-function isClosed(sql: string): boolean {
+/** The filter in its group, as the page writes it. Null: there is no such group. */
+const inGroup = (sql: string) => (sql.startsWith('(') && sql.endsWith(')') ? sql.slice(1, -1).trim() : null);
+/** Whether nothing in this group changes what comes after it. */
+function isClosed(inside: string): boolean {
+  const sql = `(${inside})`;
   let depth = 0;
   // Texts, and names between double quotes.
   const bare = sql.replace(/'[^']*'|"[^"]*"/g, '');
@@ -122,6 +122,9 @@ function isClosed(sql: string): boolean {
   }
   return depth === 0;
 }
+/** `(…) AND `: the group, without its signs. */
+const beforeAnd = (sql: string) =>
+  sql === '' ? '' : sql.endsWith(' AND ') ? inGroup(sql.slice(0, -' AND '.length)) : null;
 const KINDS_OF_FIELD = [
   'text',
   'number',
@@ -129,8 +132,9 @@ const KINDS_OF_FIELD = [
   'other',
 ] as const satisfies LayerFacts['fields'][number]['kind'][];
 /**
- * The filter without what a setting adds to it, last: see `whereOf`. Null: this is not there. The service does not
- * know the fields: their kind is one of four, and the case of their name is that of the layer.
+ * What comes before the filter of a setting: another one, in its group, or `''`. The end is what `whereOf` writes, all
+ * of it. Null: this is not there. The service does not know the fields: their kind is one of four, and the case of
+ * their name is that of the layer.
  */
 function withoutSetting(
   sql: string,
@@ -168,8 +172,7 @@ function withoutSetting(
   }
   if (!rest.endsWith('(')) return null;
   rest = rest.slice(0, -1);
-  if (rest === '') return '';
-  return rest.endsWith(') AND ') ? rest.slice(0, -5) : null;
+  return beforeAnd(rest);
 }
 /** `own`: the marks of the filters that the map has for this layer, `''` for none. */
 function isFiltered(
@@ -181,20 +184,27 @@ function isFiltered(
 ): boolean {
   if (sql === '1=0') return true;
   const filters = setting?.filters ?? [];
-  let rests: (string | null)[] = [sql];
+  // With nothing after it, the filter may have no group.
+  let rests: (string | null)[] = [sql, inGroup(sql)];
   // The service writes them, page by page.
-  if (isAtlas && filters.length > 0) {
-    const before = sql.endsWith(NO_ROWS) ? sql.slice(0, -NO_ROWS.length) : null;
-    rests = [before === '' ? '' : before?.endsWith(') AND ') ? before.slice(0, -5) : null];
-  } else if (filters.length > 0) rests = contexts.map((context) => withoutSetting(sql, filters, context));
+  if (isAtlas && filters.length > 0)
+    rests = [sql.endsWith(NO_ROWS) ? beforeAnd(sql.slice(0, -NO_ROWS.length)) : null];
+  else if (filters.length > 0) rests = contexts.map((context) => withoutSetting(sql, filters, context));
   return rests.some((rest) => {
     if (rest === null) return false;
-    const [mark, inside] = [rest, rest.slice(1, -1).trim()].map((one) => one && markOf(one));
-    if (own.some((one) => one !== '' && (one === mark || one === inside))) return true;
+    if (rest !== '' && own.includes(markOf(rest))) return true;
     if (own.length > 0 && !own.includes('')) return false;
     // Of the service, perhaps: the map does not say it. Nothing can be wider than no filter at all.
     return rest === '' || (mayFilter && (rest === sql || isClosed(rest)));
   });
+}
+/** Whether a map image shows no layer that the map hides. */
+function isAsShown({ kind, layer }: Printed, { shown, hidden = [] }: Source): boolean {
+  if (kind !== MAPS) return true;
+  const printed = [...(shownIn(layer) ?? []), ...sublayersOf(layer).map(({ number }) => number)];
+  // Without a word, the service shows those that it wants.
+  if (printed.length === 0) return !shown && hidden.length === 0;
+  return printed.every((number) => (shown ? shown.includes(number) : !hidden.includes(number)));
 }
 function isAsFiltered({ kind, layer }: Printed, source: Source, rules: Rules): boolean {
   const setting = source.isBase ? undefined : rules.settings.get(source.key);
@@ -206,7 +216,7 @@ function isAsFiltered({ kind, layer }: Printed, source: Source, rules: Rules): b
   if (kind === MAPS) {
     if (!has) return true;
     const printed = sublayersOf(layer);
-    const shown = Array.isArray(layer.visibleLayers) ? layer.visibleLayers.map(String) : [];
+    const shown = shownIn(layer) ?? [];
     if (printed.length === 0 || shown.some((id) => !printed.some(({ number }) => number === id)))
       return false;
     return printed.every(({ number, definition }) => {
@@ -224,9 +234,24 @@ function isAsFiltered({ kind, layer }: Printed, source: Source, rules: Rules): b
   return isFiltered(sql, own, setting, rules, !isLayerAddress(url) || mayFilter(url));
 }
 
+// The name of a value in place of its code. Under one of these names, a script may also hide its own function.
+const NAMING = 'DomainName|DomainCode';
+const NAMED = new RegExp(
+  `(?<![\\p{L}\\p{N}_.])(?:${NAMING})\\s*\\(\\s*\\$feature\\s*,\\s*(?:"([^"\\\\]*)"|'([^'\\\\]*)')`,
+  'giu',
+);
+const IS_NAMING = new RegExp(NAMING, 'i');
+// Twenty times what a setting may hold. A label is short.
+const MAX_LABEL = 10_000;
 /** The fields that a script reads. Null: it may read others. */
-function fieldsOfScript(script: string): string[] | null {
+function fieldsOfScript(text: string): string[] | null {
+  if (text.length > MAX_LABEL) return null;
   const fields: string[] = [];
+  const script = text.replace(NAMED, (_, a, b) => {
+    fields.push(a ?? b);
+    return '(';
+  });
+  if (IS_NAMING.test(script)) return null;
   const rest = script.replace(
     /\$feature\s*(?:\.\s*([\p{L}\p{N}_]+)|\[\s*(?:"([^"\\]*)"|'([^'\\]*)')\s*\])/giu,
     (_, a, b, c) => {
@@ -236,7 +261,16 @@ function fieldsOfScript(script: string): string[] | null {
   );
   return /\$(?!\{)/.test(rest) ? null : fields;
 }
-const within = (text: string, signs: RegExp) => [...text.matchAll(signs)].map(([, field = '']) => field);
+/** The fields between two signs, none of which is alone. Null: it may show others. */
+function within(text: string, signs: RegExp): string[] | null {
+  if (text.length > MAX_LABEL) return null;
+  const fields: string[] = [];
+  const rest = text.replace(signs, (_, field) => {
+    fields.push(field);
+    return '';
+  });
+  return /[[\]{}]/.test(rest) ? null : fields;
+}
 const WORDS = /^(?:and|or|not|in|is|null|like|between|timestamp|date|true|false|\d.*)$/i;
 /** The fields that the labels of a layer show or follow. Null: any of them. */
 function labelledFields(layer: unknown): string[] | null {
@@ -249,13 +283,13 @@ function labelledFields(layer: unknown): string[] | null {
     // A symbol may write a text too.
     const isText = isLabel || /^textstring$/i.test(textOf(propertyName));
     if (isLabel) {
-      fields.push(within(textOf(labelExpression), /[[{]([^\]}]+)[\]}]/g));
-      const names = textOf(where).replace(/'[^']*'/g, ' ');
-      fields.push(within(names, /([\p{L}_][\p{L}\p{N}_.]*)/gu).filter((word) => !WORDS.test(word)));
+      fields.push(within(textOf(labelExpression), /[[{]([^[\]{}]+)[\]}]/g));
+      const names = within(textOf(where).replace(/'[^']*'/g, ' '), /([\p{L}_][\p{L}\p{N}_.]*)/gu);
+      fields.push(names?.filter((word) => !WORDS.test(word)) ?? null);
     }
     for (const [key, child] of Object.entries(value)) {
       if (isText && key === 'expression') fields.push(fieldsOfScript(textOf(child)));
-      if (isText && key === 'value') fields.push(within(textOf(child), /\{([^}]+)\}/g));
+      if (isText && key === 'value') fields.push(within(textOf(child), /\{([^{}]+)\}/g));
       stack.push({ value: child, isLabel: isText || key === 'labelingInfo' });
     }
   }
@@ -292,9 +326,21 @@ function isLabelled({ kind, layer }: Printed, address: string, policies: Rules['
   });
 }
 
+/** The names of all that a layer would ask, but for what it says of itself. */
+function questionsOf(layer: Json, kind: string): string[] {
+  const { layers, mosaicRule, ...more } = layer;
+  const own = kind === MAPS ? more : kind === IMAGES ? { ...more, layers } : { ...more, layers, mosaicRule };
+  const [, ...asked] = textOf(layer.url).split(/[?#]/);
+  return [
+    ...Object.keys(own).filter((key) => own[key as keyof typeof own] !== undefined),
+    ...[layer.customParameters, layer.customLayerParameters].flatMap((all) => Object.keys(objectIn(all))),
+    ...new URLSearchParams(asked.join('&')).keys(),
+  ];
+}
+
 export type Rules = {
-  /** All that the map draws. Null: the Portal did not show it, or a part of it. */
-  sources: readonly Source[] | null;
+  /** All that the map draws, or why the service could not see it: what cannot be compared is refused. */
+  sources: readonly Source[] | 'map-not-seen' | 'map-too-large';
   settings: ReadonlyMap<string, LayerSetting>;
   policies: readonly LayerPolicy[];
   /** Those that the page may have been made with. */
@@ -310,16 +356,22 @@ export function printProblem(printed: Printed, address: string, rules: Rules): R
   const { source: other } = objectIn(layer.layerDefinition);
   // Another layer of the same service, or a table.
   if (other && isLayerAddress(textOf(layer.url))) return 'other-layer';
-  if (rules.sources) {
-    const drawn = new Set(rules.sources.flatMap(({ pictures = [] }) => pictures));
-    if (picturesIn(layer, kind).some((one) => !SYMBOL.test(one) && !drawn.has(markOf(one))))
-      return 'other-layer';
-    const from = rules.sources.filter((source) => isFrom(printed, source));
-    if (from.length === 0) return 'other-layer';
-    if (!isPicture && !from.some((source) => isAsFiltered(printed, source, rules))) return 'filter';
+  const { sources } = rules;
+  if (typeof sources === 'string') return sources;
+  const drawn = new Set(sources.flatMap(({ pictures = [] }) => pictures));
+  if (picturesIn(layer, kind).some((one) => !SYMBOL.test(one) && !drawn.has(markOf(one))))
+    return 'other-layer';
+  const from = sources.filter((source) => isFrom(printed, source));
+  if (from.length === 0) {
+    const isUnknown = sources.some(({ key, from }) => !from && (key === '' || key === printed.id));
+    return isUnknown ? 'unknown-source' : 'other-layer';
   }
-  if (isAsked && Object.keys(objectIn(layer.customParameters)).some((key) => QUESTIONS.test(key)))
-    return 'filter';
+  if (!isPicture) {
+    const shown = from.filter((source) => isAsShown(printed, source));
+    if (shown.length === 0) return 'other-layer';
+    if (!shown.some((source) => isAsFiltered(printed, source, rules))) return 'filter';
+  }
+  if (isAsked && questionsOf(layer, kind).some((key) => QUESTIONS.test(key.trim()))) return 'filter';
   const setting = rules.settings.get(printed.id);
   if (setting && !isPicture && !isAsWritten(printed, setting.labels)) return 'label';
   return isLabelled(printed, textOf(layer.url) || address, rules.policies) ? null : 'label';
