@@ -1,7 +1,7 @@
 import type { DataResult } from '../../schema/index.ts';
 import { clean, type LegendItem } from '../draw.ts';
 import { formatNumber } from '../numbers.ts';
-import { type Mark, PROTECTED } from '../points.ts';
+import type { Mark } from '../points.ts';
 
 // How to write the values of a drawing.
 export type Reading = {
@@ -23,14 +23,11 @@ export function readingOf({ decimals, unit, compare }: DataResult): Reading {
   };
 }
 export function notesOf(marks: readonly Mark[], reading: Reading, pair: boolean): LegendItem[] {
-  const missing = marks.some(
-    ({ value, previous, masked }) => !masked && (value === null || (pair && previous === null)),
-  );
+  const missing = marks.some(({ value, previous }) => value === null || (pair && previous === null));
   const items: LegendItem[] = [];
   if (reading.unitName) items.push({ mark: 'none', label: `Unité : ${reading.unitName}` });
   if (pair)
     items.push({ mark: 'solid', label: 'Période affichée' }, { mark: 'hollow', label: reading.compared });
-  if (marks.some(({ masked }) => masked)) items.push({ mark: 'hatch', label: PROTECTED });
   if (missing) items.push({ mark: 'cross', label: 'Non disponible' });
   return items;
 }

@@ -86,7 +86,12 @@ for (let i = blocks.length; i < Number(query.get('blocks')); i++)
 
 const changes: Change[] = [];
 const store = createEditorStore(
-  { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: query.has('empty') ? [] : blocks }] },
+  {
+    ...newDefinition('page-1'),
+    // The cells of the first grid are written in the tests.
+    template: { ref: 'grid@1', density: 'auto' },
+    pages: [{ id: 'page-1', blocks: query.has('empty') ? [] : blocks }],
+  },
   {
     now: () => new Date().toISOString(),
     newId: () => crypto.randomUUID(),

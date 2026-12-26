@@ -108,7 +108,12 @@ test('in a low place, the page can be made larger, and scrolls', async ({ page }
 });
 
 test('a small count tells nothing: neither the values, nor their difference', async ({ page, portal }) => {
-  const few = { ...REPAIRS, disclosureThreshold: 70 };
+  // Its groups are only shown from a list that is known before.
+  const values = ['Z01', 'Z02'].map((code) => ({ code, label: code }));
+  const dimensions = REPAIRS.dimensions.map((one) =>
+    one.id === 'zone' ? { ...one, zoning: null, values } : one,
+  );
+  const few = { ...REPAIRS, dimensions, disclosureThreshold: 70 };
   portal.indicators = [few];
   await open(page);
   await press(page, 'Période');

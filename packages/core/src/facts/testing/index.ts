@@ -1,5 +1,5 @@
 // Imaginary inputs, and a second way to find each fact: direct, slow, and sharing nothing with the first.
-import { byMonth, masked, resultOf } from '../../charts/testing/index.ts';
+import { byMonth, resultOf } from '../../charts/testing/index.ts';
 import type { DataPoint, DataResult } from '../../schema/index.ts';
 import type { Fact, FactInput, FactKind } from '../facts.ts';
 
@@ -50,7 +50,7 @@ export function randomInput(seed: number): FactInput {
   const scale = pick([10, 60, 3000]);
   const hole = (point: DataPoint, odds: number): DataPoint => {
     const drawn = next(odds);
-    return drawn === 0 ? masked(point.key) : drawn === 1 ? { ...point, value: null } : point;
+    return drawn < 2 ? { ...point, value: null } : point;
   };
 
   const heavy = next(3);
@@ -129,9 +129,7 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
       ),
     };
   };
-  const hidden = result.points.filter((point) => point.masked).length;
-  const covered = trend?.totalMasked || trend?.points.some((point) => point.masked);
-  const total = hidden === 1 || covered ? null : result.total;
+  const total = trend?.totalMasked ? null : result.total;
   const inPoints = result.unit === '%' && result.additivity !== 'sum';
   const between = (value: number, base: number) => (inPoints ? value - base : (100 * value) / base - 100);
   const worded = <T>(amount: number, more: T, less: T) =>
@@ -218,7 +216,7 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
       });
   }
 
-  const secret = result.totalMasked || hidden === 1 || result.previousTotal === null;
+  const secret = result.totalMasked || result.previousTotal === null;
   if (trend?.period && !secret) {
     const { to } = trend.period;
     const past = trend.points.filter(({ key }) => {

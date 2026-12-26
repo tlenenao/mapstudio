@@ -1,5 +1,6 @@
 import {
   type Block,
+  type DataPoint,
   type DataRequest,
   type DataResult,
   type Definition,
@@ -114,11 +115,9 @@ test('an indicator that is not read yet has its ask all the same', () => {
   expect([main?.indicator, other?.indicator, other?.ref]).toEqual([undefined, undefined, 'parts@1']);
 });
 test('what a chart draws: everything that was loaded, and nothing more', () => {
-  const [result, other, reference] = [1, 2, 3].map((total) => ({ total }) as DataResult) as [
-    DataResult,
-    DataResult,
-    DataResult,
-  ];
+  const [result, other, reference] = [1, 2, 3].map(
+    (total) => ({ total, points: [] as DataPoint[] }) as DataResult,
+  ) as [DataResult, DataResult, DataResult];
   const options = { ...neutralOptions(), target: { value: 4, label: 'x' } };
   expect(chartInputOf({ result, others: [other], reference }, options)).toEqual({
     ...{ result, others: [other], reference, options },

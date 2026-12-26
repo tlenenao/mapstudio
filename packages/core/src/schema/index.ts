@@ -20,10 +20,10 @@ export * from './indicator.ts';
 // The map schemas: each in its own file, so that they weigh nothing where nothing uses them.
 export * from './map.ts';
 export * from './map-settings.ts';
-export * from './masked-order.ts';
 export * from './migrate.ts';
 export * from './page-theme.ts';
 export * from './period.ts';
+export * from './protected-spread.ts';
 export * from './renderer.ts';
 export * from './result.ts';
 export * from './style.ts';

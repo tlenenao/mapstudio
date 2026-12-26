@@ -194,6 +194,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
             {...{ composition, saving, opener }}
             settled={composer.settled}
             prints={maps?.prints}
+            renew={data.renew}
             onSelect={select}
             onClose={() => setExportDialog(null)}
           />

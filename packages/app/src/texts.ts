@@ -9,6 +9,7 @@ import {
   type SlotId,
 } from '@mapstudio/core';
 
+const GUARDED = 'Ces données protègent les petits effectifs :';
 export const slots: Record<SlotId, string> = {
   banner: 'bandeau',
   hero: 'chiffre',
@@ -296,7 +297,6 @@ export const texts = {
     mentions: {
       typed: (day: string) => `Donnée saisie, ${day}`,
       provisional: 'Données provisoires',
-      masked: 'Référence masquée',
       against: (name: string, value: string) => `${name} : ${value}`,
     },
     fields: {
@@ -305,8 +305,6 @@ export const texts = {
       noOther: 'Aucun',
       othersDrawnBy:
         'Dessiné par «\u00a0Haltères\u00a0», «\u00a0Nuage de points\u00a0», «\u00a0Bulles\u00a0» et les tableaux.',
-      wholeFirst:
-        'Mettez l’effectif total en premier : avec un petit effectif en premier, tout le bloc est souvent masqué.',
       newer: 'Une version plus récente existe.',
       update: 'Mettre à jour',
       reference: 'Comparer à une référence',
@@ -519,6 +517,10 @@ export const texts = {
     changed: 'La page a changé depuis : exportez-la de nouveau pour avoir ces changements.',
     cancelled: 'Export annulé.',
     refused: 'Export non lancé : corrigez d’abord ce qui est signalé.',
+    raised:
+      'Export non lancé : un seuil de diffusion vient d’être relevé, et la page est recalculée. Relisez-la, puis exportez de nouveau.',
+    thresholdsUnread:
+      'Export non lancé : MapStudio n’a pas pu relire les seuils de diffusion. Réessayez dans un instant.',
     unsaved:
       'Vos dernières modifications ne sont pas encore enregistrées par MapStudio. Elles le seront avant l’export.',
     saving: 'Enregistrement de vos dernières modifications, puis export…',
@@ -702,6 +704,19 @@ export const texts = {
       'spread-not-computable': 'La dispersion ne peut pas être calculée ici. Retirez-la de la demande.',
       'not-normalisable':
         'Cette valeur ne peut pas être rapportée à ce dénominateur. Choisissez une entité, ou un regroupement par entité.',
+      // Of a source with a threshold: what to take away.
+      'protected-period': `${GUARDED} une seule période pour toute la page. Donnez à ce bloc la période de la page.`,
+      'protected-entity': `${GUARDED} un seul territoire pour toute la page. Donnez à ce bloc celui de la page.`,
+      'protected-split': `${GUARDED} pas de second regroupement. Retirez celui de ce bloc.`,
+      'protected-reference': `${GUARDED} pas de référence. Retirez celle de ce bloc.`,
+      'protected-grouping': `${GUARDED} un seul regroupement pour toute la page. Prenez ici celui du premier bloc, ou retirez l’un des deux.`,
+      'protected-list': `${GUARDED} seulement les regroupements dont la liste est connue d’avance. Choisissez-en un autre, ou demandez cette liste à la personne qui gère MapStudio.`,
+      'protected-measure': `${GUARDED} cet indicateur compte des valeurs différentes, et non des cas. Retirez-le de la page.`,
+      'protected-conditions': `${GUARDED} trop d’indicateurs différents sur la page. Retirez celui-ci, ou un autre.`,
+      'protected-compare': `${GUARDED} une seule comparaison pour toute la page, entre deux périodes de même forme. Retirez celle de ce bloc.`,
+      'protected-fields': `${GUARDED} une seule date et un seul découpage. Cet indicateur en a d’autres : retirez-le de la page.`,
+      'protected-mixed': `${GUARDED} pas de groupes d’une autre source dans le même bloc. Retirez l’un des indicateurs de ce bloc.`,
+      'protected-request': `${GUARDED} cette demande n’est pas prévue. Retirez ce bloc.`,
     },
   },
   sources: {

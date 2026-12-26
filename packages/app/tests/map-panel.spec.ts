@@ -15,7 +15,7 @@ import type { Page } from '@playwright/test';
 import { layerAt } from './arcgis/layers.ts';
 import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible, listbox } from './fixtures.ts';
+import { expect, expectAccessible, flick, listbox } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -295,6 +295,11 @@ test('a limit moves with the keyboard up to its neighbour, and with the pointer'
   // One gesture, one step.
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await values())[3]).toBe(before);
+  // Released before the screen has drawn the move.
+  await flick(slider(page, 4), [0.5, 0.5], [0.5 + 25 / box.width, 0.5]);
+  await expect.poll(async () => (await values())[3]).toBeGreaterThan(before);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await values())[3]).toBe(before);
 
   const field = settings(page).getByRole('textbox', { name: 'Limite 1' });
   await field.fill(`${second + 1}`.replace('.', ','));
@@ -405,6 +410,29 @@ test('what a policy refuses is not there, and a protected layer cannot be styled
   await pick(page, 'Couche', 'Repairs');
   await expect(settings(page)).toContainText('masque les petits nombres de cette couche');
   await expect(select(page, 'Champ à montrer')).toHaveCount(0);
+});
+
+test('a layer that only an old version protects: neither its limits, its labels nor its numbers', async ({
+  page,
+  portal,
+  service,
+  maps,
+}) => {
+  const source = { layerUrl: ADDRESSES.zones, label: 'Zones' };
+  portal.versions = [{ content: { ...REPAIRS, id: 'old', source, disclosureThreshold: 5 }, retired: true }];
+  // Styled before the threshold: the panel would count what each class holds.
+  service.seed(ID, pageOf(styled(CLASSES, drawn('ratio'))));
+  await open(page);
+  await expect(settings(page)).toContainText('masque les petits nombres de cette couche');
+  await expect(settings(page).getByRole('slider')).toHaveCount(0);
+  await expect(select(page, 'Champ à montrer')).toHaveCount(0);
+  await expect(settings(page).getByText('Étiquettes')).toHaveCount(0);
+  // Another layer of the map can be read, once the panel has had the time to ask.
+  await pick(page, 'Couche', 'Repairs');
+  await expect(select(page, 'Champ à montrer')).toBeVisible();
+  const isCount = ({ url, params }: (typeof maps.requests)[number]) =>
+    url.endsWith('/generateRenderer') || !!params.outStatistics;
+  expect(maps.requests.filter(isCount)).toEqual([]);
 });
 
 test('a filter, the legend and the labels of a layer', async ({ page, service }) => {
@@ -563,6 +591,64 @@ test('the title and the unit of a measure do not go to another one', async ({ pa
   await pick(page, 'Champ à montrer', 'Area');
   await pick(page, 'Type', 'Dégradé de couleurs');
   await kept(page, service).toMatchObject({ field: 'area_km2', title: null, unit: null });
+});
+
+test('what comes later does not move the list that the person has open', async ({ page, service, maps }) => {
+  // The idle moments wait until they are let go: the suggestions come in one of them.
+  await page.addInitScript(() => {
+    const waiting = new Map<number, IdleRequestCallback>();
+    const real = window.requestIdleCallback.bind(window);
+    const state = { isHeld: false, last: 1e6 };
+    window.requestIdleCallback = (draw, options) => {
+      if (!state.isHeld) return real(draw, options);
+      waiting.set(++state.last, draw);
+      return state.last;
+    };
+    const cancel = window.cancelIdleCallback.bind(window);
+    window.cancelIdleCallback = (id) => void (waiting.delete(id) || cancel(id));
+    addEventListener('hold-idle', () => {
+      state.isHeld = true;
+    });
+    addEventListener('free-idle', () => {
+      state.isHeld = false;
+      for (const draw of waiting.values()) real(draw);
+      waiting.clear();
+    });
+  });
+  const idle = (name: 'hold-idle' | 'free-idle') =>
+    page.evaluate((name) => void dispatchEvent(new Event(name)), name);
+  const topOf = async (label: string) => (await select(page, label).boundingBox())?.y;
+  service.seed(ID, pageOf(styled(CLASSES, drawn('ratio'))));
+  await open(page);
+  await expect(slider(page, 4)).toBeVisible({ timeout: 20_000 });
+  await idle('hold-idle');
+  await pick(page, 'Champ à montrer', 'Area');
+  await expect(settings(page)).toContainText('Préparation des suggestions…');
+  await select(page, 'Type').click();
+  const type = await topOf('Type');
+  await idle('free-idle');
+  await expect(settings(page)).not.toContainText('Préparation des suggestions…');
+  await page.waitForTimeout(300);
+  expect(await topOf('Type')).toBe(type);
+  const answers = holdZones(maps);
+  await listbox(page).getByRole('option', { name: 'Dégradé de couleurs', exact: true }).click();
+  // The wait is told once it lasts.
+  await select(page, 'Couleurs').click();
+  const palette = await topOf('Couleurs');
+  await expect(settings(page)).toContainText('Calcul…');
+  expect(await topOf('Couleurs')).toBe(palette);
+  answers.release();
+  await expect(settings(page)).not.toContainText('Calcul…');
+  await page.keyboard.press('Escape');
+
+  // The limits of the classes, and their counts.
+  const counts = holdZones(maps);
+  await pick(page, 'Type', 'Classes de couleurs');
+  await select(page, 'Couleurs').click();
+  const under = await topOf('Couleurs');
+  counts.release();
+  await expect(slider(page, 1)).toBeAttached({ timeout: 20_000 });
+  expect(await topOf('Couleurs')).toBe(under);
 });
 
 test('the counts of the values are read again with « Actualiser »', async ({ page, service }) => {

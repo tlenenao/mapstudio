@@ -11,7 +11,7 @@ import {
 } from '@mapstudio/core';
 import { REPAIRS, ZONES } from '@mapstudio/data/testing';
 import { beforeAll, expect, test } from 'vitest';
-import { byMonth, groups, masked, resultOf } from '../../../core/src/charts/testing/index.ts';
+import { byMonth, groups, resultOf } from '../../../core/src/charts/testing/index.ts';
 import { shapesOf, square } from '../../../core/src/charts/testing/zones.ts';
 import type { Loaded } from '../data/bindings.ts';
 import { adviceFor, askAgain, blockFor, obstacleTo, QUESTIONS } from './advice.ts';
@@ -87,7 +87,7 @@ test('without data, or with nothing to show, no form is refused', () => {
   const none = [
     undefined,
     loadedOf(resultOf({ points: [], total: null })),
-    loadedOf(resultOf({ points: [masked('A'), masked('B')], total: null, totalMasked: true })),
+    loadedOf(resultOf({ points: [], total: null, totalMasked: true })),
   ];
   for (const loaded of none)
     expect(

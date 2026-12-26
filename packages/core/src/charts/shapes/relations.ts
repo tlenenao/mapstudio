@@ -7,7 +7,6 @@ import {
   cross,
   crosses,
   element,
-  hatch,
   legend,
   MIDDLE,
   max,
@@ -49,8 +48,8 @@ function rowNames(pen: Pen, marks: readonly Mark[], share: number, row: number, 
 type Spread = NonNullable<DataPoint['spread']>;
 function spreadsOf({ points }: DataResult): Map<string, Spread> {
   return new Map(
-    points.flatMap(({ key, spread, masked }) => {
-      if (!spread || masked) return [];
+    points.flatMap(({ key, spread }) => {
+      if (!spread) return [];
       const { low, q1, median, q3, high } = spread;
       const steps = [low, q1, median, q3, high];
       // As in the schema, which nothing applies here.
@@ -66,7 +65,7 @@ function boxPlot({ result, options }: ChartInput) {
   const reading = readingOf(result);
   const values = [...spreads.values()].flatMap(({ low, high }) => [low, high]);
   // A group with too few values has no spread, and an empty one no value.
-  const absent = marks.filter(({ key, masked }) => !masked && !spreads.has(key));
+  const absent = marks.filter(({ key }) => !spreads.has(key));
   return (pen: Pen): Drawn | null => {
     const { em, line, theme } = pen;
     const { muted, accent, background } = theme.colors;
@@ -79,11 +78,7 @@ function boxPlot({ result, options }: ChartInput) {
     const notes = legend(pen, [
       note('Boîte : moitié centrale, trait : médiane'),
       note('Moustaches : 5ᵉ et 95ᵉ centiles'),
-      ...notesOf(
-        marks.filter(({ masked }) => masked),
-        reading,
-        false,
-      ),
+      ...notesOf([], reading, false),
       ...(absent.length > 0 ? [{ mark: 'cross', label: 'Dispersion non disponible' } as const] : []),
       ...(isCropped(under.axis) ? [note('Axe ne partant pas de zéro')] : []),
     ]);
@@ -98,14 +93,12 @@ function boxPlot({ result, options }: ChartInput) {
     const [start, end] = [at(under.axis.low), at(under.axis.high)];
     const anchors = new Map<string, { x: number; y: number }>();
     const boxes: SvgNode[] = [];
-    const hidden: Box[] = [];
     let missing = '';
-    for (const [i, { key, masked }] of marks.entries()) {
+    for (const [i, { key }] of marks.entries()) {
       const middle = top + (i + 0.5) * row;
       const y = middle - thickness / 2;
       const spread = spreads.get(key);
-      if (masked) hidden.push({ x: start, y, width: end - start, height: thickness });
-      else if (!spread) missing += cross(start + 0.6 * em, middle, em);
+      if (!spread) missing += cross(start + 0.6 * em, middle, em);
       else {
         const lit = highlight === null || key === highlight;
         const color = !lit ? quiet(pen) : highlight === null ? (theme.series[0] as string) : accent;
@@ -131,7 +124,6 @@ function boxPlot({ result, options }: ChartInput) {
       nodes: [
         ...notes.nodes,
         ...under.draw(top, bottom),
-        ...(hidden.length > 0 ? [hatch(hidden, muted)] : []),
         ...boxes,
         ...(missing ? [crosses(missing, muted)] : []),
         ...labels.draw(top),
@@ -153,13 +145,11 @@ function describeBoxes({ result }: ChartInput): string {
   const equal =
     shown.filter((one) => write(extent(one), result) === write(extent(widest), result)).length > 1;
   const { q1, q3 } = widest.spread;
-  const masked = marks.filter((mark) => mark.masked).length;
-  const absent = marks.length - masked - shown.length;
+  const absent = marks.length - shown.length;
   const unit = short(result.unit);
   return [
     `Médianes${unit ? ` (${unit})` : ''} : ${shown.map(({ label, spread }) => `${label}, ${readingOf(result).format(spread.median)}`).join(' ; ')}.`,
     `Moitié centrale la plus étendue${equal ? ', à égalité' : ''} : ${widest.label}, de ${write(q1, result)} à ${write(q3, result)}.`,
-    ...(masked ? [`${count(masked, 'valeur protégée', 'valeurs protégées')}.`] : []),
     ...(absent ? [`${count(absent, 'dispersion non disponible', 'dispersions non disponibles')}.`] : []),
   ].join(' ');
 }
@@ -168,19 +158,14 @@ function describeBoxes({ result }: ChartInput): string {
 
 type Line = Mark & { cells: (Mark | undefined)[] };
 const SPLIT = { kind: 'dimension', dimension: 'split', name: '' } as const;
-// The points, and for each of them its value in each series. A series without any value goes after the others, as
-// its place would tell its size.
+// The points, and for each of them its value in each series.
 function gridOf(result: DataResult): { rows: Line[]; columns: Mark[] } {
   const series = result.series ?? [];
   const cells = new Map(series.map(({ key, points }) => [key, byKey(result, points)]));
   const columns = marksOf({
     ...result,
     grouping: result.split ?? SPLIT,
-    points: series.map(({ key, label, points }) =>
-      points.every(({ masked }) => masked)
-        ? { key, label, value: null, masked: true }
-        : { key, label, value: 0 },
-    ),
+    points: series.map(({ key, label }) => ({ key, label, value: 0 })),
   });
   const rows = marksOf(result).map((mark) => ({
     ...mark,
@@ -189,17 +174,11 @@ function gridOf(result: DataResult): { rows: Line[]; columns: Mark[] } {
   return { rows, columns };
 }
 const cellsOf = (rows: readonly Line[]): Mark[] => rows.flatMap(({ cells }) => cells.flatMap((c) => c ?? []));
-const lacking = (marks: readonly Mark[]): ChartProblem[] => {
-  if (valuesOf(marks).length > 0) return [];
-  return [marks.some(({ masked }) => masked) ? 'all-masked' : 'not-enough-points'];
-};
+const lacking = (marks: readonly Mark[]): ChartProblem[] =>
+  valuesOf(marks).length > 0 ? [] : ['not-enough-points'];
 const countsOf = (marks: readonly Mark[]): string[] => {
-  const masked = marks.filter((mark) => mark.masked).length;
-  const missing = marks.filter((mark) => mark.value === null && !mark.masked).length;
-  return [
-    ...(masked ? [`${count(masked, 'valeur protégée', 'valeurs protégées')}.`] : []),
-    ...(missing ? [`${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`] : []),
-  ];
+  const missing = marks.filter((mark) => mark.value === null).length;
+  return missing ? [`${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`] : [];
 };
 
 // "5–9 ans", "De 5 à moins de 10", "Moins de 5 ans", "65 et plus", "12 ans révolus": a range and its units. Null:
@@ -307,10 +286,10 @@ function unevenOf(slices: readonly Slice[]): string[] {
 const unnamed = (rows: readonly Line[], columns: readonly Mark[], result: DataResult): string | null => {
   const row = rows.find(({ key }) => key === NONE);
   const said = row?.cells.map((cell, i) => {
-    const value = cell?.masked ? 'donnée protégée' : cell?.value == null ? 'non disponible' : null;
+    const value = cell?.value == null ? 'non disponible' : null;
     return `${short(columns[i]?.label ?? '')}, ${value ?? write(cell?.value ?? 0, result)}`;
   });
-  return said ? `Non renseigné : ${said.join(' ; ')}` : null;
+  return said ? `${row?.label} : ${said.join(' ; ')}` : null;
 };
 // Many bars are a single path: a document accepts a limited number of values.
 const solid = (boxes: readonly Box[], fill: string): SvgNode[] => {
@@ -369,21 +348,19 @@ function pyramid({ result, options: { highlight } }: ChartInput) {
     const anchors = new Map<string, { x: number; y: number }>();
     const bars: [Box[], Box[]] = [[], []];
     const figures: SvgNode[] = [];
-    const hidden: Box[] = [];
     let missing = '';
     for (const [i, { key, cells }] of slices.entries()) {
       const middle = bottom - (i + 0.5) * row;
       anchors.set(key, { x: width / 2, y: middle });
       for (const side of [0, 1] as const) {
-        const { value = null, masked = false } = cells[side] ?? {};
-        const span = masked ? length : ((value ?? 0) / high) * length;
+        const { value = null } = cells[side] ?? {};
+        const span = ((value ?? 0) / high) * length;
         const box = {
           ...{ x: side === 0 ? half - span : half + center, y: middle - thickness / 2 },
           ...{ width: span, height: thickness },
         };
         const reach = inner[side] + direction[side] * (span + 0.3 * em);
-        if (masked) hidden.push(box);
-        else if (value === null)
+        if (value === null)
           missing += cross(reach + direction[side] * 0.3 * em, middle, Math.min(em, 2 * row));
         else {
           bars[side].push(box);
@@ -424,7 +401,6 @@ function pyramid({ result, options: { highlight } }: ChartInput) {
         ...ticks.map(({ x, text }) =>
           pen.write(x, bottom + (0.4 + ASCENT) * em, text, { anchor: 'middle', fill: muted }),
         ),
-        ...(hidden.length > 0 ? [hatch(hidden, muted)] : []),
         ...bars.flatMap((boxes, side) => solid(boxes, theme.series[side] as string)),
         lineOf(
           inner.map((x) => `M${round(x)},${round(top)}V${round(bottom)}`).join(''),
@@ -462,10 +438,9 @@ function describePyramid({ result }: ChartInput): string {
       const [first] = shown;
       if (!first) return [];
       const { label: slice, value } = shown.reduce((a, b) => (b.value > a.value ? b : a), first);
-      const among = slices.some(({ cells }) => cells[side]?.masked) ? ' affiché' : '';
       const text = write(value, result);
       const equal = shown.filter((one) => write(one.value, result) === text).length > 1;
-      return [`${short(label)} : maximum${among} ${text} (${short(slice)}${equal ? ', à égalité' : ''}).`];
+      return [`${short(label)} : maximum ${text} (${short(slice)}${equal ? ', à égalité' : ''}).`];
     }),
     ...[...unevenOf(slices), ...(none === null ? [] : [none])].map((one) => `${one}.`),
     ...countsOf(cellsOf(slices)),
@@ -616,7 +591,6 @@ function heatmap({ result, options: { highlight } }: ChartInput) {
     const written = widest(pen) + 0.5 * em <= across;
     const colored: SvgNode[] = [];
     const inks: SvgNode[] = [];
-    const hidden: Box[] = [];
     let missing = '';
     for (const [i, { cells }] of rows.entries())
       for (const [j, cell] of cells.entries()) {
@@ -625,8 +599,7 @@ function heatmap({ result, options: { highlight } }: ChartInput) {
           ...{ width: across - gap, height: row - gap },
         };
         const middle = top + (i + 0.5) * row;
-        if (cell?.masked) hidden.push(box);
-        else if (cell?.value == null) missing += cross(middleOf(j), middle, em);
+        if (cell?.value == null) missing += cross(middleOf(j), middle, em);
         else {
           const value = asRead(cell.value);
           const fill = colorOf(limits.filter((limit) => value >= limit).length);
@@ -664,7 +637,6 @@ function heatmap({ result, options: { highlight } }: ChartInput) {
               ),
             )),
         ...colored,
-        ...(hidden.length > 0 ? [hatch(hidden, muted)] : []),
         ...(missing ? [crosses(missing, muted)] : []),
         ...[...inks, ...names.draw(top)],
       ],
@@ -682,12 +654,11 @@ function describeMatrix({ result }: ChartInput): string {
         : [{ value: cell.value, name: `${short(row.label)}, ${short(columns[i]?.label ?? '')}` }],
     ),
   );
-  const among = cells.some(({ masked }) => masked) ? ' affiché' : '';
   const say = (word: string, better: (a: number, b: number) => boolean) => {
     const best = places.reduce((a, b) => (better(b.value, a.value) ? b : a));
     const text = write(best.value, result);
     const equal = places.filter(({ value }) => write(value, result) === text).length > 1;
-    return `${word}${among} : ${text} (${best.name}${equal ? ', à égalité' : ''}).`;
+    return `${word} : ${text} (${best.name}${equal ? ', à égalité' : ''}).`;
   };
   return [
     `${count(rows.length, 'ligne', 'lignes')} et ${count(columns.length, 'colonne', 'colonnes')}.`,

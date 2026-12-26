@@ -18,7 +18,7 @@ test('the extent of an entity is read once for the session, without its contour'
   });
   const client = createDataClient({
     tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
-    ...{ trustedUrls: [], now: () => 0, zonings: [AREAS] },
+    ...{ trustedUrls: [], now: () => 0, zonings: [AREAS], thresholds: () => [] },
   });
   const read = (code: string) => client.extent(AREAS, entity(code), 3857, never);
   const first = await read('Z01');

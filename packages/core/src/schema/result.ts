@@ -4,35 +4,26 @@ import { z } from './zod.ts';
 import { MAX_ZONES } from './zones.ts';
 
 // Only its types reach the application: in a file of its own, the schema weighs nothing there.
-export const dataPointSchema = z
-  .strictObject({
-    key: z.string(),
-    label: z.string(),
-    value: z.number().nullable(),
-    previous: z.number().nullable().optional(),
-    // Hidden by the disclosure threshold of the indicator. `value` and `previous` are then null.
-    masked: z.literal(true).optional(),
-    // `previous` alone is hidden. Null without this: nothing to compare with.
-    previousMasked: z.literal(true).optional(),
-    spread: z
-      .strictObject({
-        low: z.number(),
-        q1: z.number(),
-        median: z.number(),
-        q3: z.number(),
-        high: z.number(),
-      })
-      .refine(({ low, q1, median, q3, high }) => low <= q1 && q1 <= median && median <= q3 && q3 <= high, {
-        error: 'a spread goes from low to high',
-      })
-      .optional(),
-  })
-  .refine((point) => !point.masked || (point.value === null && point.previous == null && !point.spread), {
-    error: 'a masked value must be null',
-  })
-  .refine((point) => !point.previousMasked || point.previous == null, {
-    error: 'a masked value must be null',
-  });
+export const dataPointSchema = z.strictObject({
+  key: z.string(),
+  label: z.string(),
+  // Several groups that share one value, `key` being the first of them: too few rows to show them apart.
+  members: z.array(z.string()).min(2).optional(),
+  value: z.number().nullable(),
+  previous: z.number().nullable().optional(),
+  spread: z
+    .strictObject({
+      low: z.number(),
+      q1: z.number(),
+      median: z.number(),
+      q3: z.number(),
+      high: z.number(),
+    })
+    .refine(({ low, q1, median, q3, high }) => low <= q1 && q1 <= median && median <= q3 && q3 <= high, {
+      error: 'a spread goes from low to high',
+    })
+    .optional(),
+});
 export type DataPoint = z.infer<typeof dataPointSchema>;
 
 // Every zone of a map, and the rows without a zone.
@@ -60,14 +51,11 @@ export const dataResultSchema = z
     previousPeriod: z.strictObject({ from: isoDateSchema, to: isoDateSchema }).optional(),
     points: pointsSchema,
     total: z.number().nullable(),
-    // As for a point: `total` is then null.
+    // Under its threshold, the whole page has too few rows: `total` is then null, and there is no point.
     totalMasked: z.literal(true).optional(),
     previousTotal: z.number().nullable().optional(),
-    previousTotalMasked: z.literal(true).optional(),
     // The period asked is not over.
     provisional: z.literal(true).optional(),
-    // The threshold that it was computed with. Absent: none.
-    disclosureThreshold: z.int().positive().optional(),
     // Zones without a code, which are no point: the total counts them.
     uncodedZones: z.int().positive().optional(),
     // How many groups « Autres » holds. Absent with a threshold: with their sum, it could give a small value away.
@@ -85,20 +73,14 @@ export const dataResultSchema = z
       .array(z.strictObject({ key: z.string(), label: z.string(), points: pointsSchema }))
       .max(12)
       .optional(),
-    // All of it protected: `series` is then empty, as it is when there is no row at all.
-    seriesMasked: z.literal(true).optional(),
     source: z.strictObject({
       label: z.string(),
       updatedAt: z.iso.datetime().nullable(),
       queriedAt: z.iso.datetime(),
     }),
   })
-  .refine((result) => !result.totalMasked || result.total === null, { error: 'a masked total must be null' })
-  .refine((result) => !result.previousTotalMasked || result.previousTotal == null, {
-    error: 'a masked total must be null',
-  })
-  .refine((result) => !result.seriesMasked || result.series?.length === 0, {
-    error: 'masked series must be empty',
+  .refine((result) => !result.totalMasked || (result.total === null && result.points.length === 0), {
+    error: 'a masked total must be null, without any point',
   })
   .refine(
     ({ points, series }) =>

@@ -12,7 +12,7 @@ import {
   byMonth,
   contextOf,
   faults,
-  masked,
+  missing,
   nodesOf,
   pathPoints,
   resultOf,
@@ -44,7 +44,7 @@ const CASES: Record<string, ReturnType<typeof inputWith>> = {
   negative: inputWith(byMonth([4, -3, -8], { total: -7 }), 10),
   huge: inputWith(byMonth([1e15, 2e15, 3e15], { total: 6e15 }), 5e15),
   'gap and protected': inputWith(
-    { ...byMonth([4, null, 5, 7, 2]), points: [...byMonth([4, null, 5, 7]).points, masked('2020-05')] },
+    { ...byMonth([4, null, 5, 7, 2]), points: [...byMonth([4, null, 5, 7]).points, missing('2020-05')] },
     20,
   ),
   gaps: inputWith(byMonth([4, null, 5, 7, null], { total: 16 }), 20),
@@ -87,7 +87,7 @@ test('what is missing takes the place of the drawing', () => {
   expect(said(draw('gauge', inputWith(resultOf({ unit: '%', total: 12 }))))).toContain('12');
 });
 test('a protected total: the sentence, whatever the figure', () => {
-  const hidden = inputWith(months({ total: null, totalMasked: true }), 140);
+  const hidden = inputWith(months({ points: [], total: null, totalMasked: true }), 140);
   for (const kind of KINDS) {
     expect(textsOf(draw(kind, hidden))).toEqual(['Donnée protégée', 'Réparations']);
     expect(describeFigure(kind, 'Réparations', hidden)).toBe('Réparations, année 2024. Donnée protégée.');
@@ -111,19 +111,6 @@ test('sparkline: the figure, its change, and a curve from zero whose last point 
   expect(describeFigure('sparkline', 'Réparations', CASES.months as never)).toBe(
     'Réparations : 112, année 2024. Hausse de 12\u202f% par rapport à la même période de l’année précédente. Courbe de 12 valeurs, la dernière en décembre 2020 : 16.',
   );
-});
-test('sparkline: a protected period is hatched, and gives nothing', () => {
-  const at = (total: number) => {
-    const result = months({ total });
-    const points = result.points.map((point, i): DataPoint => (i === 4 ? { ...masked(point.key) } : point));
-    return inputWith({ ...result, points });
-  };
-  const hatched = (total: number) =>
-    nodesOf(draw('sparkline', at(total)), 'path').filter(({ attributes: a }) => a['stroke-width'] === 0.15);
-  // The period, and the legend.
-  expect(hatched(112)).toHaveLength(2);
-  expect(hatched(112)).toEqual(hatched(118));
-  expect(describeFigure('sparkline', '', at(112))).toContain('1 valeur protégée.');
 });
 test('gauge: half a turn, from 0 to 100 % or to a round number', () => {
   const texts = textsOf(draw('gauge', CASES.percent as never, 90, 60));
@@ -155,18 +142,17 @@ test.each([
   expect(describeFigure('progress', '', input)).toContain(words);
 });
 
-test('sparkline: what the hatching and the gaps mean is written under the curve', () => {
+test('sparkline: what the gaps mean is written under the curve', () => {
   const points = months().points.map(
-    (point, i): DataPoint =>
-      i === 4 ? masked(point.key) : i === 6 || i === 7 ? { ...point, value: null } : point,
+    (point, i): DataPoint => (i === 6 || i === 7 ? { ...point, value: null } : point),
   );
   const input = inputWith({ ...months(), points });
   const drawing = draw('sparkline', input);
-  expect(textsOf(drawing).slice(-2)).toEqual(['Donnée protégée', 'Non disponible']);
+  expect(textsOf(drawing).at(-1)).toBe('Non disponible');
   // A cross for each gap, and one in the legend.
   const crosses = nodesOf(drawing, 'path').filter(({ attributes: a }) => a['stroke-width'] === 0.25);
   expect(crosses.map(({ attributes: a }) => a.d?.match(/M/g)?.length)).toEqual([4, 2]);
-  expect(describeFigure('sparkline', '', input)).toContain('1 valeur protégée. 2 valeurs non disponibles.');
+  expect(describeFigure('sparkline', '', input)).toContain('2 valeurs non disponibles.');
   // The unit is with the figure.
   expect(said(draw('sparkline', inputWith(months({ unit: 'vélos' }))))).not.toContain('Unité');
   expect(textsOf(draw('sparkline', CASES.months as never))).not.toContain('Non disponible');

@@ -113,6 +113,16 @@
     height: 60vh;
   }
 }
+/* In a small window, what follows the page keeps its place when it comes: a press begun would be lost. */
+.waiting {
+  @media (max-width: 45rem) {
+    box-sizing: border-box;
+    /* The page, under its bar on one line. */
+    height: calc(60vh + var(--ms-space-2) + 2.625rem);
+    margin: 0;
+    flex: none;
+  }
+}
 .sheet {
   margin: 0 auto;
   box-shadow: 0 0 0 1px var(--ms-color-line);

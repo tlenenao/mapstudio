@@ -139,9 +139,10 @@ describeWithDatabase('the policies of the layers', () => {
       ...{ signed: 5, threshold: 11, reason: 'threshold' },
     };
     expect((await review(ada)).body).toEqual({ items: [item] });
+    // Its old versions still hide the small numbers of the first layer.
     const source = { layerUrl: TOOLS, label: 'Suivi' };
     await publish(dana, indicator({ version: 3, source }), 'indicator');
-    expect((await review(ada)).body).toEqual({ items: [{ ...item, threshold: 5, reason: 'source' }] });
+    expect((await review(ada)).body).toEqual({ items: [item] });
     for (const call of [reader, dana]) expect((await review(call)).status).toBe(403);
     await retire(signed.id, 1, true);
     expect((await review(ada)).body).toEqual({ items: [] });
@@ -191,7 +192,7 @@ describeWithDatabase('the policies of the layers', () => {
     expect(await exported(reader, url, 2)).toEqual(refused({ kind: 'map-not-seen' }));
     expect(service.log()).not.toMatch(/token-rita|secret/);
   });
-  test('the version of an indicator that the page reads protects too, whatever came after', async () => {
+  test('a version of an indicator protects its layer, whatever came after and whatever the page reads', async () => {
     await publish(dana, indicator(), 'indicator');
     await publish(dana, indicator({ version: 2, disclosureThreshold: null }), 'indicator');
     const kpi = (ref: string) => ({
@@ -212,18 +213,17 @@ describeWithDatabase('the policies of the layers', () => {
       expect(status).toBe(201);
       return `/api/definitions/${body.id}`;
     };
-    expect((await exported(reader, await made('repairs@2'))).status).toBe(200);
+    const protectedOne = refused({ kind: 'protected', layer: 'one' });
+    expect(await exported(reader, await made('repairs@2'))).toEqual(protectedOne);
     // Nobody can say what a version that is not there protects.
     expect((await exported(reader, await made('repairs@3'))).status).toBe(503);
-    expect(await exported(reader, await made('repairs@1'))).toEqual(
-      refused({ kind: 'protected', layer: 'one' }),
-    );
-    // Raised, then retired: a page on a version without a threshold is protected too.
-    await publish(dana, indicator({ version: 3 }), 'indicator');
+    expect(await exported(reader, await made('repairs@1'))).toEqual(protectedOne);
+    await publish(ada, policy(REPAIRS, { showsProtected: [{ indicator: 'repairs', threshold: 5 }] }));
+    expect((await exported(reader, await made('repairs@2'))).status).toBe(200);
+    // Raised since the signature, then retired: a page on a version without a threshold is protected again.
+    await publish(dana, indicator({ version: 3, disclosureThreshold: 11 }), 'indicator');
     await dana('POST', '/api/catalogue/indicator/repairs/retire', { base: 3, retired: true });
-    expect(await exported(reader, await made('repairs@2'))).toEqual(
-      refused({ kind: 'protected', layer: 'one' }),
-    );
+    expect(await exported(reader, await made('repairs@2'))).toEqual(protectedOne);
   });
   test('an indicator that cannot be read may protect any layer: no export of a map, and no work is lost', async () => {
     await publish(dana, indicator(), 'indicator');
@@ -238,6 +238,18 @@ describeWithDatabase('the policies of the layers', () => {
     expect((await exported(reader, url, 2)).status).toBe(503);
     await publish(dana, indicator({ version: 2 }), 'indicator');
     expect((await exported(reader, url, 2)).status).toBe(200);
+  });
+  test('a layer compared to a protected one is protected too, until it is signed', async () => {
+    const url = await open(reader, withMap(PLAIN_MAP));
+    await publish(dana, indicator(), 'indicator');
+    expect((await exported(reader, url)).status).toBe(200);
+    const [source, compared] = [TOOLS, REPAIRS].map((layerUrl) => ({ layerUrl, label: 'Suivi' }));
+    const references = [{ id: 'all', label: 'Tout', level: null, source: compared }];
+    const tools = indicator({ ...{ id: 'tools', disclosureThreshold: null }, source, references });
+    await publish(dana, tools, 'indicator');
+    expect(await exported(reader, url)).toEqual(refused({ kind: 'protected', layer: 'one' }));
+    await publish(ada, policy(TOOLS, { showsProtected: [{ indicator: 'tools', threshold: 5 }] }));
+    expect((await exported(reader, url)).status).toBe(200);
   });
   test('retiring an indicator does not open its layer', async () => {
     await publish(dana, indicator(), 'indicator');

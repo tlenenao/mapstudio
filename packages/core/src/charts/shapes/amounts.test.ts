@@ -20,7 +20,7 @@ import {
   contextOf,
   faults,
   groups,
-  masked,
+  missing,
   nodesOf,
   resultOf,
   textsOf,
@@ -48,7 +48,7 @@ const whole = (points: DataPoint[], changes: Partial<DataResult> = {}, reference
       compare: 'previous-year',
       points: points.map((point) => ({
         ...point,
-        ...(point.masked || point.value === null ? {} : { previous: point.value * 0.8 }),
+        ...(point.value === null ? {} : { previous: point.value * 0.8 }),
       })),
       ...changes,
     }),
@@ -81,7 +81,7 @@ const check = (drawing: SvgNode, width: number, height: number, what: string) =>
 const LONG = 'Atelier de réparation intercommunal du quartier '.repeat(5).slice(0, 190);
 const CASES: Record<string, ChartInput> = {
   zones: whole(ZONES),
-  'one masked among 7': whole([...ZONES.slice(0, 5), masked('Z9'), ZONES[6] as DataPoint]),
+  'one missing among 7': whole([...ZONES.slice(0, 5), missing('Z9'), ZONES[6] as DataPoint]),
   'one missing, and Autres': whole([...groups(51, 45, null, 20), others(80)]),
   'all zero': whole(groups(0, 0, 0), { total: 0 }, 0),
   'one group': whole(groups(12), { total: 12 }),
@@ -112,35 +112,9 @@ test.each(KINDS)('%s: nothing cut, on another, outside or too small', common);
 test.each(KINDS)('%s: a frame too small says so', (kind) => {
   expect(said(draw(kind, CASES.zones as ChartInput, 20, 10))).toBe('Cadre trop petit pour ce graphique');
 });
-test.each(KINDS)('%s: what is hidden changes nothing', (kind) => {
-  // The reference is the whole: a sum would give the only hidden value away.
-  const input = (total: number) => whole([...ZONES.slice(0, 6), masked('Z9')], { total }, total);
-  const [one, two] = [input(234 + 5), input(234 + 90)];
-  if (kind === 'reference-bar') {
-    expect(draw(kind, one)).toEqual(draw(kind, two));
-    expect(describeChart(kind, one)).toEqual(describeChart(kind, two));
-    expect(said(draw(kind, one))).toBe('Des valeurs protégées empêchent ce graphique');
-  } else if (kind !== 'bullet') {
-    expect(draw(kind, one)).toEqual(draw(kind, two));
-    expect(describeChart(kind, one)).toEqual(describeChart(kind, two));
-    expect(textsOf(draw(kind, one))).toContain('Donnée protégée');
-    expect(describeChart(kind, one)).toContain('1 valeur protégée');
-  }
-  const hidden = whole(ZONES, { total: null, totalMasked: true });
+test.each(KINDS)('%s: a protected total takes the place of the drawing', (kind) => {
+  const hidden = whole([], { total: null, totalMasked: true });
   expect(said(draw(kind, hidden))).toBe('Donnée protégée');
-});
-test.each(ROWS)('%s: a masked row is hatched on the whole width of the marks', (kind) => {
-  const input = whole([...groups(50, 10), masked('G9')], { additivity: 'ratio' });
-  const drawing = draw(kind, input);
-  // Drawn at the largest size that is tried.
-  const plot = shapeOf(kind)?.draw(input)(penOf(90, 60, 9))?.plot;
-  const d = String(
-    nodesOf(drawing, 'path').find(({ attributes: a }) => a['stroke-width'] === 0.15 && !a.d?.includes('H'))
-      ?.attributes.d,
-  );
-  const xs = [...d.matchAll(/[ML](-?[\d.]+),/g)].map(([, x]) => Number(x));
-  expect(Math.min(...xs)).toBeCloseTo(plot?.x ?? -1, 1);
-  expect(Math.max(...xs)).toBeCloseTo((plot?.x ?? 0) + (plot?.width ?? 0), 1);
 });
 const penOf = (width: number, height: number, size: number) => createPen(contextOf(width, height), size);
 
@@ -224,32 +198,17 @@ test('dumbbell: a second indicator, found by the keys of the groups', () => {
   expect(describeChart('dumbbell', input)).toBe(
     'Graphique en haltères. Réparations par zone, année 2024. Réparations, puis Diagnostics : Zone 0, 40 et 8 ; Zone 1, 20 et 9 ; Zone 2, 7 et valeur non disponible.',
   );
-  const hidden = { ...second, points: [masked('G0'), ...groups(1, 9).slice(1)] };
-  const part = inputOf(resultOf({ points: groups(40, 20) }), { others: [hidden] });
-  expect(textsOf(draw('dumbbell', part))).toContain('Donnée protégée');
-  expect(describeChart('dumbbell', part)).toContain('Zone 0, 40 et donnée protégée');
-});
-test('dumbbell: a comparison that is protected is not said to be missing', () => {
-  const points = groups(40, 20).map((point, i) =>
-    i === 0 ? { ...point, previousMasked: true as const } : { ...point, previous: 12 },
-  );
-  const input = inputOf(resultOf({ compare: 'previous-period', points }));
-  const texts = textsOf(draw('dumbbell', input));
-  expect(texts).toContain('Donnée protégée');
-  expect(texts).not.toContain('Non disponible');
-  // Its other value stays.
-  expect(texts).toContain('40');
 });
 
 test('ranking: numbers for those that have a rank, ties included', () => {
-  const points = [...ZONES, masked('Z9'), others(80)];
+  const points = [...ZONES, missing('Z9'), others(80)];
   const drawing = draw('ranking', whole(points), 90, 80);
   const numbers = textsOf(drawing).filter((text) => /^\d$/.test(text) && text !== '6');
   expect(numbers).toEqual(['1', '2', '3', '3', '5']);
   // The "6" of Amber, then the value of "Non renseigné".
   expect(textsOf(drawing).filter((text) => text === '6')).toHaveLength(2);
   expect(describeChart('ranking', whole(points))).toBe(
-    'Classement. Réparations par zone, année 2024. Rangs parmi les valeurs affichées. 1er : Indigo, 51 ; 2e : Cobalt, 45 ; 3e à égalité : Émeraude, 37 ; 3e à égalité : Ochre, 37 ; 5e : Slate, 35 ; 6e : Amber, 29. Non renseigné : 6. Autres : 80. 1 valeur protégée.',
+    'Classement. Réparations par zone, année 2024. 1er : Indigo, 51 ; 2e : Cobalt, 45 ; 3e à égalité : Émeraude, 37 ; 3e à égalité : Ochre, 37 ; 5e : Slate, 35 ; 6e : Amber, 29. Non renseigné : 6. Autres : 80. 1 valeur non disponible.',
   );
 });
 test('ranking: sorted, whatever the order of the groups', () => {
@@ -418,15 +377,6 @@ test('what is drawn stands out in every skin, with any charter', () => {
 });
 
 // Reviewed: what follows was wrong once.
-test('reference: a sum with its whole never gives a hidden value away', () => {
-  const problems = (points: DataPoint[], total: number, changes: Partial<DataResult> = {}) =>
-    chartProblems('reference-bar', whole(points, changes, total));
-  expect(problems([...groups(50, 40, 30), masked('G9')], 123)).toEqual(['masked-values']);
-  // Two of them: only their sum is known, unless it is nothing.
-  expect(problems([...groups(50, 40, 30), masked('G8'), masked('G9')], 130)).toEqual([]);
-  expect(problems([...groups(50, 40, 30), masked('G8'), masked('G9')], 120)).toEqual(['masked-values']);
-  expect(problems([...groups(50, 40, 30), masked('G9')], 41, { additivity: 'ratio' })).toEqual([]);
-});
 test('reference: above, equal and below agree with what is written', () => {
   const says = (value: number, reference: DataResult) =>
     describeChart('reference-bar', inputOf(resultOf({ points: groups(value) }), { reference }));
@@ -453,15 +403,6 @@ test.each(KINDS)('%s: a text alternative is never longer than an export accepts'
     expect(text.match(/\d Atelier/g)).toHaveLength(10);
     expect(text.match(/et \d+ autres/g)).toHaveLength(3);
   }
-});
-test('ranking: with a protected value, the ranks are those of the values that are shown', () => {
-  const note = 'Rangs parmi les valeurs affichées';
-  const some = inputOf(resultOf({ points: [...groups(9, 5), masked('G9')] }));
-  expect(textsOf(draw('ranking', some, 60, 40))).toContain(note);
-  expect(describeChart('ranking', some)).toContain(`${note}. 1er : Zone 0, 9`);
-  const all = inputOf(resultOf({ points: groups(9, 5) }));
-  expect(textsOf(draw('ranking', all))).not.toContain(note);
-  expect(describeChart('ranking', all)).not.toContain(note);
 });
 test('ranking: too many groups, said as such', () => {
   const of = (count: number) =>
@@ -532,11 +473,9 @@ test('dumbbell: two results of the same name are told apart', () => {
 });
 test('dumbbell: what stands for no value is in a place of its own, never on the scale', () => {
   const missing = 0.25;
-  const hatched = 0.15;
   const points = [
     { key: 'A', label: 'A', value: 50, previous: 40 },
     { key: 'B', label: 'B', value: 2, previous: null },
-    { key: 'C', label: 'C', value: 30, previousMasked: true as const },
     { key: 'D', label: 'D', value: null },
   ];
   const input = inputOf(resultOf({ compare: 'previous-year', points }));
@@ -549,12 +488,11 @@ test('dumbbell: what stands for no value is in a place of its own, never on the 
       .map(([, px, py]) => [Number(px), Number(py)] as const)
       // Under the legend.
       .filter(([, py]) => py > y);
-  for (const thickness of [missing, hatched]) {
+  for (const thickness of [missing]) {
     expect(signs(thickness).length, `${thickness}`).toBeGreaterThan(0);
     for (const [px] of signs(thickness)) expect(px).toBeGreaterThan(x + width);
   }
-  // Two rows without a value, one with a protected one: each at its height.
-  const row = (at: number) => drawn?.anchors?.get(at === 1 ? 'B' : 'C')?.y ?? 0;
-  expect(signs(missing).some(([, py]) => Math.abs(py - row(1)) < 1)).toBe(true);
-  expect(signs(hatched).every(([, py]) => Math.abs(py - row(2)) < 2)).toBe(true);
+  // Each at its height.
+  const row = drawn?.anchors?.get('B')?.y ?? 0;
+  expect(signs(missing).some(([, py]) => Math.abs(py - row) < 1)).toBe(true);
 });
