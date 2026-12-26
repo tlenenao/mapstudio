@@ -29,15 +29,18 @@ async function simulate(context: BrowserContext) {
     quotas: [] as Quotas['quotas'],
     fate: 'served' as Fate,
     calls: [] as string[],
+    // The service answers once it is over.
+    held: Promise.resolve(),
   };
   const catalogue = createFakeCatalogue(['settings']);
   await context.route('**/api/catalogue/**', async (route) => {
     const response = await catalogue.fetch(route.request().url(), { method: route.request().method() });
     return route.fulfill({ status: response.status, json: await response.json() });
   });
-  await context.route(/\/api\/(ops|quotas)$/, (route) => {
+  await context.route(/\/api\/(ops|quotas)$/, async (route) => {
     const request = route.request();
     fake.calls.push(`${request.method()} ${new URL(request.url()).pathname.slice(5)}`);
+    await fake.held;
     if (fake.fate === 'silent') return route.abort();
     if (request.url().endsWith('/ops')) return route.fulfill({ json: fake.ops });
     if (request.method() === 'PUT') {
@@ -242,4 +245,104 @@ test('without the right to change the settings: no such tab', async ({ page, por
   await signIn(page);
   await expect(page.getByRole('tab')).toHaveText(['Sujets', 'Indicateurs']);
   expect(fake.calls).toEqual([]);
+});
+
+const typed = async (page: Page, name: string, limit: string) => {
+  await expect(page.getByRole('textbox', { name: 'Nom de la personne (facultatif)' })).toHaveValue(name);
+  await expect(page.getByRole('textbox', { name: 'Limite' })).toHaveValue(limit);
+};
+test('a quota that is typed is not lost with its tab, nor its failure', async ({ page, fake }) => {
+  await open(page);
+  const other = page.getByRole('tab', { name: 'Politiques des couches' });
+  // Its own tab, or another one when nothing is typed: nothing to ask.
+  await fill(page, 'amber', '12');
+  await tab(page).click();
+  await typed(page, 'amber', '12');
+  await other.click();
+  const question = page.getByRole('dialog', { name: 'Quitter sans publier ?' });
+  await expect(question).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  await typed(page, 'amber', '12');
+  const held = Promise.withResolvers<void>();
+  fake.held = held.promise;
+  fake.fate = 'silent';
+  await button(page, 'Enregistrer le quota').click();
+  await expect(other).toHaveAttribute('aria-disabled', 'true');
+  await other.click({ force: true });
+  held.resolve();
+  await expect(page.getByRole('alert')).toContainText('n’a pas confirmé le changement');
+  await other.click();
+  await button(page, 'Quitter sans publier').click();
+  await expect(other).toHaveAttribute('aria-selected', 'true');
+  fake.fate = 'served';
+  await tab(page).click();
+  await typed(page, '', '');
+  await other.click();
+  await expect(other).toHaveAttribute('aria-selected', 'true');
+});
+test('a session lost: signed in again, the quota is as it was typed', async ({ page, portal, fake }) => {
+  await open(page);
+  await fill(page, 'amber', '12');
+  await page.getByRole('combobox', { name: 'Quota' }).selectOption('storage-mb');
+  portal.oauth.accessTokens.clear();
+  portal.oauth.options.failure = 'refused';
+  await page
+    .context()
+    .route(/\/api\/quotas$/, (route) => route.fulfill({ status: 401, json: { error: 'unauthenticated' } }), {
+      times: 1,
+    });
+  await button(page, 'Enregistrer le quota').click();
+  await says(page, /Votre travail est conservé/);
+  portal.oauth.options.failure = 'none';
+  await button(page, 'Se reconnecter').click();
+  await expect(tab(page)).toHaveAttribute('aria-selected', 'true');
+  await typed(page, 'amber', '12');
+  await expect(page.getByRole('combobox', { name: 'Quota' })).toHaveValue('storage-mb');
+  await button(page, 'Enregistrer le quota').click();
+  await says(page, 'Quota enregistré.');
+  expect(fake.quotas).toEqual([{ username: 'amber', kind: 'storage-mb', value: 12 }]);
+  // Nothing of it stays on this device.
+  await page.reload();
+  await expect(tab(page)).toHaveAttribute('aria-selected', 'false');
+});
+test('a quota sent during a reading leaves once it is over, and only once', async ({ page, fake }) => {
+  await open(page);
+  const held = Promise.withResolvers<void>();
+  await fill(page, 'amber', '12');
+  fake.calls.length = 0;
+  fake.held = held.promise;
+  await button(page, 'Actualiser').click();
+  await button(page, 'Enregistrer le quota').dblclick();
+  held.resolve();
+  await says(page, 'Quota enregistré.');
+  expect(fake.calls).toEqual(['GET ops', 'GET quotas', 'PUT quotas']);
+  await expect(quotas(page).nth(2)).toContainText('amber');
+});
+test('on a narrow screen, a number stays on one line beside the longest names', async ({ page, fake }) => {
+  fake.ops.measures = [
+    measure('export-pdf-accessible', null, 60_000, 1234),
+    measure('interaction', 200, 300),
+  ];
+  fake.ops.failures = [{ name: 'export-failed-map-refused', count: 1234 }];
+  fake.quotas = [
+    { username: 'someone_with.a-long-name@some-long-department.example', kind: 'storage-mb', value: 100_000 },
+    { username: 'W'.repeat(128), kind: 'exports', value: 0 },
+  ];
+  await open(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  // « 200 » on one line.
+  const lines = await page.locator('td').evaluateAll((cells) =>
+    cells
+      .filter((cell) => /^[\d\s]+$/.test(cell.textContent ?? ''))
+      .map((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+      }),
+  );
+  expect(lines.length).toBeGreaterThan(3);
+  expect(new Set(lines)).toEqual(new Set([1]));
+  await expectAccessible(page);
 });

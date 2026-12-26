@@ -18,8 +18,10 @@ import type { Session } from '../../session.ts';
 import { operationsTexts as say } from '../../texts/operations.ts';
 import { texts as common } from '../../texts.ts';
 import styles from '../admin.module.css';
+import type { Draft } from '../fields.ts';
 import { Notice, useNotice } from '../Notice.tsx';
 import own from './operations.module.css';
+import { shareOf } from './share.ts';
 
 type Measure = Ops['measures'][number];
 type Read = { ops: Ops; quotas: Quotas; at: string };
@@ -36,8 +38,6 @@ const timeOf = (ms: number) => {
 };
 const sizeOf = (bytes: number) =>
   bytes < 1e9 ? `${format.format(bytes / 1e6)} Mo` : `${format.format(bytes / 1e9)} Go`;
-// Down: 99.6 % is not every time.
-const shareOf = (part: number) => `${Math.floor(part * 100)} %`;
 const nameOf = (name: string) => (Object.hasOwn(say.names, name) ? say.names[name] : name);
 
 /** How many times its budget an action takes. Last: those without a budget, then those without a measure. */
@@ -94,19 +94,39 @@ function SpeedRow({ measure }: { measure: Measure }): ReactNode {
   );
 }
 
-/** What the service measures and allows. Read when the person asks, never alone. */
-export function Operations({ session: { auth } }: { session: Pick<Session, 'auth'> }): ReactNode {
+const textIn = (value: unknown) => (typeof value === 'string' ? value : '');
+
+/**
+ * What the service measures and allows. Read when the person asks, never alone. `draft`: the quota that is typed and
+ * not sent, kept by the screen, null when there is none. `onSending`: the screen stays until the answer.
+ */
+export function Operations({
+  session: { auth },
+  draft,
+  onDraft,
+  onSending,
+}: {
+  session: Pick<Session, 'auth'>;
+  draft: Draft | null;
+  onDraft: (draft: Draft | null) => void;
+  onSending: (isSending: boolean) => void;
+}): ReactNode {
   const [request] = useState(() => createRequest({ auth, fetch, tab: crypto.randomUUID() }));
   const [read, setRead] = useState<Read | null>(null);
   const [message, tell] = useNotice();
-  const [username, setUsername] = useState('');
-  const [kind, setKind] = useState<QuotaKind>('exports');
-  const [limit, setLimit] = useState('');
+  const username = textIn(draft?.username);
+  const kind = quotaKindSchema.safeParse(draft?.kind).data ?? 'exports';
+  const limit = textIn(draft?.limit);
+  const type = (change: Draft) => {
+    const next = { username, kind, limit, ...change };
+    onDraft(next.username || next.limit || next.kind !== 'exports' ? next : null);
+  };
   const [isChecked, setIsChecked] = useState(false);
   // A change whose answer never came: the quotas are read before the next one.
   const isUnsure = useRef(false);
-  // One call at a time: a late reading would hide a change.
-  const busy = useRef(false);
+  // One call at a time: a late reading would hide a change, which waits for it.
+  const reading = useRef<Promise<void> | null>(null);
+  const isSending = useRef(false);
   const title = useRef<HTMLHeadingElement>(null);
   const now = useNow();
 
@@ -130,24 +150,18 @@ export function Operations({ session: { auth } }: { session: Pick<Session, 'auth
     setRead({ ops, quotas, at: new Date().toISOString() });
     isUnsure.current = false;
   }, [ask]);
-  const once = useCallback(async (work: () => Promise<void>) => {
-    if (busy.current) return;
-    busy.current = true;
-    await work();
-    busy.current = false;
-  }, []);
   const refresh = useCallback(
-    (told: string | null) =>
-      once(async () => {
-        tell({ text: say.reading, tone: 'info' });
-        try {
-          await load();
-          tell(told === null ? null : { text: told, tone: 'info' });
-        } catch (error) {
-          tell({ text: say.unread(causeOf(codeOf(error))), tone: 'error' });
-        }
-      }),
-    [load, once, tell],
+    async (told: string | null) => {
+      if (reading.current || isSending.current) return;
+      tell({ text: say.reading, tone: 'info' });
+      reading.current = load().then(
+        () => tell(told === null ? null : { text: told, tone: 'info' }),
+        (error) => tell({ text: say.unread(causeOf(codeOf(error))), tone: 'error' }),
+      );
+      await reading.current;
+      reading.current = null;
+    },
+    [load, tell],
   );
   useEffect(() => void refresh(null), [refresh]);
 
@@ -157,21 +171,30 @@ export function Operations({ session: { auth } }: { session: Pick<Session, 'auth
       () => tell({ text: words.readAgain, tone: 'error' }),
       () => tell({ text: words.notReadAgain, tone: 'error' }),
     );
-  const change = (next: Change, done: string, onDone: () => void) =>
-    once(async () => {
-      tell({ text: isUnsure.current ? say.reading : words.saving, tone: 'info' });
-      if (isUnsure.current) return readAgain();
-      try {
-        const quotas = await ask(quotasSchema, 'PUT', 'quotas', next);
-        setRead((old) => old && { ...old, quotas });
-        tell({ text: done, tone: 'info' });
-        onDone();
-      } catch (error) {
-        if (!mayBeCreated(error)) return tell({ text: words.refused(causeOf(codeOf(error))), tone: 'error' });
-        isUnsure.current = true;
-        await readAgain();
-      }
-    });
+  const send = async (next: Change, done: string, onDone: () => void) => {
+    const mustRead = isUnsure.current;
+    await reading.current;
+    tell({ text: mustRead ? say.reading : words.saving, tone: 'info' });
+    if (mustRead) return readAgain();
+    try {
+      const quotas = await ask(quotasSchema, 'PUT', 'quotas', next);
+      setRead((old) => old && { ...old, quotas });
+      tell({ text: done, tone: 'info' });
+      onDone();
+    } catch (error) {
+      if (!mayBeCreated(error)) return tell({ text: words.refused(causeOf(codeOf(error))), tone: 'error' });
+      isUnsure.current = true;
+      await readAgain();
+    }
+  };
+  const change = async (...what: Parameters<typeof send>) => {
+    if (isSending.current) return;
+    isSending.current = true;
+    onSending(true);
+    await send(...what);
+    isSending.current = false;
+    onSending(false);
+  };
 
   const value = numberIn(limit);
   const isLimit = value !== null && Number.isInteger(value) && value >= 0 && value <= MAX_LIMIT;
@@ -180,8 +203,7 @@ export function Operations({ session: { auth } }: { session: Pick<Session, 'auth
     setIsChecked(true);
     if (!isLimit || name.length > MAX_NAME) return;
     void change({ username: name, kind, value }, words.saved, () => {
-      setUsername('');
-      setLimit('');
+      onDraft(null);
       setIsChecked(false);
     });
   };
@@ -274,17 +296,13 @@ export function Operations({ session: { auth } }: { session: Pick<Session, 'auth
             <TextField
               label={words.name}
               value={username}
-              onChange={setUsername}
+              onChange={(username) => type({ username })}
               description={words.nameHelp}
               error={name.length > MAX_NAME ? words.nameTooLong : null}
             />
             <div className={styles.field}>
               <label htmlFor="quota-kind">{words.kind}</label>
-              <select
-                id="quota-kind"
-                value={kind}
-                onChange={(event) => setKind(event.target.value as QuotaKind)}
-              >
+              <select id="quota-kind" value={kind} onChange={(event) => type({ kind: event.target.value })}>
                 {quotaKindSchema.options.map((each) => (
                   <option key={each} value={each}>
                     {words.kinds[each]}
@@ -295,7 +313,7 @@ export function Operations({ session: { auth } }: { session: Pick<Session, 'auth
             <TextField
               label={words.limit}
               value={limit}
-              onChange={setLimit}
+              onChange={(limit) => type({ limit })}
               description={words.limitHelp}
               error={isChecked && !isLimit ? words.badLimit : null}
             />

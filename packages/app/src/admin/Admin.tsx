@@ -39,6 +39,8 @@ export const TABS: readonly { kind: Listed | 'operations'; right: Right }[] = [
 ];
 
 const UNTOUCHED = { aside: [], isTyped: false, isDirty: false, unsure: null };
+// One for all the tabs of the browser: there is one form.
+const QUOTA = 'operations:quota';
 const HOME = '/';
 const PANEL = 'admin-panel';
 const tabId = (kind: string) => `admin-tab-${kind}`;
@@ -119,7 +121,7 @@ function Manager({
   );
   useEffect(load, []);
   const isLoaded = forms !== null && forms !== 'failed';
-  const isWaiting = edited !== null && forms === null;
+  const isWaiting = edited !== null && !isOperations && forms === null;
 
   const open = (next: Edited, isKept = false) => {
     if (forms === 'failed') {
@@ -147,7 +149,7 @@ function Manager({
   const choose = (next: number) => {
     if (next === rank) {
       // From a form, or from what says that it did not load, its own tab leads back to the list.
-      if (edited) leave(() => close(null));
+      if (edited && !isOperations) leave(() => close(null));
       return;
     }
     leave(() => {
@@ -188,6 +190,15 @@ function Manager({
   const create = () => {
     const key = `${current.kind}:new:${crypto.randomUUID()}`;
     open({ key, kind: current.kind, base: null, draft: {}, ...UNTOUCHED });
+  };
+  const keepQuota = (draft: Draft | null) => {
+    if (!draft) {
+      keeper.forget(QUOTA);
+      return setEdited(null);
+    }
+    const next: Edited = { ...UNTOUCHED, key: QUOTA, kind: 'operations', base: null, draft, isDirty: true };
+    keeper.keep(next);
+    setEdited(next);
   };
   const Form = isLoaded ? forms.FORMS[current.kind] : undefined;
   return (
@@ -232,7 +243,7 @@ function Manager({
           ))}
         </div>
         <div role="tabpanel" id={PANEL} aria-labelledby={tabId(current.kind)} className={styles.panel}>
-          {edited && forms === 'failed' && (
+          {edited && !isOperations && forms === 'failed' && (
             // The button that asked for the form is gone.
             <div ref={takeFocus} tabIndex={-1}>
               <Banner tone="error" action={reloading}>
@@ -244,7 +255,7 @@ function Manager({
           <p role="status" className={isWaiting ? '' : styles.hidden}>
             {isWaiting && common.loading}
           </p>
-          {edited && Form && (
+          {edited && edited.kind !== 'operations' && Form && (
             <Form
               session={session}
               api={api}
@@ -262,7 +273,14 @@ function Manager({
           )}
           {isOperations && (
             <OnDemand load={loadOperations} notLoaded={texts.operations.notLoaded}>
-              {({ Operations }) => <Operations session={session} />}
+              {({ Operations }) => (
+                <Operations
+                  session={session}
+                  draft={edited?.draft ?? null}
+                  onDraft={keepQuota}
+                  onSending={setIsSending}
+                />
+              )}
             </OnDemand>
           )}
           {!edited && !isOperations && (
