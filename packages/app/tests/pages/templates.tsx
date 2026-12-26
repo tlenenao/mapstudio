@@ -251,7 +251,8 @@ function contentOf({ template, content, added }: Shown): {
 }
 
 const root = createRoot(document.getElementById('root') as HTMLElement);
-const measurer = await createMeasurer(document.body, null);
+// Not an `await` of the module: with one, the build of the tests cuts the SDK of the maps in hundreds of files.
+const measurer = createMeasurer(document.body, null);
 const metadata = { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 };
 async function show(shown: Shown) {
   const { blocks, results } = contentOf(shown);
@@ -264,7 +265,7 @@ async function show(shown: Shown) {
   const { theme } = pageThemeOf(definition);
   const { document, layout, problems } = await compose(
     { definition, theme, results: ranked(definition, results), metadata, timeZone: 'Europe/Berlin' },
-    measurer,
+    await measurer,
     null,
   );
   const [page] = document.pages;

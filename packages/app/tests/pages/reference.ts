@@ -20,7 +20,7 @@ import {
 } from '@mapstudio/core';
 import { byMonth, resultOf, ZONES } from '../../../core/src/charts/testing/index.ts';
 import '../../src/fonts.css';
-import { createMeasurer, type TextInput } from '../../src/text/freeze.ts';
+import { createMeasurer, type Measurer, type TextInput } from '../../src/text/freeze.ts';
 import { variedPages } from './varied.ts';
 
 // Reference documents of the `pdf` job, all invented: lines frozen by a browser, as in the editor, but laid out here,
@@ -91,8 +91,7 @@ const map = (id: string, rect: Rect, alt: string, rotation = 0): ComputedBlock =
   content: { kind: 'map', files: { pdf: null, svg: null }, background: '#dfe7ec' },
 });
 
-await prepareCharts(['bar', 'line', 'donut']);
-const measurer = await createMeasurer(document.body, null);
+let measurer: Measurer;
 function draughtsman(theme: PageTheme, body: number) {
   const freeze = async (text: Paragraph[], role: TextInput['role'], width: number) => [
     ...(await measurer.freeze({ text, role, width, theme, body })),
@@ -274,13 +273,20 @@ async function report(): Promise<ComputedDocument> {
   return computedDocumentSchema.parse({ ...documentOf('a4-portrait', []), pages: drawn });
 }
 
-const references = {
-  ...{ a4: await portrait(), a3: await landscape(), square: await square(), maps: await maps() },
-  heavy: heavy(),
+// Not an `await` of the module: with one, the build of the tests cuts the SDK of the maps in hundreds of files.
+const start = async () => {
+  await prepareCharts(['bar', 'line', 'donut']);
+  measurer = await createMeasurer(document.body, null);
+  const references = {
+    ...{ a4: await portrait(), a3: await landscape(), square: await square(), maps: await maps() },
+    heavy: heavy(),
+  };
+  Object.assign(window, {
+    references,
+    report: await report(),
+    variedPages: (seed: number, count: number) => variedPages(seed, count, measurer),
+  });
+  return references;
 };
-export type References = typeof references;
-Object.assign(window, {
-  references,
-  report: await report(),
-  variedPages: (seed: number, count: number) => variedPages(seed, count, measurer),
-});
+export type References = Awaited<ReturnType<typeof start>>;
+start();
