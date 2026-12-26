@@ -45,6 +45,7 @@ import { blockOf, nameOf, placeOf } from './announce.ts';
 import styles from './editor.module.css';
 import type { FreeKind, Keys } from './free.ts';
 import { dropTarget, type Point, type Tracking, track } from './gesture.ts';
+import type { Follow } from './Handles.tsx';
 import { type Command, commandOf, runCommand, type ZoomTo } from './keyboard.ts';
 import type { PagesBar as PagesBarComponent } from './PagesBar.tsx';
 import type { Asking, Palette as PaletteComponent } from './Palette.tsx';
@@ -178,6 +179,8 @@ export function Canvas({
   shown.current = { composition, zoom, page, layout };
   const { width, height } = FORMATS[definition.parameters.format];
 
+  // For the handles of the free block selected.
+  const follow = useRef<Follow>(null);
   // Shows a block elsewhere than on the page, or back on it. The only styles that a gesture writes.
   const put = useCallback((id: string, place: Place | null) => {
     const at = place?.at;
@@ -206,6 +209,7 @@ export function Canvas({
         : { ...base, willChange: '', zIndex: '' };
       Object.assign(element.style, style);
     }
+    follow.current?.(id, place);
   }, []);
   // Before the new page is painted.
   useLayoutEffect(() => {
@@ -304,7 +308,8 @@ export function Canvas({
     };
     // A drag that ends beside the page is no click there.
     let beside = false;
-    const isBeside = ({ target }: Event) => !(target as Element).closest('[data-frame], [data-map]');
+    const isBeside = ({ target }: Event) =>
+      !(target as Element).closest('[data-frame], [data-map], [data-handle]');
     const pointerdown = (event: Event) => {
       beside = isBeside(event);
     };
@@ -386,14 +391,15 @@ export function Canvas({
   const isWaiting = editing !== null && !TextEditor;
   const [first] = selection;
   // The one chosen is live, and moves only while it is chosen.
-  const isMap = first !== undefined && blockOf(definition, first)?.type === 'map';
+  const chosen = blockOf(definition, first ?? '');
+  const isMap = first !== undefined && chosen?.type === 'map';
   useEffect(() => {
     if (!maps) return;
     if (readOnly || !isMap) void maps.live.move(null);
     if (isMap) void maps.live.activate(first);
   }, [maps, readOnly, isMap, first]);
   // From the selection on, so that the editor is there when it is asked for.
-  const mayEdit = !readOnly && first !== undefined && blockOf(definition, first)?.type === 'text';
+  const mayEdit = !readOnly && chosen?.type === 'text';
   useEffect(() => {
     if (!mayEdit || TextEditor) return;
     let isCurrent = true;
@@ -706,6 +712,7 @@ export function Canvas({
   }, []);
 
   const typed = TextEditor && editing;
+  const held = !readOnly && first !== typed && page?.blocks.find(({ id }) => id === first);
   const invitation = composition.problems.some(({ kind }) => kind === 'error')
     ? texts.blocks.noFacts
     : texts.blocks.nothingToSay;
@@ -754,13 +761,6 @@ export function Canvas({
               event.stopPropagation();
               begin(event, id, 'resize');
             }}
-          />
-        )}
-        {free && isSelected && !isTyped && !readOnly && block.placement.mode === 'free' && (
-          <free.Handles
-            {...{ rect, rotation, zoom }}
-            turns={block.type !== 'map'}
-            onBegin={(event, kind) => begin(event, id, kind)}
           />
         )}
       </button>
@@ -958,6 +958,13 @@ export function Canvas({
                     </div>
                   </div>
                 }
+              />
+            )}
+            {free && held && (
+              <free.Handles
+                key={first}
+                {...{ follow, zoom, width, height, layout, held, begin }}
+                block={chosen}
               />
             )}
           </div>

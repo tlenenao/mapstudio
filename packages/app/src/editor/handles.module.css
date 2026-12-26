@@ -1,12 +1,18 @@
-/* As the one of the grid, above every frame. `--ms-zoom` gives them their size on the screen. */
+/* Above every block. The page would cut them. */
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* `--ms-zoom` gives them their size on the screen. */
 .handle,
 .turn {
   position: absolute;
-  z-index: 1;
   width: calc(24px / var(--ms-zoom));
   height: calc(24px / var(--ms-zoom));
   translate: -50% -50%;
   touch-action: none;
+  pointer-events: auto;
 
   &::after {
     content: "";
@@ -17,8 +23,6 @@
   }
 }
 .turn {
-  top: calc(-30px / var(--ms-zoom));
-  left: 50%;
   cursor: grab;
 
   &::after {
