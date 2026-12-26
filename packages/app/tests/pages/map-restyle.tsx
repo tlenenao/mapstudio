@@ -220,6 +220,7 @@ function Demo({ webmaps }: { webmaps: readonly [string, string] }) {
               rect={RECT}
               alt={null}
               extent={undefined}
+              where={{}}
               background="#ffffff"
               zoom={1}
               onDone={() => {}}

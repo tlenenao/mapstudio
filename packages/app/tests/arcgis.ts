@@ -43,7 +43,7 @@ export type MapRequest = {
   token: 'address' | 'body' | 'header' | null;
 };
 export type PrintJob = {
-  format: 'PDF' | 'SVG';
+  format: 'PDF' | 'SVG' | 'PNG32';
   webMap: PrintedMap;
   /** That of the last feature layer, on top of the others. */
   renderer: unknown;
@@ -83,6 +83,18 @@ const RECORDED = new Set(
     return new URL(request.url).pathname;
   }),
 );
+const TYPES = { PDF: 'application/pdf', SVG: 'image/svg+xml', PNG32: 'image/png' } as const;
+/** The same drawing in pixels, by a reader of PDF. */
+const pngOf = (pdf: Uint8Array, dpi: number) =>
+  new ReadableStream<Uint8Array>({
+    async start(stream) {
+      // Written in JavaScript, without types.
+      const reader = new URL('../../../scripts/pdf-checks/fidelity.mjs', import.meta.url).href;
+      const { drawPdf } = await import(reader);
+      stream.enqueue(new Uint8Array(await drawPdf(pdf, dpi)));
+      stream.close();
+    },
+  });
 const webPage = () =>
   new Response('<!doctype html><title>Sign in</title>', { headers: { 'content-type': 'text/html' } });
 const json = (body: unknown) => Response.json(body);
@@ -134,7 +146,8 @@ export function mapServices(accessTokens: ReadonlySet<string>) {
     for (const name of ['env:outSR', 'env:processSR'])
       if (wkidOf(params[name]) !== 'mercator')
         throw new UnknownRequest(`A print in another projection: ${name}=${params[name]}`);
-    if ((Format !== 'PDF' && Format !== 'SVG') || Layout_Template !== 'MAP_ONLY' || Report_Template)
+    const type = TYPES[Format as keyof typeof TYPES];
+    if (!type || Layout_Template !== 'MAP_ONLY' || Report_Template)
       throw new UnknownRequest(`Print not known: ${Format}, ${Layout_Template}, ${Report_Template}`);
     const webMap = JSON.parse(Web_Map_as_JSON ?? '') as PrintedMap;
     const drawn = drawPage(webMap, accepts, layers);
@@ -145,20 +158,22 @@ export function mapServices(accessTokens: ReadonlySet<string>) {
       ),
     );
     maps.prints.push({
-      format: Format,
+      format: Format as keyof typeof TYPES,
       webMap,
       renderer: renderers.at(-1) ?? null,
       notDrawn: drawn.notDrawn,
     });
-    const pdf = Format === 'PDF';
-    const url = `${OUTPUT}/map-${maps.prints.length}.${pdf ? 'pdf' : 'svg'}`;
+    const url = `${OUTPUT}/map-${maps.prints.length}.${type.split(/[/+]/)[1]}`;
     files.set(
       url,
       fail.has('file-html')
         ? webPage()
-        : new Response(new Uint8Array(pdf ? pdfOf(file) : svgOf(file)), {
-            headers: { 'content-type': pdf ? 'application/pdf' : 'image/svg+xml' },
-          }),
+        : new Response(
+            Format === 'PNG32'
+              ? pngOf(pdfOf(file), webMap.exportOptions.dpi)
+              : new Uint8Array(Format === 'PDF' ? pdfOf(file) : svgOf(file)),
+            { headers: { 'content-type': type } },
+          ),
     );
     return url;
   }

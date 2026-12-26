@@ -693,7 +693,7 @@ export const describePrintTask = (executionType: 'Synchronous' | 'Asynchronous')
   executionType: `esriExecutionType${executionType}`,
   parameters: [
     { ...choice('Web_Map_as_JSON', '', []), parameterType: 'esriGPParameterTypeRequired' },
-    choice('Format', 'PDF', ['PDF', 'SVG']),
+    choice('Format', 'PDF', ['PDF', 'SVG', 'PNG32']),
     choice('Layout_Template', 'MAP_ONLY', ['MAP_ONLY']),
     {
       ...choice('Output_File', '', []),

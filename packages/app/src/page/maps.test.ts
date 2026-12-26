@@ -6,10 +6,13 @@ import {
   DEFAULT_THEME,
   type Entity,
   type LayerFacts,
+  type LayerSetting,
+  neutralLayer,
   newMapBlock,
+  type Period,
   type SvgNode,
 } from '@mapstudio/core';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
 import { type ComposeInput, compose } from './compose.ts';
 import type { EntityPlace, SeenMap } from './maps.ts';
@@ -22,7 +25,7 @@ const mapBlock = (changes: Partial<BlockOf<'map'>> = {}): Block => ({
     { mode: 'free', rect: { x: 20, y: 40, width: 120, height: 100 }, rotation: 0, z: 1 },
     'a'.repeat(32),
   ),
-  alt: 'Ateliers',
+  ...{ alt: 'Ateliers', decor: { legend: 'below', scaleBar: true, north: true, locator: true } },
   ...changes,
 });
 const symbol = {
@@ -39,8 +42,10 @@ const layer = (title: string, changes: Partial<LayerFacts> = {}, original: unkno
 });
 const seen = (changes: Partial<SeenMap> = {}): SeenMap => ({
   layers: [layer('Quartiers')],
+  ...{ background: [], print: { rotation: 0, layers: [], basemap: { raster: false, grey: false } } },
   attributions: ['Atelier du plan'],
   home: { x: 0, y: 0, wkid: 3857, width: 60_000, height: 10_000, scale: null },
+  written: '',
   ...changes,
 });
 const square = (x: number, size: number): [number, number][] => [
@@ -61,20 +66,31 @@ const place = (changes = {}): EntityPlace => ({
   },
   ...changes,
 });
-type Given = { maps?: SeenMap | null; entity?: EntityPlace | null; about?: Entity | null };
+type Given = {
+  maps?: SeenMap | null;
+  entity?: EntityPlace | null;
+  about?: Entity | null;
+  /** Of the other maps, by block. */
+  others?: Record<string, SeenMap>;
+  period?: Period;
+};
 async function composed(
   blocks: Block[],
-  { maps = seen(), entity = null, about = entity?.entity ?? null }: Given = {},
+  { maps = seen(), entity = null, about = entity?.entity ?? null, others = {}, period }: Given = {},
+  composer = compose,
 ) {
   const definition = definitionOf(...blocks);
   const input: ComposeInput = {
-    definition: { ...definition, parameters: { ...definition.parameters, entity: about } },
+    definition: {
+      ...definition,
+      parameters: { ...definition.parameters, entity: about, ...(period && { period }) },
+    },
     ...{ theme: DEFAULT_THEME, results: new Map(), timeZone: 'Europe/Berlin' },
     metadata: { author: 'Amber', date: '2026-01-15T09:00:00.000Z', revision: 1 },
-    maps: new Map(maps ? [['m', maps]] : []),
+    maps: new Map([...(maps ? [['m', maps] as const] : []), ...Object.entries(others)]),
     place: entity,
   };
-  const composition = await compose(input, fakeMeasurer().measurer, null);
+  const composition = await composer(input, fakeMeasurer().measurer, null);
   computedDocumentSchema.parse(composition.document);
   const shown = composition.document.pages[0]?.blocks as ComputedBlock[];
   const of = (id: string) => shown.find((block) => block.id === id);
@@ -216,4 +232,192 @@ test('a locator that could not be read is told, wherever the author has put the 
   // Nothing to read.
   const none = await composed(chosen, { entity: place({ area: null, shapes: null }) });
   expect(none.problems).toEqual([]);
+});
+test('without the file of the filters or of the locator, the map says so, and its filtered layer stays empty', async () => {
+  const missing = () => {
+    throw new Error('not loaded');
+  };
+  vi.resetModules();
+  vi.doMock('@mapstudio/map/where', missing);
+  vi.doMock('./locator.ts', missing);
+  try {
+    const { compose: again } = await import('./compose.ts');
+    const filters = [{ field: 'CODE', test: { is: 'entity' as const } }];
+    const maps = seen({ layers: [layer('Zones', DATED)] });
+    const filtered = [mapBlock({ layers: [setting('Zones', { filters })] }), sources('Relevé')];
+    const lost = await composed(filtered, { maps, entity: place() }, again);
+    expect(lost.wheres.get('m')).toEqual({});
+    expect(lost.problems).toMatchObject([
+      { block: 'm', kind: 'error', detail: expect.stringContaining('chargées') },
+      { block: 'm', kind: 'annotation', detail: expect.stringContaining('localisation') },
+    ]);
+    expect(decorWords(lost.decor)).toContain('Zones');
+    // Neither filters nor locator: nothing is missing.
+    const decor = { legend: 'below', scaleBar: true, north: true, locator: false } as const;
+    const plain = await composed([mapBlock({ decor }), sources('Relevé')], { maps, entity: place() }, again);
+    expect(plain.problems).toEqual([]);
+  } finally {
+    vi.doUnmock('@mapstudio/map/where');
+    vi.doUnmock('./locator.ts');
+    vi.resetModules();
+  }
+});
+const OLD = { legend: 'none', scaleBar: false, north: false, locator: false } as const;
+const EXTENT = { x: 0, y: 0, wkid: 3857, scale: 500_000 };
+const ZONES = 'https://maps.example/rest/services/Zones/FeatureServer/0';
+const DATED = {
+  url: ZONES,
+  fields: [
+    { name: 'code', alias: 'Code', kind: 'text' },
+    { name: 'made', alias: 'Made', kind: 'date' },
+  ],
+} as unknown as Partial<LayerFacts>;
+const setting = (key: string, changes: Partial<LayerSetting> = {}, url: string | null = ZONES) => ({
+  ...neutralLayer(key, url),
+  ...changes,
+});
+
+test('an older map has nothing around it, but its credits, which nobody can take away', async () => {
+  const { map, decor } = await composed([mapBlock({ decor: OLD })]);
+  expect(textIn(decor)).toEqual(['Cartes : Atelier du plan.']);
+  expect(decorWords(decor)).toBe('');
+  const dressed = await composed([mapBlock()]);
+  expect(map?.rect.height).toBeGreaterThan(dressed.map?.rect.height ?? Infinity);
+  const cited = await composed([mapBlock({ decor: OLD }), sources('Relevé')]);
+  expect(cited.decor).toBeUndefined();
+  expect(textIn(cited.of('src'))).toContain('Cartes : Atelier du plan.');
+  // Nothing is said of what was not asked.
+  const failed = { entity: NORTH, status: 'failed' } as const;
+  const alone = await composed([mapBlock({ decor: OLD, extent: EXTENT })], { entity: failed });
+  expect(alone.problems).toEqual([]);
+});
+test('a map turned on its ground has its north, and says so', async () => {
+  const { map, decor } = await composed([mapBlock({ decor: OLD, rotation: 90 }), sources('Relevé')]);
+  expect(map?.alt).toContain('Nord à droite');
+  expect(decorWords(decor)).toContain('N');
+});
+test('the settings of the layers make the legend, and say what is missing', async () => {
+  const layers = [
+    layer('Zones', DATED),
+    layer('Points', { url: ZONES, problem: 'missing' }),
+    layer('Ailleurs', { url: 'https://maps.example/rest/services/Other/FeatureServer/1' }),
+  ];
+  const told = await composed(
+    [
+      mapBlock({
+        layers: [
+          setting('Zones', { visible: false }),
+          setting('Points', { visible: false }),
+          // Of another address: it does nothing.
+          setting('Ailleurs', { visible: false }),
+        ],
+      }),
+      sources('Relevé'),
+    ],
+    { maps: seen({ layers }) },
+  );
+  expect(decorWords(told.decor)).toContain('Ailleurs');
+  expect(decorWords(told.decor)).not.toMatch(/Zones|Points/);
+  expect(told.problems).toEqual([]);
+  // Hidden in the web map, shown by its setting.
+  const back = await composed(
+    [mapBlock({ layers: [setting('Zones', { visible: true })] }), sources('Relevé')],
+    {
+      maps: seen({ layers: [layer('Zones', { ...DATED, visible: false })] }),
+    },
+  );
+  expect(decorWords(back.decor)).toContain('Zones');
+});
+test('the filters follow the page, and one that cannot be written leaves its layer empty, and says so', async () => {
+  const filters = [
+    { field: 'CODE', test: { is: 'entity' as const } },
+    { field: 'made', test: { is: 'period' as const, period: null } },
+  ];
+  const maps = seen({ layers: [layer('Zones', DATED)] });
+  const block = mapBlock({ layers: [setting('Zones', { filters })] });
+  const period = { kind: 'between', from: '2025-01-01', to: '2025-12-31' } as const;
+  const { wheres, map } = await composed([block, sources('Relevé')], { maps, entity: place(), period });
+  expect(wheres.get('m')).toEqual({
+    Zones:
+      "(code = 'N') AND (made >= TIMESTAMP '2025-01-01 00:00:00' AND made < TIMESTAMP '2026-01-01 00:00:00')",
+  });
+  expect(map?.alt).toContain('Période : année 2025.');
+  const gone = mapBlock({
+    layers: [setting('Zones', { filters: [{ ...filters[0], field: 'gone' }] as never })],
+  });
+  const lost = await composed([gone, sources('Relevé')], { maps, entity: place() });
+  expect(lost.wheres.get('m')).toEqual({});
+  expect(lost.problems).toMatchObject([
+    { block: 'm', kind: 'map-fields', detail: expect.stringContaining('Zones') },
+  ]);
+  // Not open yet: its fields are not known.
+  const early = await composed([gone, sources('Relevé')], { maps: null });
+  expect([early.wheres.get('m'), early.problems]).toEqual([{}, []]);
+});
+test('a linked map takes the extent of the other one, and keeps its filters', async () => {
+  const rect = { x: 150, y: 40, width: 60, height: 50 };
+  const linked = mapBlock({
+    ...{ id: 'n', link: { block: 'm', as: 'same' }, extent: { ...EXTENT, x: 9 } },
+    placement: { mode: 'free', rect, rotation: 0, z: 2 },
+  });
+  const others = { n: seen({ home: null }) };
+  // Before the other one in the page, too.
+  for (const blocks of [
+    [mapBlock(), linked],
+    [linked, mapBlock()],
+  ]) {
+    const { extents } = await composed([...blocks, sources('Relevé')], { others, entity: place() });
+    expect(extents.get('n')).toEqual(extents.get('m'));
+    expect(extents.get('n')?.scale).toBe(880_000);
+    const chosen = blocks.map((block) => (block.id === 'm' ? mapBlock({ extent: EXTENT }) : block));
+    expect((await composed([...chosen, sources('Relevé')], { others })).extents.get('n')).toEqual(EXTENT);
+  }
+  // That of the web map of the other one, as soon as it says it.
+  const home = await composed([mapBlock(), linked, sources('Relevé')], { others });
+  expect(home.extents.get('n')).toMatchObject({ x: 0, y: 0, wkid: 3857 });
+});
+test('a map shows where its inset is', async () => {
+  const inset = mapBlock({
+    ...{ id: 'n', link: { block: 'm', as: 'inset' }, decor: OLD, extent: { ...EXTENT, scale: 100_000 } },
+    placement: { mode: 'free', rect: { x: 150, y: 40, width: 60, height: 50 }, rotation: 0, z: 2 },
+  });
+  const main = mapBlock({ extent: EXTENT, decor: OLD });
+  const { decor, extents } = await composed([main, inset, sources('Relevé')], { others: { n: seen() } });
+  expect(JSON.stringify(decor?.content)).toContain(DEFAULT_THEME.colors.accent);
+  expect(extents.get('n')?.scale).toBe(100_000);
+  expect((await composed([main, sources('Relevé')])).decor).toBeUndefined();
+});
+test('an inset in another projection has no frame, and the map says so', async () => {
+  const inset = (wkid: number) =>
+    mapBlock({
+      ...{ id: 'n', link: { block: 'm', as: 'inset' }, decor: OLD, extent: { ...EXTENT, wkid } },
+      placement: { mode: 'free', rect: { x: 150, y: 40, width: 60, height: 50 }, rotation: 0, z: 2 },
+    });
+  const told = async (wkid: number) =>
+    (
+      await composed([mapBlock({ extent: EXTENT, decor: OLD }), inset(wkid), sources('Relevé')], {
+        others: { n: seen() },
+      })
+    ).problems;
+  expect(await told(2154)).toMatchObject([
+    { block: 'm', kind: 'annotation', detail: expect.stringContaining('projection') },
+  ]);
+  // The same one, under its older number.
+  expect(await told(102100)).toEqual([]);
+});
+test('a filter on a layer that cannot be filtered is told as such: the layer is still drawn', async () => {
+  const filters = [{ field: 'made', test: { is: 'period' as const, period: null } }];
+  const told = async (changes: Partial<LayerFacts>, visible: boolean | null = null) =>
+    composed([mapBlock({ layers: [setting('Zones', { filters, visible })] }), sources('Relevé')], {
+      maps: seen({ layers: [layer('Zones', { ...DATED, ...changes })] }),
+    });
+  for (const facts of [{ geometry: null, fields: [] }, { isFiltered: false }]) {
+    const { problems, wheres } = await told(facts);
+    expect(problems).toMatchObject([
+      { block: 'm', kind: 'map-fields', detail: expect.stringContaining('affichée en entier') },
+    ]);
+    expect(wheres.get('m')).toEqual({});
+    expect((await told(facts, false)).problems).toEqual([]);
+  }
+  expect((await told({ isFiltered: true })).problems).toEqual([]);
 });
