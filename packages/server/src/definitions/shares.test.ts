@@ -329,6 +329,18 @@ describeWithDatabase('sharing', () => {
     await jade('PATCH', url, place(3, shown));
     for (const who of ['jade', 'ruby']) expect(await see(who, url, shown)).toBe('shown');
   });
+  test('whoever reads a version sees the image that the page no longer has', async () => {
+    const [first, second] = [await image('amber', 'first'), await image('amber', 'second')];
+    const url = await shared(withImages('a', [first]));
+    const { body: version } = await amber('POST', `${url}/versions`, { name: 'V1' });
+    expect((await amber('PATCH', url, place(1, second))).status).toBe(200);
+    const read = await jade('GET', `${url}/versions/${version.id}`);
+    expect(read.status).toBe(200);
+    expect(JSON.stringify(read.body)).toContain(first);
+    expect(await see('jade', url, second)).toBe('second');
+    for (const who of ['amber', 'jade', 'ruby']) expect(await see(who, url, first)).toBe('first');
+    expect(await see('nobody', url, first)).toBe(404);
+  });
   test('a reader copies the infographic with its images, which outlive the first one', async () => {
     const contents = ['a', 'b', 'c'];
     const assets = [];
