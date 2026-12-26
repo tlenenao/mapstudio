@@ -34,6 +34,10 @@ export const texts = {
     text: 'Il sert à publier les sujets, les indicateurs et les politiques des couches. Demandez ce droit à la personne qui gère MapStudio.',
   },
   sorts,
+  operations: {
+    tab: 'Exploitation',
+    notLoaded: 'Cet onglet n’a pas pu être chargé. Rechargez la page si l’erreur persiste.',
+  },
   retry: 'Réessayer',
   cancel: 'Annuler',
   list: {
