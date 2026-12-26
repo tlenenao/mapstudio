@@ -7,6 +7,7 @@ import {
   type Entity,
   formatRange,
   groundFactor,
+  isShown,
   type LayerFacts,
   type LayerSetting,
   legendOf,
@@ -212,12 +213,14 @@ export async function composeMap(
 
   const where: ComposedMap['where'] = {};
   const periods = new Set<string>();
+  const settingOf = (facts: LayerFacts) => layers.find((setting) => isOf(setting, facts)) ?? null;
+  const all = (seen?.layers ?? []).map(({ facts }) => facts);
   const shown = (seen?.layers ?? []).map(({ facts, original }) => {
-    const own = layers.find((setting) => isOf(setting, facts)) ?? neutralLayer(facts.key, facts.url);
-    const { visible = null, opacity = null } = facts;
+    const own = settingOf(facts) ?? neutralLayer(facts.key, facts.url);
+    const { opacity = null } = facts;
     return {
       ...{ facts, original },
-      setting: { ...own, visible: own.visible ?? visible, opacity: own.opacity ?? opacity },
+      setting: { ...own, visible: isShown(facts, all, settingOf), opacity: own.opacity ?? opacity },
     };
   });
   for (const { setting, facts } of shown) {

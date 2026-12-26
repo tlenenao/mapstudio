@@ -680,6 +680,57 @@ test('a map moved by the person keeps its rotation, and says where it is', async
   await drag();
   expect(await view.extent()).toEqual(there);
 });
+test('a layer says its group, and whether it is on by itself; the background says how it is made', async ({
+  page,
+  maps,
+}) => {
+  const view = await begin(page);
+  const layer = (id: string, visibility: boolean) => ({
+    ...{ id, title: id, url: ADDRESSES.zones, layerType: 'ArcGISFeatureLayer', visibility, opacity: 1 },
+  });
+  const operationalLayers = [
+    {
+      id: 'hidden',
+      title: 'Hidden',
+      layerType: 'GroupLayer',
+      visibility: false,
+      layers: [layer('in', true)],
+    },
+  ];
+  const webmap = maps.addWebMap('Grouped', { operationalLayers });
+  expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toBe('done');
+  expect(await facts(view, 'in')).toMatchObject({ group: 'hidden', visible: false, isOn: true });
+  expect(await facts(view, 'hidden')).not.toHaveProperty('group');
+  expect(await view.backdrop()).toMatchObject({
+    isRaster: false,
+    hasReference: false,
+    tiled: [[102100, 3857]],
+  });
+  const source = { from: 'item', item: BASEMAPS.image } as const;
+  await view.update({ ...STATE, webmap, extent: CLOSE, basemap: { source, opacity: 1, grey: false } });
+  expect(await view.backdrop()).toMatchObject({
+    isRaster: true,
+    urls: ['https://portal.example/server/rest/services/Atlas/Plain/MapServer'],
+  });
+  await view.update({
+    ...STATE,
+    webmap,
+    extent: CLOSE,
+    basemap: { source: { from: 'none' }, opacity: 1, grey: true },
+  });
+  expect(await view.backdrop()).toEqual({ urls: [], isRaster: false, hasReference: false, tiled: [] });
+});
+
+test('a blank map without a place goes to its first layer once it is added', async ({ page }) => {
+  const view = await begin(page);
+  const empty: MapState = { ...STATE, webmap: null, extent: null, layers: [] };
+  expect(await view.open(empty)).toBe('done');
+  const added = { ...drawn(RED), key: 'mine', added: true };
+  expect(await view.update({ ...empty, layers: [added] })).toEqual(['done']);
+  expect(await shareOf(page, RED)).toBeGreaterThan(0.1);
+  expect(await facts(view, 'mine')).toMatchObject({ added: true });
+});
+
 test('a blank map shows its background and its own layers only', async ({ page, maps }) => {
   const view = await begin(page);
   const added = { ...drawn(RED), key: 'mine', added: true };

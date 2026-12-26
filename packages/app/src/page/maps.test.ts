@@ -296,6 +296,23 @@ test('the settings of the layers make the legend, and say what is missing', asyn
   );
   expect(decorWords(back.decor)).toContain('Zones');
 });
+
+test('a layer whose group is hidden is not in the legend', async () => {
+  const layers = [
+    layer('Groupe', { geometry: null }),
+    layer('Zones', { ...DATED, group: 'Groupe', isOn: true }),
+  ];
+  const wordsWith = async (visible: boolean | null) =>
+    decorWords(
+      (
+        await composed([mapBlock({ layers: [setting('Groupe', { visible }, null)] }), sources('Relevé')], {
+          maps: seen({ layers }),
+        })
+      ).decor,
+    );
+  expect(await wordsWith(null)).toContain('Zones');
+  expect(await wordsWith(false)).not.toContain('Zones');
+});
 test('the filters follow the page, and one that cannot be written leaves its layer empty, and says so', async () => {
   const filters = [
     { field: 'CODE', test: { is: 'entity' as const } },

@@ -81,6 +81,7 @@ const view = {
   layers: () => opened().layers(),
   original: (key: string) => opened().original(key),
   printFacts: () => opened().printFacts(),
+  backdrop: () => opened().backdrop(),
   attributions: () => opened().attributions(),
   extent: () => opened().extent(),
   movable: (yes: boolean) => opened().movable(yes ? (extent) => moves.push(extent) : null),

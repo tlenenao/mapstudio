@@ -73,6 +73,7 @@ function liveWith(count: number) {
         if (listener) world.moved.set(name, listener);
         else world.moved.delete(name);
       },
+      backdrop: () => ({ urls: [], isRaster: false, hasReference: false, tiled: [] }),
       layers: () => [{ title: 'Zones', problem: world.lacking.get(name) ?? null }] as unknown as LayerFacts[],
       hasBackground: () => true,
       isLost: () => world.lost.has(name),
