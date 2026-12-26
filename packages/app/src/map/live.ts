@@ -358,9 +358,11 @@ export function createLive({
     activate,
     shownOf: (id: string): Shown => entries.get(id)?.shown ?? NOTHING,
     /** What the page asks for, drawn or not yet. `version` changes with the data. Undefined: the block is gone. */
-    dataOf(id: string): { webmap: string | null; version: number } | undefined {
+    dataOf(id: string): (Pick<Place, 'webmap' | 'widthMm' | 'heightMm'> & { version: number }) | undefined {
       const entry = entries.get(id);
-      return entry && { webmap: entry.wanted.webmap, version: entry.version };
+      if (!entry) return;
+      const { webmap, widthMm, heightMm } = entry.wanted;
+      return { webmap, widthMm, heightMm, version: entry.version };
     },
     /** By block. The same one until something changes. */
     all: () => all,

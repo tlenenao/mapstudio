@@ -40,7 +40,7 @@ import { StyleFields } from './StyleFields.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import type { MapSection } from './section.ts';
 
-type Maps = Pick<OpenMaps, 'live' | 'calm' | 'start'>;
+type Maps = Pick<OpenMaps, 'live' | 'calm' | 'start' | 'fonts'>;
 export type Edit = (label: string, recipe: (block: BlockOf<'map'>) => void) => void;
 type Props = {
   maps: Maps;
@@ -57,7 +57,7 @@ const loadLibrary = () => import('./StyleLibrary.tsx');
 
 type Said = { webmap: string | null; facts: readonly LayerFacts[]; backdrop: Backdrop };
 /** What the map says of its layers and of its background, again each time it is drawn. Null: not yet. */
-function useFacts({ live }: Maps, id: string, webmap: string | null): Said | null {
+function useFacts({ live }: Pick<Maps, 'live'>, id: string, webmap: string | null): Said | null {
   const [found, setFound] = useState<Said | null>(null);
   const shown = useSyncExternalStore(live.subscribe, () => live.shownOf(id));
   const { isLive, lacks } = shown;
@@ -245,10 +245,23 @@ function LayerPanel({
       },
     );
   };
-  const onChange: MapSection['onChange'] = (label, recipe) => {
+  /** For what is not a style: the one that was being computed is lost, and it is said. */
+  const giveUpStyle = () => {
+    const isWaiting = restyle.waitingOf(id, key) !== null;
     begin().giveUp();
+    setDropped(isWaiting);
+  };
+  const onChange: MapSection['onChange'] = (label, recipe) => {
+    giveUpStyle();
     try {
-      edit(label, (block) => changeLayer(block, facts, key, recipe));
+      edit(label, (block) =>
+        changeLayer(block, facts, key, (setting) => {
+          const before = JSON.stringify(setting.style);
+          recipe(setting);
+          // Another style takes its place: nothing is lost.
+          if (JSON.stringify(setting.style) !== before) setDropped(false);
+        }),
+      );
       return true;
     } catch (error) {
       // Over a limit of the definition.
@@ -261,6 +274,8 @@ function LayerPanel({
     onChange(say.steps.original, (setting) => {
       setting.style = null;
     });
+    // Even when it was there already.
+    setDropped(false);
   };
   const refresh = () => {
     const { signal, isLast, giveUp } = begin();
@@ -301,17 +316,20 @@ function LayerPanel({
   const nameOf = (name: string) => fields.find((one) => one.name === name)?.alias || name;
   // The drawing of the web map may read one that is gone, too.
   const lost = style?.spec ? isLost(style.spec, fields) : chosen.problem === 'missing' && fields.length > 0;
+  const mayRead: MapSection['mayRead'] = (layer) => refusal(layer) === undefined;
   const valuesOf: MapSection['valuesOf'] = async (field, signal) => {
     const { live, start } = maps;
     const [sdk, map] = await Promise.all([start(), live.withMap(id, async (map) => map)]);
     const wanted = { ...needsOf(neutralSpec('categories')), field };
-    const mayRead = (layer: LayerFacts) => refusal(layer) === undefined;
     const found = await sdk.statisticsOf(map, { key, mayRead }, wanted, signal);
     return found.kind === 'values'
       ? found.values.toSorted((a, b) => b.count - a.count).map(({ value }) => value)
       : [];
   };
-  const section: MapSection = { block, layer, facts, chosen, policy, valuesOf, onChange };
+  const section: MapSection = {
+    ...{ block, layer, facts, chosen, policy, settings, theme, maps, valuesOf, mayRead, onChange },
+    judge: (changes) => refusal(chosen, { ...neutralLayer(key, addressOf(chosen)), ...changes }),
+  };
   const original = (
     <Choice
       name={say.original}
@@ -353,7 +371,7 @@ function LayerPanel({
             ...fieldsShown.map(({ name, alias }) => ({ value: name, label: alias || name })),
           ]}
           onChange={(name) => {
-            begin().giveUp();
+            giveUpStyle();
             setField(name === NONE ? null : name);
           }}
         />
@@ -468,7 +486,7 @@ type Asked = {
   rows: string;
 };
 /** How many features have each value. None until they are there. */
-function useBins({ live, start }: Maps, { id, key, mayRead, wanted, rows }: Asked) {
+function useBins({ live, start }: Pick<Maps, 'live' | 'start'>, { id, key, mayRead, wanted, rows }: Asked) {
   const [found, setFound] = useState<{ asked: string; bins: Bin[] | null } | null>(null);
   const may = useRef(mayRead);
   may.current = mayRead;

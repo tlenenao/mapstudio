@@ -22,7 +22,7 @@ export function MapSettings({
   announce,
   onPick,
 }: {
-  maps: Pick<OpenMaps, 'live' | 'calm' | 'start'>;
+  maps: Pick<OpenMaps, 'live' | 'calm' | 'start' | 'fonts'>;
   session: MapSession;
   store: EditorStore;
   block: BlockOf<'map'>;

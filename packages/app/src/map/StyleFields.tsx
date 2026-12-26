@@ -58,7 +58,7 @@ export function Check({
   );
 }
 /** Told once the person has closed the picker: each colour that they pass over would be a step of undo. */
-function Color({
+export function Color({
   label,
   value,
   onChange,

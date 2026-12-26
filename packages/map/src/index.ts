@@ -1,4 +1,5 @@
 export { MapError, type MapErrorCode } from './errors.ts';
+export { labelledIn, tryLabel } from './labels.ts';
 export type { Backdrop } from './layers.ts';
 export { type PrintRequest, printMap } from './print.ts';
 export { fontsOf } from './print-fonts.ts';
