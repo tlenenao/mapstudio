@@ -151,7 +151,9 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       .executeTakeFirst();
     if (!row) throw new ApiFailure('not-found');
     const entry = entryOf(kind, row, log);
-    if (!entry.content) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
+    // A page that waits for its skin must know that this one will not come.
+    if (!entry.content)
+      throw new ApiFailure(kind === 'skin' ? 'unreadable' : 'unavailable', { reason: 'CATALOGUE_CONTENT' });
     const applied = withThreshold(entry, row.latest_threshold);
     return asPublished ? { ...applied, content: entry.content } : applied;
   }
@@ -190,17 +192,25 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
         .executeTakeFirst();
       if (numUpdatedRows === 0n) throw new ApiFailure('not-found');
     },
-    /** Writes a copy for the whole organisation. A second time: a conflict, for it is there already. */
+    /** Writes a copy for the whole organisation, or offers it again once retired. Offered already: a conflict. */
     async promote(user: User, id: string, log: FastifyBaseLogger): Promise<Skin> {
       if (!id.startsWith(OWN_SKIN)) throw new ApiFailure('not-found');
       const { content } = await withoutName(user, await read('skin', id, 1, log));
       const skin = { ...(content as Skin), id: `skin-${id.slice(OWN_SKIN.length)}` };
-      const { numInsertedOrUpdatedRows } = await writing((trx) =>
-        insertSkin(trx, user, skin, null)
+      await writing(async (trx) => {
+        const { numInsertedOrUpdatedRows } = await insertSkin(trx, user, skin, null)
           .onConflict((conflict) => conflict.doNothing())
-          .executeTakeFirst(),
-      );
-      if (numInsertedOrUpdatedRows !== 1n) throw new ApiFailure('conflict');
+          .executeTakeFirstOrThrow();
+        if (numInsertedOrUpdatedRows === 1n) return;
+        const { numUpdatedRows } = await trx
+          .updateTable('catalogue_entries')
+          .set({ retired: false })
+          .where('kind', '=', 'skin')
+          .where('id', '=', skin.id)
+          .where('retired', '=', true)
+          .executeTakeFirst();
+        if (numUpdatedRows === 0n) throw new ApiFailure('conflict');
+      });
       return skin;
     },
     /** That of the deployment, until a person publishes one. A change in the file is a new version. */

@@ -420,6 +420,8 @@ describeWithDatabase('the catalogue', () => {
     });
     expect(catalogueEntrySchema(indicatorSchema).array().parse(body.items)).toEqual(body.items);
     expect((await reader('GET', `/api/catalogue/indicator/${id}/1`)).status).toBe(503);
+    // Lasting: a page does not wait for it.
+    expect((await reader('GET', `/api/catalogue/skin/${id}/1`)).body).toEqual({ error: 'unreadable' });
     await reader('GET', '/api/settings');
     expect(named()).toHaveLength(3);
     expect(service.log()).not.toContain('hidden-value');
@@ -512,6 +514,12 @@ describeWithDatabase('the catalogue', () => {
       expect(copy).toEqual({ ...mine, id: mine.id.replace('own-', 'skin-') });
       expect((await settings(reader)).skins).toContainEqual(copy);
       expect((await promote(admin, mine.id)).status).toBe(409);
+      // Taken back from everyone, then offered again.
+      const retire = { base: 1, retired: true };
+      expect((await admin('POST', `/api/catalogue/skin/${copy.id}/retire`, retire)).status).toBe(200);
+      expect((await settings(reader)).skins).not.toContainEqual(copy);
+      expect((await promote(admin, mine.id)).status).toBe(201);
+      expect((await settings(reader)).skins).toContainEqual(copy);
       // The name of someone else stays theirs.
       expect((await promote(admin, theirs.id)).body.name).toBe('Habillage personnel');
       for (const id of ['house', 'own-gone', 'gone']) expect((await promote(admin, id)).status).toBe(404);

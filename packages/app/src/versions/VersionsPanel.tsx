@@ -169,8 +169,8 @@ export default function VersionsPanel({ id, session, saving, onClose }: ActionPr
           api.read(id),
           versions.read(id, version.id),
         ]);
-        // Not found, the page is shown with another one.
-        await readSkin(request, old.definition.parameters.theme).catch(() => {});
+        // Gone, the page is shown with another one.
+        await readSkin(request, old.definition.parameters.theme);
         show({ name: version.name, at, present, old, data });
       },
       version.id,

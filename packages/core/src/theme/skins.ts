@@ -156,7 +156,9 @@ function steps(
   const own = contrastRatio(lead, surface);
   const beside = own >= 7.4 || (own >= 3.9 && own < 6) ? own / 1.25 : own * (own < 3.9 ? 3 : 1.25);
   const ratios = own >= 6 ? [own, LEAST, beside, 3.9] : [own, own * 1.5, beside, own * 1.9];
-  return series.map((color, i) => (i === 0 ? lead : at(color, ratios[i % 4] as number)));
+  // The fifth has the lightness of the first one. Beside black, nothing would be left of its hue.
+  const ratio = (i: number) => (i === 4 ? Math.min(own, 12) : (ratios[i % 4] as number));
+  return series.map((color, i) => (i === 0 ? lead : at(color, ratio(i))));
 }
 
 // Contrast of the greys with the surface.
@@ -197,6 +199,52 @@ function alternate(lead: string, surface: string, grey: (ratio: number) => strin
   };
   return (order([lighter]) as number[]).map((i) => (i === lighter ? lead : grey(ratios[i] as number)));
 }
+
+/** What a skin changes in a colour of its charter, to keep it readable. `rank`: from 1, in the list that holds it. */
+export type Correction = {
+  token: 'primary' | 'accent' | 'good' | 'bad' | 'surface' | 'line' | 'muted' | 'series';
+  rank: number;
+  from: string;
+  to: string;
+};
+export function correctionsOf({ base, charter }: Pick<Skin, 'base' | 'charter'>): Correction[] {
+  const { colors, series } = build('', base, charter);
+  const asked = charter.colors;
+  // In the order of the person, and by their lightness for `build`.
+  const greys = asked.neutrals
+    .map((color, i) => ({ color, rank: i + 1 }))
+    .toSorted((a, b) => luminance(b.color) - luminance(a.color));
+  const all = [
+    // Only this skin draws a line of a chart in it. The areas keep the colour.
+    ...(base === 'sober' ? [['primary', 1, asked.primary, series[0]] as const] : []),
+    ...(['accent', 'good', 'bad'] as const).map((name) => [name, 1, asked[name], colors[name]] as const),
+    ...(
+      [
+        [0, 'surface'],
+        [2, 'line'],
+        [4, 'muted'],
+      ] as const
+    ).map(([at, name]) => {
+      const { color, rank } = greys[at] as { color: string; rank: number };
+      return [name, rank, color, colors[name]] as const;
+    }),
+    // The other skins make greys of their own.
+    ...(base === 'institutional' ? charter.series : []).map(
+      (color, i) => ['series', i + 1, color, series[i]] as const,
+    ),
+  ];
+  return all.flatMap(([token, rank, from, to]) =>
+    from.toLowerCase() === to ? [] : [{ token, rank, from, to: to as string }],
+  );
+}
+
+/** The series, two by two and from 1, that somebody would take for one another. */
+export const lookAlikes = ({ series }: Pick<PageTheme, 'series'>): [number, number][] =>
+  series.flatMap((one, i) =>
+    series.flatMap((other, j): [number, number][] =>
+      j > i && difference(one, other) < DISTINCT ? [[i + 1, j + 1]] : [],
+    ),
+  );
 
 /** `rank`: the order in which the indicators first appear on the page, from 0. */
 export const colorOfIndicator = ({ series }: PageTheme, rank: number): string =>

@@ -85,6 +85,19 @@ export const themeTexts = {
     preview: 'Aperçu',
     incomplete: 'L’aperçu s’affichera quand toutes les couleurs seront écrites, par exemple #1f5a96.',
     adjusted: kinds.adjusted,
+    lighter: 'Éclaircie : elle était trop foncée pour cet usage.',
+    areas: 'Assombrie dans les graphiques pour rester lisible. Les aplats gardent la couleur.',
+    greys: { surface: 'Fonds', line: 'Traits', muted: 'Textes discrets' },
+    grey: (use: string, rank: number) => `${use}, couleur ${rank} :`,
+    series:
+      'Dans les graphiques, MapStudio change la clarté de ces couleurs, pour qu’on les distingue aussi sans leur teinte :',
+    one: (rank: number) => `Couleur ${rank} :`,
+    noSeries:
+      'Ce style ne se sert pas de ces couleurs : ses graphiques ont une couleur de la charte et des gris.',
+    alike: (pairs: readonly (readonly [number, number])[]) =>
+      `Des couleurs se ressemblent trop dans les graphiques, au moins pour certaines personnes : ${pairs
+        .map(([a, b]) => `${a} et ${b}`)
+        .join(', ')}. Choisissez des teintes plus différentes.`,
     logo: 'Logo',
     noLogo: 'Aucun logo.',
     chooseLogo: 'Choisir un logo',

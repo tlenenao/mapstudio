@@ -11,7 +11,7 @@ import {
 } from '@mapstudio/core';
 import { type BlockData, isData } from './data/bindings.ts';
 import { slotAfterSlot } from './page/compose.ts';
-import type { SignedRequest } from './persistence/api.ts';
+import { ApiFailure, codeOf, type SignedRequest } from './persistence/api.ts';
 
 /** That of a new page, and of one whose skin is gone. */
 const FIRST_SKIN = 'editorial@1';
@@ -60,11 +60,23 @@ export function ranked(
   return all;
 }
 
-/** Learns one that the settings do not offer: an earlier version, or the skin of someone else. */
+/**
+ * Learns one that the settings do not offer: an earlier version, or the skin of someone else. Gone, or written by
+ * another version of the service, it stays unknown. Rejects when nobody can say yet.
+ */
 export async function readSkin(request: SignedRequest, ref: string): Promise<void> {
   if (known.has(ref)) return;
-  const response = await request('GET', `/api/catalogue/skin/${ref.replace('@', '/')}`, {
-    signal: AbortSignal.timeout(10_000),
-  });
-  learnSkins([skinSchema.parse((await response.json()).content)]);
+  try {
+    const response = await request('GET', `/api/catalogue/skin/${ref.replace('@', '/')}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    const answer = await response.json().catch(() => {
+      throw new ApiFailure('unavailable');
+    });
+    const { data } = skinSchema.safeParse(answer?.content);
+    if (data) learnSkins([data]);
+  } catch (error) {
+    const code = codeOf(error);
+    if (code !== 'not-found' && code !== 'unreadable') throw error;
+  }
 }

@@ -1,4 +1,13 @@
-import { type Skin, type SvgNode, skinSchema, themeOf } from '@mapstudio/core';
+import {
+  type Correction,
+  correctionsOf,
+  lookAlikes,
+  luminance,
+  type Skin,
+  type SvgNode,
+  skinSchema,
+  themeOf,
+} from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { EntryForm, type FormProps } from '../admin/EntryForm.tsx';
@@ -15,14 +24,31 @@ import { Swatch } from './Swatch.tsx';
 import styles from './themes.module.css';
 
 const say = themeTexts.form;
-const CORRECTED = ['accent', 'good', 'bad'] as const;
 
 /** Under each question: the page in small, and the colours that the page corrects, beside those that were asked for. */
 function notesOf(draft: Draft): Record<string, ReactNode> {
   const read = skinSchema.safeParse({ ...draft, version: 1, id: 'preview', name: 'Aperçu', logo: undefined });
   const theme = read.success ? themeOf('preview@1', [read.data]) : null;
   if (!read.success || !theme) return { base: <p>{say.incomplete}</p> };
-  const { colors } = read.data.charter;
+  const corrections = correctionsOf(read.data);
+  const listOf = (tokens: readonly string[], label: (correction: Correction) => string) => {
+    const shown = corrections.filter(({ token }) => tokens.includes(token));
+    return (
+      shown.length > 0 && (
+        <ul className={styles.notes}>
+          {shown.map((one) => (
+            <li key={one.token + one.rank}>
+              {label(one)} <Swatch from={one.from} to={one.to} />{' '}
+              {one.token !== 'series' &&
+                (luminance(one.to) > luminance(one.from) ? say.lighter : say.adjusted)}
+            </li>
+          ))}
+        </ul>
+      )
+    );
+  };
+  const alike = lookAlikes(theme);
+  const list = listOf(['series'], ({ rank }) => say.one(rank));
   return {
     base: (
       <div className={styles.preview}>
@@ -30,12 +56,29 @@ function notesOf(draft: Draft): Record<string, ReactNode> {
       </div>
     ),
     ...Object.fromEntries(
-      CORRECTED.filter((name) => theme.colors[name] !== colors[name]).map((name) => [
-        `charter.colors.${name}`,
-        <p key={name}>
-          <Swatch from={colors[name]} to={theme.colors[name]} /> {say.adjusted}
-        </p>,
-      ]),
+      corrections.flatMap(({ token, from, to }) =>
+        token === 'primary' || token === 'accent' || token === 'good' || token === 'bad'
+          ? [
+              [
+                `charter.colors.${token}`,
+                <p key={token}>
+                  <Swatch from={from} to={to} /> {token === 'primary' ? say.areas : say.adjusted}
+                </p>,
+              ],
+            ]
+          : [],
+      ),
+    ),
+    'charter.colors.neutrals': listOf(['surface', 'line', 'muted'], ({ token, rank }) =>
+      say.grey(say.greys[token as keyof typeof say.greys], rank),
+    ),
+    'charter.series': (
+      <>
+        {read.data.base !== 'institutional' && <p>{say.noSeries}</p>}
+        {list && <p>{say.series}</p>}
+        {list}
+        {alike.length > 0 && <p className={styles.error}>{say.alike(alike)}</p>}
+      </>
     ),
   };
 }

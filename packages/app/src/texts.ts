@@ -475,6 +475,9 @@ export const texts = {
     chosen: (skin: string) => `Habillage : ${skin}`,
     firstSkin:
       'Cette infographie garde son habillage d’origine. En choisir un autre change toute la page, sans toucher aux textes ni aux données.',
+    unreadSkin:
+      'L’habillage de cette infographie n’a pas pu être lu : MapStudio ne répond pas. Il réessaie tout seul. En attendant, la page ne peut être ni affichée ni exportée.',
+    retry: 'Réessayer',
     goneSkin: 'L’habillage de cette infographie n’est plus disponible. Voici l’habillage Éditorial.',
     notLoaded: 'Les réglages de la page n’ont pas pu être chargés.',
   },

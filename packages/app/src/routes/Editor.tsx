@@ -96,7 +96,7 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
   const { saving, view } = useSync(id, auth);
   // Before the first page. Learning them again changes nothing.
   useState(() => learnSkins([...data.settings.skins, ...data.settings.ownSkins]));
-  const hasSkin = useSkin(view?.content?.definition.parameters.theme, auth);
+  const skin = useSkin(view?.content?.definition.parameters.theme, auth);
   const state = auth.getState();
   const kept = !view || isKept(view.state);
   const account = useMemo(() => <Account auth={auth} isKept={kept} />, [auth, kept]);
@@ -125,7 +125,7 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
         {/* Not in the page: a restoration opens it again, and its panel must stay to undo it. */}
         {saving && view?.content && <ActionsButton key={id} id={id} session={session} saving={saving} />}
       </div>
-      {saving && view?.content && hasSkin ? (
+      {saving && view?.content && skin.isReady ? (
         <Page
           key={view.content.key}
           id={id}
@@ -144,7 +144,7 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
             {account}
           </header>
           {/* The state of the save says what failed. */}
-          {view?.phase !== 'failed' && <p>{texts.loading}</p>}
+          {view?.phase !== 'failed' && (skin.unread || <p>{texts.loading}</p>)}
         </main>
       )}
     </div>

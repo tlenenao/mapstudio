@@ -13,7 +13,9 @@ import {
   type Charter,
   charterSchema,
   colorOfIndicator,
+  correctionsOf,
   DEFAULT_CHARTER,
+  lookAlikes,
   SKINS,
   skinSchema,
   themeOf,
@@ -215,6 +217,47 @@ test('the series of institutional keep their hues, and neighbours differ without
     for (const [i, one] of series.slice(0, 4).entries())
       for (const other of series.slice(i + 1, 4))
         expect(contrastRatio(one, other)).toBeGreaterThanOrEqual(1.2);
+  }
+});
+test('two series that somebody would confuse are named, and those of the application are not', () => {
+  const alike = (series: string[]) => lookAlikes(themed('institutional', { ...DEFAULT_CHARTER, series }));
+  expect(alike(DEFAULT_CHARTER.series)).toEqual([]);
+  // Nothing is left of the hue of a colour as dark as black.
+  const black = themed('institutional', {
+    ...DEFAULT_CHARTER,
+    series: ['#000000', ...DEFAULT_CHARTER.series.slice(1)],
+  }).series;
+  expect(difference(black[0] as string, black[4] as string)).toBeGreaterThanOrEqual(DISTINCT);
+  expect(alike(Array(8).fill('#1f5a96'))).toContainEqual([1, 5]);
+  for (const id of ['editorial', 'sober'])
+    expect(lookAlikes(themed(id, { ...DEFAULT_CHARTER, series: Array(8).fill('#1f5a96') }))).toEqual([]);
+});
+test('what a skin changes in the colours of its charter is told, and nothing else', () => {
+  const charter = {
+    ...DEFAULT_CHARTER,
+    colors: {
+      ...DEFAULT_CHARTER.colors,
+      ...{ primary: '#ffd400', accent: '#FFD400' },
+      // Out of order.
+      neutrals: ['#808080', '#c0a0a0', '#b09090', '#a08080', '#909090', '#888888'],
+    },
+  };
+  for (const { id, base } of SKINS) {
+    const { colors, series } = themed(id, charter);
+    const told = new Map(
+      correctionsOf({ base, charter }).map(({ token, rank, from, to }) => [`${token} ${rank}`, [from, to]]),
+    );
+    expect(told.get('accent 1')).toEqual(['#FFD400', colors.accent]);
+    expect(told.get('surface 2')).toEqual(['#c0a0a0', colors.surface]);
+    expect(told.get('line 4')).toEqual(['#a08080', colors.line]);
+    expect(told.get('muted 6')).toEqual(['#888888', colors.muted]);
+    expect(told.has('good 1')).toBe(colors.good !== charter.colors.good);
+    expect(told.get('primary 1')).toEqual(base === 'sober' ? ['#ffd400', series[0]] : undefined);
+    expect([...told.keys()].filter((key) => key.startsWith('series'))).toEqual(
+      base === 'institutional'
+        ? series.flatMap((color, i) => (color === charter.series[i] ? [] : [`series ${i + 1}`]))
+        : [],
+    );
   }
 });
 test('each skin has its own look', () => {

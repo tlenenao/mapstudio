@@ -374,6 +374,76 @@ test('an infographic keeps the version that it was made with, and the skin of so
   await expect(page.getByText('L’habillage de cette infographie n’est plus disponible')).toHaveCount(0);
 });
 
+test('a service that hiccups does not change the skin of a page, which waits for its own', async ({
+  page,
+  context,
+  service,
+  skins,
+}) => {
+  const VIOLET = '#7010a0';
+  skins.readable = [skinOf('own-9', { charter: coloured(VIOLET) })];
+  let isDown = true;
+  await context.route('**/api/catalogue/skin/own-9/1', (route) =>
+    isDown ? route.fulfill({ status: 503, json: { error: 'unavailable' } }) : route.fallback(),
+  );
+  service.seed(ID, seeded('own-9@1'));
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(page.getByRole('alert')).toContainText(/n’a pas pu être lu.*ni affichée ni exportée/);
+  await expect(button(page, 'Exporter…')).toHaveCount(0);
+  await expect(page.getByText(/n’est plus disponible/)).toHaveCount(0);
+  await expectAccessible(page);
+  await button(page, 'Réessayer').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  isDown = false;
+  // By itself.
+  await expect(painted(page, VIOLET)).toBeAttached({ timeout: 20_000 });
+  await expect(page.getByText(/n’a pas pu être lu/)).toHaveCount(0);
+  await expect(button(page, 'Exporter…')).toBeVisible();
+});
+
+test('the form of a skin shows every colour that the page changes', async ({ page, skins }) => {
+  skins.rights = ['settings'];
+  await page.goto('/admin');
+  await signIn(page);
+  await button(page, 'Écrire la charte de l’organisation').click();
+  const item = (text: RegExp) => page.getByRole('listitem').filter({ hasText: text });
+  await page
+    .getByRole('textbox', { name: 'Gris' })
+    .fill(['#c0a0a0', '#b09090', '#a08080', '#909090', '#888888', '#808080'].join('\n'));
+  await expect(item(/^Fonds, couleur 1 : ?#c0a0a0 → #[0-9a-f]{6}/)).toBeVisible();
+  await expect(item(/^Traits, couleur 3 : ?#a08080 → #[0-9a-f]{6}/)).toBeVisible();
+  await expect(item(/^Textes discrets, couleur 5 : ?#888888 → #[0-9a-f]{6}/)).toBeVisible();
+  const series = page.getByRole('textbox', { name: 'Couleurs des graphiques' });
+  await expect(page.getByText(/se ressemblent trop/)).toHaveCount(0);
+  await series.fill(Array(8).fill('#ffd400').join('\n'));
+  await expect(item(/^Couleur 1 : ?#ffd400 → #[0-9a-f]{6}/)).toBeVisible();
+  await expect(page.getByText(/se ressemblent trop.*1 et 5/)).toBeVisible();
+  await expectAccessible(page);
+});
+
+test('a theme without a title font keeps the one of the style that is chosen', async ({
+  page,
+  service,
+  skins,
+}) => {
+  service.seed(ID, seeded('institutional@1'));
+  await open(page);
+  await startImport(page);
+  await dialog(page)
+    .getByRole('button', { name: /Suivi des ateliers/ })
+    .click();
+  const font = dialog(page).getByRole('listitem').filter({ hasText: 'Police des titres' });
+  await expect(font).toContainText('Workshop Sans devient Source Sans 3');
+  await dialog(page).getByRole('radio', { name: 'Éditorial' }).click();
+  await expect(font).toContainText('Workshop Sans devient Source Serif 4');
+  await dialog(page).getByRole('radio', { name: 'Institutionnel' }).click();
+  await dialog(page).getByRole('textbox').fill('Le mien');
+  await button(page, 'Enregistrer et appliquer').click();
+  await expect(dialog(page)).toBeHidden();
+  expect(skins.own[0]?.charter.fonts.title).toBe('Source Sans 3');
+});
+
 test('the charter of the organisation is written with its logo, and new infographics have it', async ({
   page,
   service,

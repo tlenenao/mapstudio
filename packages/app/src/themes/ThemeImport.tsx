@@ -232,6 +232,11 @@ function Look({
   const [failure, setFailure] = useState('');
   const form = useRef<HTMLDivElement>(null);
   const words = say.look;
+  // Without a title font of its own, the theme leaves the one of the style: see `ThemeNote`.
+  const isTitleFree = notes.some(({ token }) => token === 'title-font');
+  const charterIn = (style: Skin) =>
+    isTitleFree ? { ...charter, fonts: { ...charter.fonts, title: style.charter.fonts.title } } : charter;
+  const worn = charterIn(SKINS.find((skin) => skin.base === base) as Skin);
   const isNamed = name.trim() !== '' && name.trim().length <= 100;
   const save = async () => {
     setAsked(true);
@@ -241,7 +246,7 @@ function Look({
     setFailure('');
     try {
       const request = createRequest({ auth, fetch, tab: crypto.randomUUID() });
-      const body: OwnSkin = { name: name.trim(), base, charter };
+      const body: OwnSkin = { name: name.trim(), base, charter: worn };
       const skin = skinSchema.safeParse(await (await request('POST', '/api/skins', { body })).json());
       if (!skin.success) throw new ApiFailure('unavailable');
       return onImported(skin.data);
@@ -261,7 +266,7 @@ function Look({
           {words.base}
         </h4>
         {SKINS.map((skin) => {
-          const theme = themeOf(`${skin.id}@${skin.version}`, [skin], charter);
+          const theme = themeOf(`${skin.id}@${skin.version}`, [skin], charterIn(skin));
           return (
             <label key={skin.id} className={styles.look}>
               <input
@@ -283,7 +288,10 @@ function Look({
         ) : (
           <ul className={styles.notes}>
             {notes.map((note) => (
-              <Note key={note.token} note={note} />
+              <Note
+                key={note.token}
+                note={note.token === 'title-font' ? { ...note, to: worn.fonts.title } : note}
+              />
             ))}
           </ul>
         )}

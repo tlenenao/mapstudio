@@ -253,7 +253,7 @@ export default function Reader({
   const [failure, setFailure] = useState('');
   const [tries, setTries] = useState(0);
   // That of its author, or of the person who chose it.
-  const hasSkin = useSkin(record?.definition.parameters.theme, data.auth);
+  const skin = useSkin(record?.definition.parameters.theme, data.auth);
   const gone = useRef(onGone);
   gone.current = onGone;
   useEffect(() => {
@@ -271,7 +271,7 @@ export default function Reader({
       isLast = false;
     };
   }, [api, id, tries]);
-  if (record && hasSkin) return <Page {...{ data, account, api, record }} />;
+  if (record && skin.isReady) return <Page {...{ data, account, api, record }} />;
   return (
     <main className={styles.reader}>
       <header className={styles.header}>
@@ -295,7 +295,7 @@ export default function Reader({
           {failure}
         </Banner>
       ) : (
-        <p role="status">{texts.loading}</p>
+        skin.unread || <p role="status">{texts.loading}</p>
       )}
     </main>
   );
