@@ -631,3 +631,12 @@ test('a preview tells what the print would refuse, and asks for nothing', async 
   );
   expect(page.asked).toEqual([]);
 });
+test('another background is not taken for a change of the web map while the page still shows the one before', async () => {
+  const page = pageWith(['a']);
+  await settled();
+  page.change('a', { basemap: { source: { from: 'none' }, opacity: 1, grey: false } });
+  page.told = (name) => ({ ...facts(name), title: 'drawn again' });
+  await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toEqual({ late: true });
+  await settled();
+  await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
+});
