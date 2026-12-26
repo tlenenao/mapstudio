@@ -155,7 +155,10 @@ for (const [size, viewport] of [
       expect(over[0]).toBe(0);
       if (size === 'wide') expect(over[1]).toBe(0);
       await press(page, 'Détails');
-      await expect(button(page, 'Réduire')).toHaveAttribute('aria-expanded', 'true');
+      await expect(panel(page).getByRole('button', { name: 'Réduire' })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
       await expectAccessible(page);
       await shoot(page, `progress-editor-${size}`);
       await press(page, 'Annuler le travail');
@@ -344,8 +347,8 @@ test('a service without long jobs: nothing is loaded, asked for or shown', async
 test('the export offers nothing in the background', async ({ page, jobs }) => {
   await open(page);
   await page.goto(`/e/${ID}`);
-  await press(page, 'Exporter');
-  await expect(page.getByRole('dialog', { name: /Export/ })).toBeVisible();
+  await press(page, 'Exporter…');
+  await expect(page.getByRole('dialog', { name: 'Exporter la page' })).toBeVisible();
   await expect(page.getByText(/arrière-plan/)).toHaveCount(0);
   expect(jobs.calls).not.toContain('POST jobs');
 });

@@ -73,7 +73,7 @@
   }
 }
 
-/* One line of this panel: the editor takes what is left of the window. */
+/* One line of this panel, and its border: the editor takes what is left of the window. */
 :global(:root):has(.panel) {
-  --ms-above: 3rem;
+  --ms-above: calc(3rem + 1px);
 }

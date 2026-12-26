@@ -59,7 +59,7 @@ export const jobTexts = {
   leaving: {
     title: 'Un travail est en cours.',
     text: (title: string) =>
-      `« ${title} » peut continuer en votre nom pendant 2 h au plus, même une fois déconnecté.`,
+      `« ${title} » peut continuer en votre nom pendant 2 h au plus, même après la déconnexion.`,
     goOn: 'Laisser continuer',
     cancel: 'Annuler le travail',
     notCancelled: 'Le travail n’a pas pu être annulé : il peut continuer pendant 2 h au plus.',
