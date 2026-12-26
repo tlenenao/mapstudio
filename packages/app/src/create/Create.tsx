@@ -1,6 +1,6 @@
 import type { Entity, Zoning } from '@mapstudio/core';
 import { asksFor, variantsOf } from '@mapstudio/core';
-import type { DataClient } from '@mapstudio/data';
+import { createTrust, type DataClient } from '@mapstudio/data';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import type { DataSession } from '../data/open.ts';
@@ -16,6 +16,7 @@ import {
   catalogueOf,
   type Flow,
   firstPeriod,
+  leftOut,
   PERIODS,
   readFlow,
   STEPS,
@@ -58,15 +59,17 @@ function useEntityName(data: DataClient, zonings: readonly Zoning[], entity: Ent
 }
 
 function Steps({ session }: { session: DataSession }): ReactNode {
-  const { settings, data } = session;
+  const { settings, data, portalUrl } = session;
   const search = useSearch();
   const [, navigate] = useLocation();
-  const flow = useMemo(() => readFlow(search, settings), [search, settings]);
+  const flow = useMemo(
+    () => readFlow(search, settings, createTrust([portalUrl, ...settings.trustedUrls])),
+    [search, settings, portalUrl],
+  );
   const { subject, entity, format } = flow;
-  const isPlaceLeftOut = !entity && ['level', 'code'].some((key) => new URLSearchParams(search).has(key));
   const { entities, name, isWaiting } = useEntityName(data, settings.zonings, entity);
   const isKnown = entity === null || name !== undefined;
-  const last = !isKnown && !isWaiting ? 'place' : stepOf({ ...flow, back: null });
+  const last = subject && !isKnown && !isWaiting ? 'place' : stepOf({ ...flow, back: null });
   const asked = stepOf(flow);
   const step = STEPS.indexOf(asked) > STEPS.indexOf(last) ? last : asked;
 
@@ -159,7 +162,10 @@ function Steps({ session }: { session: DataSession }): ReactNode {
               {say.titles[step]}
             </h1>
             <p className={styles.hint}>{say.hints[step]}</p>
-            {subject && isPlaceLeftOut && <p>{say.unknownPlace}</p>}
+            {leftOut(search, flow).map((what) => (
+              <p key={what}>{say.leftOut[what]}</p>
+            ))}
+            {flow.isFilterLeft && <p>{say.filterLeft(entity && { name: name ?? null })}</p>}
           </div>
           {shown()}
         </>
