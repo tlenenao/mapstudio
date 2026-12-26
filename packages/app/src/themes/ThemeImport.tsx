@@ -28,6 +28,7 @@ const MOST = 20;
 const day = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' });
 
 type Session = Pick<DataSession, 'auth' | 'portalUrl' | 'settings'>;
+const requestOf = (auth: Session['auth']) => createRequest({ auth, fetch, tab: crypto.randomUUID() });
 type Found = { items: readonly PortalApp[] } | { failed: string } | null;
 type Read = NonNullable<ReturnType<typeof charterOfTheme>>;
 
@@ -157,7 +158,8 @@ function Choose({
     }
     setOpening('');
   };
-  const items = found && 'items' in found ? found.items : [];
+  const items = found && 'items' in found ? found.items : null;
+  const silence = !isSearching && found && 'failed' in found && found.failed;
   const words = say.choose;
   return (
     <section className={styles.stack}>
@@ -174,24 +176,20 @@ function Choose({
         }}
       />
       <p role="status">
-        {opening
-          ? words.reading
-          : isSearching
-            ? words.searching
-            : found && 'items' in found && words.count(items.length)}
+        {opening ? words.reading : isSearching ? words.searching : items && words.count(items.length)}
       </p>
       {/* Always there: a region added with its text may not be announced. */}
       <p role="alert" className={styles.error}>
-        {failure || (!isSearching && found && 'failed' in found ? found.failed : '')}
+        {failure || silence}
       </p>
       <div className={styles.row}>
-        {!isSearching && found && 'failed' in found && (
+        {silence && (
           <Button onPress={() => setAsked({ ...asked, tries: asked.tries + 1 })}>{say.retry}</Button>
         )}
         <Button onPress={onClose}>{say.cancel}</Button>
       </div>
       <ul className={styles.apps}>
-        {items.map(({ id, title, modified }) => (
+        {items?.map(({ id, title, modified }) => (
           <li key={id}>
             <button
               type="button"
@@ -245,9 +243,8 @@ function Look({
     setSaving(true);
     setFailure('');
     try {
-      const request = createRequest({ auth, fetch, tab: crypto.randomUUID() });
       const body: OwnSkin = { name: name.trim(), base, charter: worn };
-      const skin = skinSchema.safeParse(await (await request('POST', '/api/skins', { body })).json());
+      const skin = skinSchema.safeParse(await (await requestOf(auth)('POST', '/api/skins', { body })).json());
       if (!skin.success) throw new ApiFailure('unavailable');
       return onImported(skin.data);
     } catch (error) {
@@ -336,8 +333,7 @@ function Own({
     const isRemoval = method === 'DELETE';
     const path = `/api/skins/${skin.id}${isRemoval ? '' : '/promote'}`;
     try {
-      const request = createRequest({ auth, fetch, tab: crypto.randomUUID() });
-      await request(method, path, isRemoval ? {} : { body: {} });
+      await requestOf(auth)(method, path, isRemoval ? {} : { body: {} });
       if (isRemoval) onRemoved(skin.id);
       setSaid({ text: (isRemoval ? words.removed : words.promoted)(skin.name), isError: false });
       // Its button is gone.

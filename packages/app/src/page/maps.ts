@@ -137,13 +137,13 @@ export async function composeMap(
   const isWaiting = !!entity && (!isPlaced || place.status === 'loading');
   const ready = isPlaced && place.status === 'ready' ? place : null;
   const problems: ComposedMap['problems'] = [];
+  const warn = (detail: string) => problems.push({ kind: 'annotation', detail });
   const isFailed = isPlaced && place.status === 'failed';
   if (chosen === 'auto' && isFailed) problems.push({ kind: 'error', detail: say.placeFailed });
-  else if (choice.locator && (isFailed || (ready?.area && !ready.shapes)))
-    problems.push({ kind: 'annotation', detail: say.noLocator });
-  if (chosen === 'auto' && ready && !ready.area) problems.push({ kind: 'annotation', detail: say.noPlace });
+  else if (choice.locator && (isFailed || (ready?.area && !ready.shapes))) warn(say.noLocator);
+  if (chosen === 'auto' && ready && !ready.area) warn(say.noPlace);
   const extentIn = (frame: Size): MapExtent | null => {
-    if (chosen !== 'auto') return { x: chosen.x, y: chosen.y, wkid: chosen.wkid, scale: chosen.scale };
+    if (chosen !== 'auto') return chosen;
     if (ready?.area) return around(ready.area, frame);
     if (!seen?.home) return null;
     const { x, y, wkid, scale, width, height } = seen.home;
@@ -207,8 +207,7 @@ export async function composeMap(
   }
   const shows = isLate ? null : extentIn(rect);
   const bare = { rect, decor: null, boxes: [], alt: null, extent: extentFor(rect), shows, where, problems };
-  if (shows && insets.some(({ extent }) => !sameProjection(shows, extent)))
-    problems.push({ kind: 'annotation', detail: say.noInset });
+  if (shows && insets.some(({ extent }) => !sameProjection(shows, extent))) warn(say.noInset);
   if (!seen || !shows) return bare;
 
   const note = await measurer.freeze({ text: credits, role: 'note', width: rect.width, theme, body });
@@ -219,9 +218,9 @@ export async function composeMap(
   if (choice.locator && ready?.shapes) {
     const drawer = await import('./locator.ts').catch(() => null);
     if (drawer) locator = drawer.locatorOf(ready.shapes, ready.entity, theme);
-    else problems.push({ kind: 'annotation', detail: say.noLocator });
+    else warn(say.noLocator);
   }
-  const hasPictures = shown.some(({ original }) => `${JSON.stringify(original)}`.includes('"picture"'));
+  const hasPictures = JSON.stringify(shown).includes('"picture"');
   // On demand: few maps have a symbol that is drawn by the SDK only. Without it, the legend says that it is not told.
   const kit = hasPictures ? await import('./picture.ts').catch(() => null) : null;
   const legendsAt = (scale: number) =>
