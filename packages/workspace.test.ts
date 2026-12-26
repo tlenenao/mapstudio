@@ -28,7 +28,10 @@ test('every package is named after its folder and exports its source', () => {
     ...{ auth: ['testing'], core: ['schema', 'testing'], data: ['testing'] },
   };
   // `where`: the filters of the maps, which the page writes without the SDK that the index of this package brings.
-  const alone: Record<string, Record<string, string>> = { map: { './where': './src/where.ts' } };
+  // `state`: the scale at which a map is whole, that the page says too.
+  const alone: Record<string, Record<string, string>> = {
+    map: { './state': './src/state.ts', './where': './src/where.ts' },
+  };
   for (const name of names) {
     const { name: named, exports } = JSON.parse(read(`packages/${name}/package.json`));
     expect(named).toBe(`@mapstudio/${name}`);

@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./state": "./src/state.ts",
     "./where": "./src/where.ts"
   },
   "dependencies": {

@@ -10,6 +10,7 @@ import {
   neutralLayer,
   newMapBlock,
   type Period,
+  type Rect,
   type SvgNode,
 } from '@mapstudio/core';
 import { expect, test, vi } from 'vitest';
@@ -156,6 +157,23 @@ test('the entity of the page frames the map, and is not written in the definitio
   const chosen = { x: 1, y: 2, wkid: 3857, scale: 5000 };
   const moved = await composed([mapBlock({ extent: chosen }), sources('Relevé')], { entity: place() });
   expect(moved.map?.alt?.replace(/\s/g, ' ')).toContain('1:5 000 environ');
+});
+test('turned, the ground of an automatic map is still whole, and what the author framed does not move', async () => {
+  const scaleOf = async (changes: Partial<BlockOf<'map'>>, entity?: EntityPlace) => {
+    const { extents, map } = await composed([mapBlock(changes), sources('Relevé')], entity ? { entity } : {});
+    return { asked: extents.get('m')?.scale, alt: map?.alt?.replace(/\s/g, ' '), rect: map?.rect as Rect };
+  };
+  // 100 km by 1 km, in 120 mm by less than 97.
+  expect((await scaleOf({ rotation: 0 }, place())).asked).toBe(880_000);
+  const turned = await scaleOf({ rotation: -90 }, place());
+  expect((100_000 / (turned.asked ?? 0)) * 1000).toBeLessThan(turned.rect.height);
+  expect((100_000 / (turned.asked ?? 0)) * 1000).toBeGreaterThan(turned.rect.height * 0.85);
+  // That of the web map, 60 km by 10 km: the map frames itself, and the page says the same scale.
+  const own = await scaleOf({ rotation: 90 });
+  expect(own.asked).toBeUndefined();
+  expect(own.alt).not.toContain('1:500 000 environ');
+  const chosen = { x: 1, y: 2, wkid: 3857, scale: 5000 };
+  expect((await scaleOf({ rotation: 90, extent: chosen }, place())).asked).toBe(5000);
 });
 test('until the place of the entity is known, the map waits; without it, it says so', async () => {
   const blocks = [mapBlock(), sources('Relevé')];

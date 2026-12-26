@@ -152,7 +152,7 @@ async function wantedPlace(state: MapState, sheet: Sheet, view: MapView): Promis
   }
   const { width, height, ...home } = await homeOf(sheet, view);
   const frame = { width: state.widthMm, height: (state.widthMm * view.height) / view.width };
-  return { ...home, scale: home.scale ?? fittingScale({ width, height }, frame) };
+  return { ...home, scale: home.scale ?? fittingScale({ width, height }, frame, state.rotation) };
 }
 const firstOf = ({ layers }: MapState) => layers.find(({ added }) => added)?.url;
 const WHOLE = { width: 0, height: 0, scale: 50_000_000 };
@@ -185,6 +185,8 @@ function go(view: MapView, sheet: Sheet, extent: MapExtent, { rotation, widthMm 
   const { x, y } = extent;
   const targetGeometry = new Point({ x, y, spatialReference: view.spatialReference });
   const scale = viewScale(extent, widthMm, view.width);
+  // Its own setter: a viewpoint cannot turn a view that the person may not turn.
+  view.rotation = rotation;
   view.viewpoint = new Viewpoint({ targetGeometry, scale, rotation }) as never;
 }
 
