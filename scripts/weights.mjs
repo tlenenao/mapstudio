@@ -106,6 +106,13 @@ const budgets = [
     modules: ['src/editor/ActionsMenu.tsx', 'src/versions/VersionsPanel.tsx'],
     with: editor,
   },
+  // The panel of the atlas, then the agreement.
+  {
+    screen: 'atlas',
+    limit: 25,
+    modules: ['src/editor/ActionsMenu.tsx', 'src/atlas/AtlasPanel.tsx'],
+    with: editor,
+  },
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.
   {

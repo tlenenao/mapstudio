@@ -2,6 +2,7 @@ import type { Auth } from '@mapstudio/auth';
 import type { JobView } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ComponentProps, type ReactNode, useCallback, useEffect, useId, useState } from 'react';
+import { download, fileNameOf } from '../export/file.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
 import { createJobsClient, type JobsClient } from '../persistence/jobs.ts';
 import { leaving } from '../persistence/leave.ts';
@@ -61,6 +62,8 @@ export default function Progress({ auth }: { auth: Auth }): ReactNode {
   const [id, setId] = useState<string | null>(null);
   const [isWhole, setIsWhole] = useState(false);
   const [isStuck, setIsStuck] = useState(false);
+  // Of the file: what is said while it comes, or why it did not.
+  const [saved, setSaved] = useState('');
   const details = useId();
   const { job, isSilent } = useJob(client, id);
 
@@ -93,7 +96,7 @@ export default function Progress({ auth }: { auth: Auth }): ReactNode {
 
   const question = useLeaving(client);
   if (!job) return question;
-  const { state, step, done, total, failure } = job;
+  const { state, step, done, total, failure, result } = job;
   const over = isOver(job);
   const said = failure
     ? jobTexts.failures[failure]
@@ -107,6 +110,16 @@ export default function Progress({ auth }: { auth: Auth }): ReactNode {
       () => setIsStuck(true),
     );
   };
+  const save = async (file: string) => {
+    setSaved(say.downloading);
+    try {
+      download(await client.file(file), fileNameOf(job.title, 'pdf'));
+      setSaved('');
+    } catch {
+      setSaved(say.notDownloaded);
+    }
+  };
+  const file = result?.file;
   const close = () => {
     setId(null);
     // At worst, it is shown again next time.
@@ -121,7 +134,7 @@ export default function Progress({ auth }: { auth: Auth }): ReactNode {
         <div className={styles.line}>
           <strong>{job.title || say.untitled}</strong>
           {/* Told when it changes, and without the count. */}
-          <span role="status">{said}</span>
+          <span role="status">{result?.entity ? `${said} ${say.entity(result.entity)}` : said}</span>
           {!over && state !== 'prepared' && (
             <>
               <progress
@@ -132,6 +145,7 @@ export default function Progress({ auth }: { auth: Auth }): ReactNode {
               {total > 1 && <span>{say.count(done, total)}</span>}
             </>
           )}
+          {file && <Button onPress={() => void save(file)}>{say.download}</Button>}
           {over ? (
             <Button onPress={close}>{say.close}</Button>
           ) : (
@@ -156,7 +170,7 @@ export default function Progress({ auth }: { auth: Auth }): ReactNode {
           <Button onPress={cancel}>{say.cancel}</Button>
         </div>
         <p role="status" className={styles.note}>
-          {isStuck ? say.notCancelled : isSilent ? say.silent : ''}
+          {isStuck ? say.notCancelled : isSilent ? say.silent : saved}
         </p>
       </section>
       {question}

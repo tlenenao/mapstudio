@@ -8,6 +8,9 @@ import {
 } from '@mapstudio/core';
 import { ApiFailure, type RequestOptions, type SignedRequest } from './api.ts';
 
+// 64 MB at most, at 4 Mbit/s.
+const FILE_MS = 180_000;
+
 export type JobsClient = {
   create(plan: JobPlan): Promise<JobCreated>;
   read(id: string): Promise<JobView>;
@@ -17,6 +20,8 @@ export type JobsClient = {
   ended(): Promise<JobView | null>;
   /** One that is already over, or gone, counts as cancelled. */
   cancel(id: string, signal?: AbortSignal): Promise<void>;
+  /** What a job has made, for its author only. Rejects too when its connection is cut midway. */
+  file(id: string): Promise<Blob>;
   /** The person has read how it ended: on every device. */
   close(id: string): Promise<void>;
 };
@@ -67,6 +72,12 @@ export function createJobsClient(request: SignedRequest): JobsClient {
       } catch (error) {
         if (!(error instanceof ApiFailure && error.code === 'not-found')) throw error;
       }
+    },
+    file: async (id) => {
+      const response = await request('GET', `/api/files/${id}`, { signal: AbortSignal.timeout(FILE_MS) });
+      return response.blob().catch(() => {
+        throw new ApiFailure('offline');
+      });
     },
     close: async (id) => {
       const ids = (await unread()).filter(({ target }) => target === id).map((notice) => notice.id);
