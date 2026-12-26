@@ -566,6 +566,14 @@ test.describe('a failure', () => {
     for (const [next, text] of [
       [answer, /^Bloc Visites : la carte .*dégradés.*lignes.*transparences.*tons directs.*couches/],
       [{ status: 422, json: { error: 'map-refused' } }, /^Les cartes .*dégradés.*retirez-en une/],
+      [
+        { status: 422, json: { error: 'map-refused', block: 'visits', kind: 'too-long' } },
+        /^Bloc Visites : la carte dessine trop d’objets/,
+      ],
+      [
+        { status: 422, json: { error: 'map-refused', kind: 'too-long' } },
+        /^Une page dessine trop d’objets.*« PDF, pour imprimer et partager »/,
+      ],
       [{ status: 503, json: { error: 'unavailable' } }, /Réessayez.*« PDF, pour imprimer et partager »/],
     ] as const) {
       answer = next;

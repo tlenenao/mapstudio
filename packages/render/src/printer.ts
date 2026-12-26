@@ -8,7 +8,7 @@ import { failure, tooLarge } from './failure.ts';
 import { runGhostscript, withTempFolder } from './files.ts';
 import { setPdfMetadata } from './metadata.ts';
 import { loadPdf } from './pdf.ts';
-import { blackenPdf } from './printer/black.ts';
+import { blackenPdf, TOO_LONG } from './printer/black.ts';
 import { type Box, MARKS, pageBoxes } from './printer/boxes.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
 import { countObjects, everything, INKS, verifyPrinterPdf } from './printer/verify.ts';
@@ -93,6 +93,16 @@ function warningsOf(pdf: PDFDocument): ExportWarning[] {
   return [...warnings].sort();
 }
 
+/** The map to blame, when the page that holds too much has only one. */
+function blame(error: unknown, { pages }: ComputedDocument): unknown {
+  const { code, page = -1 } = error as { code?: string; page?: number };
+  const maps = pages[page]?.blocks.filter(
+    ({ content }) => content.kind === 'map' && content.files.pdf !== null,
+  );
+  return code === TOO_LONG && maps?.length === 1
+    ? Object.assign(error as Error, { block: maps[0]?.id })
+    : error;
+}
 /** What Ghostscript gets, from the sheets as printed. */
 export async function prepare(printed: Uint8Array, document: ComputedDocument) {
   const source = await loadPdf(printed);
@@ -101,7 +111,11 @@ export async function prepare(printed: Uint8Array, document: ComputedDocument) {
     throw new Error(`${pages.length} pages to convert instead of ${document.pages.length}`);
   const warnings = warningsOf(source);
   mixSpotColours(source);
-  blackenPdf(source);
+  try {
+    blackenPdf(source);
+  } catch (error) {
+    throw blame(error, document);
+  }
   for (const page of pages) setBoxes(page, document);
   nameLayers(source);
   for (const page of pages) removeLinks(page);
@@ -109,7 +123,11 @@ export async function prepare(printed: Uint8Array, document: ComputedDocument) {
   const before = await source.save();
   // What is too long to check is refused now, not after Ghostscript.
   const written = await loadPdf(before);
-  if (pages.some((_, i) => countObjects(written, false, i).isHidden)) warnings.push('hidden-content');
+  try {
+    if (pages.some((_, i) => countObjects(written, false, i).isHidden)) warnings.push('hidden-content');
+  } catch (error) {
+    throw blame(error, document);
+  }
   return { before, warnings: warnings.sort() };
 }
 
@@ -126,7 +144,7 @@ async function inProcess<Name extends keyof Tasks>(
     label: 'the printer PDF',
     refuse: (code) =>
       code === 'ERR_WORKER_OUT_OF_MEMORY'
-        ? failure(422, 'The page needs too much memory to convert')
+        ? Object.assign(failure(422, 'The page needs too much memory to convert'), { code: TOO_LONG })
         : undefined,
   });
 }

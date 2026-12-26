@@ -359,11 +359,13 @@ export default function ExportDialog({
         output === 'pdf-printer' ? say.printer.failures : {};
       const failed =
         block === null
-          ? (printer[code] ?? FAILURES[code])
+          ? kind === 'too-long'
+            ? say.printer.tooLongPage
+            : (printer[code] ?? FAILURES[code])
           : code === 'style-refused'
             ? (STYLE_REFUSED[kind ?? ''] ?? say.styleRefused.other)
             : output === 'pdf-printer'
-              ? say.printer.mapRefused
+              ? say.printer[kind === 'too-long' ? 'tooLong' : 'mapRefused']
               : say.problems.mapRefused;
       end(stop, { failed, block });
     }

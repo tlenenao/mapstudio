@@ -213,6 +213,10 @@ test('a map that is refused is named by its block only, and its reason is in the
   const { logger, log } = logged();
   const response = await send(appOf(undefined, logger), { output: 'pdf', document: documentOf() });
   expect([response.statusCode, response.json()]).toEqual([422, { statusCode: 422, block: '4f' }]);
+  // One more reason, that the person must hear.
+  vi.mocked(exportFile).mockRejectedValue(Object.assign(refused, { code: 'TOO_LONG' }));
+  const long = await send(appOf(undefined, logger), { output: 'pdf', document: documentOf() });
+  expect(long.json()).toEqual({ statusCode: 422, block: '4f', kind: 'too-long' });
   expect(log()).toContain('Map 4f: damaged');
   // The words of a parser can hold a piece of the file.
   expect(log()).not.toContain('secret');
@@ -329,5 +333,26 @@ test('a client that leaves in the middle of its files frees the place', async ()
   await vi.waitFor(() => expect(make).toHaveBeenCalled());
   leaving.destroy();
   await expect(make.mock.results[0]?.value).rejects.toBeDefined();
+  await app.close();
+});
+test('files that come too slowly are told so, on a connection that is still open', async () => {
+  const stop = new AbortController();
+  const make = <T>(file: (making: Making) => Promise<T>) => file({ signal: stop.signal } as Making);
+  const app = buildRender({ ...browsersOf(), make: make as Browsers['make'] }, appDir);
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  const slow = request({
+    ...{ host: '127.0.0.1', port, path: '/join', method: 'POST' },
+    headers: {
+      ...{ 'content-type': 'application/octet-stream', 'content-length': '1000' },
+      ...{ 'x-lengths': '1000', 'x-title': titled('Un') },
+    },
+  });
+  slow.on('error', () => {});
+  slow.write(Buffer.alloc(10));
+  setTimeout(() => stop.abort(failure(504, 'The export took too long')), 200);
+  const [answer] = await once(slow, 'response');
+  expect(answer.statusCode).toBe(504);
+  slow.destroy();
   await app.close();
 });
