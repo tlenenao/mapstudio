@@ -41,7 +41,7 @@ function serveImage(
 async function answer(front: Front, request: IncomingMessage): Promise<Response> {
   const { service, images, portal, application } = front;
   const { method = 'GET', url = '/' } = request;
-  if (!/^\/api\/(?:definitions|bin|assets)/.test(url)) {
+  if (!/^\/api\/(?:definitions|bin|assets|editions|files|refreshes)/.test(url)) {
     const response = await fetch(application + url, { method });
     const { publicUrls = [] } = portal?.settings() ?? {};
     const policy = response.headers.get('content-security-policy');

@@ -2,14 +2,18 @@ import {
   type Access,
   type ApiError,
   applyPatches,
+  BIN_DAYS,
   type ChangeRequest,
   changeRequestSchema,
   createRequestSchema,
   type Definition,
   DefinitionError,
+  type EditionRecord,
+  type FreezeRequest,
   type FrozenLayout,
   type JsonPatch,
   parseDefinition,
+  type Refresh,
   SCHEMA_VERSION,
   type Share,
   sharesSchema,
@@ -64,7 +68,12 @@ class Refusal extends Error {
 /** The rules of `packages/server/src/definitions/store.ts`, in memory, behind `fetch`. */
 export function createFakeService() {
   const definitions = new Map<string, Stored>();
-  const bin = new Map<string, Stored>();
+  const bin = new Map<string, Stored & { deletedAt: string; editions: number }>();
+  /** The newest first. */
+  const editions: EditionRecord[] = [];
+  const files = new Map<string, Blob>();
+  /** Those to refresh: one goes with its next edition. */
+  const refreshes: Refresh[] = [];
   const calls: Call[] = [];
   /** The patches stored, one entry for each revision. */
   const log: { id: string; tab: string; patches: JsonPatch[] }[] = [];
@@ -162,6 +171,46 @@ export function createFakeService() {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return all.filter(({ updatedAt }, index) => index < PAGE || updatedAt === all[PAGE - 1]?.updatedAt);
   }
+  function binned(id: string) {
+    const stored = bin.get(id);
+    if (!stored) throw new Refusal(404, { error: 'not-found' });
+    return stored;
+  }
+  const listBin = (before: string | null) =>
+    [...bin]
+      .map(([id, { definition, deletedAt, editions }]) => {
+        const purgedAt = new Date(Date.parse(deletedAt) + BIN_DAYS * 86_400_000).toISOString();
+        return {
+          ...{ id, title: definition.title.text, format: definition.parameters.format, deletedAt, editions },
+          purgedAt: editions > 0 ? null : purgedAt,
+        };
+      })
+      .filter(({ deletedAt }) => before === null || deletedAt < before)
+      .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
+      .slice(0, PAGE);
+  const editionOf = ({ definitionId: _, definition: __, results: ___, ...summary }: EditionRecord) => summary;
+  function freeze(id: string, { name, document, results }: FreezeRequest) {
+    const { revision, definition } = mine(id, 'own');
+    if ((document.metadata?.revision ?? revision) !== revision)
+      throw new Refusal(409, { error: 'conflict', revision });
+    const keep = (output: 'document' | 'pdf-accessible', blob: Blob) => {
+      const file = { id: crypto.randomUUID(), output, size: blob.size };
+      files.set(file.id, blob);
+      return file;
+    };
+    const edition: EditionRecord = {
+      ...{ id: crypto.randomUUID(), name, revision, createdAt: now(), author: 'demo' },
+      files: [
+        keep('document', new Blob([JSON.stringify(document)], { type: 'application/json' })),
+        keep('pdf-accessible', new Blob(['%PDF-'], { type: 'application/pdf' })),
+      ],
+      ...{ definitionId: id, definition, results },
+    };
+    editions.unshift(edition);
+    const due = refreshes.findIndex((one) => one.id === id);
+    if (due >= 0) refreshes.splice(due, 1);
+    return editionOf(edition);
+  }
   function serve(
     name: string,
     id: string,
@@ -170,12 +219,29 @@ export function createFakeService() {
     query: URLSearchParams,
     version: string,
   ): [number, unknown] {
+    if (name === 'GET refreshes') return [200, { items: refreshes }];
+    if (name === 'GET editions') {
+      mine(id, 'own');
+      return [200, { items: editions.filter(({ definitionId }) => definitionId === id).map(editionOf) }];
+    }
+    if (name === 'POST editions') return [201, freeze(id, body as FreezeRequest)];
+    if (name === 'GET edition' || name === 'GET file') {
+      const found = name === 'GET file' ? files.get(id) : editions.find((one) => one.id === id);
+      if (!found) throw new Refusal(404, { error: 'not-found' });
+      return [200, found];
+    }
     if (name === 'GET /') return [200, { items: list(query) }];
     if (name === 'POST restore') {
-      const stored = bin.get(id);
-      if (!stored) throw new Refusal(404, { error: 'not-found' });
+      const { deletedAt: _, editions: __, ...stored } = binned(id);
       bin.delete(id);
       definitions.set(id, stored);
+      return [204, null];
+    }
+    if (name === 'GET bin') return [200, { items: listBin(query.get('before')) }];
+    if (name === 'DELETE bin') {
+      if (binned(id).editions !== Number(query.get('editions') ?? 0))
+        throw new Refusal(409, { error: 'in-use' });
+      bin.delete(id);
       return [204, null];
     }
     if (name === 'GET shares') return [200, { shares: mine(id, 'own').shares }];
@@ -202,7 +268,7 @@ export function createFakeService() {
     }
     if (name === 'GET') return [200, recordOf(id)];
     if (name === 'DELETE') {
-      bin.set(id, mine(id, 'own'));
+      bin.set(id, { ...mine(id, 'own'), deletedAt: now(), editions: 0 });
       definitions.delete(id);
       return [204, null];
     }
@@ -239,6 +305,7 @@ export function createFakeService() {
 
   const service = {
     definitions,
+    ...{ bin, editions, files, refreshes, freeze },
     calls,
     log,
     seed,
@@ -262,14 +329,15 @@ export function createFakeService() {
     names: () => calls.map(({ name }) => name),
     fetch: (async (input: string, init: RequestInit = {}) => {
       const [, id = '', group, version = ''] =
-        /^\/api\/(?:definitions|bin)(?:\/([^/?]+))?(?:\/(lock|copy|restore|shares|versions))?(?:\/([^/?]+))?/.exec(
+        /^\/api\/(?:definitions|bin|editions|files|refreshes)(?:\/([^/?]+))?(?:\/(lock|copy|restore|shares|versions|editions))?(?:\/([^/?]+))?/.exec(
           input,
         ) ?? [];
-      // To restore one is the only thing sent to it.
-      const part = version ? 'version' : group;
+      const [, root = ''] = /^\/api\/(\w+)/.exec(input) ?? [];
+      const whole = { bin: 'bin', editions: 'edition', files: 'file', refreshes: 'refreshes' }[root];
+      const part = version ? 'version' : (group ?? whole);
       const query = new URL(input, 'http://service.example').searchParams;
       const headers = new Headers(init.headers);
-      const name = [init.method, id ? part : '/'].filter(Boolean).join(' ');
+      const name = [init.method, id || part ? part : '/'].filter(Boolean).join(' ');
       const body = typeof init.body === 'string' ? JSON.parse(init.body) : null;
       const call = { name, tab: headers.get('x-tab') ?? '', body, init };
       calls.push(call);
@@ -281,7 +349,10 @@ export function createFakeService() {
         // Fastify refuses an empty body that says it is JSON.
         if (body === null && headers.has('content-type')) throw new Refusal(400, { error: 'invalid' });
         const [status, content] = serve(name, id, call.tab, body, query, version);
-        answer = status === 204 ? new Response(null, { status }) : Response.json(content, { status });
+        answer =
+          status === 204 || content instanceof Blob
+            ? new Response(content as Blob | null, { status })
+            : Response.json(content, { status });
       } catch (error) {
         if (!(error instanceof Refusal)) throw error;
         answer = Response.json(error.body, { status: error.status });
