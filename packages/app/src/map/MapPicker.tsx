@@ -2,11 +2,9 @@ import { Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useMemo } from 'react';
 import { Choice } from '../blocks/Choice.tsx';
 import { contentsOf } from '../data/contents.ts';
-import { mapTexts } from '../texts/map.ts';
+import { pickerTexts as say } from '../texts/map-picker.ts';
 import type { MapSession } from './open.ts';
 import { PortalSearch } from './PortalSearch.tsx';
-
-const say = mapTexts.picker;
 
 /** The web map of a block: one of the Portal, or none. */
 export function MapPicker({

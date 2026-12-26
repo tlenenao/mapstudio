@@ -6,13 +6,20 @@ import SpatialReference from '@arcgis/core/geometry/SpatialReference.js';
 import Viewpoint from '@arcgis/core/Viewpoint.js';
 import MapView from '@arcgis/core/views/MapView.js';
 import type WebMap from '@arcgis/core/WebMap.js';
-import { groundFactor, type LayerFacts, type MapExtent, type PrintFacts, viewScale } from '@mapstudio/core';
+import {
+  fittingScale,
+  groundFactor,
+  type LayerFacts,
+  type MapExtent,
+  type PrintFacts,
+  viewScale,
+} from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
 import { type Backdrop, openSheet, type Sheet, writtenOf } from './layers.ts';
 import { afterSeen } from './seen.ts';
 import { lacksFiles, onReturn, tell, trafficNow } from './session.ts';
-import { fittingScale, isTrueToScale, type MapState } from './state.ts';
+import { isTrueToScale, type MapState } from './state.ts';
 
 export type OpenMap = {
   /** Resolves once drawn; the image before stays until then. A later call replaces one that waits. */

@@ -3,10 +3,9 @@ import { Button, TextField } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Choice } from '../blocks/Choice.tsx';
 import choices from '../blocks/choices.module.css';
-import { mapTexts } from '../texts/map.ts';
+import { pickerTexts as say } from '../texts/map-picker.ts';
 import styles from './map.module.css';
 
-const say = mapTexts.picker;
 // Between two letters.
 const PAUSE = 300;
 // A search is quick: after this long, the Portal is silent.
