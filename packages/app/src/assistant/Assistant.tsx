@@ -198,6 +198,11 @@ export function Assistant({
       (await Promise.all(lists.map((list) => Promise.race([list, late])))).flat(),
     );
   };
+  // While the person writes: the first request finds them there. What fails is asked for again with it.
+  useEffect(() => {
+    void findEntities('');
+    void loadForms();
+  }, []);
   const send = (text: string) => {
     const request = text.trim();
     if (!request) return;
