@@ -965,6 +965,7 @@ export function Canvas({
       >
         <div
           className={styles.sheet}
+          data-tour={many ? 'many' : undefined}
           style={{ width: width * PX_PER_MM * zoom, height: height * PX_PER_MM * zoom }}
         >
           <div

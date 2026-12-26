@@ -49,6 +49,10 @@ const topics = {
     'Page',
     'Un clic choisit un bloc, les flèches le déplacent et Suppr le supprime. Ctrl+0 ajuste la page à la fenêtre, Échap désélectionne le bloc.',
   ],
+  many: [
+    'Plusieurs blocs',
+    'Pour en choisir plusieurs, tirez un cadre autour, ou cliquez sur chacun en tenant Maj. Au clavier, appuyez sur Espace en tenant Maj, sur chaque bloc.',
+  ],
   undo: ['Annuler et rétablir', 'Ctrl+Z annule le dernier changement, Ctrl+Maj+Z le rétablit.'],
   export: [
     'Exporter',
