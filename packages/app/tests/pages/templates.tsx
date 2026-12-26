@@ -38,12 +38,24 @@ export type Shown = {
   content: Content;
 };
 
-const zones = (values: (number | null)[], lacking = false): DataPoint[] =>
-  values.map((value, i) => ({
-    key: codeOf(i),
-    label: NAMES[i] as string,
-    value: lacking && i % 4 === 3 ? null : value,
-  }));
+/** `isProtected`: one zone in four has too few rows, and shares the number of the one before, as the data give it. */
+const zones = (values: number[], isProtected = false): DataPoint[] => {
+  const points = values.map((value, i): DataPoint => ({ key: codeOf(i), label: NAMES[i] as string, value }));
+  if (!isProtected) return points;
+  return points.flatMap((point, i) => {
+    const next = points[i + 1];
+    if (i % 4 === 3) return [];
+    if (i % 4 !== 2 || !next) return [point];
+    return {
+      ...{
+        key: point.key,
+        label: `${point.label} et ${next.label} ensemble`,
+        members: [point.key, next.key],
+      },
+      value: (point.value ?? 0) + (next.value ?? 0),
+    };
+  });
+};
 const FIGURES: [short: string, long: string, total: number, unit: string, decimals: number][] = [
   ['Réparations', 'Réparations terminées et rendues à leur propriétaire', 12_480, '', 0],
   ['Délai moyen', 'Délai moyen entre le dépôt et le retour de l’objet', 4.2, 'j', 1],

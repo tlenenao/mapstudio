@@ -117,7 +117,8 @@ export function donut(pen: Pen, parts: readonly Part[]): Shares | null {
   const lines = key(pen, parts, area, true);
   const outer = size / 2 - 0.2;
   const inner = 0.58 * outer;
-  if (!lines || outer - inner < 1.4 * em) return null;
+  // The numbers still hold in a thinner ring, rather than no drawing at all.
+  if (!lines || outer - inner < (pen.cutMiddle ? 1.2 : 1.4) * em) return null;
   const [cx, cy] = [beside ? size / 2 : width / 2, beside ? height / 2 : size / 2];
   const total = parts.reduce((sum, { weight }) => sum + weight, 0);
   const { background } = theme.colors;

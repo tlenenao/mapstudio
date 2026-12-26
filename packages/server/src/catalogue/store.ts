@@ -5,6 +5,7 @@ import {
   catalogueContentSchemas,
   type Indicator,
   type LayerPolicy,
+  readersOf,
   sameExactAddress,
   thresholdsOf,
 } from '@mapstudio/core';
@@ -54,6 +55,22 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       .execute();
     return rows.reverse();
   }
+  /** Of every version of every indicator, only what `readersOf` reads: a history may be long. */
+  async function published(): Promise<unknown[]> {
+    const rows = await database
+      .selectFrom('catalogue_entries')
+      .select(
+        sql<unknown>`jsonb_build_object('id', id, 'name', content->'name', 'source', content->'source', 'references',
+          coalesce(content->'references', '[]'), 'disclosureThreshold', content->'disclosureThreshold')`.as(
+          'content',
+        ),
+      )
+      .distinct()
+      .where('kind', '=', 'indicator')
+      .where('owner', 'is', null)
+      .execute();
+    return rows.map(({ content }) => content);
+  }
   // One writer at a time for the whole catalogue: publications are rare, and readers do not wait.
   const writing = <T>(write: (trx: Transaction<Database>) => Promise<T>) =>
     database.transaction().execute(async (trx) => {
@@ -92,22 +109,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
 
     /** What the settings offer: neither retired nor unreadable. */
     async offered(log: FastifyBaseLogger) {
-      const [rows, versions] = await Promise.all([
-        latest(),
-        database
-          .selectFrom('catalogue_entries')
-          // Of a long history, only what `thresholdsOf` reads.
-          .select(
-            sql<unknown>`jsonb_build_object('source', content->'source', 'references',
-              coalesce(content->'references', '[]'), 'disclosureThreshold', content->'disclosureThreshold')`.as(
-              'content',
-            ),
-          )
-          .distinct()
-          .where('kind', '=', 'indicator')
-          .where('owner', 'is', null)
-          .execute(),
-      ]);
+      const [rows, versions] = await Promise.all([latest(), published()]);
       const of = <K extends CatalogueKind>(kind: K): CatalogueContent[K][] =>
         rows.flatMap((row) => {
           if (row.kind !== kind || row.retired) return [];
@@ -119,7 +121,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
         indicators: of('indicator'),
         skins: of('skin'),
         policies: of('layer-policy'),
-        thresholds: thresholdsOf(versions.map(({ content }) => content)),
+        thresholds: thresholdsOf(versions),
       };
     },
 
@@ -138,15 +140,16 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
     },
 
     /**
-     * What decides the layers that a map may draw. `indicators`: the last version of each, and these exact versions,
-     * `repairs@3`, retired or not: retiring one says nothing of its small numbers. `isWhole`: false when one of them
-     * is missing or cannot be read, for nobody can say what it protects. An unreadable policy signs nothing: its
-     * layer is closed.
+     * What decides the layers that a map may draw. `indicators`: every version, retired or not, as for the figures:
+     * neither retiring one nor publishing another says anything of its small numbers. `isWhole`: false when the last
+     * version of one, or one of `refs` (`repairs@3`), is missing or cannot be read: nobody can say what it protects.
+     * An unreadable policy signs nothing: its layer is closed.
      */
     async protection(refs: ReadonlySet<string>, log: FastifyBaseLogger) {
       const pairs = [...refs].map((ref) => ref.split('@'));
-      const [rows, used] = await Promise.all([
+      const [rows, versions, used] = await Promise.all([
         latest(),
+        published(),
         database
           .selectFrom('catalogue_entries')
           .select(COLUMNS)
@@ -157,12 +160,12 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
           )
           .execute(),
       ]);
-      const all = [...rows.filter(({ kind }) => kind === 'indicator'), ...used];
-      const indicators = all.flatMap((row) => entryOf('indicator', row, log).content ?? []);
+      const read = [...rows.filter(({ kind }) => kind === 'indicator'), ...used];
+      const isRead = read.every((row) => entryOf('indicator', row, log).content);
       const policies = rows
         .filter(({ kind, retired }) => kind === 'layer-policy' && !retired)
         .flatMap((row) => entryOf('layer-policy', row, log).content ?? []);
-      return { indicators, policies, isWhole: used.length === refs.size && indicators.length === all.length };
+      return { indicators: readersOf(versions), policies, isWhole: used.length === refs.size && isRead };
     },
 
     /** Whether the entry is retired: publishing does not bring it back. */

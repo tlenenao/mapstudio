@@ -827,6 +827,13 @@ test('zones that share a value are all painted with it, and the map says so', ()
   // Nothing out of the list is not a figure out of the map.
   expect(said).not.toContain('hors de la carte');
   expect(said).toContain('12 valeurs');
+  // Never the number of both under the name of one, whichever is put forward.
+  const most = input({ ...COUNT, points: [{ ...shared, value: 570 }, ...rest, none] });
+  expect(describeChart('schematic-map', most)).toContain(`: ${shared.label}, 570. Minimum`);
+  for (const highlight of shared.members)
+    expect(describeChart('schematic-map', { ...given, options: { ...given.options, highlight } })).toContain(
+      `. ${shared.label} : 57.`,
+    );
   // Where an entity is: a group does not say which one.
   const located = input({ ...COUNT, points: [shared, none] });
   expect(chartProblems('locator-map', located)).not.toEqual([]);

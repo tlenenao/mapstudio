@@ -1,3 +1,4 @@
+import { TOGETHER } from '@mapstudio/core';
 import { DataError } from '../planner/plan.ts';
 import { NONE } from '../runtime/compute.ts';
 
@@ -57,7 +58,7 @@ function labelOf(group: readonly Member[]): string {
       : listed.map(({ name }) => name);
   if (listed.length < group.length) names.push('hors liste');
   const last = names.pop();
-  return `${names.length > 0 ? `${names.join(', ')} et ` : ''}${last} ensemble`;
+  return `${names.length > 0 ? `${names.join(', ')} et ` : ''}${last}${TOGETHER}`;
 }
 
 /**
