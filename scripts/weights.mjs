@@ -145,6 +145,13 @@ const budgets = [
     modules: ['src/editor/Palette.tsx', 'src/assistant/command.ts'],
     with: editor,
   },
+  // Once one of them is asked for, on any screen.
+  {
+    screen: 'help and tour',
+    limit: 6,
+    modules: ['src/onboarding/Help.tsx'],
+    with: ['index.html'],
+  },
   // Once it is asked for.
   {
     screen: 'assistant',
