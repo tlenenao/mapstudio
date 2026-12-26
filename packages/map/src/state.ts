@@ -75,11 +75,6 @@ export function differences(before: MapState, after: MapState): Change[] {
   return changes;
 }
 
-type Size = { width: number; height: number };
-/** The nominal scale at which an extent, in metres of map, is whole in a frame, in millimetres. */
-export const fittingScale = (extent: Size, frame: Size): number =>
-  Math.max(extent.width / frame.width, extent.height / frame.height) * 1000;
-
 type Projection = { wkid: number | null; isGeographic: boolean; metersPerUnit: number };
 // By number: no rule on their shape tells them from those of Brazil or Indonesia, whose equator is a straight line too.
 const WORLD = [

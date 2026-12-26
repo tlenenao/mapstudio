@@ -21,6 +21,31 @@ export const linePath = (points: Points): string =>
     .map((run) => `M${run.map(write).join('L')}${run.length === 1 ? 'Z' : ''}`)
     .join('');
 
+/** The same, cut where it leaves this band. */
+export function clippedPath(points: Points, top: number, bottom: number): string {
+  let d = '';
+  let isOn = false;
+  points.forEach((b, i) => {
+    const a = points[i - 1];
+    if (!a || !b) {
+      isOn = false;
+      return;
+    }
+    const at = (y: number) => (y - a.y) / (b.y - a.y);
+    const isIn = a.y >= top && a.y <= bottom;
+    const [from, to] =
+      a.y === b.y
+        ? [0, isIn ? 1 : 0]
+        : [Math.max(0, Math.min(at(top), at(bottom))), Math.min(1, Math.max(at(top), at(bottom)))];
+    if (from < to) {
+      const point = (t: number) => write({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+      d += `${isOn && from === 0 ? '' : `M${point(from)}`}L${point(to)}`;
+    }
+    isOn = from < to && to === 1;
+  });
+  return d;
+}
+
 /** Between the points and a horizontal line. */
 export const areaPath = (points: Points, base: number): string =>
   runsOf(points)

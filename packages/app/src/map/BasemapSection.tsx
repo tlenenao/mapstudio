@@ -6,8 +6,8 @@ import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { Choice } from '../blocks/Choice.tsx';
 import choices from '../blocks/choices.module.css';
 import { contentsOf } from '../data/contents.ts';
-import { mapTexts } from '../texts/map.ts';
 import { panelTexts } from '../texts/map-panel.ts';
+import { pickerTexts } from '../texts/map-picker.ts';
 import { notesOf, refusesGrey, refusesLocal } from './backdrop.ts';
 import { NumberField } from './Committed.tsx';
 import { Fold } from './Fold.tsx';
@@ -162,7 +162,7 @@ function BasemapFields({
       {typeof gallery === 'string' && (
         <>
           <p role="alert">{say[gallery]}</p>
-          <Button onPress={() => setTries(tries + 1)}>{mapTexts.picker.retry}</Button>
+          <Button onPress={() => setTries(tries + 1)}>{pickerTexts.retry}</Button>
         </>
       )}
       <Fold title={say.more}>

@@ -7,6 +7,7 @@ export function TextField({
   value,
   onChange,
   onCommit,
+  onCancel,
   error,
   description,
   type = 'text',
@@ -15,6 +16,8 @@ export function TextField({
   value: string;
   onChange: (value: string) => void;
   onCommit?: () => void;
+  /** Escape gives back what was there. Absent: there is nothing to give back. */
+  onCancel?: () => void;
   error?: string | null;
   // Empty when it may come later.
   description?: string;
@@ -54,6 +57,11 @@ export function TextField({
           // What is typed is for the field alone: elsewhere, Delete or an arrow would act on the page. But Escape closes
           // the dialog around it.
           if (event.key !== 'Escape') event.stopPropagation();
+          else if (onCancel && !event.nativeEvent.isComposing) {
+            event.stopPropagation();
+            edited.current = false;
+            onCancel();
+          }
         }}
       />
       {description !== undefined && (

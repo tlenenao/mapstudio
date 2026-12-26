@@ -69,7 +69,7 @@ const infographic = (title: string, theme: string, format: string, tables: unkno
     ...{ theme, format, subject: null, entity: null },
     period: { kind: 'year', year: 2025 },
   },
-  mentions: { licence: null, note: null },
+  mentions: { licence: 'default', note: null },
   template: { ref: 'grid@1', density: 'auto' },
   tables,
   pages: [{ id: 'page-1', blocks }],

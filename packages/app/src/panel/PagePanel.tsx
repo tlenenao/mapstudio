@@ -22,6 +22,7 @@ import type { DataClient } from '@mapstudio/data';
 import { Button, Select } from '@mapstudio/ui';
 import { type ReactNode, useId, useState } from 'react';
 import { EntityFields } from '../data/EntityFields.tsx';
+import { hasWideGroup } from '../editor/placement.ts';
 import type { EditorActions } from '../editor/store.ts';
 import type { MapSession } from '../map/open.ts';
 import { OnDemand } from '../OnDemand.tsx';
@@ -111,12 +112,14 @@ function Sketches({
 export function PagePanel({
   definition,
   change,
+  announce,
   zonings,
   entities,
   session,
 }: {
   definition: Definition;
   change: EditorActions['change'];
+  announce: (text: string) => void;
   zonings: readonly Zoning[];
   entities: DataClient['entities'];
   /** Without it, only the skins of the application. */
@@ -177,7 +180,11 @@ export function PagePanel({
         options={formatIdSchema.options.map((format) => ({
           ...{ ...look, format, value: format, name: texts.formats[format] },
         }))}
-        onChange={({ format, name }) => change(say.set(say.format, name), pageRecipes.format(format))}
+        onChange={({ format, name }) => {
+          change(say.set(say.format, name), pageRecipes.format(format));
+          const next = { ...definition, parameters: { ...definition.parameters, format } };
+          if (next.pages.some(({ blocks }) => hasWideGroup(next, blocks))) announce(say.wideGroup);
+        }}
       />
       <Sketches
         title={say.density}

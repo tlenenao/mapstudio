@@ -59,6 +59,13 @@ test('grid of an A4 page', () => {
   // Never below 12 CSS pixels on a screen.
   expect(gridOf('banner', 'dense').body).toBe(9);
 });
+test('the grid of the page: its own margin and gutter, on the page that has them', () => {
+  const own = { margin: 20, gutter: 8 };
+  const { grid, rects } = layout({ ...page(kpi('a')), grid: own });
+  expect(grid).toMatchObject(own);
+  expect(rects.a?.x).toBeCloseTo(20, 6);
+  expect(layout(page(kpi('a'))).grid).toEqual(gridOf('a4-portrait', 'standard'));
+});
 test('in every format the slots cover the grid once, inside the margins', () => {
   for (const format of formatIdSchema.options) {
     const grid = gridOf(format, 'airy');

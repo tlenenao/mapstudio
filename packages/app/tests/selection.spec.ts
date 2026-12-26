@@ -172,7 +172,47 @@ test('with the keys alone: choose three, move them, align them, share them out',
   const { badge, band, note } = await rects(page);
   expect([band.y, note.y]).toEqual([badge.y, badge.y]);
   expect(band.x - badge.x - badge.width).toBeCloseTo(note.x - band.x - band.width, 1);
+  const group = page.getByRole('button', { name: 'Grouper les blocs' });
+  await group.focus();
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('3 blocs groupés');
+  // The same button now undoes it.
+  await expect(page.getByRole('button', { name: 'Dissocier les blocs' })).toBeFocused();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/trois-blocs-alignes.png` });
+});
+
+test('a group is taken by a click on any of its blocks, and one of them by two', async ({ page }) => {
+  await open(page);
+  await detachThree(page);
+  await pick(page, 'badge', 'band');
+  await page.keyboard.press('Control+g');
+  await expect(status(page)).toHaveText('2 blocs groupés');
+  await frame(page, 'intro').click();
+  expect((await state(page)).selection).toEqual(['intro']);
+  await frame(page, 'band').click();
+  expect((await state(page)).selection.toSorted()).toEqual(['badge', 'band']);
+  await expect(page.getByRole('button', { name: 'Dissocier les blocs' })).toBeVisible();
+  await expectAccessible(page);
+  await expect(status(page)).toHaveText('Groupe de 2 blocs sélectionné');
+  await expect(frame(page, 'band')).toHaveAccessibleName(/Dans un groupe/);
+  await frame(page, 'band').dblclick();
+  expect((await state(page)).selection).toEqual(['band']);
+  // Still alone for what comes next. Between two handles.
+  const { width, height } = await boxOf(page, 'band');
+  await frame(page, 'band').click({ position: { x: width / 4, y: height / 2 } });
+  expect((await state(page)).selection).toEqual(['band']);
+  // With the keys: the focus takes the group, and Enter the block.
+  await page.keyboard.press('Escape');
+  await frame(page, 'title').focus();
+  await page.keyboard.press('Escape');
+  await frame(page, 'badge').focus();
+  expect((await state(page)).selection).toHaveLength(2);
+  await page.keyboard.press('Enter');
+  expect((await state(page)).selection).toEqual(['badge']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+Space');
+  await page.keyboard.press('Control+Shift+g');
+  await expect(status(page)).toHaveText('Blocs dissociés');
 });
 
 test('a handle is no lasso: the same block stays selected after each of them', async ({ page }) => {

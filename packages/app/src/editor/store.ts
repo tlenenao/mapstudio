@@ -13,6 +13,7 @@ import {
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { hasMark, setMark } from '../onboarding/tour.ts';
 import { pageAfter } from './pages.ts';
+import { groupOf } from './placement.ts';
 
 export type EditorState = {
   history: History;
@@ -36,8 +37,8 @@ export type EditorActions = {
   change(label: string, recipe: (draft: Definition) => void, mergeKey?: string, author?: Author): void;
   undo(): void;
   redo(): void;
-  /** Goes to the page of the first one. */
-  select(ids: readonly string[]): void;
+  /** Goes to the page of the first one. In the advanced mode, with the whole of their groups, unless `alone`. */
+  select(ids: readonly string[], alone?: boolean): void;
   setPage(page: number): void;
   // Null: ends the typing. Of a block that is not selected, or read only, does the same.
   edit(id: string | null): void;
@@ -57,6 +58,7 @@ export type EditorDeps = {
 export type EditorStore = StoreApi<EditorState & EditorActions>;
 
 const ADVANCED = 'mapstudio:advanced';
+const withGroups = (ids: readonly string[], of: (id: string) => string[]) => [...new Set(ids.flatMap(of))];
 
 export function createEditorStore(definition: Definition, deps: EditorDeps): EditorStore {
   return createStore<EditorState & EditorActions>()((set, get) => {
@@ -69,12 +71,21 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
       const { editing } = get();
       return { selection, editing: editing !== null && selection.includes(editing) ? editing : null };
     };
+    // The same array when nothing changes. A group that was whole stays so; a block taken alone stays alone.
+    const regrouped = (before: Definition, after: Definition, ids: readonly string[]) => {
+      if (!get().isAdvanced) return ids;
+      const next = withGroups(ids, (id) =>
+        groupOf(before, id).every((other) => ids.includes(other)) ? groupOf(after, id) : [id],
+      );
+      return next.length === ids.length ? ids : next;
+    };
     const info = () => ({ id: deps.newId(), at: deps.now(), author: deps.author });
     const apply = ({ history, emitted }: Step, isBack = false) => {
       if (!emitted) return;
       const { history: before, page: shown, selection } = get();
       const page = pageAfter(before.definition, history.definition, shown, isBack);
-      set({ history, page, ...withSelection(existing(history, page, selection)) });
+      const kept = regrouped(before.definition, history.definition, selection);
+      set({ history, page, ...withSelection(existing(history, page, kept)) });
       deps.onChange(emitted);
     };
     // Fails over a limit of the page.
@@ -103,12 +114,13 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
       redo() {
         if (!get().readOnly && !get().isHeld) apply(redo(get().history, info()), true);
       },
-      select(ids) {
-        const { history, selection, isHeld, page: shown } = get();
+      select(ids, alone = false) {
+        const { history, selection, isHeld, isAdvanced, page: shown } = get();
         if (isHeld) return;
         const at = history.definition.pages.findIndex(({ blocks }) => blocks.some(({ id }) => id === ids[0]));
         const page = at < 0 ? shown : at;
-        const next = existing(history, page, ids);
+        const wanted = isAdvanced && !alone ? withGroups(ids, (id) => groupOf(history.definition, id)) : ids;
+        const next = existing(history, page, wanted);
         if (next.length !== selection.length || next.some((id, at) => id !== selection[at]))
           set({ page, ...withSelection(next) });
       },
@@ -124,6 +136,7 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
       setAdvanced(isAdvanced) {
         set({ isAdvanced });
         setMark(ADVANCED, isAdvanced);
+        if (isAdvanced) get().select(get().selection);
       },
       setHeld(isHeld) {
         set({ isHeld, ...(isHeld && { editing: null }) });

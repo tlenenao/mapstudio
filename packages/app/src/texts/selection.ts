@@ -18,6 +18,9 @@ export const selectionTexts = {
   axes: { x: 'En largeur', y: 'En hauteur' },
   duplicate: 'Dupliquer',
   copy: 'Copier',
+  paste: 'Coller',
+  group: 'Grouper les blocs',
+  ungroup: 'Dissocier les blocs',
   remove: 'Supprimer les blocs',
   deselect: 'Désélectionner les blocs',
   copyStyle: 'Copier le style du bloc',
@@ -26,11 +29,14 @@ export const selectionTexts = {
   actions: {
     align: 'aligner des blocs',
     distribute: 'répartir des blocs',
+    group: 'grouper des blocs',
+    ungroup: 'dissocier des blocs',
     duplicate: 'dupliquer des blocs',
     paste: 'coller des blocs',
     applyStyle: 'appliquer un style',
   },
   announce: {
+    groupSelected: (count: number) => `Groupe de ${blocks(count)} sélectionné`,
     selected: (count: number) => `${blocks(count)} sélectionnés`,
     removed: (count: number) => (count > 1 ? `${blocks(count)} supprimés` : 'Bloc supprimé'),
     moved: (count: number, left: number) =>
@@ -47,6 +53,10 @@ export const selectionTexts = {
     noneFree: 'Les blocs de la grille se déplacent un par un. Pour les déplacer ensemble, détachez-les.',
     aligned: (count: number) => `${blocks(count)} alignés`,
     distributed: (count: number) => `${blocks(count)} répartis`,
+    grouped: (count: number) => `${blocks(count)} groupés`,
+    ungrouped: 'Blocs dissociés',
+    notGrouped: 'Pour grouper, sélectionnez au moins deux blocs qui ne sont pas déjà ensemble.',
+    noGroup: 'Ces blocs ne sont pas groupés.',
     copied: (count: number) => (count > 1 ? `${blocks(count)} copiés` : 'Bloc copié'),
     notCopied: 'Le sommaire ne se copie pas : un document n’en a qu’un.',
     tooLarge: 'Ces blocs sont trop lourds pour être copiés ensemble. Rien n’a été copié ni supprimé.',
@@ -55,6 +65,7 @@ export const selectionTexts = {
     kept: (block: string) => `${block} gardé. Allez à un autre bloc avec Tab, puis appuyez sur Maj+Espace`,
     notIncluded: 'Ce bloc ne fait pas partie de la sélection. Maj+Espace l’y ajoute, Échap la vide.',
     notReachable: 'Le navigateur a refusé la copie. Appuyez sur Ctrl+C.',
+    notRead: 'Le navigateur a refusé la lecture. Appuyez sur Ctrl+V.',
     pasted: (count: number) => (count > 1 ? `${blocks(count)} collés` : 'Bloc collé'),
     duplicated: (count: number) => (count > 1 ? `${blocks(count)} dupliqués` : 'Bloc dupliqué'),
     lostImages: (count: number) =>

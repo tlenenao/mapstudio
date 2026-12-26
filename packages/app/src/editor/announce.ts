@@ -1,7 +1,7 @@
 import { type Block, blocksOfSlot, type Definition } from '@mapstudio/core';
 import type { WrittenRole } from '../blocks/data-blocks.ts';
 import { texts } from '../texts.ts';
-import { clampFree, pageWith } from './placement.ts';
+import { clampFree, groupOf, pageWith } from './placement.ts';
 
 const { announce, types } = texts.editor;
 const MAX_NAME = 40;
@@ -46,4 +46,13 @@ export function placeOf(definition: Definition, id: string): string {
   const { slot } = block.placement;
   const ids = blocksOfSlot(pageWith(definition, id), slot).map((other) => other.id);
   return announce.slot(nameOf(block), slot, ids.indexOf(id) + 1, ids.length);
+}
+/** Once it moved. Out of the advanced mode, the detached blocks of its group stay behind. */
+export function movedText(
+  { history: { definition }, isAdvanced }: { history: { definition: Definition }; isAdvanced: boolean },
+  id: string,
+): string {
+  const isFree = (one: string) => blockOf(definition, one)?.placement.mode === 'free';
+  const isLeaving = !isAdvanced && isFree(id) && groupOf(definition, id).filter(isFree).length > 1;
+  return [placeOf(definition, id), ...(isLeaving ? [announce.movedAlone] : [])].join('. ');
 }

@@ -134,6 +134,58 @@ export function clampFree({ parameters }: Definition, rect: Rect): Rect {
   return { ...rect, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
 }
 
+/** The blocks that go with this one, itself among them: they say the same `group`. */
+export function groupOf(definition: Definition, id: string): string[] {
+  const { blocks } = pageWith(definition, id);
+  const group = blocks.find((block) => block.id === id)?.group;
+  return group ? blocks.flatMap((block) => (block.group === group ? [block.id] : [])) : [id];
+}
+/** A block alone is no group. */
+export function dropLone({ pages }: Definition): void {
+  for (const { blocks } of pages)
+    for (const block of blocks)
+      if (block.group && !blocks.some(({ id, group }) => id !== block.id && group === block.group))
+        block.group = null;
+}
+const rectsIn = (blocks: readonly Block[], group: string): Rect[] =>
+  blocks.flatMap((block) =>
+    block.group === group && block.placement.mode === 'free' ? [block.placement.rect] : [],
+  );
+const groupsIn = (blocks: readonly Block[]) => new Set(blocks.flatMap(({ group }) => (group ? [group] : [])));
+/** What brings the detached blocks of a group back on the page with their spaces. Null: it is larger than the page. */
+export function shiftOf(
+  definition: Definition,
+  blocks: readonly Block[],
+  group: string,
+  offset = 0,
+): { x: number; y: number } | null {
+  const rects = rectsIn(blocks, group).map((rect) => ({ ...rect, x: rect.x + offset, y: rect.y + offset }));
+  const least = (axis: 'x' | 'y') => {
+    const missing = rects.map((rect) => clampFree(definition, rect)[axis] - rect[axis]);
+    return Math.max(0, ...missing) || Math.min(0, ...missing);
+  };
+  const by = { x: least('x'), y: least('y') };
+  const isInside = rects.every((rect) => {
+    const [x, y] = [rect.x + by.x, rect.y + by.y];
+    const kept = clampFree(definition, { ...rect, x, y });
+    return Math.hypot(kept.x - x, kept.y - y) < 0.01;
+  });
+  return isInside ? by : null;
+}
+/** Each of its blocks is then brought back by itself. */
+export const hasWideGroup = (definition: Definition, blocks: readonly Block[]): boolean =>
+  [...groupsIn(blocks)].some((group) => !shiftOf(definition, blocks, group));
+/** On a page that became smaller. */
+export function keepGroups(draft: Definition): void {
+  for (const { blocks } of draft.pages)
+    for (const group of groupsIn(blocks)) {
+      const by = shiftOf(draft, blocks, group);
+      if (!by || (by.x === 0 && by.y === 0)) continue;
+      for (const rect of rectsIn(blocks, group))
+        Object.assign(rect, clampFree(draft, { ...rect, x: rect.x + by.x, y: rect.y + by.y }));
+    }
+}
+
 export function moveFreeBlock(draft: Definition, id: string, x: number, y: number): void {
   const block = find(draft, id);
   if (block?.placement.mode !== 'free') return;
@@ -161,6 +213,7 @@ export function removeBlocks(draft: Definition, ids: readonly string[]): void {
     for (let at = blocks.length - 1; at >= 0; at--)
       if (ids.includes((blocks[at] as Block).id)) blocks.splice(at, 1);
   }
+  dropLone(draft);
 }
 
 export const spanOf = (grid: Grid, { width, height }: Pick<Rect, 'width' | 'height'>): Span => ({

@@ -2,6 +2,7 @@ import type { Auth } from '@mapstudio/auth';
 import {
   align,
   boundsOf,
+  type Clip,
   type Definition,
   distribute,
   type Edge,
@@ -27,7 +28,7 @@ import {
 import { setFree } from './free.ts';
 import type { Point } from './gesture.ts';
 import type { Command } from './keyboard.ts';
-import { clampFree, removeBlocks } from './placement.ts';
+import { clampFree, dropLone, groupOf, hasWideGroup, removeBlocks } from './placement.ts';
 import type { EditorStore } from './store.ts';
 
 export type Writing = { store: EditorStore; announce: (text: string) => void };
@@ -55,17 +56,22 @@ export const freeOf = (definition: Definition, ids: readonly string[]): Item[] =
       : [];
   });
 
-export function selectMany({ store, announce }: Writing, ids: readonly string[]): void {
-  store.getState().select(ids);
-  const { selection } = store.getState();
-  const [first] = selection;
-  announce(
-    first === undefined
-      ? texts.editor.announce.deselected
-      : selection.length > 1
-        ? says.selected(selection.length)
-        : placeOf(store.getState().history.definition, first),
-  );
+/** With the whole of their groups. */
+export const selectMany = (writing: Writing, ids: readonly string[]): void => choose(writing, ids, false);
+/** Without the others of its group. */
+export const selectOnly = (writing: Writing, ids: readonly string[]): void => choose(writing, ids, true);
+function choose({ store, announce }: Writing, ids: readonly string[], alone: boolean) {
+  store.getState().select(ids, alone);
+  const { selection, history } = store.getState();
+  announce(selectedText(history.definition, selection));
+}
+export function selectedText(definition: Definition, ids: readonly string[]): string {
+  const [first] = ids;
+  if (first === undefined) return texts.editor.announce.deselected;
+  if (ids.length === 1) return placeOf(definition, first);
+  const group = groupOf(definition, first);
+  const isOne = group.length === ids.length && group.every((id) => ids.includes(id));
+  return says[isOne ? 'groupSelected' : 'selected'](ids.length);
 }
 export const selectAll = (writing: Writing): void =>
   selectMany(
@@ -74,10 +80,37 @@ export const selectAll = (writing: Writing): void =>
   );
 export function toggle(writing: Writing, id: string): void {
   const { selection } = writing.store.getState();
-  selectMany(
-    writing,
-    selection.includes(id) ? selection.filter((other) => other !== id) : [...selection, id],
-  );
+  const group = groupOf(now(writing), id);
+  if (selection.includes(id))
+    selectOnly(
+      writing,
+      selection.filter((other) => !group.includes(other)),
+    );
+  else selectMany(writing, [...selection, id]);
+}
+const groupsOf = (writing: Writing) =>
+  writing.store.getState().selection.map((id) => blockOf(now(writing), id)?.group ?? null);
+export const mayGroup = (writing: Writing): boolean => {
+  const groups = groupsOf(writing);
+  return groups.length > 1 && (groups.includes(null) || new Set(groups).size > 1);
+};
+export const mayUngroup = (writing: Writing): boolean => groupsOf(writing).some((group) => group !== null);
+/** One group for all of them, whatever those they had. */
+export const groupMany = (writing: Writing): void =>
+  mayGroup(writing) ? putGroup(writing, crypto.randomUUID()) : writing.announce(says.notGrouped);
+export const ungroupMany = (writing: Writing): void =>
+  mayUngroup(writing) ? putGroup(writing, null) : writing.announce(says.noGroup);
+function putGroup(writing: Writing, group: string | null) {
+  if (!mayWrite(writing)) return;
+  const { selection, change } = writing.store.getState();
+  change(group ? say.actions.group : say.actions.ungroup, (draft) => {
+    for (const id of selection) {
+      const block = blockOf(draft, id);
+      if (block) block.group = group;
+    }
+    dropLone(draft);
+  });
+  writing.announce(group ? says.grouped(selection.length) : says.ungrouped);
 }
 
 const shifted = ({ rect }: Item, { x, y }: Point): Rect => ({ ...rect, x: rect.x + x, y: rect.y + y });
@@ -198,6 +231,8 @@ function add(
   store.getState().select(ids);
   return true;
 }
+const wideOf = (writing: Writing, { blocks }: Clip) =>
+  hasWideGroup(now(writing), blocks) ? [texts.page.wideGroup] : [];
 export function duplicate(writing: Writing) {
   if (!mayWrite(writing)) return;
   const { selection } = writing.store.getState();
@@ -206,7 +241,8 @@ export function duplicate(writing: Writing) {
   if (length === 0) return writing.announce(says.notCopied);
   const recipe = (draft: Definition, page: number) =>
     paste(draft, clip, () => crypto.randomUUID(), OFFSET, page);
-  if (add(writing, say.actions.duplicate, recipe, length)) writing.announce(says.duplicated(length));
+  if (add(writing, say.actions.duplicate, recipe, length))
+    writing.announce([says.duplicated(length), ...wideOf(writing, clip)].join('. '));
 }
 /** What the clipboard holds: ours, or else its words. */
 export async function pasteFrom(writing: Writing, ours: string, words: string, here: Origin) {
@@ -245,7 +281,21 @@ export async function pasteFrom(writing: Writing, ours: string, words: string, h
   const { length } = clip.blocks;
   const recipe = (draft: Definition, page: number) => paste(draft, clip, newId, OFFSET, page);
   if (!add(writing, say.actions.paste, recipe, length)) return;
-  writing.announce([says.pasted(length), ...(lost > 0 ? [says.lostImages(lost)] : [])].join('. '));
+  writing.announce(
+    [says.pasted(length), ...(lost > 0 ? [says.lostImages(lost)] : []), ...wideOf(writing, clip)].join('. '),
+  );
+}
+
+// What was copied last, for the palette: a page reads only the words of the clipboard without its keys.
+let kept = { ours: '', words: '' };
+export const keep = (ours: string, words: string): void => {
+  kept = { ours, words };
+};
+const plainly = (words: string) => words.replaceAll('\r\n', '\n');
+export async function pasteKept(writing: Writing, here: Origin) {
+  const words = await navigator.clipboard.readText().catch(() => null);
+  if (words === null) return writing.announce(says.notRead);
+  await pasteFrom(writing, plainly(words) === plainly(kept.words) ? kept.ours : '', words, here);
 }
 
 // Of this window: the clipboard keeps its blocks.

@@ -8,6 +8,7 @@ import { exportTexts } from '../texts/export.ts';
 import { libraryTexts } from '../texts/library.ts';
 import { mapTexts } from '../texts/map.ts';
 import { panelTexts } from '../texts/map-panel.ts';
+import { pickerTexts } from '../texts/map-picker.ts';
 import { pagesTexts } from '../texts/pages.ts';
 import { texts } from '../texts.ts';
 import { guide, PARTS } from './guide.ts';
@@ -55,7 +56,7 @@ test('each name that it cites is on the screen, letter for letter', () => {
   const names: string[] = [
     ...[libraryTexts.create, libraryTexts.blank, libraryTexts.share, createTexts.next, createTexts.choose],
     ...[blocks.insert, blocks.chart, blocks.body, blocks.map, blocks.fields.alt, pagesTexts.add],
-    ...[page.template, page.format, page.skin, mapTexts.picker.blank],
+    ...[page.template, page.format, page.skin, pickerTexts.blank],
     ...[mapTexts.settings.move, mapTexts.settings.done, panelTexts.layers.title, panelTexts.layers.edit],
     ...[panelTexts.field, panelTexts.suggestions.title],
     ...[exportTexts.preview, exportTexts.open, exportTexts.blocking, exportTexts.select, exportTexts.start],

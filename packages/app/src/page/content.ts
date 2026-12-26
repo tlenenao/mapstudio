@@ -1,6 +1,7 @@
 import {
   type Block,
   type BlockOf,
+  type ChartInput,
   type ComputedBlock,
   colorOfIndicator,
   convert,
@@ -42,6 +43,8 @@ export type ContentContext = {
   least?: number;
   // Nothing beside it: larger, and in the middle.
   isPoster?: boolean;
+  // Of the options of a chart.
+  icon?: ChartInput['icon'];
 };
 /** The drawing of a block: how it was made, and where it is in the frame. */
 export type Space = {
@@ -240,7 +243,17 @@ function figureOf(
 
 async function dataContent(
   block: DataBlock,
-  { rect, grid: { body }, theme, data, measurer, isHero, least, isPoster = false }: ContentContext,
+  {
+    rect,
+    grid: { body },
+    theme,
+    data,
+    measurer,
+    isHero,
+    least,
+    isPoster = false,
+    icon = null,
+  }: ContentContext,
 ): Promise<ComputedBlock['content']> {
   const { width, height } = rect;
   const isFirst = theme.ref === DEFAULT_THEME.ref;
@@ -322,7 +335,7 @@ async function dataContent(
       : block.type === 'kpi'
         ? renderFigure(block.kind, block.label ?? '', inputIn(block, loaded), context)
         : block.type === 'chart'
-          ? renderChart(block.kind, inputIn(block, loaded), context)
+          ? renderChart(block.kind, { ...inputIn(block, loaded), icon }, context)
           : renderTable(inputIn(block, loaded), block.decor, context);
   if (isFirst) {
     spaces.set(drawing, { context, x: 0, y: 0 });

@@ -1,3 +1,4 @@
+export { isAxisIgnored, WITH_AXIS, WITH_ICON, WITH_LABELS } from './axis.ts';
 export { pictureOf, renderChart, renderFigure, renderTable } from './chart.ts';
 export { describeChart, describeFigure, describeKpi, describeTable } from './describe.ts';
 export type { DrawContext, DrawingSize, MeasureText, TextFont } from './draw.ts';
@@ -18,6 +19,7 @@ export {
   loadTable,
   markAt,
   missingCharts,
+  outsideOf,
   PANELS,
   prepareBlocks,
   prepareCharts,

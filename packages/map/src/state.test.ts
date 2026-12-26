@@ -1,7 +1,7 @@
 import { type LayerSetting, neutralLayer, neutralSpec, type Renderer } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { isEmptyDrawing } from './facts.ts';
-import { differences, fieldsOf, fittingScale, isTrueToScale, type MapState, plainAddress } from './state.ts';
+import { differences, fieldsOf, isTrueToScale, type MapState, plainAddress } from './state.ts';
 
 const ZONES = 'https://maps.example/server/rest/services/z/FeatureServer/0';
 const drawing = (color: [number, number, number, number]): Renderer => ({
@@ -100,11 +100,6 @@ test('another web map or projection makes another map, whatever else changes', (
   expect(differences(STATE, { ...STATE, ...others, wkid: 32625 })).toEqual([{ kind: 'map' }]);
 });
 
-test('an extent fits whole in its frame', () => {
-  // 1 800 m on 180 mm: 1:10 000.
-  expect(fittingScale({ width: 1800, height: 10 }, { width: 180, height: 120 })).toBeCloseTo(10_000);
-  expect(fittingScale({ width: 10, height: 1800 }, { width: 180, height: 120 })).toBeCloseTo(15_000);
-});
 test('a scale is given only where a metre of map is one of ground, or can be corrected', () => {
   const metres = { isGeographic: false, metersPerUnit: 1 };
   // Those of a country too, even where the equator is a straight line: Brazil, Indonesia, New Zealand.

@@ -1,4 +1,5 @@
 import type { Definition, Entity, FormatId } from '@mapstudio/core';
+import { keepGroups } from '../editor/placement.ts';
 import { followSkin } from '../map/redraw.ts';
 import { pageThemeOf } from '../theme.ts';
 
@@ -9,6 +10,7 @@ export const pageRecipes = {
   },
   format: (format: FormatId) => (draft: Definition) => {
     draft.parameters.format = format;
+    keepGroups(draft);
   },
   density: (density: Definition['template']['density']) => (draft: Definition) => {
     draft.template.density = density;

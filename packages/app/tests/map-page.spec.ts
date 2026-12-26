@@ -346,3 +346,46 @@ test('two linked maps show the same place, each in its own period, and one shows
   await expect.poll(() => scaleOf('before'), { timeout: 60_000 }).toBe(scale);
   await expect.poll(() => scaleOf('after'), { timeout: 60_000 }).toBe(scale);
 });
+
+test('the ground of an open map turns with its setting, and the person cannot turn it by hand', async ({
+  page,
+  service,
+}) => {
+  const framed = {
+    ...map(WEBMAPS.simple),
+    extent: { x: CENTER[0], y: CENTER[1], wkid: 3857, scale: 400_000 },
+  } as Block;
+  service.seed(ID, pageOf(null, framed));
+  await open(page);
+  await page.locator('[data-frame="zones"]').click();
+  await expect(inState(page, 'live')).toHaveCount(1, { timeout: 30_000 });
+  const box = (await drawn(page, 'zones').boundingBox()) as NonNullable<
+    Awaited<ReturnType<Locator['boundingBox']>>
+  >;
+  // Neither the north, nor the scale: the ground alone.
+  const clip = { x: box.x + box.width / 3, y: box.y + box.height / 3, width: 80, height: 60 };
+  const ground = async () => (await page.screenshot({ clip })).toString('base64');
+  const straight = await ground();
+  await settings(page)
+    .getByRole('button', { name: /^Avancé/ })
+    .click();
+  await settings(page).getByRole('tab', { name: 'Carte' }).click();
+  const field = settings(page).getByRole('textbox', { name: 'Rotation du terrain, en degrés' });
+  await field.fill('45');
+  await field.press('Enter');
+  await expect.poll(ground, { timeout: 15_000 }).not.toBe(straight);
+  await page.getByRole('button', { name: /^Annuler/ }).click();
+  await expect.poll(ground, { timeout: 15_000 }).toBe(straight);
+  await page.getByRole('button', { name: /^Rétablir \(/ }).click();
+  await expect.poll(ground, { timeout: 15_000 }).not.toBe(straight);
+  await settings(page).getByRole('button', { name: 'Déplacer la carte' }).click();
+  await expect(page.locator('[data-moving] :focus')).toHaveCount(1, { timeout: 30_000 });
+  const turned = await ground();
+  await page.keyboard.press('d', { delay: 300 });
+  await page.mouse.move(clip.x, clip.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(clip.x + 60, clip.y + 40, { steps: 6 });
+  await page.mouse.up({ button: 'right' });
+  await page.waitForTimeout(500);
+  expect(await ground()).toBe(turned);
+});

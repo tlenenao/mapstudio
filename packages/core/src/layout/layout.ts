@@ -295,7 +295,7 @@ function layoutWith(
   density: Density,
   measure: MeasureHeight,
 ): PageLayout {
-  const grid = gridOf(format, density);
+  const grid = gridOf(format, density, page.grid);
   const shape = shapeOfFormat(format);
   const slots = slotsOf(page, template, format);
   const { least } = template;
