@@ -219,6 +219,20 @@ it('defines once the indicators of all the pages', async () => {
     'Délai\u00a0: Ce que compte delay.',
   ]);
 });
+it('the number of a page leaves its name to a block of the author, on any page', async () => {
+  const definition = documentOf(
+    [written('folio-2', 'body', 'Un')],
+    [written('folio-2-', 'body', 'Deux')],
+    [written('folio-3', 'body', 'Trois')],
+  );
+  const { document } = await composed(inputOf(definition));
+  computedDocumentSchema.parse(document);
+  expect(document.pages.map(({ blocks }) => blocks.map(({ id }) => id))).toEqual([
+    ['folio-2', 'folio-1'],
+    ['folio-2-', 'folio-2--'],
+    ['folio-3', 'folio-3-'],
+  ]);
+});
 it('writes the list of a page alone', async () => {
   const definition = definitionOf(written('t', 'title', 'Accueil'), auto('list', 'summary', 'side'));
   const composition = await composed(inputOf(definition));

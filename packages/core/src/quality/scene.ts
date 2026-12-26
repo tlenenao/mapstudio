@@ -206,8 +206,8 @@ export function sceneOf(input: CheckInput): Scene {
   const { definition, document, results, page = 0 } = input;
   const blocks = new Map(pageOf(definition, page).blocks.map((block) => [block.id, block]));
   // Drawn last, and judged first: a free block that meets it is told, as over any other text.
-  const folio = folioBlock(page + 1, document.pages.length);
-  if (!blocks.has(folio.id)) blocks.set(folio.id, folio);
+  const folio = folioBlock(definition, page + 1, document.pages.length);
+  blocks.set(folio.id, folio);
   const drawnBlocks = (document.pages[page]?.blocks ?? []).toSorted(
     (a, b) => Number(b.id === folio.id) - Number(a.id === folio.id),
   );
