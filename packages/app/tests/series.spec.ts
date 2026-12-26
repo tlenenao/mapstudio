@@ -326,6 +326,24 @@ test.describe('the export of what is chosen', () => {
     await expect(page.getByText('1 infographie choisie')).toBeVisible();
     await expect(card(page, 'Cobalt').getByRole('checkbox')).toBeChecked();
   });
+  test('data that take their time are waited for', async ({ page, series, service }) => {
+    seedAll(service, series);
+    let count = 0;
+    await page.route('**/api/definitions/*/exports', (route) => {
+      count++;
+      return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' });
+    });
+    await openBoard(page);
+    await page.route(`${LOCATED.source.layerUrl}/query**`, async (route) => {
+      await new Promise((done) => setTimeout(done, 3000));
+      await route.fallback();
+    });
+    await card(page, 'Ambre').getByRole('checkbox').press('Space');
+    await button(page, 'Exporter la sélection').click();
+    await button(page, 'Exporter 1 fichier').click();
+    await expect(all(page)).toContainText('Terminé : 1 sur 1 fichier fait.', { timeout: 60_000 });
+    expect(count).toBe(1);
+  });
   test('one that fails does not hold the others; the quota stops them', async ({ page, series, service }) => {
     seedAll(service, series);
     let count = 0;

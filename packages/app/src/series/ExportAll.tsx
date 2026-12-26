@@ -21,8 +21,8 @@ import styles from './series.module.css';
 const say = seriesTexts.export;
 // One infographic that does not come must not hold the others.
 const LONGEST_MS = 180_000;
-// Before the page is asked for again, when a map is still being drawn.
-const PAUSE = 100;
+// Before the page is asked for again, when its data or a map are still to come.
+const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 /** Why there is no file. `isLast`: the next ones would have the same answer. */
 class NotExported extends Error {
@@ -90,8 +90,13 @@ function One({ data, api, record, fileName, onEnd }: OneProps): ReactNode {
         const file = await composer?.settled();
         signal.throwIfAborted();
         if (!file) throw new NotExported(say.notOpened);
-        const [problem] = preflight(file, 'pdf', undefined, prints?.problemsOf(file)).blocking;
+        const { blocking } = preflight(file, 'pdf', undefined, prints?.problemsOf(file));
+        const problem = blocking.find(({ kind }) => kind !== 'loading');
         if (problem) throw new NotExported(adviceIn(file.definition, problem));
+        if (blocking.length > 0) {
+          await pause();
+          continue;
+        }
         let { document } = file;
         let templates: PrintTemplate[] | undefined;
         if (prints && hasMaps) {
@@ -104,7 +109,7 @@ function One({ data, api, record, fileName, onEnd }: OneProps): ReactNode {
             );
           }
           if ('late' in made || (await composer?.settled()) !== file) {
-            await new Promise((resolve) => setTimeout(resolve, PAUSE));
+            await pause();
             continue;
           }
           ({ document, prints: templates } = made);
