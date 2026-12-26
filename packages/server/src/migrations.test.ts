@@ -85,7 +85,7 @@ describeWithDatabase('migrations', () => {
     expect((await policy.execute(database)).rows).toEqual([{ content: { id: 'repairs' } }]);
   });
   test('the shares take away the lines saved until then: 5,000 infographics and their versions', async () => {
-    await migrate(context.url, 'down');
+    await undoFrom('0015-definition-shares');
     const layout = JSON.stringify(layoutOf('k', 'Zone 0 : 4217'));
     await sql`with made as (insert into definitions
         (id, owner, revision, title, format, definition, layout, created_at, updated_at)
@@ -106,14 +106,14 @@ describeWithDatabase('migrations', () => {
     for (const _ of [1, 2]) {
       await migrate(context.url, 'up');
       expect(await kept()).toEqual({ ...before, lines: 0 });
-      await migrate(context.url, 'down');
+      await undoFrom('0015-definition-shares');
     }
     expect(await kept()).toEqual({ ...before, lines: 0 });
     await migrate(context.url, 'up');
     await sql`delete from definitions where owner = 'many'`.execute(database);
   });
   test('the shares keep the images that the owner of an infographic put in it, in a version too', async () => {
-    await migrate(context.url, 'down');
+    await undoFrom('0015-definition-shares');
     const [now, before, strange, definition] = Array.from({ length: 4 }, () => crypto.randomUUID());
     for (const [id, owner] of [
       [now, 'nell'],
