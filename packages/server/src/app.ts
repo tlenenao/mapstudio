@@ -161,13 +161,23 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       noticeRoutes(api, dependencies);
       binRoutes(api, createBin(dependencies));
       if (!grants) {
-        app.addHook('onListen', async () => {
+        const left = createJobs({ ...dependencies, destroy: eraseGrant });
+        let retry: NodeJS.Timeout | undefined;
+        let isClosing = false;
+        // Until it is done: the tokens of these jobs must not stay in the database.
+        const switchOff = async () => {
           try {
-            const left = await createJobs({ ...dependencies, destroy: eraseGrant }).switchOff();
-            if (left > 0) app.log.warn({ jobs: left }, 'jobs stopped: JOBS_KEY is no longer set');
+            const count = await left.switchOff();
+            if (count > 0) app.log.warn({ jobs: count }, 'jobs stopped: JOBS_KEY is no longer set');
           } catch (error) {
             app.log.error({ reason: reasonOf(error) }, 'jobs not stopped: JOBS_KEY is no longer set');
+            if (!isClosing) retry = setTimeout(switchOff, 60_000);
           }
+        };
+        app.addHook('onListen', switchOff);
+        app.addHook('preClose', async () => {
+          isClosing = true;
+          clearTimeout(retry);
         });
         return jobRoutes(api, null);
       }

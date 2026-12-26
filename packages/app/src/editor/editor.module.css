@@ -19,7 +19,8 @@
 .editor {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  /* Less what the panel of the long jobs takes above it. */
+  height: calc(100vh - var(--ms-above, 0rem));
 
   & > .screen {
     flex: 1;

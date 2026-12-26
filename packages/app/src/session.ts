@@ -15,6 +15,8 @@ export type Session = {
   rights: readonly Right[];
   /** The zonings have contours, and nothing says in which projection to draw them. */
   lacksProjection: boolean;
+  /** The service makes long jobs. Without it, nothing of them is loaded, asked for or shown. */
+  jobs: boolean;
   /**
    * To call at each opening. Loads the data client and its cache, once, and reads the settings each time: a threshold
    * may have been published. Rejects if they cannot be read, and after a sign-out, even one that came meanwhile.
@@ -128,7 +130,7 @@ export async function openSession({ auth, config }: Pick<Started, 'auth' | 'conf
     });
     return opening;
   };
-  const { rights, projection, zonings } = settings;
+  const { rights, projection, zonings, jobs } = settings;
   const lacksProjection = projection === null && zonings.some(({ hasShapes }) => hasShapes);
-  return { auth, rights, lacksProjection, openData };
+  return { auth, rights, lacksProjection, jobs, openData };
 }
