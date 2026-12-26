@@ -548,16 +548,16 @@ export async function composePage(
   for (const block of inOrder.toSorted((a, b) => rankOf(a) - rankOf(b))) {
     const seen = maps?.get(block.id);
     const own = followed(block, written.blocks);
-    const source = own === block ? null : composed.get(block.link?.block ?? '')?.shows;
+    const other = own === block ? undefined : composed.get(block.link?.block ?? '');
     const insets = inOrder.flatMap(({ id, link, rotation }) => {
       const inset = link?.as === 'inset' && link.block === block.id ? composed.get(id) : null;
       return inset?.shows ? [{ ...inset.rect, extent: inset.shows, rotation }] : [];
     });
     const map = await kit?.composeMap(
-      source ? { ...own, extent: source } : own,
+      other?.shows ? { ...own, extent: other.shows } : own,
       layout.rects[block.id] as Rect,
       {
-        ...{ seen, entity, place, period, today, insets, theme, measurer },
+        ...{ seen, entity, place, period, today, insets, other, theme, measurer },
         body: bodyOf(definition, block.id, layout.grid),
         credits: isCredited ? [] : (kit?.creditsOf([seen]) ?? []),
       },

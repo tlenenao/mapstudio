@@ -91,6 +91,8 @@ function altOf(own: string | null, name: string | undefined, told: string): stri
 export type ComposedMap = {
   /** Of the map alone, on the page. */
   rect: Rect;
+  /** Of its ground. */
+  rotation: number;
   /** Over the whole block, after the map. */
   decor: ComputedBlock['content'] | null;
   /** Where the decor draws something, in the block. */
@@ -116,6 +118,7 @@ export async function composeMap(
     period,
     today,
     insets,
+    other,
     credits,
     theme,
     body,
@@ -128,6 +131,8 @@ export async function composeMap(
     today: string;
     /** The maps that this one situates. */
     insets: DecorInput['insets'];
+    /** The one whose place it takes. */
+    other: ComposedMap | undefined;
     credits: RichText;
     theme: PageTheme;
     body: number;
@@ -206,7 +211,17 @@ export async function composeMap(
     }
   }
   const shows = isLate ? null : extentIn(rect);
-  const bare = { rect, decor: null, boxes: [], alt: null, extent: extentFor(rect), shows, where, problems };
+  const bare = {
+    rect,
+    rotation,
+    decor: null,
+    boxes: [],
+    alt: null,
+    extent: extentFor(rect),
+    shows,
+    where,
+    problems,
+  };
   if (shows && insets.some(({ extent }) => !sameProjection(shows, extent))) warn(say.noInset);
   if (!seen || !shows) return bare;
 
@@ -251,12 +266,33 @@ export async function composeMap(
   if (overflow || rect.height - noted < size.height)
     problems.push({ kind: 'map-legend', detail: say.noRoom });
 
+  const { home } = seen;
+  const ground =
+    ready?.area ??
+    // A point has no sides to cut.
+    (home?.scale === null && {
+      ...{ xmin: home.x - home.width / 2, xmax: home.x + home.width / 2, wkid: home.wkid },
+      ...{ ymin: home.y - home.height / 2, ymax: home.y + home.height / 2 },
+    });
+  if (other && ground && sameProjection(extent, { ...extent, wkid: ground.wkid })) {
+    // From the middle of the map to the farthest sides.
+    const half = (from: number, to: number, middle: number) => Math.max(middle - from, to - middle);
+    const size = {
+      width: 2 * half(ground.xmin, ground.xmax, extent.x),
+      height: 2 * half(ground.ymin, ground.ymax, extent.y),
+    };
+    // A hundredth is not seen.
+    const holds = (frame: Size, turn: number) => fittingScale(size, frame, turn) <= extent.scale * 1.01;
+    if (holds(other.rect, other.rotation) && !holds(frame, rotation)) warn(say.linkCuts);
+  }
+
   // Around the middle of the block, with which it turns.
   const angle = ((placement.mode === 'free' ? placement.rotation : 0) * Math.PI) / 180;
   const [dx, dy] = [(frame.width - rect.width) / 2, (frame.height - rect.height) / 2];
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   const name = ready?.shapes?.zones.find(({ code }) => code.trim() === entity?.code.trim())?.name;
   return {
+    rotation,
     rect: {
       x: rect.x - dx + dx * cos - dy * sin,
       y: rect.y - dy + dx * sin + dy * cos,
