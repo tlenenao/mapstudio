@@ -1,18 +1,6 @@
-import type { DataResult, SvgNode } from '../../schema/index.ts';
+import { type DataResult, type SvgNode, TOGETHER } from '../../schema/index.ts';
 import { tint } from '../../theme/colors.ts';
-import {
-  ASCENT,
-  clean,
-  element,
-  legend,
-  MIDDLE,
-  max,
-  namesOf,
-  type Pen,
-  round,
-  shorten,
-  TOGETHER,
-} from '../draw.ts';
+import { ASCENT, clean, element, legend, MIDDLE, max, namesOf, type Pen, round, shorten } from '../draw.ts';
 import { OTHERS } from '../points.ts';
 import { drawAxis } from '../scales.ts';
 import type { ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';

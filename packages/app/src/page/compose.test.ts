@@ -9,6 +9,7 @@ import {
   DEFAULT_THEME,
   type Definition,
   formatIdSchema,
+  frozenLayoutOf,
   type Indicator,
   neutralOptions,
   neutralRequest,
@@ -455,6 +456,90 @@ describe('compose', () => {
   });
 });
 
+describe('a block that cannot be drawn', () => {
+  const failing = { kind: 'error', detail: texts.blocks.objectsNotLoaded, isLasting: true };
+  it('says so in its frame, whatever its type, and leaves the rest of the page', async () => {
+    const { contentOf: real } = await vi.importActual<typeof import('./content.ts')>('./content.ts');
+    const page = definitionOf(
+      kpi('k'),
+      { ...donut, id: 'd' },
+      textBlock('t', 'main', 0),
+      freeBlock('f', 10, 10, 1),
+      textBlock('good', 'side', 0),
+    );
+    vi.mocked(contentOf).mockImplementation(async (block, context) => {
+      if (block.id !== 'good') throw new Error('broken');
+      return real(block, context);
+    });
+    const composition = await composed(page, { k: ready(), d: ready() });
+    expect(blocksOf(composition).map(({ id }) => id)).toHaveLength(5);
+    expect(blocksOf(composition).find(({ id }) => id === 'good')?.content.kind).toBe('text');
+    for (const block of ['k', 'd', 't', 'f'])
+      expect(composition.problems.filter((one) => one.block === block && one.kind === 'error')).toEqual([
+        { block, ...failing },
+      ]);
+    expect(computedDocumentSchema.safeParse(composition.document).success).toBe(true);
+  });
+  it('a text that cannot be measured keeps a frame to select', async () => {
+    const { measurer } = fakeMeasurer();
+    const composition = await compose(
+      inputOf(definitionOf(textBlock('t', 'main', 0, 'broken'), textBlock('good', 'main', 1, 'good'))),
+      {
+        ...measurer,
+        freeze: async (input) => {
+          if (input.text[0]?.runs[0]?.text === 'broken') throw new Error('broken');
+          return measurer.freeze(input);
+        },
+      },
+      null,
+    );
+    expect(composition.problems).toEqual([{ block: 't', ...failing }]);
+    for (const { rect } of blocksOf(composition)) expect(rect.height).toBeGreaterThan(2);
+  });
+});
+
+describe('when no text can be measured', () => {
+  const broken = {
+    ...fakeMeasurer().measurer,
+    freeze: () => Promise.reject(new Error('no font')),
+  };
+  it('the page fails as a whole: the last one stays, rather than one of empty frames', async () => {
+    const input = inputOf(definitionOf(textBlock('t', 'main', 0, 'one'), textBlock('u', 'main', 1, 'two')));
+    await expect(compose(input, broken, null)).rejects.toThrow('no font');
+  });
+});
+
+describe('what the document tells of its data', () => {
+  const from = (label: string, updatedAt: string | null): BlockData =>
+    ready({ ...result, source: { ...result.source, label, updatedAt } });
+  const told = async (results: Record<string, BlockData>) => {
+    const definition = definitionOf(...Object.keys(results).map((id) => kpi(id)));
+    const { document } = await composed(definition, results);
+    const { sources, dataDate } = computedDocumentSchema.parse(document).metadata;
+    return { sources, dataDate, titles: document.pages.map(({ title }) => title) };
+  };
+  it('each source once, and the date of the oldest', async () => {
+    const results = {
+      a: from('Atelier', '2026-03-01T00:00:00Z'),
+      b: from('Enquête', '2026-01-15T00:00:00Z'),
+      c: from('Atelier', null),
+    };
+    expect(await told(results)).toEqual({
+      ...{ sources: ['Atelier', 'Enquête'], dataDate: '2026-01-15T00:00:00.000Z' },
+      titles: ['Sans titre'],
+    });
+  });
+  it('none without data, nor a date that no source has', async () => {
+    expect(await told({ a: { status: 'loading' } })).toMatchObject({ sources: [], dataDate: null });
+    expect(await told({ a: from('Atelier', null) })).toMatchObject({ sources: ['Atelier'], dataDate: null });
+  });
+  it('a name too long is cut, never in the middle of a character, and an empty one is not a source', async () => {
+    const long = `${'a'.repeat(299)}\u{1f527}`;
+    const results = { a: from(long, null), b: from('', null) };
+    expect((await told(results)).sources).toEqual(['a'.repeat(299)]);
+  });
+});
+
 describe('an automatic block of sources', () => {
   const auto: Block = {
     ...{ id: 'src', type: 'text', mode: 'auto', alt: null, role: 'sources', text: [] },
@@ -554,6 +639,15 @@ describe('the automatic texts', () => {
     expect(wordsOf(second, 'takeaways')?.[1]).toContain('50\u202f%');
     expect(wordsOf(second, 't')).toEqual(['Texte t']);
   });
+  it('leave no line to save, unlike those of the author', async () => {
+    const { document, definition } = await composedAfter(ready(compared(200)), null);
+    // The measurer of these tests gives one key to all.
+    for (const { id, content } of document.pages[0]?.blocks ?? [])
+      if (content.kind === 'text')
+        content.paragraphs = content.paragraphs.map((one, i) => ({ ...one, key: `${id}-${i}` }));
+    expect(wordsOf({ document } as Composition, 'takeaways')?.join()).toMatch(/\d/);
+    expect(frozenLayoutOf(document, definition).paragraphs.map(({ key }) => key)).toEqual(['t-0']);
+  });
   it('stay, pale, while their data load, and are empty before the first ones', async () => {
     expect(wordsOf(await composedAfter({ status: 'loading' }, null), 'takeaways')).toEqual([]);
     const first = await composedAfter(ready(compared(200)), null);
@@ -592,7 +686,10 @@ describe('the automatic texts', () => {
   });
   it('still say what the page is about when all its data failed', async () => {
     const versions = new Map([
-      ['repairs@1', { status: 'ready', retired: false, indicator: { name: 'Réparations' } as Indicator }],
+      [
+        'repairs@1',
+        { status: 'ready', retired: false, isRaised: false, indicator: { name: 'Réparations' } as Indicator },
+      ],
     ] as const);
     const input = inputOf(page, { k: { status: 'error', message: 'Panne' } });
     const failed = await compose({ ...input, about: { ...ABOUT, versions } }, measurer, null);
@@ -714,10 +811,9 @@ describe('createComposer', () => {
   });
   it('goes on after a failure, and gives it only to who waits for it', async () => {
     const { composer, published, next } = held();
-    composer.request(titled('1'));
-    const settled = composer.settled();
-    (await next()).reject(new Error('a font is missing'));
-    await expect(settled).rejects.toThrow('a font is missing');
+    // Of the page itself: a block that fails says so in its frame.
+    composer.request({ ...titled('1'), definition: { ...titled('1').definition, pages: [] } });
+    await expect(composer.settled()).rejects.toThrow();
     composer.request(titled('2'));
     (await next()).resolve();
     expect((await composer.settled()).document.title).toBe('2');

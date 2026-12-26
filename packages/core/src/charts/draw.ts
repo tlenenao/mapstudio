@@ -5,6 +5,7 @@ import {
   type PageTheme,
   type SvgAttributes,
   type SvgNode,
+  TOGETHER,
 } from '../schema/index.ts';
 
 export type TextFont = { family: FontFamily; size: number; weight: 400 | 700 }; // points
@@ -34,8 +35,6 @@ export const element = (
 // Control characters make a document invalid, and direction overrides would reverse what follows.
 const UNWANTED = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069\ufffe\uffff ]+/gu;
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
-/** Ends the name of several groups that share one number. */
-export const TOGETHER = ' ensemble';
 // One line of readable text, of a length that can be measured many times.
 export function clean(text: string, limit = 200): string {
   const isCut = text.length > limit;

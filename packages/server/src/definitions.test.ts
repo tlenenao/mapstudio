@@ -13,7 +13,7 @@ import { sql } from 'kysely';
 import { expect, test } from 'vitest';
 import { VERSION_1, version1 } from '../../core/src/schema/testing/version-1.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
-import { layoutOf, open, retitle, startService, titled } from './testing/service.ts';
+import { layoutOf, open, retitle, startService, titled, written } from './testing/service.ts';
 
 type Table = Definition['tables'][number];
 const table = (id: string, cell: string | number | null, rows = 500, columns = 20): Table => ({
@@ -52,7 +52,7 @@ describeWithDatabase('definitions', () => {
     ).rows;
 
   test('creates, then reads the same thing', async () => {
-    const definition = titled('Bilan');
+    const definition = written('Bilan', 'a');
     const created = await amber('POST', '/api/definitions', { definition, layout: layoutOf('a') });
     expect(created.status).toBe(201);
     expect(created.body).toEqual({
@@ -61,6 +61,7 @@ describeWithDatabase('definitions', () => {
       updatedAt: '2026-01-15T10:00:00.000Z',
       definition,
       layout: layoutOf('a'),
+      ...{ access: 'own', owner: 'amber', editor: null, editingSince: null },
     });
     const read = await amber('GET', `/api/definitions/${created.body.id}`);
     expect([read.status, read.body]).toEqual([200, created.body]);
@@ -132,7 +133,7 @@ describeWithDatabase('definitions', () => {
       });
   });
   test('keeps the lines through a change without lines, a version and a restoration', async () => {
-    const url = await open(amber);
+    const url = await open(amber, written('Un', 'a'));
     const layout = async () => (await amber('GET', url)).body.layout;
     await amber('PATCH', url, retitle('Deux', 1, { layout: layoutOf('a') }));
     await amber('PATCH', url, retitle('Trois', 2));
@@ -156,7 +157,7 @@ describeWithDatabase('definitions', () => {
   test('restores revision 1 from revision 5 as revision 6, without erasing anything', async () => {
     const url = await open(amber);
     const version = await amber('POST', `${url}/versions`, { name: 'Première' });
-    expect(version).toMatchObject({ status: 201, body: { name: 'Première', revision: 1 } });
+    expect(version).toMatchObject({ status: 201, body: { name: 'Première', revision: 1, author: 'amber' } });
     for (let i = 1; i < 5; i++) await amber('PATCH', url, retitle(`Titre ${i}`, i));
     const before = await changesOf(url);
     service.clock.now += 1000;
@@ -309,7 +310,10 @@ describeWithDatabase('definitions', () => {
     }
     const first = (await jade('GET', '/api/definitions?limit=2')).body.items;
     expect(first).toEqual([
-      { id: ids[0], title: 'N4', format: 'a4-portrait', revision: 1, updatedAt: expect.any(String) },
+      {
+        ...{ id: ids[0], title: 'N4', format: 'a4-portrait', revision: 1, updatedAt: expect.any(String) },
+        ...{ access: 'own', owner: 'jade', shared: false },
+      },
       expect.objectContaining({ id: ids[1] }),
     ]);
     const next = (await jade('GET', `/api/definitions?limit=50&before=${first[1].updatedAt}`)).body.items;

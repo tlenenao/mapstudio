@@ -349,9 +349,10 @@ const shapeOf = (id: string): ComputedBlock => ({
 const file = (id: string, type: 'application/pdf' | 'image/svg+xml') => ({ id, type, base64: 'AAAA' });
 // Identifiers too long for a prefix, and short ones that look like their ranks.
 const DOCUMENT: ComputedDocument = freeze({
-  ...{ version: 1, title: 'Atlas', language: 'fr', bleed: 3, theme: DEFAULT_THEME },
+  ...{ version: 2, title: 'Atlas', language: 'fr', bleed: 3, theme: DEFAULT_THEME },
   pages: [
     {
+      title: 'Page 1',
       format: 'a4-portrait',
       blocks: [
         shapeOf(LONG),
@@ -368,7 +369,7 @@ const DOCUMENT: ComputedDocument = freeze({
     file(LONG, 'application/pdf'),
     file('svg-2', 'image/svg+xml'),
   ],
-  metadata: { author: '', date: '2026-01-15T00:00:00Z', revision: 1 },
+  metadata: { author: '', date: '2026-01-15T00:00:00Z', revision: 1, sources: [], dataDate: null },
 });
 
 test('ten numbered pages share no identifier, and each map keeps its files', () => {
@@ -402,7 +403,9 @@ test('a map without files stays without', () => {
   const empty = { ...content, files: { pdf: null, svg: null } } as ComputedBlock['content'];
   const document: ComputedDocument = {
     ...DOCUMENT,
-    pages: [{ format: 'a4-portrait', blocks: [{ ...mapOf('map', 'a', 'b'), content: empty }] }],
+    pages: [
+      { title: 'Page 1', format: 'a4-portrait', blocks: [{ ...mapOf('map', 'a', 'b'), content: empty }] },
+    ],
     files: [],
   };
   expect(numbered(document, 1).pages[0]?.blocks[0]).toMatchObject({ id: 'p1-map', content: empty });

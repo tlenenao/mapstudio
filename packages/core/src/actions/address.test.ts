@@ -45,6 +45,8 @@ test.each([
   ['Le username: x', 'Le …'],
   ['Bearer abc.def fin', '… fin'],
   ['Bearer:abc fin', '… fin'],
+  ['Bearer%20abc fin', '… fin'],
+  ['Bearer+abc fin', '… fin'],
   ['Bea\u200brer abc fin', '… fin'],
   ['Ｂｅａｒｅｒ abc fin', '… fin'],
   ['Clé Basic dXNlcjpw fin', 'Clé … fin'],

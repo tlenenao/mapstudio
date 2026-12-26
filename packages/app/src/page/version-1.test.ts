@@ -6,7 +6,7 @@ import { VERSION_1 } from '../../../core/src/schema/testing/version-1.ts';
 import { compose } from './compose.ts';
 import { fakeMeasurer, ready } from './testing.ts';
 
-// Recorded with the application of version 1.
+// Recorded with the application of version 1. `every-type` since its pictogram and its image are drawn.
 test('a page of version 1 is the same document, to the byte', async () => {
   const digests: string[] = [];
   for (const [name, saved] of Object.entries(VERSION_1)) {
@@ -23,13 +23,17 @@ test('a page of version 1 is the same document, to the byte', async () => {
       fakeMeasurer().measurer,
       null,
     );
-    const digest = createHash('sha256').update(JSON.stringify([document, problems]));
+    // Without what version 1 of the computed document did not say.
+    const { sources: _sources, dataDate: _date, ...metadata } = document.metadata;
+    const pages = document.pages.map(({ title: _title, ...page }) => page);
+    const then = { ...document, version: 1, pages, metadata };
+    const digest = createHash('sha256').update(JSON.stringify([then, problems]));
     digests.push(`${name} ${document.pages[0]?.blocks.length} ${digest.digest('hex').slice(0, 16)}`);
   }
   expect(digests).toMatchInlineSnapshot(`
     [
       "empty 0 57c6f163214a08e3",
-      "every-type 9 fbee6e1899716abc",
+      "every-type 9 29ac492e9fb18982",
       "editor 6 12c9a039223f7a63",
       "charts 7 a8e343c846da1537",
       "settings 1 7c79e6652547733a",

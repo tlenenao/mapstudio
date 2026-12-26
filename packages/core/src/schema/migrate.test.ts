@@ -45,7 +45,7 @@ test('a definition of version 1 becomes the same page in the current version', (
     },
   );
   const after = parseDefinition(before);
-  expect(after.schemaVersion).toBe(3);
+  expect(after.schemaVersion).toBe(4);
   expect(after.pages[0]?.blocks[0]).toEqual({
     ...{ ...base('a'), type: 'chart', kind: 'bar', title: 'Zones' },
     data: {
@@ -131,8 +131,8 @@ test('a malformed definition of version 1 is refused with its place, never with 
   expect(refusal(page(table))).toEqual(['/pages/0/blocks/0']);
 });
 test('a more recent definition is named as such', () => {
-  expect(SCHEMA_VERSION).toBe(3);
-  expect(() => migrate({ ...VERSION_1.empty, schemaVersion: 4 })).toThrow('definition too-recent');
+  expect(SCHEMA_VERSION).toBe(4);
+  expect(() => migrate({ ...VERSION_1.empty, schemaVersion: 5 })).toThrow('definition too-recent');
 });
 
 const WEBMAP = '0123456789abcdef0123456789abcdef';
@@ -172,12 +172,16 @@ test.each(Object.entries(VERSION_1))('%s, once in version 2, changes only its ma
   const after = parseDefinition(before);
   expect(before).toEqual(copy);
   const others = ({ pages, ...rest }: Definition) => ({
-    ...{ ...rest, schemaVersion: 3 },
+    ...{ ...rest, schemaVersion: 4 },
     blocks: pages[0]?.blocks.filter(({ type }) => type !== 'map'),
   });
   expect(others(after)).toEqual(others(before));
   expect(after.pages[0]?.blocks.map(({ id }) => id)).toEqual(before.pages[0]?.blocks.map(({ id }) => id));
   expect(parseDefinition(after)).toEqual(after);
+});
+test.each(Object.entries(VERSION_1))('%s, once in version 3, changes only its number', (_, saved) => {
+  const before = migrate(saved, undefined, 3) as Definition;
+  expect(parseDefinition(before)).toEqual({ ...before, schemaVersion: 4 });
 });
 test('a malformed map of version 2 is refused with its place, never with a crash', () => {
   expect(refusal({ schemaVersion: 2 })).toContain('/pages');
@@ -348,6 +352,8 @@ test.each([
   ['https://:secret@workshop.example', false],
   ['https://workshop.example/@amber?to=a@b.example', true],
   ['workshop.example', false],
+  // Of two bytes each: no QR code holds them, and the editor refuses them. A page that has them still opens.
+  [`https://workshop.example/${'é'.repeat(450)}`, true],
   ['', false],
 ])('address of a QR code %s: %s', (url, accepted) => {
   const definition = holding([], { ...base('q'), type: 'qr', url });

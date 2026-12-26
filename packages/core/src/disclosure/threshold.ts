@@ -64,7 +64,7 @@ export function withPageThreshold<T extends Reader>(
 
 const linkSchema = z.object({ source: z.object({ layerUrl: z.string() }) });
 const readerSchema = z.object({
-  ...linkSchema.shape,
+  source: z.unknown().optional(),
   id: z.unknown().optional(),
   name: z.unknown().optional(),
   references: z.unknown().optional(),
@@ -73,18 +73,26 @@ const readerSchema = z.object({
 /**
  * What decides the protected layers, for the figures and for the maps. `contents`: of every published version of every
  * indicator, offered or not. Only what counts here is read: a version that nothing else can read protects its layer
- * all the same.
+ * all the same. A threshold whose layer cannot be read may be that of any layer.
  */
 export const readersOf = (contents: readonly unknown[]) =>
   contents.flatMap((content) => {
     const { data } = readerSchema.safeParse(content);
     if (!data) return [];
+    const { data: link } = linkSchema.safeParse(data);
+    if (!link && data.disclosureThreshold === null) return [];
     const links = Array.isArray(data.references) ? data.references : [];
     const [id, name] = [data.id, data.name].map((one) => (typeof one === 'string' ? one : '')) as [
       string,
       string,
     ];
-    return { ...data, id, name, references: links.flatMap((one) => linkSchema.safeParse(one).data ?? []) };
+    return {
+      ...data,
+      id,
+      name,
+      source: link?.source ?? { layerUrl: '' },
+      references: links.flatMap((one) => linkSchema.safeParse(one).data ?? []),
+    };
   });
 /** The layers that the catalogue protects, once each. */
 export function thresholdsOf(contents: readonly unknown[]): LayerThreshold[] {

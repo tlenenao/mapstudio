@@ -93,6 +93,31 @@
           }
         }
       }
+    },
+    {
+      "includes": ["widget/**"],
+      "linter": {
+        "rules": {
+          "correctness": { "noUnusedImports": "off" },
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@arcgis/**", "**/@arcgis/**", "esri/**", "@esri/**", "**/@esri/**"],
+                    "message": "The widget only opens an address: neither the SDK nor a request."
+                  },
+                  {
+                    "group": ["@mapstudio/**", "**/packages/**"],
+                    "message": "Experience Builder builds the widget without our packages."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

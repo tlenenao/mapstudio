@@ -56,6 +56,8 @@ export const dataResultSchema = z
     previousTotal: z.number().nullable().optional(),
     // The period asked is not over.
     provisional: z.literal(true).optional(),
+    // Zones without a code, which are no point: the total counts them.
+    uncodedZones: z.int().positive().optional(),
     // From a typed table: `indicator` is then `typed@1`.
     typed: z.literal(true).optional(),
     split: z

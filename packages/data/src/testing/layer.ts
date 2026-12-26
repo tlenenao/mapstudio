@@ -35,8 +35,11 @@ function conditionOf(text: string, zone: string): (row: LayerRow) => boolean {
     const [low, high] = [read(from), read(to)];
     return (row) => row[field] != null && (row[field] as string) >= low && (row[field] as string) < high;
   }
-  const present = /^(\w+) IS NOT NULL$/.exec(text);
-  if (present) return (row) => row[present[1] ?? ''] != null;
+  const empty = /^(\w+) IS (NOT )?NULL$/.exec(text);
+  if (empty) {
+    const [, field = '', not] = empty;
+    return (row) => (row[field] == null) === !not;
+  }
   const equal = EQUAL.exec(text);
   const either = text.split(' OR ');
   // Several codes of one field. A code that holds this word is one text.

@@ -242,6 +242,7 @@ test('a question after some actions: neither is lost', async () => {
 });
 test.each([
   ['quota', new ApiFailure('quota')],
+  ['quota', new ApiFailure('assistant-quota')],
   ['unavailable', new ApiFailure('unavailable')],
   ['unavailable', new ApiFailure('busy')],
   ['unavailable', new ApiFailure('offline')],

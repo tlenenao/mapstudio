@@ -721,6 +721,28 @@ test.describe('the versions', () => {
     await press(page, 'Publier la version 3');
     await says(page, /« Atelier » : version 3 publiée/);
   });
+  test('a raised threshold: what it changes is said first', async ({ page, catalogue }) => {
+    const APPLIES = /Ce seuil s’appliquera aussi aux infographies existantes/;
+    catalogue.rows.length = 0;
+    catalogue.seed('subject', WORKSHOP);
+    catalogue.seed('indicator', { ...REPAIRS, disclosureThreshold: 5 });
+    await edit(page, 'Réparations');
+    await field(page, 'Seuil').fill('4');
+    await expect(page.getByText(APPLIES)).toHaveCount(0);
+    await field(page, 'Seuil').fill('11');
+    await says(page, APPLIES);
+    await expectAccessible(page);
+  });
+  test('each version keeps its own threshold', async ({ page, catalogue }) => {
+    catalogue.rows.length = 0;
+    catalogue.seed('subject', WORKSHOP);
+    catalogue.seed('indicator', { ...REPAIRS, disclosureThreshold: 5 });
+    catalogue.seed('indicator', { ...REPAIRS, version: 2, disclosureThreshold: 11 });
+    await edit(page, 'Réparations');
+    await choice(page, 'Version').selectOption('1');
+    await press(page, 'Revenir à la version 1');
+    await expect(field(page, 'Seuil')).toHaveValue('5');
+  });
   test('a version that cannot be read is not said to be missing', async ({ page, catalogue }) => {
     catalogue.rows.length = 0;
     catalogue.rows.push({ kind: 'subject', id: 'workshop', version: 1, retired: false, content: {} });

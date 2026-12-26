@@ -38,6 +38,7 @@ const ADVICE: Partial<Record<string, string>> = {
   [texts.data.unknownIndicator]: say.problems.unknownIndicator,
   [texts.data.typedTable]: say.problems.typedTable,
   [texts.data.errors.token]: say.problems.token,
+  [texts.data.errors.denied]: say.problems.denied,
   [texts.data.refusals['unknown-entity']]: say.problems.unknownEntity,
 };
 
@@ -55,6 +56,8 @@ function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
         ? say.problems.noComparison
         : say.problems.chart(texts.blocks.problems[detail as ChartProblem]);
     case 'annotation':
+    case 'map-source':
+    case 'map-legend':
       return detail;
     case 'loading':
       return say.problems.loading;
@@ -176,6 +179,7 @@ export default function ExportDialog({
   composition,
   settled,
   saving,
+  block,
   opener,
   onFocus,
   onSelect,
@@ -187,6 +191,8 @@ export default function ExportDialog({
   settled: () => Promise<Composition>;
   /** The page is saved first: the service refuses a revision that it does not have. */
   saving: Pick<Saving, 'getView' | 'subscribe' | 'flush' | 'exportFile'>;
+  /** This one alone, in SVG and at its size. */
+  block?: string | undefined;
   /** The button that opens it. Without it, the closing gives the focus back to what had it. */
   opener?: RefObject<HTMLElement | null>;
   /** The person comes to it. */
@@ -197,7 +203,7 @@ export default function ExportDialog({
 }): ReactNode {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [output, setOutput] = useState<ExportOutput>('pdf');
+  const [output, setOutput] = useState<ExportOutput>(block === undefined ? 'pdf' : 'svg');
   // The export on its way. Read before the next render too: a second press must not start another.
   const running = useRef<AbortController>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -273,11 +279,16 @@ export default function ExportDialog({
   // Otherwise they cannot be sent: the export says why.
   const waits = !state.readOnly && state.pending > 0 && ['saving', 'offline'].includes(state.status);
   const { definition } = composition;
+  // The block may be removed while the dialog is open: nothing is left to export.
+  const isLost = block !== undefined && !blockOf(definition, block);
+  useLayoutEffect(() => {
+    if (isLost) onClose();
+  }, [isLost, onClose]);
   const shown = useRef(definition);
   useLayoutEffect(() => {
     shown.current = definition;
   }, [definition]);
-  const { blocking, warnings } = preflight(composition, output);
+  const { blocking, warnings } = preflight(composition, output, block);
   const isBlocked = blocking.length > 0;
   useEffect(() => {
     if (!isBlocked) setMessage((message) => (message === say.refused ? '' : message));
@@ -314,7 +325,8 @@ export default function ExportDialog({
       for (;;) {
         page = await settled();
         if (stop.signal.aborted) return;
-        if (preflight(page, output).blocking.length > 0) return end(stop, { said: say.refused });
+        if (block !== undefined && !blockOf(page.definition, block)) return onClose();
+        if (preflight(page, output, block).blocking.length > 0) return end(stop, { said: say.refused });
         const view = saving.getView();
         if (isSaved(view)) break;
         if (isReopening(view)) return end(stop, { failed: whyNotSaved(view) });
@@ -330,10 +342,10 @@ export default function ExportDialog({
       const { document } = page;
       const { revision } = saving.getView().state;
       const metadata = { ...document.metadata, date: new Date().toISOString(), revision };
-      const request = { output, document: { ...document, metadata } };
+      const request = { output, document: { ...document, metadata }, ...(block !== undefined && { block }) };
       const { file, warnings } = await saving.exportFile(request, stop.signal);
       if (stop.signal.aborted) return;
-      const name = fileNameOf(document.title, output);
+      const name = fileNameOf(block === undefined ? document.title : nameIn(page.definition, block), output);
       download(file, name);
       const said = [say.done(name), ...warnings.map((warning) => say.printer.warnings[warning])];
       if (shown.current !== page.definition) said.push(say.changed);
@@ -368,9 +380,13 @@ export default function ExportDialog({
       }}
     >
       <h2 id={title} ref={heading} tabIndex={-1}>
-        {say.title}
+        {block === undefined ? say.title : say.blockTitle}
       </h2>
-      <Select label={say.output} value={output} options={OUTPUTS} onChange={setOutput} />
+      {block === undefined ? (
+        <Select label={say.output} value={output} options={OUTPUTS} onChange={setOutput} />
+      ) : (
+        <p>{say.ofBlock(nameIn(definition, block))}</p>
+      )}
       {output === 'pdf-accessible' && <p>{say.accessible}</p>}
       {output === 'pdf-printer' && <p>{say.printer.note}</p>}
       <Problems definition={definition} onSelect={select} title={say.blocking} problems={blocking} />

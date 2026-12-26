@@ -1,7 +1,6 @@
 export { pictureOf, renderChart, renderFigure, renderTable } from './chart.ts';
 export { describeChart, describeFigure, describeKpi, describeTable } from './describe.ts';
 export type { DrawContext, DrawingSize, MeasureText, TextFont } from './draw.ts';
-export { TOGETHER } from './draw.ts';
 export type { FigureKind } from './figures.ts';
 export { renderKpi } from './kpi.ts';
 export { formatChange, formatNumber, formatPeriodKey, formatRange } from './numbers.ts';

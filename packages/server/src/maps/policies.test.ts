@@ -85,9 +85,9 @@ describeWithDatabase('the policies of the layers', () => {
         payload: JSON.stringify({
           output: 'pdf',
           document: {
-            ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-            pages: [{ format: 'square', blocks }],
-            metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision },
+            ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+            pages: [{ title: 'Page 1', format: 'square', blocks }],
+            metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision, sources: [], dataDate: null },
           },
         }),
       })
@@ -220,6 +220,10 @@ describeWithDatabase('the policies of the layers', () => {
     expect(await exported(reader, await made('repairs@1'))).toEqual(protectedOne);
     await publish(ada, policy(REPAIRS, { showsProtected: [{ indicator: 'repairs', threshold: 5 }] }));
     expect((await exported(reader, await made('repairs@2'))).status).toBe(200);
+    // Raised since the signature, then retired: a page on a version without a threshold is protected again.
+    await publish(dana, indicator({ version: 3, disclosureThreshold: 11 }), 'indicator');
+    await dana('POST', '/api/catalogue/indicator/repairs/retire', { base: 3, retired: true });
+    expect(await exported(reader, await made('repairs@2'))).toEqual(protectedOne);
   });
   test('an indicator that cannot be read may protect any layer: no export of a map, and no work is lost', async () => {
     await publish(dana, indicator(), 'indicator');
@@ -348,9 +352,9 @@ describeWithDatabase('the policies of the layers', () => {
   });
 
   const documentWith = (blocks: object[]) => ({
-    ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-    pages: [{ format: 'square', blocks }],
-    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+    ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+    pages: [{ title: 'Page 1', format: 'square', blocks }],
+    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1, sources: [], dataDate: null },
   });
   const freeze = (url: string, blocks: object[] = []) =>
     reader('POST', `${url}/editions`, { name: 'Janvier', results: [], document: documentWith(blocks) });

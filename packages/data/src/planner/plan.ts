@@ -391,6 +391,8 @@ export class DataError extends Error {
     | 'timeout'
     | 'token'
     | 'denied'
+    // By a server that gets no token.
+    | 'sign-in-needed'
     | 'query'
     | 'unexpected'
     | 'changed'

@@ -13,7 +13,7 @@ import { createDataClient } from '../runtime/client.ts';
 import { compute } from '../runtime/compute.ts';
 import { FAILURE_RATE, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
 import type { LayerRow } from '../testing/layer.ts';
-import { LOCATED, layerAnswer, repairsIn, SECTORS, ZONE_ROWS, ZONES } from '../testing/zonings.ts';
+import { drawn, LOCATED, layerAnswer, repairsIn, SECTORS, ZONE_ROWS, ZONES } from '../testing/zonings.ts';
 import { type Asked, judgePage } from './page.ts';
 
 const never = new AbortController().signal;
@@ -35,13 +35,23 @@ const MONTH = { kind: 'time', unit: 'month' } as const;
 
 let queries: string[];
 /** `change`: what the layer becomes after some of its answers. */
-function serve(rows: LayerRow[], change: (rows: LayerRow[], asked: number) => LayerRow[] = (same) => same) {
+type Body = Record<string, unknown>;
+type Way = {
+  zones?: LayerRow[];
+  /** What the server of the data makes of an answer. */
+  answer?: (body: Body, params: Record<string, string>) => Body;
+};
+function serve(
+  rows: LayerRow[],
+  change: (rows: LayerRow[], asked: number) => LayerRow[] = (same) => same,
+  { zones = ZONE_ROWS, answer = (body) => body }: Way = {},
+) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const params = Object.fromEntries(new URLSearchParams(String(init.body)));
     const isQuery = url.endsWith('/query');
-    if (url.startsWith(ZONES.source.layerUrl)) return Response.json(layerAnswer(ZONE_ROWS, params, isQuery));
+    if (url.startsWith(ZONES.source.layerUrl)) return Response.json(layerAnswer(zones, params, isQuery));
     if (isQuery) queries.push(params.where ?? '');
-    return Response.json(layerAnswer(change(rows, queries.length), params, isQuery));
+    return Response.json(answer(layerAnswer(change(rows, queries.length), params, isQuery), params));
   });
 }
 beforeEach(() => {
@@ -347,4 +357,145 @@ test('an indicator with a threshold is never computed without the groups of its 
   const plan = { queries: [], period: { from: '', to: '' }, previous: null, layerTimeZone: 'UTC' } as never;
   const input = { request: ask(), plan, tables: [], updatedAt: null, queriedAt: '' };
   expect(() => compute({ indicator: GUARDED, ...input })).toThrow('unexpected');
+});
+
+const same = (rows: LayerRow[]) => rows;
+test('null, empty and blank codes are one group, in the counts of the page and in its figures', async () => {
+  // Two of each: fewer than the threshold apart, enough together.
+  const uncoded = [null, '', ' '].flatMap((zone_code) =>
+    repairsIn([[null, 2]]).map((row): LayerRow => ({ ...row, zone_code })),
+  );
+  const rows: LayerRow[] = [
+    ...repairsIn([
+      ['Z03', 40],
+      ['Z01', 9],
+    ]),
+    ...uncoded,
+  ].map((row, i) => ({ ...row, OBJECTID: i }));
+  for (const indicator of [GUARDED, like(WAIT_TIME), like(WAIT_P90)]) {
+    serve(rows.map((row) => ({ ...row, zone_code: row.zone_code?.toString().trim() || null })));
+    const expected = await run(indicator, { groupBy: ZONE });
+    expect(expected.points.filter(({ key }) => key === '__none__')).toHaveLength(1);
+    serve(rows);
+    expect(await run(indicator, { groupBy: ZONE })).toEqual(expected);
+  }
+  serve(rows);
+  const { points, total } = await run(GUARDED, { groupBy: ZONE });
+  expect(points.find(({ key }) => key === '__none__')?.value).toBe(6);
+  expect(points.reduce((sum, { value }) => sum + (value ?? 0), 0)).toBe(total);
+});
+
+test('a zone or a value without a code is no group: its rows are out of the list', async () => {
+  const zones = [...ZONE_ROWS, { OBJECTID: 8, code: ' ', name: 'Ghost', sector_code: 'S1', residents: 70 }];
+  serve(ROWS, same, { zones });
+  const found = await run(GUARDED, { groupBy: ZONE });
+  serve(ROWS);
+  expect(found).toEqual(await run(GUARDED, { groupBy: ZONE }));
+  expect(JSON.stringify(found)).not.toContain('Ghost');
+
+  const values = [
+    { code: 'fixed', label: 'Réparé' },
+    { code: ' ', label: 'Ghost' },
+  ];
+  const outcome = { id: 'outcome', name: 'Issue', field: 'outcome', zoning: null, values };
+  const by = { groupBy: { kind: 'dimension', dimension: 'outcome', limit: 10 } } as const;
+  serve(ROWS.map((row, i) => ({ ...row, outcome: i < 9 ? ' ' : 'fixed' })));
+  expect(shown(await run({ ...GUARDED, dimensions: [outcome] }, by))).toEqual([
+    ['Réparé', 73],
+    ['Non renseigné ou hors liste', 9],
+  ]);
+});
+
+test('the number of zones without a code is that of the public table, whatever the rows are', async () => {
+  const zones = [...ZONE_ROWS, { OBJECTID: 8, code: null, name: 'Ghost', sector_code: 'S1', residents: 70 }];
+  const uncoded = async (rows: LayerRow[]) => {
+    serve(rows, same, { zones });
+    return (await run(GUARDED, { groupBy: ZONE, normaliseBy: 'residents' })).uncodedZones;
+  };
+  // Too few rows to show anything, rows without a code or none of them: always the same.
+  const none = repairsIn([['Z01', 4]]);
+  for (const rows of [ROWS, none, repairsIn([[null, 30]]), repairsIn([['Z01', 30]])])
+    expect(await uncoded(rows)).toBe(1);
+});
+
+test('a server that fails on its percentiles, or counts the empty values, gives the same groups', async () => {
+  const fails: Way['answer'] = (body, { outStatistics }) =>
+    outStatistics?.includes('PERCENTILE') ? { error: { code: 500, message: 'Error' } } : body;
+  const counts: Way['answer'] = (body, { outStatistics }) => {
+    if (outStatistics)
+      for (const { attributes } of body.features as { attributes: LayerRow }[])
+        if ('c' in attributes) attributes.c = attributes.n ?? null;
+    if (body.advancedQueryCapabilities)
+      Object.assign(body.advancedQueryCapabilities, { supportsPercentileStatistics: false });
+    return body;
+  };
+  const rows = ROWS.map((row, i): LayerRow => ({ ...row, wait_min: i % 4 ? (row.wait_min ?? 0) : null }));
+  for (const answer of [fails, counts])
+    for (const indicator of [like(WAIT_TIME), like(WAIT_P90), like(FAILURE_RATE)])
+      for (const more of [{}, { groupBy: ZONE }, { groupBy: MONTH }, { groupBy: ZONE, spread: true }]) {
+        if ('spread' in more && indicator.measure.kind !== 'mean') continue;
+        serve(rows);
+        const { points, total } = await run(indicator, more);
+        serve(rows, same, { answer });
+        const found = await run(indicator, more);
+        expect(found.points.map(({ key, label, members }) => ({ key, label, members }))).toEqual(
+          points.map(({ key, label, members }) => ({ key, label, members })),
+        );
+        found.points.forEach(({ value }, i) => {
+          const expected = points[i]?.value ?? null;
+          if (expected === null) expect(value).toBeNull();
+          else expect(value).toBeCloseTo(expected);
+        });
+        expect(found.total).toBeCloseTo(total ?? Number.NaN);
+      }
+  // Too few rows: not even the way back to the rows says how many.
+  serve(repairsIn([['Z01', 4]]), same, { answer: fails });
+  expect(await run(like(WAIT_P90), { groupBy: ZONE })).toMatchObject({ points: [], totalMasked: true });
+});
+
+test('groups put together have the names that the layer gives to the codes', async () => {
+  const codedValues = [
+    { code: 'Z07', name: 'Violet' },
+    { code: 'Z01', name: 'Not that of the public list' },
+  ];
+  const answer: Way['answer'] = (body) => ({
+    ...body,
+    ...(body.fields !== undefined && {
+      fields: (body.fields as Body[]).map((field) =>
+        field.name === 'zone_code' ? { ...field, domain: { type: 'codedValue', codedValues } } : field,
+      ),
+    }),
+  });
+  serve(ROWS, same, { answer });
+  const labels = shown(await run(GUARDED, { groupBy: ZONE })).map(([label]) => label);
+  expect(labels).toContain('Slate, Violet et hors liste ensemble');
+});
+
+test('contours and extents are those of the public table: a threshold asks nothing more, and hides nothing', async () => {
+  const zoning = { ...ZONES, hasShapes: true };
+  const entity = { level: 'zone', code: 'Z01' };
+  const read = async (threshold: number | null) => {
+    serve(ROWS, same, { zones: drawn(ZONE_ROWS) });
+    const session = client(threshold === null ? [] : [{ layer: LOCATED.source.layerUrl, threshold }]);
+    return [
+      await session.extent(zoning, entity, 3857, never),
+      await session.shapes(zoning, null, 'EPSG:2154' as never, never),
+    ];
+  };
+  expect(await read(11)).toEqual(await read(null));
+  expect(queries).toEqual([]);
+});
+
+test('a threshold raised after publication holds at the next opening, and never goes down', async () => {
+  const labels = async (...published: number[]) => {
+    serve(ROWS);
+    const thresholds = published.map((threshold) => ({ layer: LOCATED.source.layerUrl, threshold }));
+    return shown(await client(thresholds).run(GUARDED, ask({ groupBy: ZONE }), scope, never));
+  };
+  expect(await labels(5)).toEqual(await labels());
+  const raised = await labels(21);
+  expect(raised.length).toBeLessThan((await labels(5)).length);
+  for (const [, value] of raised) expect(value === null || value === 0 || Number(value) >= 21).toBe(true);
+  expect(await labels(5, 21)).toEqual(raised);
+  expect(await labels(21, 5)).toEqual(raised);
 });

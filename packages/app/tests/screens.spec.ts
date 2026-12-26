@@ -329,10 +329,7 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await expect(button(page, /^Supprimer/)).toBeVisible();
       await check(page, 'full');
       await press(page, /^Supprimer/);
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await check(page, 'before a removal');
-      await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
-      await says(page, /est supprimée\.$/);
+      await says(page, /déplacée dans la corbeille\.$/);
       await check(page, 'after a removal');
       for (let i = 10; i < 61; i++) seed(service, undefined, ID.replace(/01$/, `${i}`));
       await page.reload();
@@ -484,6 +481,31 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await routes[1]?.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' });
       await says(page, /^Le téléchargement/);
       await check(page, 'done');
+    },
+  ],
+  [
+    '/e/:id',
+    'the actions and the versions',
+    async ({ page, service }) => {
+      seed(service, (definition) => {
+        pageOf(definition).blocks = [written('first', 'main', 'Une ligne')];
+      });
+      await enter(page, EDITOR);
+      await press(page, 'Actions');
+      await expect(page.getByRole('menuitem', { name: 'Versions' })).toBeVisible();
+      await check(page, 'the open menu', { walks: false });
+      await page.getByRole('menuitem', { name: 'Versions' }).click();
+      await says(page, /^Aucune version/);
+      await press(page, 'Nommer cette version');
+      await says(page, 'Donnez un nom à cette version.');
+      await check(page, 'no version, with an error');
+      await field(page, 'Nom de la version').fill('Validée');
+      await press(page, 'Nommer cette version');
+      await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(1);
+      await check(page, 'one version');
+      await press(page, /^Comparer la version/);
+      await expect(page.getByRole('figure', { name: 'Page actuelle' })).toBeVisible();
+      await check(page, 'two versions compared');
     },
   ],
   [

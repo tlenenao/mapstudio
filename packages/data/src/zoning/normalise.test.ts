@@ -66,6 +66,20 @@ describe('normalise', () => {
     expect(valuesOf(found)).toEqual({ A: null, B: value === 1e-310 ? 0 : null });
     expect(found.total).toBe(null);
   });
+  test('a zone without a code has residents too: they count in the whole, not in the others', () => {
+    const result = resultOf({ points: [point('A', 30), point('__others__', 10)], total: 40 });
+    const rows = [row('A', 1000), row('B', 400), row('', 100)];
+    const found = normalise(result, rows, residents, null);
+    expect(valuesOf(found)).toEqual({ A: 30, __others__: 25 });
+    expect(found.total).toBeCloseTo(40_000 / 1500);
+    expect(found.uncodedZones).toBe(1);
+    // The rows without a code, on their own.
+    const apart = resultOf({ points: [...result.points, point('__none__', 5)], total: 45 });
+    const more = normalise(apart, rows, residents, null, ['A', 'B', '__none__']);
+    expect(valuesOf(more)).toEqual({ A: 30, __others__: 25, __none__: null });
+    expect(more.total).toBe(30);
+    expect(normalise(result, rows.slice(0, 2), residents, null)).not.toHaveProperty('uncodedZones');
+  });
   test('a code is compared as a text', () => {
     const result = resultOf({ points: [point('1', 30), point('__proto__', 1)] });
     expect(normalise(result, [row('01', 1000)], residents, null).points.map(({ value }) => value)).toEqual([

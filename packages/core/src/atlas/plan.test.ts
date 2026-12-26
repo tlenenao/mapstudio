@@ -220,6 +220,18 @@ test.each([
   expect(() => plan([...indicators, indicatorOf('secret', null, 0, 2)])).toThrow('secret@1');
 });
 
+test('data that have a threshold on any of several pages: no atlas either', () => {
+  const pages = ['repairs@1', 'secret@1'].flatMap((indicator, i) =>
+    reading({ indicator }).pages.map((page) => ({ ...page, id: `page-${i + 1}` })),
+  );
+  const plan = (threshold: number | null) => {
+    const indicators = [...catalogue.indicators, indicatorOf('secret', threshold)];
+    const base = { definition: { ...definition, pages }, catalogue: { indicators, thresholds: [] } };
+    return planOf(base, entities(3), { ...none, indicator: null }, capacity);
+  };
+  expect(plan(null)).toHaveLength(1);
+  expect(() => plan(5)).toThrow('threshold');
+});
 test('no atlas of a layer that another indicator of the catalogue protects', () => {
   const guarded = { ...indicatorOf('secret', 5), source: indicatorOf('repairs').source };
   const plan = (contents: unknown[]) =>

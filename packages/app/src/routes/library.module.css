@@ -19,13 +19,13 @@
   gap: var(--ms-space-3);
 }
 
-.format {
+.field {
   display: grid;
   gap: var(--ms-space-1);
   font-size: var(--ms-text-small);
   font-weight: 700;
 
-  & select {
+  & :is(select, input) {
     box-sizing: border-box;
     min-height: 2rem;
     padding: var(--ms-space-1) var(--ms-space-2);
@@ -58,12 +58,56 @@
   padding: var(--ms-space-3) 0;
   border-bottom: 1px solid var(--ms-color-line);
 
-  & > div {
+  @media (max-width: 40rem) {
+    flex-wrap: wrap;
+  }
+  & > div:first-child {
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  & > button {
-    flex: none;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--ms-space-2);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-2);
+  border-bottom: 1px solid var(--ms-color-line);
+
+  & > a {
+    padding: var(--ms-space-2) var(--ms-space-3);
+    border-bottom: 3px solid transparent;
+    color: var(--ms-color-text);
+    text-decoration: none;
+
+    &[aria-current] {
+      border-bottom-color: var(--ms-color-primary);
+      font-weight: 700;
+    }
+    &:hover {
+      border-bottom-color: var(--ms-color-control);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--ms-color-focus);
+      outline-offset: 1px;
+    }
+  }
+}
+
+.found {
+  margin: 0;
+  color: var(--ms-color-muted);
+
+  &:empty {
+    /* Kept for its announcements, without a hole in the page. */
+    margin-top: calc(-1 * var(--ms-space-4));
   }
 }
 

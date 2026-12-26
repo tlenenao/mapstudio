@@ -206,10 +206,12 @@ export function askFor(
   return { ...request, ...own, ...(isPeers ? { entity: null } : {}) };
 }
 
-/** Those of the blocks of every page, in their order. */
-export const requestsIn = ({ pages }: Definition): DataRequest[] =>
-  pages.flatMap(({ blocks }) =>
+/** Those of the blocks of every page, each once, in their order. */
+export function requestsIn({ pages }: Definition): DataRequest[] {
+  const asked = pages.flatMap(({ blocks }) =>
     blocks.flatMap((block) =>
       'data' in block && block.data.from === 'catalogue' ? [block.data.request] : [],
     ),
   );
+  return [...new Map(asked.map((request) => [JSON.stringify(request), request])).values()];
+}

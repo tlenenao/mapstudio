@@ -1,6 +1,7 @@
 import { type Definition, newDefinition, pageOf } from '@mapstudio/core';
 import { REPAIRS } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
+import { answerQuery, type LayerRow } from '../../data/src/testing/layer.ts';
 import { dataBlock } from '../src/blocks/data-blocks.ts';
 import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
@@ -152,4 +153,42 @@ test('a silent service: the block waits, says it, then is asked again', async ({
   await expect(sheet(page).getByRole('img', { name: 'Vélos : 240, année 2024.' })).toBeVisible();
   await expect(button(page, 'Réessayer')).toHaveCount(0);
   expect(reads(portal)).toHaveLength(before + 1);
+});
+
+test('a raised threshold hides a small number once the page is loaded again', async ({
+  page,
+  context,
+  portal,
+  service,
+}) => {
+  const WARNING = 'Le seuil de diffusion a été relevé : certaines valeurs ne sont plus montrées.';
+  const old = { ...REPAIRS, disclosureThreshold: 5 };
+  const rows: LayerRow[] = Array.from({ length: 7 }, (_, i) => ({
+    ...{ OBJECTID: i + 1, zone_code: 'Z1', zone_name: 'Zone 1', outcome: 'fixed', parts: 1, wait_min: 5 },
+    repaired_on: Date.UTC(2024, 5, 5 + i),
+  }));
+  await context.route(`${REPAIRS.source.layerUrl}/query`, async (route) => {
+    const params = Object.fromEntries(new URLSearchParams(route.request().postData() ?? ''));
+    const headers = { 'access-control-allow-origin': '*' };
+    await route.fulfill({ headers, json: answerQuery(rows, params, { maxRecordCount: 1000 }) });
+  });
+  portal.indicators = [NEXT];
+  portal.versions = [{ content: old, retired: false }];
+  service.seed(ID, pageWith(1));
+  await open(page);
+  await expect(sheet(page).getByRole('img', { name: 'Réparations : 7, année 2024.' })).toBeVisible();
+  await expect(page.getByText(WARNING)).toHaveCount(0);
+  const before = JSON.stringify(service.find(ID).definition);
+  await test.info().attach('before', { body: await page.screenshot(), contentType: 'image/png' });
+
+  const thresholds = [{ layer: REPAIRS.source.layerUrl, threshold: 11 }];
+  portal.settings = () => ({ thresholds });
+  await page.reload();
+  await expect(page.getByText(WARNING)).toBeVisible();
+  await expect(sheet(page).getByRole('img', { name: /^Réparations/ })).toBeVisible();
+  await expect(sheet(page).getByRole('img', { name: /7/ })).toHaveCount(0);
+  await expectAccessible(page);
+  await test.info().attach('after', { body: await page.screenshot(), contentType: 'image/png' });
+  // The definition is not written again.
+  expect(JSON.stringify(service.find(ID).definition)).toBe(before);
 });

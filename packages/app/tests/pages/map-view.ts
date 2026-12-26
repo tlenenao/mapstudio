@@ -7,7 +7,14 @@ import {
   policyProblems,
   type StatisticsRequest,
 } from '@mapstudio/core';
-import type { countsOf, MapErrorCode, MapState, OpenMap, StatisticsSource } from '@mapstudio/map';
+import type {
+  countsOf,
+  MapErrorCode,
+  MapState,
+  OpenMap,
+  PrintRequest,
+  StatisticsSource,
+} from '@mapstudio/map';
 import { auth, signIn, start, told } from './person.ts';
 
 const page = document.getElementById('page') as HTMLDivElement;
@@ -95,6 +102,19 @@ const view = {
   counts: (key: string, renderer: Parameters<typeof countsOf>[2]) =>
     ask(key, (maps, source, signal) => maps.countsOf(opened(), source, renderer, signal)),
   forget: async () => (await import('@mapstudio/map')).forgetStatistics(),
+  /** What came back, one character for each byte, or why nothing did. */
+  async print(request: PrintRequest, abortAfter?: number) {
+    asking = new AbortController();
+    if (abortAfter !== undefined) setTimeout(() => asking.abort(), abortAfter);
+    const { printMap } = await import('@mapstudio/map');
+    return printMap(opened(), request, asking.signal).then(
+      (file) => ({ file: Array.from(file, (byte) => String.fromCharCode(byte)).join('') }),
+      (error) => ({
+        failure: error.name === 'AbortError' ? error.name : { code: error.code, layer: error.layer },
+        said: whole(error),
+      }),
+    );
+  },
   /** Ends the question that waits. */
   giveUp: () => asking.abort(),
   hide: (layers: ProtectedLayer[]) => {

@@ -8,7 +8,8 @@ export type Assets = {
    * same one twice gives the same identifier.
    */
   add(asset: Blob | SvgNode, signal?: AbortSignal): Promise<AssetResponse>;
-  read(id: string, signal?: AbortSignal): Promise<Blob | SvgNode>;
+  /** `definition`: the infographic that shows it. One of someone else opens through it, and only there. */
+  read(id: string, definition?: string): Promise<Blob | SvgNode>;
 };
 
 /** The images of the person. `request`: that of `createRequest`. Rejects with an `ApiFailure` only. */
@@ -28,8 +29,11 @@ export function createAssets(request: SignedRequest): Assets {
         await request('POST', '/api/assets', { body: asset, ...optional(signal) }),
         assetResponseSchema,
       ),
-    async read(id, signal) {
-      const response = await request('GET', `/api/assets/${id}`, optional(signal));
+    async read(id, definition) {
+      const response = await request('GET', `/api/assets/${id}`).catch((error) => {
+        if (definition === undefined || error?.code !== 'not-found') throw error;
+        return request('GET', `/api/definitions/${definition}/assets/${id}`);
+      });
       const type = response.headers.get('Content-Type') ?? '';
       if (type.startsWith('application/json')) return understand(response, assetDrawingSchema);
       const image = await response.blob().catch(() => {

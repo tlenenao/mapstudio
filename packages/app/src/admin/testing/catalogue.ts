@@ -41,7 +41,8 @@ export function createFakeCatalogue(rights: readonly Right[] = ['indicators']) {
         .filter(({ retired }) => !retired)
         .flatMap((row) => entryOf(row).content ?? []) as CatalogueContent[K][],
     fetch: (async (input: string, init: RequestInit = {}) => {
-      const [, , , kind = '', id = '', last = ''] = new URL(input, 'https://app.example').pathname.split('/');
+      const { pathname } = new URL(input, 'https://app.example');
+      const [, , , kind = '', id = '', last = ''] = pathname.split('/');
       if ((init.method ?? 'GET') === 'GET') {
         if (!id) return Response.json({ items: latest(kind).map(entryOf) });
         const row = versionsOf(kind, id).find(({ version }) => String(version) === last);

@@ -153,6 +153,14 @@ describe('beside a value', () => {
       expect(words).toBe('Par zoneDonnées provisoires');
     }
   });
+  it('says how many zones without a code are left out, but not on a map, which draws them', async () => {
+    const left: DataResult = { ...single, uncodedZones: 2 };
+    const said = 'Par zone2 zones sans code ne sont pas affichées';
+    expect((await drawn(chart, ready(left))).words).toBe(said);
+    expect((await drawn(chart, ready(single, { others: [left] }))).words).toBe(said);
+    const shapes = { zones: [] } as never;
+    expect((await drawn(chart, ready(left, { shapes }))).words).toBe('Par zone');
+  });
   it('a chart that compares draws the reference', async () => {
     await prepareCharts(['reference-bar']);
     const bars: BlockOf<'chart'> = { ...chart, kind: 'reference-bar' };

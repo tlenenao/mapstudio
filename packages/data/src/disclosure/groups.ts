@@ -1,4 +1,4 @@
-import { TOGETHER } from '@mapstudio/core';
+import { TOGETHER } from '@mapstudio/core/schema';
 import { DataError } from '../planner/plan.ts';
 import { NONE } from '../runtime/compute.ts';
 

@@ -12,6 +12,7 @@ import {
   type TimeUnit,
 } from '@mapstudio/core/schema';
 import { type Counts, countKey, type SharedGroup } from '../disclosure/groups.ts';
+import type { LayerCapabilities } from '../planner/capabilities.ts';
 import { conditionOf, DataError, type Plan, type PlannedQuery, SPREAD } from '../planner/plan.ts';
 
 export type Cell = string | number | null;
@@ -24,6 +25,7 @@ export type ComputeInput = {
   tables: readonly Table[];
   updatedAt: string | null;
   queriedAt: string;
+  domains?: LayerCapabilities['domains'];
   // Of the groups to show, whatever their size: those of another indicator, to lay both side by side. The rest
   // goes to the others. Only for the groups of a dimension.
   keys?: readonly string[];
@@ -49,6 +51,9 @@ export function columnsOf({ shape, measure, groupFields, spread }: PlannedQuery)
   if (fields.some((field) => names.includes(field.toLowerCase()))) throw unexpected();
   return [...new Set([...fields, ...names])];
 }
+
+/** The rows without a code, and those with an empty or a blank one, are one group. */
+export const isBlank = (code: Cell): boolean => String(code ?? '').trim() === '';
 
 export function cellOf(row: Table[number], column: string): Cell {
   const cell = Object.hasOwn(row, column) ? row[column] : undefined;
@@ -117,7 +122,10 @@ function tallyOf(row: Table[number], { shape, measure, spread }: PlannedQuery): 
   else tally.p = tally.c === 0 ? null : statistic;
   if (spread && tally.c > 0) {
     tally.spread = Object.keys(SPREAD).map((column) => numberOf(row, column) ?? Number.NaN);
-    if (!tally.spread.every((value, i, all) => value >= (all[i - 1] ?? -Infinity))) throw unexpected();
+    // Interpolated one by one: two equal ones may differ by their last digit.
+    const isAfter = (value: number, last: number) => value >= last - Math.abs(last) * 1e-9;
+    if (!tally.spread.every((value, i, all) => isAfter(value, all[i - 1] ?? value))) throw unexpected();
+    tally.spread = tally.spread.map((_, i, all) => Math.max(...all.slice(0, i + 1)));
   }
   return tally;
 }
@@ -204,7 +212,7 @@ function codeOf(
   if (dimension === undefined) return null;
   const code = cellOf(row, dimension);
   if (code === NONE || code === OTHERS) throw unexpected();
-  return code === null ? NONE : String(code);
+  return isBlank(code) ? NONE : String(code);
 }
 
 /**
@@ -273,6 +281,7 @@ export function compute({
   tables,
   updatedAt,
   queriedAt,
+  domains,
   keys: chosen,
   shared,
 }: ComputeInput): DataResult {
@@ -331,15 +340,19 @@ export function compute({
 
   /** Key of the group that a row belongs to. Null: it only counts in the total. */
   function keyOf({ by, roles, labels }: Axis, row: Table[number], query: PlannedQuery, n: number) {
-    const code = codeOf(row, query, by, roles[0], plan);
-    if (memberIn) return by.kind === 'none' ? null : (groupOf.get(memberIn(code, query.series))?.key ?? null);
-    if (code === null || by.kind === 'time') return code;
-    const labelField = query.groupFields.find(({ role }) => role === roles[1])?.field;
-    const label = labelField === undefined ? null : cellOf(row, labelField);
-    const text = code === NONE ? 'Non renseigné' : String(label ?? code);
-    const known = labels.get(code) ?? new Map<string, number>();
-    labels.set(code, known.set(text, (known.get(text) ?? 0) + n));
-    return code;
+    const key = codeOf(row, query, by, roles[0], plan);
+    if (memberIn) return by.kind === 'none' ? null : (groupOf.get(memberIn(key, query.series))?.key ?? null);
+    if (key === null || by.kind === 'time') return key;
+    const field = (role: string) => query.groupFields.find((group) => group.role === role)?.field ?? '';
+    const [dimension, labelField] = [field(roles[0]), field(roles[1])];
+    const code = cellOf(row, dimension);
+    const label = labelField ? cellOf(row, labelField) : null;
+    const named = (cell: Cell, name: string) => domains?.get(name)?.get(String(cell)) ?? cell;
+    const names = key === NONE ? [] : [named(label, labelField), named(code, dimension), code];
+    const text = names.map((name) => String(name ?? '')).find((name) => name.trim()) ?? 'Non renseigné';
+    const known = labels.get(key) ?? new Map<string, number>();
+    labels.set(key, known.set(text, (known.get(text) ?? 0) + n));
+    return key;
   }
 
   // Too few rows in the page: they are not even read, or an error could say something of them.

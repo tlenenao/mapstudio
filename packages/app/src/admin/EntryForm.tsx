@@ -334,6 +334,11 @@ export function EntryForm<T extends { id: string; name: string }>({
     }
   };
 
+  // The form keeps a number as it is typed.
+  const thresholdOf = (from: object | null) =>
+    Number(String(own(from, 'disclosureThreshold') ?? '').replaceAll(/\s/g, '')) || 0;
+  const [typed, published] = [thresholdOf(draft), thresholdOf(previous)];
+  const isRaised = previous !== null && typed > published;
   const mayPublish = !trial || (tried && tried.status !== 'running');
   return (
     <>
@@ -361,6 +366,7 @@ export function EntryForm<T extends { id: string; name: string }>({
           {...(choices ? { choices } : {})}
           {...(notes ? { notes } : {})}
         />
+        <p role="status">{isRaised && say.raisedThreshold}</p>
         {base && (
           <History
             key={base.version}

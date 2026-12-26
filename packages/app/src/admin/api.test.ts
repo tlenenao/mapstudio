@@ -1,4 +1,5 @@
 import type { Subject } from '@mapstudio/core';
+import { REPAIRS } from '@mapstudio/data/testing';
 import { expect, test } from 'vitest';
 import { createRequest } from '../persistence/api.ts';
 import { createCatalogue } from './api.ts';
@@ -26,6 +27,13 @@ test('publish, read, retire', async () => {
     { id: 'workshop', version: 2, retired: true, content: next },
   ]);
   expect((await api.read('subject', 'workshop', 1)).content).toEqual(WORKSHOP);
+});
+test('a version is read as it was published, whatever threshold was published since', async () => {
+  const { service, api } = setup();
+  const content = { ...REPAIRS, disclosureThreshold: 5 };
+  service.seed('indicator', content);
+  service.seed('indicator', { ...content, version: 2, disclosureThreshold: 11 });
+  expect(await api.read('indicator', 'repairs', 1)).toMatchObject({ content });
 });
 test('an entry that the service cannot read is in the list, without its content', async () => {
   const { service, api } = setup();

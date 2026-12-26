@@ -70,6 +70,28 @@ test('a spread asks for 7 rows, and then so does all that reads its layer', () =
   expect(page(null, null)).toEqual([null, null, 3]);
 });
 
+test.each([
+  [5, 11, 11],
+  [11, 5, 11],
+  [null, 5, 5],
+  [5, null, 5],
+  [null, null, null],
+])('a version with the threshold %s, the last one with %s: %s applies', (asked, latest, applied) => {
+  const published = thresholdsOf([at(LAYER, asked), at(LAYER, latest, { version: 2 })]);
+  const [read] = withPageThreshold([plain(at(LAYER, asked))], published);
+  expect(read?.disclosureThreshold).toBe(applied);
+});
+
+test('a threshold whose layer cannot be read may be that of any layer', () => {
+  const applied = (content: unknown) =>
+    withPageThreshold([plain(at(LAYER, 5))], thresholdsOf([at(LAYER, 5), content]))[0]?.disclosureThreshold;
+  for (const source of [undefined, null, 'x', { url: LAYER }])
+    expect(applied({ id: 'repairs', source, disclosureThreshold: 11 })).toBe(11);
+  // What is no threshold changes nothing.
+  for (const disclosureThreshold of [null, 'beaucoup', undefined])
+    expect(applied({ id: 'repairs', disclosureThreshold })).toBe(5);
+});
+
 test('the thresholds of the catalogue: every version counts, and what cannot be read otherwise', () => {
   const reference = { id: 'all', label: 'Tout', level: null, source: { layerUrl: OTHER, label: 'Vélos' } };
   const far = 'https://portal.example/server/rest/services/Far/FeatureServer/0';

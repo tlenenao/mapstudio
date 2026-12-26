@@ -125,6 +125,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       };
     },
 
+    /** As it was published: `thresholds` says what applies since. */
     async read(kind: CatalogueKind, id: string, version: number, log: FastifyBaseLogger) {
       const row = await database
         .selectFrom('catalogue_entries')

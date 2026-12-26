@@ -1,6 +1,13 @@
 import { expect, test } from 'vitest';
 import { faults, measureText, nodesOf, read, textsOf } from '../charts/testing/index.ts';
-import { DEFAULT_THEME, type Rect, type Renderer, type SvgNode, svgNodeSchema } from '../schema/index.ts';
+import {
+  contrastRatio,
+  DEFAULT_THEME,
+  type Rect,
+  type Renderer,
+  type SvgNode,
+  svgNodeSchema,
+} from '../schema/index.ts';
 import { SKINS, themeOf } from '../theme/index.ts';
 import { type DecorInput, drawDecor } from './decor.ts';
 import { type Legend, legendOf } from './legend.ts';
@@ -183,6 +190,24 @@ test('lines are never thinner than a quarter of a point', () => {
   const legends = [legendFor({ type: 'simple', symbol: line(RED, 0.01) })];
   const { decor } = drawn({ legends, decor: { ...NOTHING, legend: 'below' } });
   expect(nodesOf(decor, 'path')[0]?.attributes['stroke-width']).toBeCloseTo(0.088, 3);
+});
+test('a light area is closed by a line that can be seen, whatever its own outline', () => {
+  const white = { ...line([255, 255, 255, 255], 1) };
+  const area = (color: typeof RED | null, outline: typeof white) =>
+    ({ type: 'esriSFS', style: 'esriSFSSolid', color, outline }) as const;
+  const edgeOf = (symbol: ReturnType<typeof area>, theme = DEFAULT_THEME) => {
+    const legends = [legendFor({ type: 'simple', symbol }, theme)];
+    const { decor } = drawn({ legends, theme, decor: { ...NOTHING, legend: 'below' } });
+    return nodesOf(decor, 'rect')[0]?.attributes ?? {};
+  };
+  for (const theme of themes) {
+    const { stroke, ...edge } = edgeOf(area([250, 250, 250, 255], white), theme);
+    expect(contrastRatio(String(stroke), theme.colors.background)).toBeGreaterThan(3);
+    expect(edge['stroke-width']).toBeCloseTo(0.088, 3);
+  }
+  // Its own, when it is seen, or when it is the whole drawing.
+  expect(edgeOf(area(RED, line([0, 0, 0, 255], 1))).stroke).toBe('#000000');
+  expect(edgeOf(area(null, line([255, 220, 0, 255], 1))).stroke).toBe('#ffdc00');
 });
 test('a turned marker turns against the clock, as in ArcGIS', () => {
   const symbol = { ...marker(RED, 20), style: 'esriSMSTriangle' as const, angle: 90 };

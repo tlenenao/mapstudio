@@ -24,8 +24,9 @@
   - Un bloc ne peut pas réunir les groupes d'une source protégée et ceux d'une autre source.
   - **La carte d'une couche suit la règle de ses chiffres.** Une couche qui sert dans un indicateur dont les chiffres sont protégés est protégée, même si elle n'y est qu'une référence ou un dénominateur, et même si l'indicateur n'a pas de seuil à lui : `Outils` sans seuil, comparé à `Réparations` au seuil 5, ferme la carte des deux couches. La carte d'`Outils` s'ouvre en signant, sur `Outils`, l'indicateur sans seuil qui s'y compare, au seuil 5 ; y signer l'indicateur de `Réparations` ne l'ouvre pas. La couche d'un zonage, qui donne les contours et la population, n'est la source d'aucun indicateur et reste ouverte.
   - Sur une couche, un seuil ne baisse plus : une valeur saisie trop haut y reste. Il en est de même pour les cartes : toutes les versions publiées protègent leur couche, et seule une signature l'ouvre. L'administration dit combien d'autres indicateurs sont touchés. Un seuil publié vaut pour une page déjà ouverte à sa prochaine ouverture.
-  - Si l'adresse d'un indicateur protégé est illisible, son seuil vaut pour toutes les couches.
+  - Si l'adresse d'un indicateur protégé est illisible ou absente, son seuil vaut pour toutes les couches.
   - Le centile de « Autres » est calculé sur les lignes, donc jamais refusé d'après les données.
+  - Le nombre de zones sans code, écrit sous un bloc, est celui de la table publique du zonage. Il ne dépend d'aucune ligne protégée, et reste donc montré.
   - « Autres » par habitant n'est donné que si rien n'est hors liste : personne ne sait où habitent ces lignes, et le quotient serait faux.
   - Les données sans seuil gardent toutes leurs possibilités.
 - **Écartées** : masquer des cellules (ADR-73) ; plusieurs répartitions par page, dont la preuve demande des conditions sur le catalogue que rien ne vérifie ; arrondir ou bruiter.

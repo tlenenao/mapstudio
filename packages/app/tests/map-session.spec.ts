@@ -2,7 +2,7 @@
 // each update of the SDK.
 import { PORTAL } from '@mapstudio/auth/testing';
 import type { Page } from '@playwright/test';
-import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
+import { ADDRESSES, type Maps, mapServices, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as base, expect } from './fixtures.ts';
 import type { MapSession } from './pages/map-session.ts';
 import { expectNoLeak, type Portal, simulatePortal } from './portal.ts';
@@ -55,12 +55,30 @@ const state = (page: Page) => page.evaluate(() => (window as unknown as Harness)
 const signIn = (page: Page) => page.evaluate(() => (window as unknown as Harness).session.signIn());
 const picture = (page: Page) => page.locator('#map').screenshot();
 
-async function start(page: Page, trustedUrls?: string[]): Promise<void> {
+async function start(page: Page, trustedUrls?: string[], publicUrls?: string[]): Promise<void> {
   await page.goto('/tests/pages/map-session.html');
   await page.waitForFunction(() => 'session' in window);
   await signIn(page);
-  await page.evaluate((urls) => (window as unknown as Harness).session.start(urls), trustedUrls);
+  await page.evaluate(([trusted, open]) => (window as unknown as Harness).session.start(trusted, open), [
+    trustedUrls,
+    publicUrls,
+  ] as const);
 }
+/** As if the settings named this server too. */
+const allow = (page: Page, origin: string) =>
+  page.route('**/map-session.html', async (route) => {
+    const response = await route.fetch();
+    const policy = response.headers()['content-security-policy'] ?? '';
+    const more = policy.replace("connect-src 'self'", `connect-src 'self' ${origin}`);
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': more } });
+  });
+/** The other tests reach the portal only. */
+const forget = (portal: Portal, origin: string) =>
+  portal.addresses.splice(
+    0,
+    Infinity,
+    ...portal.addresses.filter((address) => !address.startsWith(`${origin}/`)),
+  );
 
 test.afterEach(async ({ page, context, baseURL, portal, maps }) => {
   await expectNoLeak(page, portal);
@@ -247,13 +265,7 @@ test('a server that names another host for its answers does not send the token o
   const { origin, host } = new URL(PORTAL);
   const data = 'https://data.example';
   const service = `${data}/gis/rest/services/A/FeatureServer/0`;
-  // As if the settings named this server too.
-  await page.route('**/map-session.html', async (route) => {
-    const response = await route.fetch();
-    const policy = response.headers()['content-security-policy'] ?? '';
-    const more = policy.replace("connect-src 'self'", `connect-src 'self' ${data}`);
-    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': more } });
-  });
+  await allow(page, data);
   const answer = { json: { preferredHost: host }, headers: { 'access-control-allow-origin': '*' } };
   await context.route(`${data}/**`, (route) => route.fulfill(answer));
   const received: string[] = [];
@@ -283,8 +295,91 @@ test('a server that names another host for its answers does not send the token o
   expect(await ask(page, service)).toBe('ok');
   expect(await ask(page, `${service}/query`, { method: 'post' })).toBe('ok');
   expect(received).toHaveLength(2);
-  // The other tests reach the portal only.
-  portal.addresses.splice(0, Infinity, ...portal.addresses.filter((address) => !address.startsWith(data)));
+  forget(portal, data);
+});
+test('a public server is drawn, and never told who asks', async ({
+  page,
+  context,
+  portal,
+  maps,
+  renewals,
+}) => {
+  const { origin, host } = new URL(PORTAL);
+  const data = 'https://data.example';
+  const [open, own] = [`${data}/server`, `${origin}/server`];
+  await allow(page, data);
+  // One that a browser would send with any request that has cookies.
+  await context.addCookies([
+    { name: 'who', value: 'a', url: data, sameSite: 'None', secure: true, httpOnly: true },
+  ]);
+  const services = mapServices(new Set(['any']));
+  const received: string[] = [];
+  const told: string[] = [];
+  await context.route(new RegExp(`^(${data}/|${own}/named/)`), async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const headers = await request.allHeaders();
+    const body = new URLSearchParams(request.postData() ?? '');
+    received.push(url.href);
+    const isTold =
+      ['x-esri-authorization', 'authorization', 'cookie'].some((name) => name in headers) ||
+      url.searchParams.has('token') ||
+      body.has('token');
+    if (isTold && url.origin === data) told.push(url.href);
+    const answer = (json: unknown, more = {}) =>
+      route.fulfill({ json, headers: { 'access-control-allow-origin': '*' }, ...more }).catch(() => {});
+    if (url.pathname.includes('/moved/'))
+      return answer({}, { status: 302, headers: { location: STOLEN, 'access-control-allow-origin': '*' } });
+    if (url.pathname.includes('/closed/')) return answer({ error: { code: 499, message: 'Token Required' } });
+    // Each names the other for its answers.
+    if (url.pathname.includes('/named/'))
+      return answer({ preferredHost: url.origin === data ? host : new URL(data).host });
+    const params = Object.fromEntries([...url.searchParams, ...body]);
+    const address = decodeURI(url.origin + url.pathname).replace(open, own);
+    const found = services.answer({ method: request.method(), url: address, params, token: 'any' });
+    return answer(await found?.json());
+  });
+  const followed = await redirecting(page, /\/server\/rest\/nowhere/);
+  await start(page, [own], [open]);
+
+  // Drawn by the Workers.
+  const url = zones.replace(own, open);
+  const layer = { id: 'open', title: 'Zones', layerType: 'ArcGISFeatureLayer', visibility: true, opacity: 1 };
+  expect(await show(page, maps.addWebMap('Open', { operationalLayers: [{ ...layer, url }] }))).toEqual([
+    ZONES,
+  ]);
+  expect(received.filter((address) => address.includes('/query')).length).toBeGreaterThan(0);
+
+  const kinds = [
+    {},
+    { method: 'post' },
+    { responseType: 'image' },
+    { responseType: 'native' },
+    { responseType: 'native-request-init' },
+  ] as const;
+  const askAll = async (service: string) => {
+    const answers: string[] = [];
+    for (const kind of kinds) answers.push(await ask(page, `${service}/FeatureServer/0/query`, kind));
+    return answers;
+  };
+  // Only prepared, the last one: a Worker would send it.
+  expect(await askAll(`${open}/moved`)).toEqual([...Array(4).fill('redirected'), 'ok']);
+  expect(followed).toEqual([]);
+  expect(await ask(page, `${open}/closed/FeatureServer/0`)).toBe('sign-in-needed');
+  // A server that receives the token names a public one.
+  expect(await ask(page, `${own}/named/FeatureServer/0`)).toBe('ok');
+  const before = received.length;
+  expect(await askAll(`${own}/named`)).toEqual(Array(5).fill('forbidden'));
+  expect(received).toHaveLength(before);
+  const holds = (address: string) =>
+    page.evaluate((url) => (window as unknown as Harness).session.holdsToken(url), address);
+  // Registered when it is asked.
+  expect(await ask(page, zones)).toBe('ok');
+  expect([await holds(url), await holds(zones)]).toEqual([false, true]);
+
+  expect(told).toEqual([]);
+  expect(renewals).toEqual([]);
+  forget(portal, data);
 });
 // The guard of fixtures.ts sees that nothing was sent to it.
 test('a layer of a foreign server fails alone', async ({ page }) => {

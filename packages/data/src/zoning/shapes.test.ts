@@ -217,6 +217,44 @@ test('5 MB are the most, all the pages together', async () => {
   serve({ Zones: ROWS }, { maxRecordCount: 1 }, heavy(800_000));
   expect(await errorOf(read())).toBe('refused: too-detailed');
 });
+// ArcGIS Online gives some layers whole, whatever `maxAllowableOffset` says: 76 MB for the French departments.
+test('a layer that ignores the detail asked for is read on a grid', async () => {
+  serve({ Zones: ROWS.slice(0, 2) }, {}, (body, { params }) => {
+    if (!Array.isArray(body.features)) return body;
+    if (!params.quantizationParameters) return { ...body, more: 'x'.repeat(6_000_000) };
+    const rings = [
+      // Each point from the one before it. The second ring is smaller than a step of the grid.
+      [
+        [10, 20],
+        [1, 0],
+        [1, 0],
+        [0, 2],
+        [-2, 0],
+        [0, -2],
+      ],
+      [
+        [30, 30],
+        [0, 0],
+      ],
+    ];
+    const transform = { originPosition: 'upperLeft', scale: [5, 5], translate: [600_000, 210_000] };
+    return { transform, features: body.features.map((one) => ({ ...one, geometry: { rings } })) };
+  });
+  const { zones } = await read();
+  expect(zones.map(({ code }) => code)).toEqual(['Z01', 'Z02']);
+  expect(zones[0]?.rings).toEqual([
+    [
+      [600_050, 209_900],
+      [600_060, 209_900],
+      [600_060, 209_890],
+      [600_050, 209_890],
+      [600_050, 209_900],
+    ],
+  ]);
+  const { maxAllowableOffset, quantizationParameters = '{}' } = geometries().at(-1)?.params ?? {};
+  expect(maxAllowableOffset).toBeUndefined();
+  expect(JSON.parse(quantizationParameters)).toMatchObject({ mode: 'view', tolerance: 10 });
+});
 
 const [A, B, C, D] = [
   [0, 0],

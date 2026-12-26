@@ -117,7 +117,10 @@ test('a definition goes through parseDefinition, which names a more recent one',
   expect(createRequestSchema.parse({ definition, layout: null })).toEqual({ definition, layout: null });
   const recent = createRequestSchema.safeParse({ definition: { schemaVersion: 99 }, layout: null });
   expect(recent.error?.issues[0]?.message).toBe('too-recent');
-  const record = { id: uuid, revision: 1, updatedAt: '2026-01-15T10:00:00.000Z', definition, layout: null };
+  const record = {
+    ...{ id: uuid, revision: 1, updatedAt: '2026-01-15T10:00:00.000Z', definition, layout: null },
+    ...{ access: 'own', owner: 'demo', editor: null, editingSince: null },
+  };
   expect(definitionRecordSchema.parse(record)).toEqual(record);
 });
 test('the other messages accept what they describe, and nothing more', () => {
@@ -146,6 +149,7 @@ test('the other messages accept what they describe, and nothing more', () => {
   const settings = {
     ...{
       trustedUrls: [],
+      publicUrls: [],
       timeZone: 'Etc/UTC',
       subjects: [],
       indicators: [],
@@ -155,6 +159,7 @@ test('the other messages accept what they describe, and nothing more', () => {
         { layer: 'https://portal.example/server/rest/services/Repairs/MapServer/0', threshold: 5 },
       ],
       rights: ['indicators'],
+      assistant: { provider: 'simulated' },
       jobs: false,
     },
     ...{ zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
@@ -167,14 +172,14 @@ test('the other messages accept what they describe, and nothing more', () => {
 });
 test('an export asks for one known kind of file, from a computed document', () => {
   const document = {
-    version: 1,
+    version: 2,
     title: 'Titre',
     language: 'fr',
     bleed: 0,
     theme: DEFAULT_THEME,
-    pages: [{ format: 'square', blocks: [] }],
+    pages: [{ title: 'Page 1', format: 'square', blocks: [] }],
     files: [],
-    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1, sources: [], dataDate: null },
   };
   const isValid = (input: object) => exportRequestSchema.safeParse(input).success;
   for (const output of ['pdf', 'png', 'svg', 'pdf-accessible', 'pdf-printer'])
@@ -182,6 +187,24 @@ test('an export asks for one known kind of file, from a computed document', () =
   expect(isValid({ output: 'jpeg', document })).toBe(false);
   expect(isValid({ output: 'pdf', document: { ...document, pages: [] } })).toBe(false);
   expect(isValid({ output: 'pdf', document, token: 'x' })).toBe(false);
+  // A block alone: one of the page, and only as a drawing.
+  const withBlock = {
+    ...document,
+    pages: [
+      {
+        ...document.pages[0],
+        blocks: [
+          {
+            ...{ id: 'chart-1', rect: { x: 0, y: 0, width: 40, height: 30 }, rotation: 0, alt: null },
+            content: { kind: 'shape', shape: 'rectangle', fill: '#112233' },
+          },
+        ],
+      },
+    ],
+  };
+  expect(isValid({ output: 'svg', document: withBlock, block: 'chart-1' })).toBe(true);
+  expect(isValid({ output: 'pdf', document: withBlock, block: 'chart-1' })).toBe(false);
+  expect(isValid({ output: 'svg', document: withBlock, block: 'chart-2' })).toBe(false);
   // Refused as a whole: nothing counts the values beside the document.
   expect(isValid({ output: 'pdf', document, more: Array.from({ length: 200_000 }, () => 1) })).toBe(false);
 });

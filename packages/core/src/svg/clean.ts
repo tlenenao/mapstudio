@@ -361,10 +361,11 @@ function clean(root: RawNode): { drawing: SvgNode; ignored: SvgProblem[] } {
     if (own.get('display') === 'none') return null;
     for (const [key, value] of own) {
       const sizesRoot = isRoot && get('viewBox') && /^(?:width|height)$/.test(key);
-      if (!sizesRoot && !NEUTRAL.includes(value)) {
-        if (CLIPS.includes(key)) refuse('clip');
-        if (REFUSED_PROPERTIES.includes(key) || STYLE_ONLY.includes(key)) refuse('too-complex');
-      }
+      if (sizesRoot || NEUTRAL.includes(value)) continue;
+      const isClip = CLIPS.includes(key);
+      if (!isClip && !REFUSED_PROPERTIES.includes(key) && !STYLE_ONLY.includes(key)) continue;
+      if (/url\(\s*["']?[^"'\s#]/i.test(value)) refuse('external');
+      refuse(isClip ? 'clip' : 'too-complex');
     }
 
     opaque(own.get('opacity') ?? '1');

@@ -1,6 +1,7 @@
 import type { Entity, Zoning } from '@mapstudio/core/schema';
 
 export type EntityRow = {
+  // Empty: it has none. It cannot be chosen, and no data are its own, but it counts in the whole.
   code: string;
   name: string;
   // Code of its entity in the zoning above.

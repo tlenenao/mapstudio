@@ -3,3 +3,5 @@
  * schemas, which a Worker would load for it.
  */
 export const MIN_PROTECTED_SPREAD_ROWS = 7;
+/** Ends the name of several groups that share one number. */
+export const TOGETHER = ' ensemble';

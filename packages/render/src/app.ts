@@ -77,8 +77,8 @@ export function buildRender(
   app.post('/render', { bodyLimit: MAX_EXPORT_BYTES }, async (request, reply) => {
     const { success, data } = exportRequestSchema.safeParse(request.body);
     if (!success) throw failure(400, 'Not a document');
-    const { output, document } = data;
-    if (output === 'svg') return documentToSvg(document, await readFonts());
+    const { output, document, block } = data;
+    if (output === 'svg') return documentToSvg(document, await readFonts(), block);
     const left = new AbortController();
     // 499, as nginx: nobody reads it, and it is no failure of the renderer.
     reply.raw.once('close', () => left.abort(failure(499, 'The client left')));

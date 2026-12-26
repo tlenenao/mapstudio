@@ -8,6 +8,7 @@ import {
   MAX_SHAPES,
   neutralRequest,
   pageOf,
+  withPageThreshold,
   type ZoneShapes,
   type Zoning,
 } from '@mapstudio/core';
@@ -136,7 +137,8 @@ async function readVersion(auth: Auth, ref: string, signal: AbortSignal): Promis
 export type VersionState =
   | { status: 'loading' }
   | { status: 'error'; message: string; isLasting?: true }
-  | ({ status: 'ready' } & Version);
+  // `isRaised`: it hides more than when it was published.
+  | ({ status: 'ready'; isRaised: boolean } & Version);
 /** By reference, the indicators that the blocks name, each at its exact version. */
 export function useVersions(session: DataSession, definition: Definition): ReadonlyMap<string, VersionState> {
   const refs = dataBlocksOf(definition).flatMap(({ data }) =>
@@ -164,9 +166,13 @@ export function useVersions(session: DataSession, definition: Definition): Reado
   const now = new Map(
     refs.map((ref, i): [string, VersionState] => {
       const indicator = offered[i];
-      if (indicator) return [ref, { status: 'ready', indicator, retired: false }];
+      if (indicator) return [ref, { status: 'ready', indicator, retired: false, isRaised: false }];
       const { data, error } = read[i] ?? {};
-      if (data) return [ref, { status: 'ready', ...data }];
+      if (data) {
+        const asked = [{ indicator: data.indicator, spread: false }];
+        const [applied] = withPageThreshold(asked, session.settings.thresholds);
+        return [ref, { status: 'ready', ...data, isRaised: applied !== data.indicator }];
+      }
       if (data === null)
         return [ref, { status: 'error', message: texts.data.unknownIndicator, isLasting: true }];
       return [ref, error ? { status: 'error', message: messageOf(error) } : { status: 'loading' }];

@@ -193,7 +193,10 @@ test('draws another document in place of the first one', async ({ page }) => {
 });
 test('says that it cannot draw, then draws the next document', async ({ page }) => {
   const document = documentOf([blockOf(said('Après'))]);
-  const broken = { ...document, pages: [{ format: 'unknown', blocks: [] }] } as unknown as ComputedDocument;
+  const broken = {
+    ...document,
+    pages: [{ title: 'Page 1', format: 'unknown', blocks: [] }],
+  } as unknown as ComputedDocument;
   await expect(draw(page, broken)).rejects.toThrow('width');
   await draw(page, document);
   await expect(page.locator('body')).toHaveText('Après');

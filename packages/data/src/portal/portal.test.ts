@@ -217,7 +217,7 @@ test('a refused token is renewed once', async () => {
 test('a portal that is not trusted gets no token', async () => {
   serve({ '/search': () => failure(499) });
   const { findItems, tokens } = setup({ trustedUrls: ['https://portal.example/server'] });
-  expect(await codeOf(findItems({ kind: 'web-map', text: '', mine: false }, never))).toBe('denied');
+  expect(await codeOf(findItems({ kind: 'web-map', text: '', mine: false }, never))).toBe('sign-in-needed');
   expect(calls.map(headerOf)).toEqual([null]);
   expect(tokens.freshToken).not.toHaveBeenCalled();
 });
