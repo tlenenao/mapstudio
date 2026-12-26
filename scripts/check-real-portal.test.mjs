@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { CLIENT, createOAuthServer, PORTAL } from '../packages/auth/src/testing/oauth-server.ts';
 import { checkRealPortal } from './check-real-portal.mjs';
 
@@ -483,12 +484,13 @@ test('a revocation that the Portal refuses is said as such', async () => {
   assert.match(text, /à savoir +Fin : .*pas pu être fermée[\s\S]*Que faire/);
 });
 
-/** The command itself, with a browser that follows the addresses it shows. */
-async function command(t, visit, isTaken = false) {
+/** The command itself, with a browser that follows the addresses it shows. `revoking` delays each revocation. */
+async function command(t, visit, isTaken = false, revoking = async () => {}) {
   const { portal, fetch } = world();
   const server = createServer(async (request, response) => {
     const chunks = await request.toArray();
     const { url, method, headers } = request;
+    if (url.endsWith('/revokeToken')) await revoking(child);
     // The browser sends its origin: without it, the headers of a real server are not proved.
     assert.match(headers.origin ?? '', /^http:\/\/127\.0\.0\.1:\d+$/);
     const body = chunks.length > 0 ? Buffer.concat(chunks).toString() : undefined;
@@ -568,11 +570,16 @@ test('a blank line is not an answer', async (t) => {
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
   test(`stopped by ${signal}, even twice, the command still closes what it opened`, async (t) => {
     let visits = 0;
-    const { code, text, portal } = await command(t, async ({ child, back }) => {
-      if (visits++ === 0) return void (await globalThis.fetch(back()));
+    const visit = async ({ child, back }) => {
+      if (visits++ === 0) await globalThis.fetch(back());
+      else child.kill(signal);
+    };
+    // The second one, while the Portal has not answered yet.
+    const revoking = async (child) => {
       child.kill(signal);
-      setTimeout(() => child.kill(signal), 2);
-    });
+      await setTimeout(100);
+    };
+    const { code, text, portal } = await command(t, visit, false, revoking);
     assert.match(text, /Interruption reçue[\s\S]*Essai interrompu/);
     assert.equal(code, 1);
     assert.equal(visits, 2);
