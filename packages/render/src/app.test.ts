@@ -263,6 +263,43 @@ test('composes a page, for as long as somebody waits for it', async () => {
   expect(JSON.parse(asked)).toEqual(page);
   expect(signal).toBeInstanceOf(AbortSignal);
 });
+test('one composition at a time: another is refused before its body is read, then taken', async () => {
+  const app = appOf();
+  const works: PromiseWithResolvers<never>[] = [];
+  vi.mocked(composePage)
+    .mockReset()
+    .mockImplementation(() => {
+      const work = Promise.withResolvers<never>();
+      works.push(work);
+      return work.promise;
+    });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  // The longest that is taken: more than what a socket holds by itself.
+  const body = `${JSON.stringify(page)}${' '.repeat(30 * 1024 * 1024)}`;
+  const headers = { 'content-type': 'application/json' };
+  const ask = (signal?: AbortSignal) =>
+    fetch(`http://127.0.0.1:${port}/compose`, { method: 'POST', headers, body, signal: signal ?? null });
+  const leaving = new AbortController();
+  const first = ask(leaving.signal).catch(() => 'left');
+  await vi.waitFor(() => expect(works).toHaveLength(1), 10_000);
+  expect((await Promise.all([ask(), ask(), ask()])).map(({ status }) => status)).toEqual([503, 503, 503]);
+  // Its browser still works: the place is not free yet.
+  leaving.abort();
+  expect(await first).toBe('left');
+  expect((await ask()).status).toBe(503);
+  works[0]?.reject(failure(499, 'The client left'));
+  await vi.waitFor(async () => {
+    const next = ask();
+    await vi.waitFor(() => expect(works).toHaveLength(2));
+    works[1]?.resolve({ problems: [] } as never);
+    expect((await next).status).toBe(200);
+  }, 10_000);
+  // One that is refused, or whose body is cut, frees it too.
+  for (const wrong of ['{', '{}'])
+    await vi.waitFor(async () => expect((await send(app, wrong, '/compose')).statusCode).toBe(400));
+  await app.close();
+});
 test('refuses what is not a page to compose, without repeating it', async () => {
   vi.mocked(composePage).mockClear();
   const { logger, log } = logged();

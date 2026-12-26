@@ -560,7 +560,13 @@ try {
       const start = performance.now();
       const headers = { 'content-type': 'application/json' };
       const body = Buffer.concat(chunks);
-      const response = await fetch('http://127.0.0.1:21001/compose', { method: 'POST', headers, body });
+      const ask = () => fetch('http://127.0.0.1:21001/compose', { method: 'POST', headers, body });
+      let response = await ask();
+      // One at a time: asked again, as a job does.
+      for (; response.status === 503; response = await ask()) {
+        await response.body.cancel();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
       const { problems, thumbnail } = await response.json();
       const seconds = (performance.now() - start) / 1000;
       console.log(JSON.stringify({ status: response.status, seconds, problems, size: thumbnail?.length }));`;

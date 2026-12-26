@@ -120,12 +120,29 @@ export function buildRender(
     return pdf;
   });
   // A page with its figures, already masked, for a job that no browser accompanies.
-  app.post('/compose', { bodyLimit: MAX_EXPORT_BYTES }, async (request, reply) => {
+  // One at a time, whatever its weight: two pages of 20 MB of contours fill the memory. Another is refused before its
+  // body is read, so that those who wait hold nothing here. They ask again.
+  let composing: Promise<unknown> | null = null;
+  const alone = async (_request: unknown, reply: FastifyReply) => {
+    if (composing) throw failure(503, 'A page is already being composed');
+    composing = Promise.resolve();
+    // Once the answer has left, or the client, and the browser is closed.
+    reply.raw.once('close', () => {
+      composing
+        ?.catch(() => {})
+        .finally(() => {
+          composing = null;
+        });
+    });
+  };
+  app.post('/compose', { bodyLimit: MAX_EXPORT_BYTES, onRequest: alone }, async (request, reply) => {
     // As a text from here on, and nothing else of it kept: read, the contours take several times that memory.
     const { success, data } = composeRequestSchema.safeParse(request.body);
     if (!success) throw failure(400, 'Not a page to compose');
     request.body = undefined;
-    return composePage(browsers, JSON.stringify(data), leavingOf(reply));
+    const work = composePage(browsers, JSON.stringify(data), leavingOf(reply));
+    composing = work;
+    return work;
   });
 
   // The body as it comes: nothing of it is held before the checks, and a place.
