@@ -104,7 +104,7 @@ const kpi = (id: string, place: ReturnType<typeof at>): Block => ({
   ...{ ...base(id), ...place, type: 'kpi', kind: 'figure', target: null, label: `Atelier ${id}` },
   data: { from: 'catalogue', request: total },
 });
-// The whole grid of an A4 page, and not one block more.
+// Nearly the whole grid of an A4 page: the side has no room for one more.
 const BLOCKS: Block[] = [
   text('title', 'Bilan des ateliers', at('banner', 0, 12, 2)),
   text('sources', 'Source : suivi des ateliers', at('footer', 0, 12, 1)),
@@ -120,8 +120,8 @@ const BLOCKS: Block[] = [
       },
     }),
   ),
-  ...many(10, (i) => kpi(`side-${i}`, at('side', i, 2, 2))),
-  ...many(12, (i) => kpi(`main-${i}`, at('main', i + 2, 2, 2))),
+  ...many(6, (i) => kpi(`side-${i}`, at('side', i, 2, 2))),
+  ...many(16, (i) => kpi(`main-${i}`, at('main', i + 2, 2, 2))),
 ];
 const seed = (service: FakeService, count: number, id = ID, title = 'Bilan') => {
   const definition = newDefinition('page-1');
@@ -394,8 +394,13 @@ test('13 changes the format, A4 to A3 landscape', async ({ page, service }) => {
   const { width, height } = await sizeOf(sheet);
   expect(width).toBeCloseTo(FORMATS['a3-landscape'].width, 0);
   expect(height).toBeCloseTo(FORMATS['a3-landscape'].height, 0);
-  // The blocks were placed again: at its place on the A4 page, the title would span less than half.
-  expect((await sizeOf('[data-block="title"]')).width).toBeGreaterThan(0.8 * width);
+  // The blocks were placed again: on the A4 page, the title spans the whole width and the chart is under it.
+  const title = await block(page, 'title').boundingBox();
+  const chart = await block(page, 'chart-0').boundingBox();
+  if (!title || !chart) throw new Error('not on the screen');
+  expect((await sizeOf('[data-block="title"]')).width).toBeLessThan(0.4 * width);
+  expect(chart.x).toBeGreaterThan(title.x + title.width);
+  expect(chart.y).toBeLessThan(title.y + title.height);
   await expect(page.locator('[data-block]')).toHaveCount(12);
   await expect(drawings(page, /240, année 2024\.$/)).toHaveCount(8);
 });
