@@ -6,6 +6,7 @@ export * from './common.ts';
 export * from './computed.ts';
 export * from './data.ts';
 export * from './definition.ts';
+export * from './filter.ts';
 export * from './format.ts';
 export {
   type FrozenLayout,

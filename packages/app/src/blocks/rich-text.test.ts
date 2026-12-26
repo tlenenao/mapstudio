@@ -235,6 +235,7 @@ describe('writing a change', () => {
       role: 'body',
       mode: 'locked',
       alt: null,
+      group: null,
       placement: { mode: 'grid', slot: 'main', order: 0, span: null },
       text,
     });

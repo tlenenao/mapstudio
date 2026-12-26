@@ -30,7 +30,7 @@ const table = (id: string, cell: string | number | null, rows = 500, columns = 2
 const withTables = (...tables: Table[]): Definition => ({ ...newDefinition('page-1'), tables });
 // 1.8 MB.
 const longText = (id: string): Block => ({
-  ...{ id, mode: 'auto', alt: null, type: 'text', role: 'body' },
+  ...{ id, mode: 'auto', alt: null, group: null, type: 'text', role: 'body' },
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   text: Array.from({ length: 2 }, () => ({
     ...{ kind: 'body', align: 'left' },

@@ -208,7 +208,7 @@ describe('the look of the next turn', () => {
 it('marks, counts and names what changes on every page', () => {
   const pages = parseDefinition({
     ...base,
-    pages: [base.pages[0], { id: 'page-2', blocks: [dataBlock('kpi', 'second-1', REPAIRS)] }],
+    pages: [base.pages[0], { id: 'page-2', grid: null, blocks: [dataBlock('kpi', 'second-1', REPAIRS)] }],
   });
   const after = proposal(YEAR, ADD)(pages, { page: 1 });
   expect([...marksOf(pages, after).shown]).toEqual([

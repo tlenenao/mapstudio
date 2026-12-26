@@ -69,6 +69,7 @@ const base = {
   id: '',
   mode: 'auto',
   alt: null,
+  group: null,
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
 } as const;
 const textBlock = (role: TextRole, text: RichText = []): Block => ({ ...base, type: 'text', role, text });
@@ -359,8 +360,8 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     const kind = block.type === 'chart' ? formOf(role.question, input, isLeft && !role.optional) : null;
     if (block.type === 'chart' && kind) return { ...block, kind };
     if (role.optional || isLeft) return asIs;
-    const { id, mode, alt, placement, data } = block;
-    return { id, mode, alt, placement, ...figure(data) };
+    const { id, mode, alt, group, placement, data } = block;
+    return { id, mode, alt, group, placement, ...figure(data) };
   };
   const page = pageOf(definition, 0);
   const blocks = page.blocks.flatMap((block) => settled(block) ?? []);

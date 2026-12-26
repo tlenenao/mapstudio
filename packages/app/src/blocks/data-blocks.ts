@@ -27,7 +27,7 @@ function groupFor({ dimensions: [dimension], date }: Indicator): GroupBy {
 }
 
 export function dataBlock(type: DataBlock['type'], id: string, indicator: Indicator): DataBlock {
-  const common = { id, mode: 'auto', alt: null } as const;
+  const common = { id, mode: 'auto', alt: null, group: null } as const;
   const bound = (groupBy: GroupBy) => ({
     from: 'catalogue' as const,
     request: { indicator: refOf(indicator), groupBy, compare: 'none' as const, ...neutralRequest() },
@@ -62,6 +62,7 @@ const AUTO: readonly WrittenRole[] = ['takeaways', 'summary', 'method'];
 export const emptyText = (role: WrittenRole, id: string): Block => ({
   // Those come from the data and the pages. The others are written by the author, who may ask for the automatic one.
   ...{ id, type: 'text', role, mode: AUTO.includes(role) ? 'auto' : 'locked', alt: null, text: [] },
+  group: null,
   placement: { mode: 'grid', slot: SLOTS[role], order: 0, span: null },
 });
 /** At the end of the slot where the template expects it, or of its own. */
@@ -79,6 +80,7 @@ export function append(draft: Definition, block: Block, at = 0): void {
 export function addSources(draft: Definition, id: string, page = 0): void {
   const sources: Block = {
     ...{ id, type: 'text', role: 'sources', mode: 'auto', alt: null, text: [] },
+    group: null,
     placement: { mode: 'grid', slot: 'footer', order: 0, span: null },
   };
   append(draft, sources, page);

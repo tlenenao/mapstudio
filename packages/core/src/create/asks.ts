@@ -18,6 +18,8 @@ export type Ask = {
   request: DataRequest;
   period: Period;
   entity: Entity | null;
+  /** The author wrote its indicator in the definition: the catalogue never judged it. */
+  own: boolean;
 };
 
 /** Everything that a block asks for: itself, its other indicators, its reference. */
@@ -27,14 +29,15 @@ export function asksOf(
   indicators: ReadonlyMap<string, Indicator>,
 ): Ask[] {
   if (block.type !== 'kpi' && block.type !== 'chart' && block.type !== 'table') return [];
-  if (block.data.from !== 'catalogue') return [];
+  const { data } = block;
+  if (data.from === 'table') return [];
   const {
     period = parameters.period,
     entity = parameters.entity,
     with: refs,
     reference,
     ...asked
-  } = block.data.request;
+  } = data.request;
   // A zone left out of a map would look like one without data: they are all asked for, and the rows without a zone.
   if (block.type === 'chart' && block.kind === 'schematic-map' && asked.groupBy.kind === 'dimension')
     asked.groupBy = { ...asked.groupBy, limit: MAX_ZONES + 1 };
@@ -45,7 +48,10 @@ export function asksOf(
   )
     asked.splitBy = null;
   const ask = (role: Ask['role'], ref: string, changes: Partial<DataRequest> = {}): Ask => ({
-    ...{ role, ref, period, entity, indicator: indicators.get(ref) },
+    ...{ role, ref, period, entity },
+    ...(data.from === 'own' && ref === data.request.indicator
+      ? { indicator: data.indicator, own: true }
+      : { indicator: indicators.get(ref), own: false }),
     request: { ...asked, indicator: ref, with: [], reference: null, ...changes },
   });
   const others = refs.map((ref) => {

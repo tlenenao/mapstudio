@@ -62,7 +62,7 @@ const request = {
   from: 'catalogue',
   request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
 } satisfies BlockOf<'kpi'>['data'];
-const shared = { mode: 'locked', alt: 'Réparations : 240' } as const;
+const shared = { mode: 'locked', group: null, alt: 'Réparations : 240' } as const;
 const grid = (slot: SlotId, order: number) => ({ mode: 'grid', slot, order, span: null }) as const;
 const kpi = (id: string, alt: string | null = shared.alt): Block => ({
   ...shared,
@@ -145,7 +145,15 @@ describe('compose', () => {
   });
   it('is called by its first main title, unless the author named it', async () => {
     const main = (id: string, order: number, ...words: string[]): Block => ({
-      ...{ id, type: 'text', mode: 'locked', alt: null, role: 'title', placement: grid('banner', order) },
+      ...{
+        id,
+        type: 'text',
+        mode: 'locked',
+        alt: null,
+        group: null,
+        role: 'title',
+        placement: grid('banner', order),
+      },
       text: words.map((text) => ({ kind: 'body', align: 'left', runs: [{ text }] })),
     });
     const definition = definitionOf(
@@ -407,7 +415,15 @@ describe('compose', () => {
     });
     it('missing-alt, not for a decorative shape, a text nor data, which describe themselves', async () => {
       const icon: Block = {
-        ...{ id: 'i', type: 'pictogram', mode: 'locked', alt: null, icon: 'wrench', tint: 'text' },
+        ...{
+          id: 'i',
+          type: 'pictogram',
+          mode: 'locked',
+          alt: null,
+          group: null,
+          icon: 'wrench',
+          tint: 'text',
+        },
         placement: grid('main', 1),
       };
       const page = definitionOf(kpi('k', null), icon, freeBlock('f', 0, 0), textBlock('t', 'main', 0), cited);
@@ -546,7 +562,7 @@ describe('what the document tells of its data', () => {
 
 describe('an automatic block of sources', () => {
   const auto: Block = {
-    ...{ id: 'src', type: 'text', mode: 'auto', alt: null, role: 'sources', text: [] },
+    ...{ id: 'src', type: 'text', mode: 'auto', alt: null, group: null, role: 'sources', text: [] },
     placement: grid('footer', 0),
   };
   const page = definitionOf(kpi('k'), kpi('l'), auto);
@@ -585,7 +601,10 @@ describe('an automatic block of sources', () => {
       dataKinds(await compose({ ...inputOf(definition, results), isList }, fakeMeasurer().measurer, null));
     expect(await problemsOf(list, true)).toEqual([]);
     expect(await problemsOf(list, false)).toEqual([['table', 'missing-source', 'Vélos']]);
-    const more = { ...list, pages: [{ id: 'page-1', blocks: [...pageOf(list).blocks, kpi('k')] }] };
+    const more = {
+      ...list,
+      pages: [{ id: 'page-1', grid: null, blocks: [...pageOf(list).blocks, kpi('k')] }],
+    };
     expect(await problemsOf(more, true)).toEqual([['k', 'missing-source', 'Atelier d’exemple']]);
   });
   it('follows the data, and keeps the source of a figure that is being read again', async () => {
@@ -629,7 +648,7 @@ describe('an automatic block of sources', () => {
 describe('the automatic texts', () => {
   const ABOUT = { ...{ versions: new Map(), subjects: [] }, ...{ licences: [], defaultLicence: null } };
   const auto = (role: 'title' | 'takeaways', slot: SlotId): Block => ({
-    ...{ id: role, type: 'text', mode: 'auto', alt: null, role, text: [] },
+    ...{ id: role, type: 'text', mode: 'auto', alt: null, group: null, role, text: [] },
     placement: grid(slot, 0),
   });
   const page = definitionOf(

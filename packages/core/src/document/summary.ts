@@ -19,7 +19,7 @@ export function folioBlock({ pages }: Named, page: number, total: number): Block
   let id = `folio-${page}`;
   while (taken.has(id)) id += '-';
   return {
-    ...{ id, type: 'text', role: 'sources', mode: 'locked', alt: null },
+    ...{ id, type: 'text', role: 'sources', mode: 'locked', alt: null, group: null },
     text: [{ kind: 'body', align: 'right', runs: [{ text: folioOf(page, total) }] }],
     placement: { mode: 'grid', slot: 'footer', order: 0, span: null },
   };

@@ -92,7 +92,7 @@ const text = (id: string, size: number, character = 'y'): JsonPatch => {
     op: 'add',
     path: '/pages/0/blocks/0',
     value: {
-      ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null },
+      ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null, group: null },
       placement: { mode: 'grid', slot: 'main', order: 0, span: null },
       text: [{ kind: 'body', align: 'left', runs }],
     },

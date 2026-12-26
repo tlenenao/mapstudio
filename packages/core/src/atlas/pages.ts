@@ -137,7 +137,7 @@ export function capacityOf(format: FormatId): AtlasCapacity {
 }
 
 const text = (id: string, role: 'title' | 'subtitle' | 'sources', slot: SlotId, words: string): Block => ({
-  ...{ id, mode: 'locked', alt: null, type: 'text', role },
+  ...{ id, mode: 'locked', alt: null, group: null, type: 'text', role },
   placement: { mode: 'grid', slot, order: 0, span: null },
   text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
 });
@@ -150,9 +150,16 @@ function tableBlocks(format: FormatId, table: TypedTable, name: string, ranking:
   const count = table.rows.length;
   const caption = ranking && orElse(ranking.name, '');
   const free = (row: number, height: number, z: number) =>
-    ({ mode: 'free', rect: rectOf(grid, { col: 0, row, cols, rows: height }), rotation: 0, z }) as const;
+    ({
+      mode: 'free',
+      slot: null,
+      density: null,
+      rect: rectOf(grid, { col: 0, row, cols, rows: height }),
+      rotation: 0,
+      z,
+    }) as const;
   const block: Block = {
-    ...{ id: 'table', mode: 'locked', type: 'table', title: caption || null },
+    ...{ id: 'table', mode: 'locked', group: null, type: 'table', title: caption || null },
     alt: `${name}${caption ? `, ${caption}` : ''} : tableau de ${count} ${count > 1 ? 'lignes' : 'ligne'}`,
     placement: free(rows, (ranking ? last : grid.rows) - rows, 0),
     data: { from: 'table', table: table.id, columns: table.columns.map((_, i) => i) },
@@ -218,7 +225,7 @@ export function serviceDefinition(
     parameters: { ...start.parameters, theme },
     template: { ...start.template, density: 'dense' },
     ...{ mentions: base.mentions, export: base.export, tables },
-    pages: [{ id: 'page-1', blocks }],
+    pages: [{ id: 'page-1', grid: null, blocks }],
   });
   if (page.kind === 'cover') {
     const { volume, volumes } = page;

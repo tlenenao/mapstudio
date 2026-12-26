@@ -33,7 +33,7 @@ const block = (webmap: string | null) =>
   newMapBlock('map-1', { mode: 'grid', slot: 'main', order: 0, span: null }, webmap);
 const withMap = (webmap: string | null): Definition => ({
   ...newDefinition('page-1'),
-  pages: [{ id: 'page-1', blocks: [block(webmap)] }],
+  pages: [{ id: 'page-1', grid: null, blocks: [block(webmap)] }],
 });
 const addMap = (webmap: string, baseRevision: number) =>
   retitle('', baseRevision, {
@@ -241,13 +241,22 @@ describeWithDatabase('the policies of the layers', () => {
     await publish(dana, indicator(), 'indicator');
     await publish(dana, indicator({ version: 2, disclosureThreshold: null }), 'indicator');
     const kpi = (ref: string) => ({
-      ...{ id: 'kpi-1', mode: 'auto', alt: null, type: 'kpi', kind: 'figure', target: null, label: null },
+      ...{
+        id: 'kpi-1',
+        mode: 'auto',
+        alt: null,
+        group: null,
+        type: 'kpi',
+        kind: 'figure',
+        target: null,
+        label: null,
+      },
       placement: { mode: 'grid', slot: 'main', order: 1, span: null },
       data: {
         from: 'catalogue',
         request: {
           ...{ indicator: ref, groupBy: { kind: 'none' }, compare: 'none', splitBy: null, with: [] },
-          ...{ reference: null, normaliseBy: null, spread: false },
+          ...{ reference: null, normaliseBy: null, spread: false, filter: null },
         },
       },
     });
@@ -447,14 +456,16 @@ describeWithDatabase('the policies of the layers', () => {
     expect(one).toMatchObject({ status: 422, body: fifth });
 
     // Of a page, not of a document.
-    const second = [{ op: 'add', path: '/pages/1', value: { id: 'page-2', blocks: maps(200, 4) } }];
+    const second = [
+      { op: 'add', path: '/pages/1', value: { id: 'page-2', grid: null, blocks: maps(200, 4) } },
+    ];
     expect((await reader('PATCH', url, retitle('', 2, { patches: second }))).status).toBe(200);
     const ninth = [{ op: 'add', path: '/pages/1/blocks/4', value: maps(204, 1)[0] }];
     const last = await reader('PATCH', url, retitle('', 3, { patches: ninth }));
     expect(last).toMatchObject({ status: 422, body: { ...fifth, block: 'map-204' } });
 
     // A new page has the same limit. One written before it is kept.
-    const six = { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: maps(0, 6) }] };
+    const six = { ...newDefinition('page-1'), pages: [{ id: 'page-1', grid: null, blocks: maps(0, 6) }] };
     const made = await reader('POST', '/api/definitions', { definition: six, layout: null });
     expect(made).toMatchObject({ status: 422, body: fifth });
     const old = await saved(six);
@@ -472,7 +483,7 @@ describeWithDatabase('the policies of the layers', () => {
     // The same with blank ones: it opens, can be changed, and is exported once repaired.
     const five = await saved({
       ...newDefinition('page-1'),
-      pages: [{ id: 'page-1', blocks: blank(0, 5) }],
+      pages: [{ id: 'page-1', grid: null, blocks: blank(0, 5) }],
     });
     expect((await reader('GET', five)).status).toBe(200);
     expect(await exported(reader, five)).toMatchObject({ status: 422, body: { ...fifth, block: 'map-4' } });
@@ -487,7 +498,7 @@ describeWithDatabase('the policies of the layers', () => {
       Array.from({ length: count }, (_, i) => ({ ...block(PLAIN_MAP), id: `map-${page}-${i}` }));
     const url = await open(reader, {
       ...newDefinition('page-1'),
-      pages: [1, 2, 3, 4].map((page) => ({ id: `page-${page}`, blocks: maps(page, 4) })),
+      pages: [1, 2, 3, 4].map((page) => ({ id: `page-${page}`, grid: null, blocks: maps(page, 4) })),
     });
     expect((await exported(reader, url)).status).toBe(200);
     const add = [{ op: 'add', path: '/pages/2/blocks/4', value: { ...block(PLAIN_MAP), id: 'fifth' } }];
@@ -500,8 +511,8 @@ describeWithDatabase('the policies of the layers', () => {
       definition: {
         ...newDefinition('page-1'),
         pages: [
-          { id: 'page-1', blocks: maps(1, 1) },
-          { id: 'page-2', blocks: maps(2, 5) },
+          { id: 'page-1', grid: null, blocks: maps(1, 1) },
+          { id: 'page-2', grid: null, blocks: maps(2, 5) },
         ],
       },
       layout: null,

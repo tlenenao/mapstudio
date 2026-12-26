@@ -20,7 +20,7 @@ const run = (definition: Definition, recipe: (draft: Definition) => void) =>
   commit(createHistory(definition), info, recipe).history.definition;
 const withPages = (...pages: Block[][]): Definition => ({
   ...definitionOf(),
-  pages: pages.map((blocks, i) => ({ id: `p${i + 1}`, blocks })),
+  pages: pages.map((blocks, i) => ({ id: `p${i + 1}`, grid: null, blocks })),
 });
 const ids = ({ pages }: Definition) => pages.map(({ id }) => id);
 const counter = () => {

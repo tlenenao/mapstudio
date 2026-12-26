@@ -25,7 +25,7 @@ function pageWith(count: number): Definition {
     const rect = { x: 15 + 90 * (i % 2), y: 15 + 50 * Math.floor(i / 2), width: 80, height: 40 };
     pageOf(definition).blocks.push({
       ...dataBlock('kpi', `figure-${i}`, REPAIRS),
-      placement: { mode: 'free', rect, rotation: 0, z: i },
+      placement: { mode: 'free', slot: null, density: null, rect, rotation: 0, z: i },
     });
   }
   return definition;

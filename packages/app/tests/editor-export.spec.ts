@@ -10,7 +10,7 @@ const ROUTE = '**/api/definitions/*/exports';
 const MODULE = /\/assets\/ExportDialog-.*\.js$/;
 const LONG = 'Les ateliers ont rendu les objets réparés dans la semaine, sauf ceux qui attendaient. ';
 const text = (id: string, order: number, words: string, times = 1): Block => ({
-  ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null },
+  ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null, group: null },
   text: [{ kind: 'body', align: 'left', runs: Array(times).fill({ text: words }) }],
   placement: { mode: 'grid', slot: 'main', order, span: null },
 });
@@ -18,7 +18,7 @@ const seed = (service: FakeService, blocks: Block[]) =>
   service.seed(ID, {
     ...newDefinition('page-1'),
     title: { mode: 'auto', text: 'Bilan' },
-    pages: [{ id: 'page-1', blocks }],
+    pages: [{ id: 'page-1', grid: null, blocks }],
   });
 const test = served.extend<{ ready: undefined }>({
   ready: [

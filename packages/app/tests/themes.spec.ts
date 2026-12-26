@@ -171,7 +171,13 @@ const test = served.extend<{ skins: Service }>({
 });
 
 const placed = (id: string, slot: SlotId) =>
-  ({ id, mode: 'locked', alt: null, placement: { mode: 'grid', slot, order: 0, span: null } }) as const;
+  ({
+    id,
+    mode: 'locked',
+    alt: null,
+    group: null,
+    placement: { mode: 'grid', slot, order: 0, span: null },
+  }) as const;
 const seeded = (theme: string): Definition => {
   const definition = newDefinition('page-1');
   return {
@@ -180,6 +186,7 @@ const seeded = (theme: string): Definition => {
     pages: [
       {
         id: 'page-1',
+        grid: null,
         blocks: [
           {
             ...{ ...placed('title', 'banner'), type: 'text', role: 'title' },

@@ -24,7 +24,7 @@ function model(indicator: Indicator = LOCATED): Definition {
   definition.title = { mode: 'locked', text: 'Vélos' };
   definition.parameters.period = { kind: 'year', year: 2024 };
   const rect = { x: 15, y: 15, width: 80, height: 60 };
-  const placement = { mode: 'free', rect, rotation: 0, z: 0 } as const;
+  const placement = { mode: 'free', slot: null, density: null, rect, rotation: 0, z: 0 } as const;
   pageOf(definition).blocks.push({ ...dataBlock('kpi', 'total', indicator), placement });
   return definition;
 }
@@ -147,9 +147,9 @@ test('the texts that stay the same are shown, and a person says that they are ri
   const rect = (y: number) => ({ x: 15, y, width: 180, height: 20 });
   const texts = said.map(
     (text, i): Block => ({
-      ...{ id: `text-${i}`, type: 'text', role: 'body', mode: 'locked', alt: null },
+      ...{ id: `text-${i}`, type: 'text', role: 'body', mode: 'locked', alt: null, group: null },
       text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
-      placement: { mode: 'free', rect: rect(100 + 30 * i), rotation: 0, z: 0 },
+      placement: { mode: 'free', slot: null, density: null, rect: rect(100 + 30 * i), rotation: 0, z: 0 },
     }),
   );
   pageOf(definition).blocks.push(...texts);
@@ -181,7 +181,7 @@ test.describe('a page with maps', () => {
   const withMap = (webmap: string): Definition => {
     const definition = model();
     const rect = { x: 15, y: 100, width: 100, height: 70 };
-    const placement = { mode: 'free', rect, rotation: 0, z: 1 } as const;
+    const placement = { mode: 'free', slot: null, density: null, rect, rotation: 0, z: 1 } as const;
     const layer = neutralLayer('zones', ADDRESSES.zones);
     const filters = [{ field: 'code', test: { is: 'entity' as const } }];
     const layers = [{ ...layer, filters }];

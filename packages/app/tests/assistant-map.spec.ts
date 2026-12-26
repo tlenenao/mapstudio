@@ -107,7 +107,13 @@ const mapBlock = (id: string, order: number): BlockOf<'map'> => ({
 });
 const pageOf = (count: number) => ({
   ...newDefinition('page-1'),
-  pages: [{ id: 'page-1', blocks: Array.from({ length: count }, (_, i) => mapBlock(`map-${i + 1}`, i)) }],
+  pages: [
+    {
+      id: 'page-1',
+      grid: null,
+      blocks: Array.from({ length: count }, (_, i) => mapBlock(`map-${i + 1}`, i)),
+    },
+  ],
 });
 type Service = Parameters<typeof saved>[0];
 const layerIn = (service: Service, id = 'map-1') => {
@@ -374,7 +380,7 @@ test('the map of the second page, in the charter: its style changes, its labels 
   };
   layer.labels = labels;
   second.decor = { legend: 'right', scaleBar: true, north: false, locator: false };
-  definition.pages.push({ id: 'page-2', blocks: [second] });
+  definition.pages.push({ id: 'page-2', grid: null, blocks: [second] });
   service.seed(ID, definition);
   await open(page);
   const pages = page.getByRole('region', { name: 'Pages', exact: true }).getByRole('option');

@@ -9,6 +9,7 @@ import {
   SCHEMA_VERSION,
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { blockOf } from './announce.ts';
 import {
   applyStyle,
@@ -27,7 +28,7 @@ const counter = () => {
   return () => `new-${n++}`;
 };
 const chart = (id: string, more: Partial<BlockOf<'chart'>> = {}): BlockOf<'chart'> => ({
-  ...{ id, type: 'chart', kind: 'bar', mode: 'locked', alt: null, title: 'Réparations' },
+  ...{ id, type: 'chart', kind: 'bar', mode: 'locked', alt: null, group: null, title: 'Réparations' },
   options: neutralOptions(),
   data: {
     from: 'catalogue',
@@ -78,7 +79,7 @@ test('copies arrive after their originals, or 5 mm away over the others, with th
       .map(([id]) => id),
   ).toEqual([...['a', first[0], 'b', first[1], 'c']]);
   expect(blockOf(definition, first[2] as string)?.placement).toMatchObject({
-    ...{ mode: 'free', z: 8 },
+    ...{ mode: 'free', slot: null, density: null, z: 8 },
     rect: { x: 25, y: 25 },
   });
   const second = paste(definition, clip, newId, 5);
@@ -111,6 +112,15 @@ test('a typed table comes with its block, once, and the block of another page ke
   // Neither an entity nor a period of its own: it takes those of the page.
   expect(blockOf(host, plain)).toMatchObject({ data: { request: { indicator: 'repairs@1' } } });
   parseDefinition(host);
+});
+
+test('the copy of a statistic of the author has its own name', () => {
+  const definition = definitionOf({ ...chart('a'), data: ownData('a') });
+  const [id] = paste(definition, clipOf(definition, ['a'], null), counter(), 5);
+  expect(blockOf(definition, id as string)).toMatchObject({
+    data: { indicator: { id: `own-${id}` }, request: { indicator: `own-${id}@1` } },
+  });
+  expect(() => parseDefinition(definition)).not.toThrow();
 });
 
 test('a linked map follows its copy, or stands by itself when the other one stays behind', () => {

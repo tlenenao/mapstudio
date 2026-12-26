@@ -15,6 +15,8 @@ import {
   entitySchema,
   MAX_TABLE_COLUMNS,
   MAX_TABLE_ROWS,
+  ownBindingSchema,
+  ownRef,
   periodSchema,
 } from './data.ts';
 import { formatIdSchema } from './format.ts';
@@ -27,7 +29,7 @@ declare const URL: new (url: string) => { username: string; password: string };
 
 // Any added, changed or removed field raises this number and adds a migration: an older version of the
 // application then answers `too-recent` instead of `invalid`, and leaves the work untouched.
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const slotIdSchema = z.enum(['banner', 'hero', 'main', 'side', 'footer']);
 export type SlotId = z.infer<typeof slotIdSchema>;
@@ -49,6 +51,10 @@ export const placementSchema = z.discriminatedUnion('mode', [
     rect: rectSchema,
     rotation: rotationSchema,
     z: z.int().min(0).max(999),
+    // The slot of the grid that it left, and the density that the page had then: they say how large it is written.
+    // Null: it never was there, and is written as in the main slot.
+    slot: slotIdSchema.nullable(),
+    density: densitySchema.nullable(),
   }),
 ]);
 export type Placement = z.infer<typeof placementSchema>;
@@ -60,6 +66,8 @@ const base = {
   placement: placementSchema,
   // Text alternative. Null: written by the application from the content.
   alt: z.string().min(1).max(1000).nullable(),
+  // The blocks of a page that say the same one move together. There is no group in a group.
+  group: idSchema.nullable(),
 };
 
 export const chartKindSchema = z.enum([
@@ -127,6 +135,17 @@ export const chartOptionsSchema = z.strictObject({
   // One panel for each series, with shared scales.
   multiples: z.boolean(),
   icon: idSchema.nullable(),
+  // Null: chosen from the values, or written from the unit.
+  axis: z
+    .strictObject({
+      from: z.number().nullable(),
+      to: z.number().nullable(),
+      title: z.string().max(80).nullable(),
+    })
+    .refine(({ from, to }) => from === null || to === null || from < to, {
+      error: 'from the lowest to the highest',
+    }),
+  labels: z.enum(['auto', 'all', 'none']),
 });
 export type ChartOptions = z.infer<typeof chartOptionsSchema>;
 // A new object each time: definitions are changed in place by recipes.
@@ -136,6 +155,8 @@ export const neutralOptions = (): ChartOptions => ({
   target: null,
   multiples: false,
   icon: null,
+  axis: { from: null, to: null, title: null },
+  labels: 'auto',
 });
 
 // Null: a colour of the theme.
@@ -233,6 +254,7 @@ export const blockSchema = z.discriminatedUnion('type', [
         table: idSchema,
         columns: z.array(columnSchema).min(1).max(MAX_TABLE_COLUMNS),
       }),
+      ownBindingSchema,
     ]),
     decor: z.strictObject({
       bars: z.boolean(),
@@ -281,7 +303,12 @@ export type Block = z.infer<typeof blockSchema>;
 export type BlockType = Block['type'];
 export type BlockOf<T extends BlockType> = Extract<Block, { type: T }>;
 
-export const pageSchema = z.strictObject({ id: idSchema, blocks: z.array(blockSchema).max(200) });
+export const pageSchema = z.strictObject({
+  id: idSchema,
+  // In millimetres. Null: that of the template and of the format.
+  grid: z.strictObject({ margin: z.number().min(5).max(40), gutter: z.number().min(1).max(15) }).nullable(),
+  blocks: z.array(blockSchema).max(200),
+});
 export type Page = z.infer<typeof pageSchema>;
 
 export const MAX_PAGES = 4;
@@ -374,7 +401,17 @@ export const definitionSchema = bounded(
                 ]);
             });
           }
-          if (!('data' in block) || block.data.from !== 'table') return;
+          if (!('data' in block)) return;
+          if (block.data.from === 'own') {
+            const { indicator, request } = block.data;
+            const ref = ownRef(block.id);
+            // Under another name, it could pass for one of the catalogue, or for that of another block.
+            if (`${indicator.id}@${indicator.version}` !== ref)
+              refuse('not the name of this block', [...path, 'data', 'indicator', 'id']);
+            if (request.indicator !== ref)
+              refuse('not its own indicator', [...path, 'data', 'request', 'indicator']);
+          }
+          if (block.data.from !== 'table') return;
           const { data } = block;
           const table = tables.get(data.table);
           if (!table) {
@@ -397,6 +434,15 @@ export type Definition = z.infer<typeof definitionSchema>;
 /** The first one by default. `index` is one of its pages. */
 export const pageOf = (definition: Definition, index = 0): Page => definition.pages[index] as Page;
 
+/** Gives another identifier to a block, and to the indicator that it holds. */
+export function rename(block: Block, id: string): void {
+  block.id = id;
+  if (!('data' in block) || block.data.from !== 'own') return;
+  const { indicator, request } = block.data;
+  request.indicator = ownRef(id);
+  indicator.id = request.indicator.split('@')[0] as string;
+}
+
 export function newDefinition(
   pageId: string,
   format: Definition['parameters']['format'] = 'a4-portrait',
@@ -414,7 +460,7 @@ export function newDefinition(
     mentions: { licence: 'default', note: null },
     template: { ref: 'grid@2', density: 'auto' },
     tables: [],
-    pages: [{ id: pageId, blocks: [] }],
+    pages: [{ id: pageId, grid: null, blocks: [] }],
     refresh: { every: null },
     export: { formats: ['pdf'], profile: 'standard', bleed: 3 },
   };

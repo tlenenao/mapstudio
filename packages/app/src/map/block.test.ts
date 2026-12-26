@@ -10,7 +10,7 @@ const URL = 'https://maps.example/rest/services/Zones/FeatureServer/0';
 function picked(webmap: string | null, to: string | null, changes: Partial<BlockOf<'map'>> = {}) {
   const block = { ...mapBlock('m', webmap, 'Zones'), ...changes } as BlockOf<'map'>;
   const store = createEditorStore(
-    parseDefinition({ ...newDefinition('p'), pages: [{ id: 'p', blocks: [block] }] }),
+    parseDefinition({ ...newDefinition('p'), pages: [{ id: 'p', grid: null, blocks: [block] }] }),
     {
       ...{ now: () => '2026-01-15T09:00:00.000Z', newId: () => 'change', onChange: () => {} },
       author: { kind: 'person', name: 'Amber' },

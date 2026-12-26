@@ -53,6 +53,9 @@ function checkIndicators({ definition, catalogue }: AtlasBase, options: AtlasOpt
   const { order, synthesis, indicator } = options;
   if (indicator === null && (synthesis || order.by === 'value'))
     throw new RangeError('the values need their indicator');
+  // Its indicator always has a threshold.
+  if (definition.pages.some(({ blocks }) => blocks.some((one) => 'data' in one && one.data.from === 'own')))
+    throw new AtlasProtected('an atlas cannot show a statistic of its author');
   const read = requestsIn(definition).flatMap((request) => [request.indicator, ...request.with]);
   const found = [...(indicator === null ? [] : [indicator]), ...read].map((ref) => {
     const one = catalogue.indicators.find(({ id, version }) => `${id}@${version}` === ref);

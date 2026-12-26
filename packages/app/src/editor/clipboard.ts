@@ -7,6 +7,7 @@ import {
   followed,
   pageOf,
   type RichText,
+  rename,
   SCHEMA_VERSION,
   type TypedTable,
 } from '@mapstudio/core';
@@ -93,7 +94,7 @@ export function paste(
   );
   // From the last one: each arrives right after the rank of its original, which the next ones must not push.
   for (const block of blocks.toReversed()) {
-    block.id = ids.get(block.id) as string;
+    rename(block, ids.get(block.id) as string);
     if (block.type === 'map' && block.link) block.link.block = ids.get(block.link.block) ?? block.link.block;
     if ('data' in block && block.data.from === 'table')
       block.data.table = tables.get(block.data.table) ?? block.data.table;

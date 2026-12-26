@@ -26,7 +26,13 @@ const messages = (result: { error?: { issues: { message: string }[] } | undefine
   result.error?.issues.map(({ message }) => message) ?? [];
 
 const grid = (order: number) => ({ mode: 'grid' as const, slot: 'main' as const, order, span: null });
-const common = (id: string, order = 0) => ({ id, mode: 'auto' as const, alt: null, placement: grid(order) });
+const common = (id: string, order = 0) => ({
+  id,
+  mode: 'auto' as const,
+  alt: null,
+  group: null,
+  placement: grid(order),
+});
 const request = {
   ...neutralRequest(),
   indicator: 'repairs@1',
@@ -50,7 +56,7 @@ const table = (rows: (string | null)[][], width = 1): Table => ({
 });
 const withBlocks = (...blocks: Block[]): Definition => ({
   ...newDefinition('page-1'),
-  pages: [{ id: 'page-1', blocks }],
+  pages: [{ id: 'page-1', grid: null, blocks }],
 });
 const withTables = (...tables: Table[]): Definition => ({ ...newDefinition('page-1'), tables });
 
@@ -167,7 +173,7 @@ test('counts the holes of a sparse array', () => {
 test('checks a definition before migrating it, but names a more recent version first', () => {
   const definition = withTables(table([wide] as never));
   expect(() => parseDefinition(definition)).toThrow(`definition invalid at /: ${TOO_LARGE}`);
-  expect(() => parseDefinition({ ...definition, schemaVersion: 5 })).toThrow('definition too-recent');
+  expect(() => parseDefinition({ ...definition, schemaVersion: 6 })).toThrow('definition too-recent');
 });
 test.each(['\u0000', '\u0008', '\u001b', '\u007f', '\ud800', '\udc00', '\uffff'])(
   'refuses the text %j, which PostgreSQL or XML cannot store',
@@ -392,7 +398,8 @@ test('every type of block survives JSON', () => {
             { kind: 'callout', key: 'Z02', label: 'Le plus haut' },
           ],
           target: { value: 40, label: 'Objectif' },
-          ...{ multiples: true, icon: 'wrench' },
+          ...{ multiples: true, icon: 'wrench', labels: 'all' },
+          axis: { from: -1.5, to: 40, title: 'Objets' },
         },
       },
       {
@@ -431,7 +438,7 @@ test('every type of block survives JSON', () => {
         type: 'pictogram',
         icon: 'wrench',
         tint: 'accent',
-        placement: { mode: 'free', rect, rotation: -90, z: 1 },
+        placement: { mode: 'free', slot: null, density: null, rect, rotation: -90, z: 1 },
       },
       {
         ...common('image-1', 6),

@@ -41,7 +41,7 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
     (name) =>
       newMapBlock(
         name,
-        { mode: 'free', rect, rotation: 0, z: 1 },
+        { mode: 'free', slot: null, density: null, rect, rotation: 0, z: 1 },
         name.repeat(32).slice(0, 32),
       ) as BlockOf<'map'>,
   );
@@ -177,7 +177,7 @@ const spread = (composition: Composition): Composition => {
     ...composition,
     definition: {
       ...definition,
-      pages: own.map((block, i) => ({ id: `page-${i + 1}`, blocks: [block] })),
+      pages: own.map((block, i) => ({ id: `page-${i + 1}`, grid: null, blocks: [block] })),
     },
     document: { ...document, pages: sheet.blocks.map((block) => ({ ...sheet, blocks: [block] })) },
   };

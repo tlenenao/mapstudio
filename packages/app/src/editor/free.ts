@@ -38,6 +38,8 @@ export function detachBlock(draft: Definition, id: string, { x, y, width, height
   const ranks = page.blocks.map(({ placement }) => (placement.mode === 'free' ? placement.z : -1));
   block.placement = {
     mode: 'free',
+    slot: null,
+    density: null,
     rect: { x: hundredth(x), y: hundredth(y), width: hundredth(width), height: hundredth(height) },
     rotation: 0,
     z: Math.min(Math.max(...ranks) + 1, MAX_Z),

@@ -25,6 +25,7 @@ const kpi = (id: string): Block => ({
   type: 'kpi',
   mode: 'auto',
   alt: null,
+  group: null,
   label: null,
   kind: 'figure',
   target: null,
@@ -115,8 +116,8 @@ test('undoing or redoing merged typing sends the text once, however long it is',
     block.text = [{ kind: 'body', align: 'left', runs: Array.from({ length: 10 }, () => ({ text })) }];
   };
   const start = commit(three, info('c1', 0), (draft) => {
-    const { id, mode, alt, placement } = kpi('t');
-    blocksOf(draft).push({ id, mode, alt, placement, type: 'text', role: 'body', text: [] });
+    const { id, mode, alt, group, placement } = kpi('t');
+    blocksOf(draft).push({ id, mode, alt, group, placement, type: 'text', role: 'body', text: [] });
     write('a')(draft);
   }).history;
   let typed = start;

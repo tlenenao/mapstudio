@@ -20,7 +20,7 @@ import { fakeMeasurer, ready } from './testing.ts';
 const FORMAT = 'a4-portrait';
 const RED = '#ff0000';
 const blockOf = (rect: Rect, content: ComputedBlock['content'], rotation = 0): ComputedBlock => ({
-  ...{ id: 'one', rect, rotation, alt: null, content },
+  ...{ id: 'one', rect, rotation, alt: null, group: null, content },
 });
 const plain = (x: number, y: number, width: number, height: number, rotation = 0) =>
   blockOf({ x, y, width, height }, { kind: 'shape', shape: 'rectangle', fill: RED }, rotation);
@@ -68,7 +68,16 @@ test('a line goes on by its ends', () => {
 });
 
 const kpi: BlockOf<'kpi'> = {
-  ...{ id: 'k', type: 'kpi', kind: 'figure', target: null, label: null, mode: 'auto', alt: null },
+  ...{
+    id: 'k',
+    type: 'kpi',
+    kind: 'figure',
+    target: null,
+    label: null,
+    mode: 'auto',
+    alt: null,
+    group: null,
+  },
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   data: {
     from: 'catalogue',

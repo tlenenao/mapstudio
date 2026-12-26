@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
 import { indicatorOf } from '../../../core/src/create/testing/index.ts';
 import { COMPUTED_1 } from '../../../core/src/schema/testing/computed-1.ts';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { createFiles } from '../files/store.ts';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { config, fakePortal, open, retitle, startService, titled } from '../testing/service.ts';
@@ -34,6 +35,7 @@ const WITH_FIGURE: Definition = {
   pages: [
     {
       id: 'page-1',
+      grid: null,
       blocks: [
         {
           ...{
@@ -42,6 +44,7 @@ const WITH_FIGURE: Definition = {
             kind: 'figure',
             mode: 'auto',
             alt: null,
+            group: null,
             label: null,
             target: null,
           },
@@ -50,7 +53,7 @@ const WITH_FIGURE: Definition = {
             from: 'catalogue',
             request: {
               ...{ indicator: 'repairs@2', groupBy: { kind: 'none' }, compare: 'none', splitBy: null },
-              ...{ with: [], reference: null, normaliseBy: null, spread: false },
+              ...{ with: [], reference: null, normaliseBy: null, spread: false, filter: null },
             },
           },
         },
@@ -297,6 +300,14 @@ describeWithDatabase('the frozen editions', () => {
     expect(await freeze(someone)).toMatchObject({ status: 500, body: { error: 'unreadable' } });
     expect(asked).toEqual([]);
   });
+  test('refuses a page with a statistic of its author: nobody has judged what it shows', async () => {
+    const definition = structuredClone(WITH_FIGURE);
+    const [block] = definition.pages[0]?.blocks ?? [];
+    if (block?.type === 'kpi') block.data = ownData('figure', { source: INDICATOR.source });
+    const someone = await person(definition);
+    expect(await freeze(someone)).toMatchObject({ status: 500, body: { error: 'unreadable' } });
+    expect(asked).toEqual([]);
+  });
   test('the infographic and the editions of another person do not exist, nor do those of the bin', async () => {
     const [someone, other] = [await person(), await person()];
     const { body } = await freeze(someone);
@@ -424,7 +435,7 @@ describeWithDatabase('the frozen editions', () => {
   });
   test('keeps the figures of every page of the infographic', async () => {
     const [page] = WITH_FIGURE.pages;
-    const pages = [{ id: 'page-0', blocks: [] }, page] as Definition['pages'];
+    const pages = [{ id: 'page-0', grid: null, blocks: [] }, page] as Definition['pages'];
     expect((await freeze(await person({ ...WITH_FIGURE, pages }))).status).toBe(201);
   });
   test('its files do not expire', async () => {

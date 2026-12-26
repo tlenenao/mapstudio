@@ -31,7 +31,15 @@ const NOTHING = {
 };
 
 const imageBlock = (asset: string, id = 'image-1') => ({
-  ...{ id, type: 'image' as const, mode: 'locked' as const, alt: null, asset, tone: 'original' as const },
+  ...{
+    id,
+    type: 'image' as const,
+    mode: 'locked' as const,
+    alt: null,
+    group: null,
+    asset,
+    tone: 'original' as const,
+  },
   placement: { mode: 'grid' as const, slot: 'main' as const, order: 0, span: null },
   crop: { x: 0, y: 0, width: 1, height: 1 },
 });

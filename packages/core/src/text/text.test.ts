@@ -583,7 +583,15 @@ describe('frozenLayoutOf', () => {
   const withText = (text: string): Definition => {
     const definition = newDefinition('page-1');
     pageOf(definition).blocks.push({
-      ...{ id: 'a', type: 'text', role: 'body', mode: 'locked', alt: null, text: [paragraph(text)] },
+      ...{
+        id: 'a',
+        type: 'text',
+        role: 'body',
+        mode: 'locked',
+        alt: null,
+        group: null,
+        text: [paragraph(text)],
+      },
       placement: { mode: 'grid', slot: 'main', order: 0, span: null },
     });
     return definition;

@@ -86,9 +86,37 @@ const toVersion3 = (definition: Json): Json => ({
     };
   }),
 });
-// Version 4 allows several pages: a definition of one page is already right. Its number tells an older application
-// that it cannot read them.
-const migrations: Migrations = { 1: toVersion2, 2: toVersion3, 3: (definition) => definition };
+// The neutral values come first: whatever is already there is judged, never dropped.
+const toVersion5 = (definition: Json): Json => {
+  const pages = withBlocks(definition.pages, (block) => {
+    if (!isObject(block)) return block;
+    const { data, options, placement } = block;
+    const isAsked = isObject(data) && data.from === 'catalogue' && isObject(data.request);
+    return {
+      ...{ group: null, ...block },
+      ...(isObject(placement) &&
+        placement.mode === 'free' && { placement: { slot: null, density: null, ...placement } }),
+      ...(isAsked && { data: { ...data, request: { filter: null, ...(data.request as Json) } } }),
+      ...(block.type === 'chart' &&
+        isObject(options) && {
+          options: { axis: { from: null, to: null, title: null }, labels: 'auto', ...options },
+        }),
+    };
+  });
+  return {
+    ...definition,
+    pages: Array.isArray(pages)
+      ? pages.map((page) => (isObject(page) ? { grid: null, ...page } : page))
+      : pages,
+  };
+};
+const migrations: Migrations = {
+  ...{ 1: toVersion2, 2: toVersion3 },
+  // Version 4 allows several pages: a definition of one page is already right. Its number tells an older application
+  // that it cannot read them.
+  3: (definition) => definition,
+  4: toVersion5,
+};
 
 export class DefinitionError extends Error {
   override name = 'DefinitionError';

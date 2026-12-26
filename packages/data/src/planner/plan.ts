@@ -44,6 +44,7 @@ export type RefusalReason =
   | 'split-not-computable'
   | 'spread-not-computable'
   | 'not-normalisable'
+  | 'not-computable'
   // A page asks more of a layer with a threshold than what `disclosure/page.ts` allows.
   | 'protected-period'
   | 'protected-entity'
@@ -218,6 +219,10 @@ export function planRequest(
 ): Plan {
   const { groupBy, splitBy, compare } = request;
   const { date } = indicator;
+  const terms = termsOf(indicator.measure);
+  // The definition can say them. Ignored, they would give the figure of something else.
+  if (request.filter !== null || terms.some(({ measure }) => ['min', 'max', 'stddev'].includes(measure.kind)))
+    return refuse('not-computable');
   const entity = entityOf(request, scope);
 
   const dimensionOf = (by: GroupBy | SplitBy | null) =>
@@ -241,7 +246,6 @@ export function planRequest(
   )
     return refuse('spread-not-computable');
 
-  const terms = termsOf(indicator.measure);
   const used = [
     ...terms.flatMap(({ measure }) => measured(measure)),
     ...[date?.field, entityField, ...[dimension, split].flatMap((by) => [by?.field, by?.labelField])].filter(

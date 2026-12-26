@@ -123,6 +123,8 @@ test('a block leaves the grid without moving, then goes back, from the settings 
   await page.keyboard.press('Control+z');
   expect(await placementOf(page, 'note')).toMatchObject({
     mode: 'free',
+    slot: null,
+    density: null,
     rotation: 30,
     rect: { width: 60.5 },
   });

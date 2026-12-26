@@ -48,7 +48,10 @@ function pageWith(...requests: (Partial<Request> & { type?: DataBlock['type'] })
     const block = dataBlock(type, `block-${i}`, REPAIRS);
     if (block.data.from === 'catalogue') Object.assign(block.data.request, request);
     const rect = { x: 15 + 90 * (i % 2), y: 15 + 70 * Math.floor(i / 2), width: 80, height: 60 };
-    pageOf(definition).blocks.push({ ...block, placement: { mode: 'free', rect, rotation: 0, z: i } });
+    pageOf(definition).blocks.push({
+      ...block,
+      placement: { mode: 'free', slot: null, density: null, rect, rotation: 0, z: i },
+    });
   });
   return definition;
 }
@@ -431,9 +434,9 @@ test('another indicator is offered only if it knows the groups of the block', as
   await expect(settings(page).getByText(/n’est pas affiché/)).toHaveCount(0);
 });
 const at = (i: number) => ({
-  ...({ id: `other-${i}`, mode: 'locked', alt: 'Dit' } as const),
+  ...({ id: `other-${i}`, mode: 'locked', alt: 'Dit', group: null } as const),
   placement: {
-    ...({ mode: 'free', rotation: 0, z: 30 + i } as const),
+    ...({ mode: 'free', slot: null, density: null, rotation: 0, z: 30 + i } as const),
     rect: { x: 15 + 20 * i, y: 230, width: 18, height: 18 },
   },
 });

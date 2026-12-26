@@ -42,7 +42,7 @@ const detachThree = async (page: Page) => {
     store.getState().change('essai', (draft) => {
       for (const block of draft.pages[0]?.blocks ?? []) {
         const rect = rects[block.id];
-        if (rect) block.placement = { mode: 'free', rect, rotation: 0, z: 1 };
+        if (rect) block.placement = { mode: 'free', slot: null, density: null, rect, rotation: 0, z: 1 };
       }
     });
     await composer.current?.settled();
@@ -195,7 +195,7 @@ test.describe('the images during a gesture', () => {
       store.getState().change('essai', (draft) => {
         draft.pages[0]?.blocks.slice(-20).forEach((block, i) => {
           const rect = { x: 20 + (i % 5) * 34, y: 80 + Math.floor(i / 5) * 40, width: 30, height: 30 };
-          block.placement = { mode: 'free', rect, rotation: 0, z: i };
+          block.placement = { mode: 'free', slot: null, density: null, rect, rotation: 0, z: i };
         });
       });
       await composer.current?.settled();

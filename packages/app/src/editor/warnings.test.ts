@@ -8,8 +8,8 @@ it('the warnings of the page shown come first, and the others say their page', (
   const definition: Definition = {
     ...definitionOf(),
     pages: [
-      { id: 'p1', blocks: [textBlock('a', 'main', 0)] },
-      { id: 'p2', blocks: [textBlock('b', 'main', 0)] },
+      { id: 'p1', grid: null, blocks: [textBlock('a', 'main', 0)] },
+      { id: 'p2', grid: null, blocks: [textBlock('b', 'main', 0)] },
     ],
   };
   const layout = (overflowing: string[]) =>

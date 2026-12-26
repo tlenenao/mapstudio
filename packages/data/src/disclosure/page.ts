@@ -13,7 +13,8 @@ import {
 import { bucketsOf, type Compare, type SimpleMeasure, type TimeUnit } from '@mapstudio/core/schema';
 import { conditionOf, type DataScope, entityOf, type RefusalReason, rangesOf } from '../planner/plan.ts';
 
-export type Asked = { indicator: Indicator; request: DataRequest };
+/** `own`: written by the author, in the definition. */
+export type Asked = { indicator: Indicator; request: DataRequest; own?: boolean };
 type Dimension = Indicator['dimensions'][number];
 /** The only grouping of a page. The members of a dimension come from its zoning, or from its list of values. */
 type Grouping =
@@ -42,7 +43,7 @@ function isKnown(measure: SimpleMeasure): boolean {
       return hasOnly(measure, ['kind', 'field', 'where']);
     case 'percentile':
       return hasOnly(measure, ['kind', 'field', 'where', 'percentile']);
-    // The number of different values is not a number of rows.
+    // The number of different values is not a number of rows. The least and the greatest are those of a single row.
     default:
       return false;
   }
@@ -75,15 +76,17 @@ function groupingOf(by: DataRequest['groupBy'], { dimensions }: Indicator): Grou
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 const KEYS = ['indicator', 'groupBy', 'compare', 'period', 'entity'];
-const NEUTRAL = ['splitBy', 'with', 'reference', 'normaliseBy', 'spread'];
+const NEUTRAL = ['splitBy', 'with', 'reference', 'normaliseBy', 'spread', 'filter'];
 /** The frame of the page once this request is in it, or why it cannot be. `scope`: that of the page. */
 export function admit(
   frame: Frame | null,
-  { indicator, request }: Asked,
+  { indicator, request }: Omit<Asked, 'own'>,
   scope: DataScope,
 ): { frame: Frame } | { reason: Reason } {
-  const { splitBy, reference, compare } = request;
+  const { splitBy, reference, compare, filter } = request;
   if (!hasOnly(request, [...KEYS, ...NEUTRAL])) return { reason: 'protected-request' };
+  // The rows that it leaves out are found by subtraction.
+  if (filter !== null) return { reason: 'protected-request' };
   if (splitBy !== null) return { reason: 'protected-split' };
   // Another filter: the entity, and what is around it.
   if (reference !== null) return { reason: 'protected-reference' };
@@ -155,7 +158,9 @@ export function judgePage<T extends Asked>(
   let rank = 0;
   const judged = blocks.map((block) => {
     const asked = block.map((one) => ({ ...one, indicator: raised[rank++] as Indicator }));
-    const own = new Map(frames);
+    // ponytail: refused, whatever its threshold, until the judge knows the least one that the configuration allows.
+    if (block.some(({ own }) => own)) return { reason: 'protected-request' as const };
+    const mine = new Map(frames);
     // One line of a table would hold a zone of one layer, and several of the other.
     const grouped = asked
       .filter(({ request }) => request.groupBy.kind !== 'none')
@@ -165,12 +170,12 @@ export function judgePage<T extends Asked>(
     for (const one of asked) {
       if (one.indicator.disclosureThreshold === null) continue;
       const layer = layerOf(one.indicator);
-      const found = admit(own.get(layer) ?? null, one, scope);
+      const found = admit(mine.get(layer) ?? null, one, scope);
       if ('reason' in found) return found;
-      own.set(layer, found.frame);
+      mine.set(layer, found.frame);
     }
     // A block that is refused leaves nothing behind.
-    for (const [layer, frame] of own) frames.set(layer, frame);
+    for (const [layer, frame] of mine) frames.set(layer, frame);
     return { asked };
   });
   return judged.map((one) =>

@@ -62,7 +62,7 @@ test('a detached block is stacked, turned and put back; a map is not turned', ()
 test('a block of another page is found on that page', () => {
   const { store, context, found } = setup();
   store.getState().change('page', (draft) => {
-    draft.pages.push({ id: 'page-2', blocks: [textBlock('c', 'main', 0)] });
+    draft.pages.push({ id: 'page-2', grid: null, blocks: [textBlock('c', 'main', 0)] });
   });
   store.getState().setPage(1);
   store.getState().select(['c']);

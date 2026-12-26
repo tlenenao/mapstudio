@@ -41,7 +41,13 @@ const data = {
   request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
 } as const;
 const block = (kind: Want['block'], id: string, slot: SlotId = 'main', order = 0): Block => {
-  const base = { id, mode: 'auto', alt: null, placement: { mode: 'grid', slot, order, span: null } } as const;
+  const base = {
+    id,
+    mode: 'auto',
+    alt: null,
+    group: null,
+    placement: { mode: 'grid', slot, order, span: null },
+  } as const;
   switch (kind) {
     case 'figure':
       return { ...base, type: 'kpi', label: null, kind: 'figure', target: null, data };
@@ -290,7 +296,14 @@ test('from any template to any other, no block is lost, and one step goes back',
     for (const { ref } of [...TEMPLATES, templateIn(definitionOf([], 'gone@1'))]) {
       const free = {
         ...block('note', 'free'),
-        placement: { mode: 'free', rect: { x: 1, y: 2, width: 30, height: 9 }, rotation: 0, z: 3 },
+        placement: {
+          mode: 'free',
+          slot: null,
+          density: null,
+          rect: { x: 1, y: 2, width: 30, height: 9 },
+          rotation: 0,
+          z: 3,
+        },
       } as Block;
       const start = definitionOf([...typical(from.wants), free], from.ref);
       const sized = pageOf(start).blocks[2] as Block;
@@ -314,7 +327,10 @@ test('every page takes the new template, and its larger text', () => {
   changeTemplate(definition, 'overview@1');
   expect(slotsIn(pageOf(definition, 1))).toEqual({ g: 'hero', u: 'banner' });
   const figure = definitionOf([], 'figure@1');
-  const both = { ...figure, pages: [...figure.pages, { id: 'page-2', blocks: [block('takeaways', 'w')] }] };
+  const both = {
+    ...figure,
+    pages: [...figure.pages, { id: 'page-2', grid: null, blocks: [block('takeaways', 'w')] }],
+  };
   const grid = gridOf('a4-portrait', 'standard');
   expect(bodyOf(both, 'w', grid)).toBeGreaterThan(grid.body);
 });
@@ -327,7 +343,7 @@ test('a page with a map is offered the templates made for it, and always the one
     first.map((ref) => (ref === 'ranking@1' ? 'ranking@2' : ref)),
   );
   const second = { ...definitionOf([], 'overview@1') };
-  second.pages.push({ id: 'page-2', blocks: [map] });
+  second.pages.push({ id: 'page-2', grid: null, blocks: [map] });
   expect(refs(second)).toEqual(refs(definitionOf([map], 'overview@1')));
   expect(refs(definitionOf([map], 'overview@1'))).toEqual([
     'overview@1',

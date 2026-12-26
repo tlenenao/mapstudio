@@ -122,7 +122,15 @@ test('duplicates are selected; a full page refuses them, and hostile blocks writ
 test('an image of another infographic is kept in the name of who pastes it, or arrives empty, and it is said', async () => {
   const { writing, store, announce } = setup([], []);
   const image: Block = {
-    ...{ id: 'i', type: 'image', mode: 'locked', alt: 'Un atelier', asset: 'theirs', tone: 'original' },
+    ...{
+      id: 'i',
+      type: 'image',
+      mode: 'locked',
+      alt: 'Un atelier',
+      group: null,
+      asset: 'theirs',
+      tone: 'original',
+    },
     ...{ crop: { x: 0, y: 0, width: 1, height: 1 }, placement: freeBlock('i', 10, 10).placement },
   };
   const clip = JSON.stringify(clipOf(definitionOf(image), ['i'], 'page-of-amber'));

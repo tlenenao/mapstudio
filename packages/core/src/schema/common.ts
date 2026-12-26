@@ -3,8 +3,9 @@ import { z } from './zod.ts';
 const MAX_DEPTH = 40;
 // A table of 500 rows and 20 columns alone holds 10,500 values.
 const MAX_VALUES = 50_000;
-// A migration writes at most some 3,000 more, in 200 blocks: what an older version held must still open.
-export const MAX_DEFINITION_VALUES = MAX_VALUES + 5_000;
+// A migration writes at most some 3,000 more, in 200 blocks, and that to version 5 some 2,000 more after it: what an
+// older version held must still open.
+export const MAX_DEFINITION_VALUES = MAX_VALUES + 7_000;
 // Zod makes up to six errors, each with its path, for one bad value: beyond this, only one is given.
 const MAX_DETAILED = 2_000;
 // PostgreSQL refuses NUL and lone surrogates; XML also refuses most control characters, U+FFFE and U+FFFF.

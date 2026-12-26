@@ -201,8 +201,8 @@ const verdictsOf = (
 ) =>
   judgePage(
     asks.map((some) =>
-      some.flatMap(({ ref, indicator, request, period, entity }) =>
-        indicator ? [{ ref, indicator, request: { ...request, period, entity } }] : [],
+      some.flatMap(({ ref, indicator, request, period, entity, own }) =>
+        indicator ? [{ ref, indicator, own, request: { ...request, period, entity } }] : [],
       ),
     ),
     scope,
