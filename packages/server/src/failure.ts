@@ -16,6 +16,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   locked: 423,
   quota: 429,
   'export-quota': 429,
+  'series-quota': 429,
   'assistant-quota': 429,
   'asset-quota': 409,
   'asset-count': 409,

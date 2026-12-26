@@ -6,7 +6,6 @@ import {
   type DataResult,
   type Definition,
   type Indicator,
-  pageOf,
   type Zoning,
 } from '@mapstudio/core';
 import {
@@ -55,8 +54,9 @@ export const refsOf = (definition: Definition): Set<string> =>
     asksIn(definition, new Map()).flatMap(({ asks }) => asks.flatMap(({ ref, own }) => (own ? [] : [ref]))),
   );
 const asksIn = (definition: Definition, indicators: ReadonlyMap<string, Indicator>) =>
-  pageOf(definition, 0)
-    .blocks.map((block) => ({ block, asks: asksOf(block, definition, indicators) }))
+  definition.pages
+    .flatMap(({ blocks }) => blocks)
+    .map((block) => ({ block, asks: asksOf(block, definition, indicators) }))
     // Nothing to ask for a table typed on the page: the renderer reads it in the definition.
     .filter(({ asks }) => asks.length > 0);
 

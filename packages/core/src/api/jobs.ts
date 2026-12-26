@@ -4,15 +4,6 @@ import { request, revisionSchema, uuidSchema } from './envelope.ts';
 import { exportOutputSchema } from './export.ts';
 import { seenMapSchema } from './maps.ts';
 
-const coordinate = z.number().min(-1e9).max(1e9);
-export const extentSchema = z
-  .strictObject({
-    ...{ xmin: coordinate, ymin: coordinate, xmax: coordinate, ymax: coordinate },
-    wkid: z.int().positive(),
-  })
-  .refine(({ xmin, ymin, xmax, ymax }) => xmin < xmax && ymin < ymax);
-export type Extent = z.infer<typeof extentSchema>;
-
 const TOKEN_KEY = /^(access_?|refresh_?)?token$/i;
 // A key given twice: `JSON.parse` only shows the last one.
 const TOKEN_TEXT = /[?&;]token=[^&;\s"]|"token"\s*:\s*(?!""|null)\S/i;
@@ -77,6 +68,14 @@ export const NO_ROWS = '(1=0)';
 
 /** With its summary and its index, an atlas of A4 pages is then one volume: see `planAtlas`. */
 export const MAX_ATLAS_ENTITIES = 280;
+/** Of a series: beyond, an atlas. */
+export const MAX_SERIES_ENTITIES = 30;
+const codesOf = (most: number) =>
+  z
+    .array(entitySchema.shape.code)
+    .min(1)
+    .max(most, { abort: true })
+    .refine((codes) => new Set(codes).size === codes.length, { error: 'duplicate code' });
 const common = {
   definition: uuidSchema,
   revision: revisionSchema,
@@ -86,28 +85,17 @@ export const jobPlanSchema = request(
   z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('export'), ...common, output: exportOutputSchema }),
     z.strictObject({
-      kind: z.literal('series'),
-      ...common,
-      entities: z
-        .array(
-          z.strictObject({
-            entity: entitySchema,
-            name: z.string().max(120),
-            extent: extentSchema.nullable(),
-          }),
-        )
-        .min(1)
-        .max(30, { abort: true }),
+      ...{ kind: z.literal('series'), definition: uuidSchema, revision: revisionSchema },
+      level: idSchema,
+      codes: codesOf(MAX_SERIES_ENTITIES),
+      // The board that is there, whose pages of `codes` are made again: only the service writes it.
+      retry: z.strictObject({ series: uuidSchema }).optional(),
     }),
     // One page for each entity, in one PDF. Neither a name nor a figure: the job reads them, with its own token.
     z.strictObject({
       ...{ kind: z.literal('atlas'), definition: uuidSchema, revision: revisionSchema },
       level: idSchema,
-      codes: z
-        .array(entitySchema.shape.code)
-        .min(1)
-        .max(MAX_ATLAS_ENTITIES, { abort: true })
-        .refine((codes) => new Set(codes).size === codes.length, { error: 'duplicate code' }),
+      codes: codesOf(MAX_ATLAS_ENTITIES),
       order: z.enum(['name', 'code']),
       // One for each map of the page. Absent: it has none.
       prints: z
@@ -168,11 +156,12 @@ export const jobFailureSchema = z.enum([
   'export-quota',
   // No room for one more file of the person.
   'storage-quota',
+  // No room for the images of the infographic among those of the person.
+  'image-quota',
 ]);
 export type JobFailure = z.infer<typeof jobFailureSchema>;
 export const jobResultSchema = z.strictObject({
   file: uuidSchema.optional(),
-  series: uuidSchema.optional(),
   // Of a job that failed: the code of the entity whose page stopped it. Its name is never written.
   entity: entitySchema.shape.code.optional(),
 });
@@ -191,6 +180,8 @@ export const jobViewSchema = z.strictObject({
   createdAt: z.iso.datetime(),
   endedAt: z.iso.datetime().nullable(),
   result: jobResultSchema.nullable(),
+  // The board that it fills, from its first page on.
+  series: uuidSchema.nullable(),
 });
 export type JobView = z.infer<typeof jobViewSchema>;
 /** `authorize`: the address to open, on this service. */

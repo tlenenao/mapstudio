@@ -1,5 +1,6 @@
 export * from './Banner.tsx';
 export * from './Button.tsx';
+export * from './CardGrid.tsx';
 export * from './ComboBox.tsx';
 export * from './Dialog.tsx';
 export * from './Menu.tsx';

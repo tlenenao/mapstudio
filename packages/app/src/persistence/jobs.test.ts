@@ -9,7 +9,7 @@ const [JOB, OTHER, NOTICE] = ['1', '2', '3'].map(
 const at = '2026-01-15T10:00:00.000Z';
 const job = {
   ...{ id: JOB, kind: 'series', state: 'failed', title: 'Vélos', done: 0, total: 2, step: null },
-  ...{ failure: 'switched-off', createdAt: at, endedAt: at, result: null },
+  ...{ failure: 'switched-off', createdAt: at, endedAt: at, result: null, series: null },
 };
 const plan = {} as JobPlan;
 

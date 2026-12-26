@@ -35,6 +35,17 @@ const listSchema = {
   parse: (input: unknown) => jobViewSchema.array().parse((input as { items: unknown }).items),
 };
 
+/** Of an answer that gives a job which waits for the agreement. */
+export async function createdIn(response: Response): Promise<JobCreated> {
+  const created = await response
+    .json()
+    .then((body) => jobCreatedSchema.parse(body))
+    .catch(() => null);
+  // The browser opens it: only that of this job, on this service.
+  if (created?.authorize !== `/api/jobs/${created?.id}/authorize`) throw new ApiFailure('unavailable');
+  return created;
+}
+
 /** The long jobs of the person. `request`: that of `createRequest`. Rejects with an `ApiFailure` only. */
 export function createJobsClient(request: SignedRequest): JobsClient {
   // An answer of another shape is not from the service: a proxy, an access point.
@@ -62,12 +73,7 @@ export function createJobsClient(request: SignedRequest): JobsClient {
     return items.filter((notice) => !notice.read && /^job-(done|failed)$/.test(notice.kind));
   };
   return {
-    create: async (plan) => {
-      const created = await ask(jobCreatedSchema, 'POST', '/api/jobs', { body: plan });
-      // The browser opens it: only that of this job, on this service.
-      if (created.authorize !== `/api/jobs/${created.id}/authorize`) throw new ApiFailure('unavailable');
-      return created;
-    },
+    create: async (plan) => createdIn(await request('POST', '/api/jobs', { body: plan })),
     read,
     active: async (signal) =>
       (await ask(listSchema, 'GET', '/api/jobs?active=', optional(signal)))[0] ?? null,

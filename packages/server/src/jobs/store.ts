@@ -85,15 +85,18 @@ const VIEW = [
   ...(['id', 'kind', 'state', 'title', 'done', 'total', 'step', 'failure', 'result'] as const),
   ...(['created_at', 'ended_at'] as const),
 ] as const;
-type Row = Pick<Selectable<JobsTable>, (typeof VIEW)[number]>;
+type Row = Pick<Selectable<JobsTable>, (typeof VIEW)[number]> & { series: string | null };
 const viewOf = ({ created_at, ended_at, ...row }: Row): JobView => ({
   ...row,
   createdAt: created_at.toISOString(),
   endedAt: ended_at?.toISOString() ?? null,
 });
 
-const totalOf = (plan: JobPlan) =>
-  plan.kind === 'series' ? plan.entities.length : plan.kind === 'atlas' ? plan.codes.length : 1;
+/** The series that a job fills, once it is there: its own, or that of the page that it makes again. */
+export const boardOf = sql<string | null>`(select id from series where owner = jobs.author
+  and id = coalesce((jobs.plan -> 'retry' ->> 'series')::uuid, jobs.id) and jobs.kind = 'series')`;
+
+const totalOf = (plan: JobPlan) => ('codes' in plan ? plan.codes.length : 1);
 
 export type Jobs = ReturnType<typeof createJobs>;
 export function createJobs({
@@ -186,7 +189,8 @@ export function createJobs({
     return left.length;
   }
 
-  const mine = (author: string) => database.selectFrom('jobs').select(VIEW).where('author', '=', author);
+  const mine = (author: string) =>
+    database.selectFrom('jobs').select(VIEW).select(boardOf.as('series')).where('author', '=', author);
   /** The only way to a job: that of another person does not exist. */
   async function read(author: string, id: string): Promise<JobView> {
     const row = await mine(author).where('id', '=', id).executeTakeFirst();

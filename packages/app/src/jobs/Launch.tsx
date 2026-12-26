@@ -1,4 +1,4 @@
-import type { JobCreated, JobPlan } from '@mapstudio/core';
+import type { JobCreated } from '@mapstudio/core';
 import { Banner, Button, Dialog } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { codeOf, type FailureCode } from '../persistence/api.ts';
@@ -12,6 +12,8 @@ const say = jobTexts.launch;
 const REFUSALS: Partial<Record<FailureCode, string>> = {
   'job-running': exportTexts.failures['job-running'],
   'jobs-off': exportTexts.failures['jobs-off'],
+  'series-quota': exportTexts.failures['series-quota'],
+  'in-use': say.alreadyMade,
   'style-refused': say.mapRefused,
   unauthenticated: exportTexts.failures.unauthenticated,
 };
@@ -24,13 +26,13 @@ const focus = (link: HTMLAnchorElement | null) => link?.focus();
  */
 export default function Launch({
   client,
-  plan,
+  create,
   onStarted,
   onClose,
 }: {
-  client: JobsClient;
-  /** Must stay the same object. */
-  plan: JobPlan;
+  client: Pick<JobsClient, 'read' | 'cancel'>;
+  /** Asks for the job. */
+  create: () => Promise<JobCreated>;
   onStarted: (id: string) => void;
   onClose: () => void;
 }): ReactNode {
@@ -45,12 +47,12 @@ export default function Launch({
     setCreated(null);
     setRefusal('');
     setIsOpened(false);
-    asking.current = client.create(plan).catch((error) => {
+    asking.current = create().catch((error) => {
       setRefusal(REFUSALS[codeOf(error)] ?? say.notAsked);
       return null;
     });
     setCreated(await asking.current);
-  }, [client, plan]);
+  }, [create]);
   useEffect(() => {
     if (!asking.current) void ask();
   }, [ask]);

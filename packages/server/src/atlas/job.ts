@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type AtlasEntity,
+  type AtlasOrder,
   type AtlasPage,
   AtlasProtected,
   capacityOf,
@@ -65,7 +66,7 @@ const PDF = { output: 'pdf', type: 'application/pdf' } as const;
 export const atlasKind =
   (deps: AtlasDeps) =>
   async (run: JobRun): Promise<JobResult> => {
-    const { database, catalogue, config, quotas, judge, readMap, log, now, waitMs = 2000 } = deps;
+    const { database, config, quotas, judge, readMap, log, now, waitMs = 2000 } = deps;
     const { id: job, author, signal } = run;
     if (run.plan.kind !== 'atlas') throw new Error('not an atlas');
     const plan: AtlasPlan = run.plan;
@@ -93,31 +94,8 @@ export const atlasKind =
     if (new Set(drawn).symmetricDifference(new Set(prints.map(({ block }) => block))).size > 0)
       throw new JobFailed('print');
     const maps = drawn.length > 0 ? createPageMaps(definition, prints, run, deps) : null;
-    /** The thresholds are read each time: one may have been published since. */
-    const planOf = async (entities: readonly AtlasEntity[]) => {
-      const indicators = [...(await indicatorsOf(definition, deps)).values()];
-      const { thresholds } = await catalogue.offered(log);
-      const options = {
-        order: { by: plan.order },
-        summary: true,
-        index: true,
-        synthesis: false,
-        indicator: null,
-      };
-      try {
-        return planAtlas(
-          { definition, catalogue: { indicators, thresholds } },
-          entities,
-          options,
-          capacityOf(definition.parameters.format),
-        );
-      } catch (error) {
-        if (error instanceof AtlasProtected) throw new JobFailed('protected');
-        // An indicator that the catalogue no longer has.
-        if (error instanceof RangeError) throw new JobFailed('source');
-        throw error;
-      }
-    };
+    const planOf = (entities: readonly AtlasEntity[]) =>
+      unprotected(definition, entities, { by: plan.order }, deps);
     const seeMap = async (item: string, isFresh: boolean) => {
       const see = (token: string) => readMap({ username: author }, token, item, log, isFresh);
       const { token } = await run.lease.freshToken();
@@ -303,6 +281,32 @@ export const atlasKind =
     );
     return { file: id };
   };
+/**
+ * The pages of these entities, or `protected`: see `planAtlas`. The thresholds are read each time: one may have been
+ * published since.
+ */
+export async function unprotected(
+  definition: Definition,
+  entities: readonly AtlasEntity[],
+  order: AtlasOrder,
+  deps: Pick<MakeDeps, 'catalogue' | 'log'>,
+): Promise<ReturnType<typeof planAtlas>> {
+  const indicators = [...(await indicatorsOf(definition, deps)).values()];
+  const { thresholds } = await deps.catalogue.offered(deps.log);
+  try {
+    return planAtlas(
+      { definition, catalogue: { indicators, thresholds } },
+      entities,
+      { order, summary: true, index: true, synthesis: false, indicator: null },
+      capacityOf(definition.parameters.format),
+    );
+  } catch (error) {
+    if (error instanceof AtlasProtected) throw new JobFailed('protected');
+    // An indicator that the catalogue no longer has.
+    if (error instanceof RangeError) throw new JobFailed('source');
+    throw error;
+  }
+}
 type DropFirst<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 
 const sizeOf = (files: readonly KeptFile[]) => files.reduce((sum, { size }) => sum + size, 0);
@@ -321,10 +325,10 @@ const dayIn = (at: Date, timeZone: string): string =>
   Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
 
 /** That of the plan, or nothing: the author agreed to this one. */
-async function baseOf(
+export async function baseOf(
   database: Kysely<Database>,
   author: string,
-  { definition: id, revision }: AtlasPlan,
+  { definition: id, revision }: Pick<AtlasPlan, 'definition' | 'revision'>,
 ): Promise<Definition> {
   const row = await database
     .selectFrom('definitions')
@@ -339,14 +343,17 @@ async function baseOf(
   return parseDefinition(row.definition);
 }
 
-/** With the names that the zoning gives, read with the token of the job. No code of the plan goes into a query. */
-async function entitiesOf(plan: AtlasPlan, run: JobRun, deps: AtlasDeps): Promise<AtlasEntity[]> {
-  const { config, now } = deps;
+/** By code, the names that the zoning gives, read with the token of the job. */
+export async function namesOf(
+  level: string,
+  run: Pick<JobRun, 'lease' | 'signal'>,
+  { config, now }: Pick<MakeDeps, 'config' | 'now'>,
+): Promise<Map<string, string>> {
   const { signal } = run;
   const trustedUrls = [config.portalUrl, ...config.trustedUrls];
   const isTrusted = createTrust(trustedUrls);
   const zonings = config.deployment.zonings.filter(({ source }) => isTrusted(source.layerUrl));
-  const zoning = zonings.find(({ id }) => id === plan.level);
+  const zoning = zonings.find(({ id }) => id === level);
   if (!zoning) throw new JobFailed('source');
   const client = createDataClient({
     ...{ tokens: run.lease, trustedUrls, zonings, thresholds: () => [], maxRows: MAX_JOB_ROWS },
@@ -356,7 +363,15 @@ async function entitiesOf(plan: AtlasPlan, run: JobRun, deps: AtlasDeps): Promis
     signal.throwIfAborted();
     throw new JobFailed('source');
   });
-  const names = new Map(rows.map(({ code, name }) => [code, name]));
+  return new Map(rows.map(({ code, name }) => [code, name]));
+}
+/** No code of the plan goes into a query. */
+export async function entitiesOf(
+  plan: Pick<AtlasPlan, 'level' | 'codes'>,
+  run: JobRun,
+  deps: MakeDeps,
+): Promise<AtlasEntity[]> {
+  const names = await namesOf(plan.level, run, deps);
   return plan.codes.map((code) => {
     const name = names.get(code);
     if (name === undefined) throw new JobFailed('source', code);

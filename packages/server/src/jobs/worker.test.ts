@@ -131,13 +131,13 @@ describeWithDatabase('the worker of the long jobs', () => {
     const pages: number[] = [];
     const kinds: JobKinds = {
       series: async ({ done, plan, step }) => {
-        const total = plan.kind === 'series' ? plan.entities.length : 0;
+        const total = plan.kind === 'series' ? plan.codes.length : 0;
         for (let page = done + 1; page <= total; page++) {
           pages.push(page);
           await pool.query('insert into pages values ($1, $2, $3)', [randomUUID(), id, page]);
           await step(page, 'page');
         }
-        return { series: id };
+        return {};
       },
     };
     // Not at once: from here, a process that is only slow looks the same.
@@ -148,7 +148,7 @@ describeWithDatabase('the worker of the long jobs', () => {
     expect(await row(id)).toMatchObject({ state: 'running', done: 7, attempts: 0 });
     await silence(61_000);
     work(kinds, { jobs: real.jobs });
-    await reaches(id, { state: 'done', done: 20, attempts: 1, result: { series: id } });
+    await reaches(id, { state: 'done', done: 20, attempts: 1, result: {} });
     expect(pages[0]).toBe(8);
     const { rows } = await pool.query('select n from pages where job = $1 order by n', [id]);
     expect(rows.map(({ n }) => n)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));

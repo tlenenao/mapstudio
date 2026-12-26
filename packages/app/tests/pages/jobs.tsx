@@ -12,8 +12,8 @@ import '../../../ui/src/tokens.css';
 
 // No screen asks for a job yet: this one stands for them.
 const plan: JobPlan = {
-  ...{ kind: 'series', definition: '00000000-0000-4000-8000-000000000001', revision: 1, prints: [] },
-  entities: [{ entity: { level: 'zone', code: 'Z1' }, name: 'Zone 1', extent: null }],
+  ...{ kind: 'series', definition: '00000000-0000-4000-8000-000000000001', revision: 1 },
+  ...{ level: 'zone', codes: ['Z1'] },
 };
 
 function Holder({ session: { auth } }: { session: Session }) {
@@ -31,7 +31,7 @@ function Holder({ session: { auth } }: { session: Session }) {
       {isOpen && (
         <Launch
           client={client}
-          plan={plan}
+          create={() => client.create(plan)}
           onStarted={(id) => {
             setStarted(id);
             setIsOpen(false);

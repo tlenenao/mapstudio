@@ -1,9 +1,4 @@
 export const texts = {
-  actions: 'Actions',
-  editions: 'Éditions',
-  atlas: 'Créer un atlas…',
-  saveModel: 'Enregistrer comme modèle…',
-  panelNotLoaded: 'Cette fenêtre n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
   title: 'Versions',
   help: 'Une version garde la composition de la page et ses réglages, pour la revoir ou la rétablir. Les chiffres de vos données ne sont pas gardés : ils sont toujours recalculés avec les données du jour.',
   name: 'Nom de la version',

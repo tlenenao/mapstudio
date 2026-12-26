@@ -21,6 +21,7 @@ const NOTHING = {
   infographics: 0,
   kept: 0,
   models: 0,
+  series: 0,
   files: 0,
   jobs: 0,
   notifications: 0,
@@ -105,7 +106,7 @@ describeWithDatabase('the purge', () => {
   beforeEach(async () => {
     clock.now = START;
     written.length = 0;
-    await sql`truncate definitions, files, jobs, assets, audit, notifications, purge_clock cascade`.execute(
+    await sql`truncate definitions, series, files, jobs, assets, audit, notifications, purge_clock cascade`.execute(
       database,
     );
   });
@@ -586,6 +587,24 @@ describeWithDatabase('the purge', () => {
     ]);
   });
 
+  test('a series goes after 90 days with its pictures: its infographics stay, and its images are kept until then', async () => {
+    clock.now = START;
+    const made = idOf(await open(amber));
+    const id = randomUUID();
+    await sql`insert into series values (${id}::uuid, 'amber', 'Un', ${id}::uuid, 1, 'zone',
+      ${JSON.stringify(withImages(randomUUID()))}::jsonb, ${now()})`.execute(database);
+    await sql`insert into series_items (series_id, n, code, name, state, job_id, definition_id, thumbnail)
+      values (${id}::uuid, 1, 'Z01', 'Amber', 'ready', ${id}::uuid, ${made}::uuid, 'picture')`.execute(
+      database,
+    );
+    const left = async () =>
+      (await sql<{ n: number }>`select count(*)::int as n from series_items`.execute(database)).rows[0]?.n;
+    expect(await days(89)).toMatchObject({ series: 0 });
+    expect(await left()).toBe(1);
+    expect(await days(1)).toMatchObject({ series: 1 });
+    expect(await left()).toBe(0);
+    expect(await infographics()).toContain(made);
+  });
   test('its log counts, and names nothing', async () => {
     const id = await makeDeleted(titled('Secret'));
     await newImage();

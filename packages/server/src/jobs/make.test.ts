@@ -6,7 +6,7 @@ import { ApiFailure } from '../failure.ts';
 import { ADDED, chart, kpi, layersOf, pageWith, ROWS, sixBlocks, ZONINGS } from '../testing/figures.ts';
 import { seriesOf } from '../testing/jobs.ts';
 import { config } from '../testing/service.ts';
-import { type MakeDeps, makePage } from './make.ts';
+import { askRenderer, type MakeDeps, makePage } from './make.ts';
 import { JobFailed } from './store.ts';
 import type { JobRun } from './worker.ts';
 
@@ -176,4 +176,22 @@ test('a cancellation stops the composition', async () => {
   );
   expect(await failureOf(made)).toBe('cancelled');
   expect(performance.now() - start).toBeLessThan(1000);
+});
+test('the time given to the renderer starts with its turn', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  const turn = Promise.withResolvers<void>();
+  const answer = askRenderer('/compose', () => ({ body: '{}' }), new AbortController().signal, {
+    config: { renderUrl: 'http://renderer.example' },
+    fetch: (async () => new Response('made')) as unknown as typeof fetch,
+    inTurn: async (ask) => {
+      await turn.promise;
+      return ask();
+    },
+  });
+  await new Promise((done) => setTimeout(done, 5));
+  expect(timeout).not.toHaveBeenCalled();
+  turn.resolve();
+  expect(await (await answer).text()).toBe('made');
+  expect(timeout).toHaveBeenCalledOnce();
+  timeout.mockRestore();
 });
