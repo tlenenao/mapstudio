@@ -6,7 +6,7 @@ import { createLive } from './live.ts';
 import { createPrints } from './prints.ts';
 
 export { hideLayer, mapBlock, pickMap } from './block.ts';
-export { LiveMap } from './LiveMap.tsx';
+export { LiveMap, placeOf as stateOf } from './LiveMap.tsx';
 export { MapPicker } from './MapPicker.tsx';
 export { MapSettings } from './MapSettings.tsx';
 export { placeOf } from './place.ts';

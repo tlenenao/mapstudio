@@ -57,7 +57,7 @@ export async function* takeTurn(
     },
     either,
   );
-  const read = createSayReader(request, context.facts);
+  const read = createSayReader(context.facts);
   let text = '';
   try {
     for (;;) {

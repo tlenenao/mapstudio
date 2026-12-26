@@ -8,6 +8,7 @@ import {
   sampleOf,
   suggest,
   thumbnail,
+  VARYING,
 } from '@mapstudio/core';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Choice } from '../blocks/Choice.tsx';
@@ -16,7 +17,6 @@ import { whenIdle } from '../idle.ts';
 import { decimal } from '../numbers.ts';
 import { Drawing } from '../page/Drawing.tsx';
 import { panelTexts } from '../texts/map-panel.ts';
-import { VARYING } from './recipes.ts';
 
 const { suggestions: say, types, methods, settings } = panelTexts;
 

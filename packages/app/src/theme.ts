@@ -23,6 +23,11 @@ export const learnSkins = (skins: readonly Skin[]): void => {
 /** The logo of the organisation, an image of the service: that of its charter, the last one. */
 export const logoOf = (skins: readonly Skin[]): string | undefined =>
   skins.find(({ id }) => id === CHARTER_SKIN)?.logo;
+/** The charter of the organisation, those of the application, then the other ones that everyone finds. */
+export const skinsOffered = (skins: readonly Skin[]): Skin[] => {
+  const isCharter = ({ id }: Skin) => id === CHARTER_SKIN;
+  return [...skins.filter(isCharter), ...SKINS, ...skins.filter((skin) => !isCharter(skin))];
+};
 export const skinOf = (ref: string): Skin | undefined => known.get(ref);
 const built = new Map<string, PageTheme>();
 /** The same object for the same reference. Null: no such skin. */

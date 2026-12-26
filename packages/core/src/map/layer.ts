@@ -24,6 +24,8 @@ export type LayerFacts = {
   // Added by its setting: the web map does not have it.
   added?: true;
   opacity?: number;
+  // Of its groups alone. Absent: opaque.
+  above?: number;
   // Denominators: 1:`min` is the closest. Null: no limit.
   scales?: { min: number | null; max: number | null };
   // Why it could not be read, or not drawn whole.

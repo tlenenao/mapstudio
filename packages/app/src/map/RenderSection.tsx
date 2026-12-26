@@ -1,4 +1,4 @@
-import { hexOf, type MapSymbol } from '@mapstudio/core';
+import { hexOf, type MapSymbol, palettesFor, sizesOf } from '@mapstudio/core';
 import { Select } from '@mapstudio/ui';
 import { type ReactNode, useState } from 'react';
 import { OnDemand } from '../OnDemand.tsx';
@@ -7,7 +7,6 @@ import { panelTexts } from '../texts/map-panel.ts';
 import { NumberField } from './Committed.tsx';
 import styles from './map-panel.module.css';
 import { Paint } from './Paint.tsx';
-import { palettesFor, sizesOf } from './recipes.ts';
 import { Check } from './StyleFields.tsx';
 import type { MapSection } from './section.ts';
 import {
