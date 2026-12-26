@@ -10,6 +10,7 @@ import {
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { ownData } from '../../../core/src/schema/testing/own.ts';
+import { readingOrder } from '../page/compose.ts';
 import { blockOf } from './announce.ts';
 import {
   applyStyle,
@@ -19,6 +20,7 @@ import {
   styleOf,
   textBlock as wordsBlock,
   wordsOf,
+  writeClip,
 } from './clipboard.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
 
@@ -167,7 +169,7 @@ test('the summary of a document is not copied, and words become a text without t
   const summary = { ...textBlock('s', 'main', 0), role: 'summary', mode: 'auto', text: [] } as Block;
   expect(clipOf(definitionOf(summary), ['s'], null).blocks).toEqual([]);
   expect(wordsBlock(' \n', 'x')).toBeNull();
-  const block = wordsBlock('<b>Un</b>\r\n\r\ndeux\u0007', 'x') as BlockOf<'text'>;
+  const block = wordsBlock('<b>Un</b>\r\n\r\ndeux\u0007', 'x')?.block as BlockOf<'text'>;
   expect(block.text.map(({ runs }) => runs.map(({ text }) => text))).toEqual([['<b>Un</b>'], ['deux']]);
   expect(block.mode).toBe('locked');
 });
@@ -189,4 +191,41 @@ test('a style goes from a bar to a line without its data, and nowhere else', () 
   applyStyle(definition, 'time', style);
   expect(blockOf(definition, 'time')).toMatchObject({ options: { highlight: null } });
   expect(applyStyle(definition, 'f', style)).toBe(false);
+});
+
+test('blocks of the same rank keep their order, for the eye and for a reader', () => {
+  const definition = definitionOf(
+    freeBlock('a', 20, 20, 1),
+    freeBlock('b', 22, 22, 1),
+    freeBlock('c', 24, 24, 0),
+  );
+  const ids = paste(definition, clipOf(definition, ['a', 'b', 'c'], null), counter(), 5);
+  const order = readingOrder(definition).map(({ id }) => id);
+  expect(order.slice(3)).toEqual([ids[2], ids[0], ids[1]]);
+});
+test('a pasted text never holds half a character, nor what a file cannot', () => {
+  const linesOf = (words: string) => {
+    const block = wordsBlock(words, 'w')?.block;
+    return block?.type === 'text' ? block.text.map(({ runs }) => runs[0]?.text) : [];
+  };
+  const family = '👩‍👩‍👧';
+  for (const emoji of ['😀', family, '🇫🇷'])
+    expect(linesOf(`${'a'.repeat(4999)}${emoji}b`)).toEqual(['a'.repeat(4999)]);
+  expect(linesOf('a\u0085b\ufffec\uffffd')).toEqual(['a b c d']);
+  expect(wordsBlock('a'.repeat(5001), 'w')?.isShortened).toBe(true);
+  expect(wordsBlock('a'.repeat(5000), 'w')?.isShortened).toBe(false);
+});
+test('what could not be pasted is not copied: a cut would lose it', () => {
+  const names = ['p', 'q', 'r', 's', 'u'];
+  const full = (id: string) => ({ ...table(id), rows: Array.from({ length: 500 }, () => Array(20).fill(1)) });
+  const from = { ...definitionOf(...names.map((id) => typed(`b-${id}`, id))), tables: names.map(full) };
+  const clipOfFirst = (count: number) =>
+    clipOf(
+      from,
+      names.slice(0, count).map((id) => `b-${id}`),
+      null,
+    );
+  expect(writeClip(clipOfFirst(5))).toBeNull();
+  const small = clipOf(definitionOf(typed('t', 'parts')), ['t'], null);
+  expect(readClip(writeClip(small) ?? '')).toEqual(small);
 });

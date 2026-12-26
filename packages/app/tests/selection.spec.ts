@@ -144,6 +144,8 @@ test('with the keys alone: choose three, move them, align them, share them out',
   await detachThree(page);
   await frame(page, 'note').focus();
   expect((await state(page)).selection).toEqual(['note']);
+  await page.keyboard.press('Shift+Space');
+  await expect(status(page)).toContainText('gardé');
   for (const id of ['badge', 'band']) {
     // Tab goes from block to block without letting go of the others.
     for (let i = 0; i < 12; i++) {
@@ -169,6 +171,58 @@ test('with the keys alone: choose three, move them, align them, share them out',
   expect([band.y, note.y]).toEqual([badge.y, badge.y]);
   expect(band.x - badge.x - badge.width).toBeCloseTo(note.x - band.x - band.width, 1);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/trois-blocs-alignes.png` });
+});
+
+test('a handle is no lasso: the same block stays selected after each of them', async ({ page }) => {
+  await open(page);
+  await page.evaluate(async () => {
+    const { store, composer } = (window as unknown as Demo).editor;
+    store.getState().change('essai', (draft) => {
+      const block = draft.pages[0]?.blocks.find(({ id }) => id === 'badge');
+      const rect = { x: 80, y: 120, width: 50, height: 50 };
+      if (block) block.placement = { mode: 'free', slot: null, density: null, rect, rotation: 0, z: 1 };
+    });
+    await composer.current?.settled();
+  });
+  for (const kind of ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw', 'turn']) {
+    await frame(page, 'badge').click();
+    const { steps } = await state(page);
+    const box = await page.locator(`[data-handle="${kind}"]`).boundingBox();
+    if (!box) throw new Error(`no handle ${kind}`);
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 25, y + 20, { steps: 4 });
+    await expect(page.locator('[data-lasso]')).toBeHidden();
+    await page.mouse.up();
+    expect(await state(page), kind).toMatchObject({ selection: ['badge'], steps: steps + 1 });
+    await page.keyboard.press('Control+z');
+  }
+});
+
+test('a key never acts on other blocks than the one that has the focus', async ({ page }) => {
+  await open(page);
+  await detachThree(page);
+  // From one block, Tab selects the next one.
+  await frame(page, 'badge').click();
+  await page.keyboard.press('Tab');
+  const [next] = (await state(page)).selection;
+  expect(next).not.toBe('badge');
+  await expect(frame(page, next as string)).toBeFocused();
+  // Among several, it stays on them, and only looks at the others.
+  await pick(page, 'badge', 'band');
+  await frame(page, 'note').focus();
+  const before = await state(page);
+  expect(before.selection).toEqual(['badge', 'band']);
+  for (const key of ['Delete', 'ArrowRight', 'Control+d', 'Control+x', 'Control+Alt+v']) {
+    await page.keyboard.press(key);
+    await expect(status(page), key).toContainText('ne fait pas partie');
+    expect(await state(page), key).toEqual(before);
+    await page.keyboard.press('Shift');
+  }
+  await page.keyboard.press('Shift+Space');
+  await page.keyboard.press('Delete');
+  await expect(status(page)).toContainText('3 blocs supprimés');
 });
 
 test('Ctrl+A takes the page; blocks of the grid stay where they are, and it is said', async ({ page }) => {

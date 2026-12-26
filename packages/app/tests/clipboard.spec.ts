@@ -5,7 +5,11 @@ import { expect, test } from './fixtures.ts';
 type Demo = {
   editor: {
     store: {
-      getState: () => { history: { definition: Definition; past: unknown[] }; selection: string[] };
+      getState: () => {
+        history: { definition: Definition; past: unknown[] };
+        selection: string[];
+        change: (label: string, recipe: (draft: Definition) => void) => void;
+      };
     };
   };
 };
@@ -65,6 +69,7 @@ test('Ctrl+D makes a copy 5 mm away, selected; Ctrl+X takes away', async ({ page
   expect(steps).toBe(1);
   expect(blocks.at(-1)).toMatchObject({ id: selection[0], placement: { rect: { x: 165, y: 13 } } });
   await expect(page.locator(`[data-frame="${selection[0]}"]`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`[data-frame="${selection[0]}"]`)).toBeFocused();
   await page.keyboard.press('Control+x');
   expect((await state(page)).blocks).toHaveLength(blocks.length - 1);
   await page.keyboard.press('Control+v');
@@ -114,6 +119,7 @@ test('the palette copies, and takes the style of a block to another', async ({ p
   await frame(page, 'badge').click();
   const palette = async (typed: string) => {
     await page.keyboard.press('Control+k');
+    await expect(page.getByPlaceholder('Cherchez une commande')).toBeFocused();
     await page.keyboard.type(typed);
     await page.keyboard.press('Enter');
   };
@@ -126,4 +132,22 @@ test('the palette copies, and takes the style of a block to another', async ({ p
   await expect(status(page)).toHaveText('Bloc copié');
   await page.keyboard.press('Control+v');
   await expect(status(page)).toHaveText('Bloc collé');
+});
+
+test('Ctrl+X takes away only what it copied, and says what stays', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const { store } = (window as unknown as Demo).editor;
+    store.getState().change('essai', (draft) => {
+      const block = draft.pages[0]?.blocks.find(({ id }) => id === 'note');
+      if (block?.type === 'text') Object.assign(block, { role: 'summary', mode: 'auto', text: [] });
+    });
+  });
+  await frame(page, 'badge').click();
+  await frame(page, 'note').click({ modifiers: ['Shift'] });
+  await page.keyboard.press('Control+x');
+  await expect(status(page)).toContainText('Bloc supprimé. Le sommaire ne se copie pas');
+  const ids = async () => (await state(page)).blocks.map(({ id }) => id);
+  expect(await ids()).toContain('note');
+  expect(await ids()).not.toContain('badge');
 });

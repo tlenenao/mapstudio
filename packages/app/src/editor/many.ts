@@ -46,11 +46,13 @@ function mayWrite({ store, announce }: Writing): boolean {
   return !readOnly && !isHeld;
 }
 
-/** Those of the selection that are out of the grid. */
+/** Those of the selection that are out of the grid, where they are seen. */
 export const freeOf = (definition: Definition, ids: readonly string[]): Item[] =>
   ids.flatMap((id) => {
     const placement = blockOf(definition, id)?.placement;
-    return placement?.mode === 'free' ? [{ id, rect: placement.rect, rotation: placement.rotation }] : [];
+    return placement?.mode === 'free'
+      ? [{ id, rect: clampFree(definition, placement.rect), rotation: placement.rotation }]
+      : [];
   });
 
 export function selectMany({ store, announce }: Writing, ids: readonly string[]): void {
@@ -210,17 +212,20 @@ export function duplicate(writing: Writing) {
 export async function pasteFrom(writing: Writing, ours: string, words: string, here: Origin) {
   if (!mayWrite(writing)) return;
   const newId = () => crypto.randomUUID();
-  const block = ours ? null : textBlock(words, newId());
-  if (block) {
+  const text = ours ? null : textBlock(words, newId());
+  if (text) {
+    const { block, isShortened } = text;
     const recipe = (draft: Definition, page: number) => {
       pasteText(draft, block, page);
       return [block.id];
     };
-    if (add(writing, say.actions.paste, recipe, 1)) writing.announce(says.pasted(1));
+    if (add(writing, say.actions.paste, recipe, 1))
+      writing.announce([says.pasted(1), ...(isShortened ? [says.shortened] : [])].join('. '));
+    return;
   }
   const clip = ours ? readClip(ours) : null;
   if (clip === 'other-version') return writing.announce(says.otherVersion);
-  if (!clip) return;
+  if (!clip) return writing.announce(says.unreadable);
   let lost = 0;
   if (clip.from !== (here?.id ?? null))
     for (const block of clip.blocks) {

@@ -775,8 +775,9 @@ export function Canvas({
         aria-pressed={isSelected}
         // The editor laid over it takes its place.
         tabIndex={isTyped ? -1 : undefined}
-        // Among several, the focus goes from block to block, and the selection stays.
-        onFocus={() => (many && selection.length > 0) || select(id)}
+        // Among several, the focus goes from block to block, and the selection stays. The one of now: a press adds to it
+        // just before the focus.
+        onFocus={() => store.getState().selection.length > 1 || select(id)}
         onClick={() => select(id)}
         onDoubleClick={() => open(id)}
         onKeyDown={(event) => {

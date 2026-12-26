@@ -32,7 +32,7 @@ export const selectionTexts = {
   },
   announce: {
     selected: (count: number) => `${blocks(count)} sélectionnés`,
-    removed: (count: number) => `${blocks(count)} supprimés`,
+    removed: (count: number) => (count > 1 ? `${blocks(count)} supprimés` : 'Bloc supprimé'),
     moved: (count: number, left: number) =>
       [
         count > 1 ? `${blocks(count)} déplacés` : '1 bloc déplacé',
@@ -49,6 +49,11 @@ export const selectionTexts = {
     distributed: (count: number) => `${blocks(count)} répartis`,
     copied: (count: number) => (count > 1 ? `${blocks(count)} copiés` : 'Bloc copié'),
     notCopied: 'Le sommaire ne se copie pas : un document n’en a qu’un.',
+    tooLarge: 'Ces blocs sont trop lourds pour être copiés ensemble. Rien n’a été copié ni supprimé.',
+    unreadable: 'Ce que vous avez copié ne peut pas être collé ici.',
+    shortened: 'Texte raccourci : un bloc garde les 100 premières lignes, de 5 000 caractères au plus',
+    kept: (block: string) => `${block} gardé. Allez à un autre bloc avec Tab, puis appuyez sur Maj+Espace`,
+    notIncluded: 'Ce bloc ne fait pas partie de la sélection. Maj+Espace l’y ajoute, Échap la vide.',
     notReachable: 'Le navigateur a refusé la copie. Appuyez sur Ctrl+C.',
     pasted: (count: number) => (count > 1 ? `${blocks(count)} collés` : 'Bloc collé'),
     duplicated: (count: number) => (count > 1 ? `${blocks(count)} dupliqués` : 'Bloc dupliqué'),

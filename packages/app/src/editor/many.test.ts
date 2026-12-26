@@ -97,11 +97,44 @@ test('aligns and shares out those out of the grid, one step each', () => {
   expect(steps()).toBe(2);
 });
 
+test('all starts from where the blocks are seen, not from where they were written on a larger page', () => {
+  // On the page of 210 mm, half of `far` is brought back.
+  const far = [freeBlock('near', 100, 20), freeBlock('far', 390, 60, 1)];
+  const moved = setup(far, ['near', 'far']);
+  moved.run({ kind: 'move', dx: -1, dy: 0, far: true });
+  const seen = 190;
+  expect([moved.rect('near').x, moved.rect('far').x]).toEqual([90, seen - 10]);
+  const dragged = setup(far, ['near', 'far']);
+  const snapTo = () => ({ dx: 0, dy: 0, marks: [] });
+  many.moveStep(dragged.writing, 'near', dragged.rect('near'), { x: -20, y: 0 }, snapTo).write();
+  expect(dragged.rect('far').x).toBe(seen - 20);
+  const aligned = setup(far, ['near', 'far']);
+  many.alignMany(aligned.writing, 'right');
+  expect(aligned.rect('near').x).toBe(seen);
+  const twice = setup([freeBlock('left', -90, 20)], ['left']);
+  many.duplicate(twice.writing);
+  const [copy] = twice.store.getState().selection;
+  expect(twice.rect(copy as string).x).toBe(-15);
+});
+
+test('what cannot be read is told, and so is what was cut from a long text', async () => {
+  const { writing, steps, announce } = setup(three, []);
+  await many.pasteFrom(writing, '{"version":5,"blocks":"no"}', 'words', undefined);
+  expect(announce).toHaveBeenLastCalledWith(expect.stringContaining('ne peut pas être collé'));
+  await many.pasteFrom(writing, '', '  ', undefined);
+  expect(announce).toHaveBeenLastCalledWith(expect.stringContaining('ne peut pas être collé'));
+  expect(steps()).toBe(0);
+  await many.pasteFrom(writing, '', 'a\n'.repeat(101), undefined);
+  expect(announce).toHaveBeenLastCalledWith(expect.stringContaining('100 premières lignes'));
+  await many.pasteFrom(writing, '', 'a\n'.repeat(100), undefined);
+  expect(announce).toHaveBeenLastCalledWith('Bloc collé');
+});
+
 test('duplicates are selected; a full page refuses them, and hostile blocks write nothing', async () => {
   const { writing, blocks, store, steps, announce } = setup(three, ['a', 'b']);
   many.duplicate(writing);
   expect(blocks()).toHaveLength(5);
-  expect(store.getState().selection).toEqual(blocks()?.slice(3).toReversed());
+  expect(store.getState().selection).toEqual(blocks()?.slice(3));
   await many.pasteFrom(writing, '{"version":4,"blocks":"no"}', 'words', undefined);
   expect(steps()).toBe(1);
   await many.pasteFrom(writing, '', 'Deux mots', undefined);

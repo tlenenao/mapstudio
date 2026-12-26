@@ -184,6 +184,27 @@ test('the handles of a block under another one answer, turned or not', async ({ 
   await expect(frame(page, 'band')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('the corners of a small block never cover each other, even in the corner of the page', async ({
+  page,
+}) => {
+  await open(page);
+  for (const [x, y] of [
+    [80, 120],
+    [195, 291],
+    [-15, -6],
+  ] as const)
+    for (const rotation of [0, 30, 45, 100]) {
+      await place(page, 'badge', { rect: { x, y, width: 30, height: 12 }, rotation });
+      await settled(page);
+      await frame(page, 'badge').focus();
+      for (const kind of ['nw', 'ne', 'se', 'sw', 'turn'])
+        expect(await hit(page, 'badge', kind), `${kind}, ${rotation} degrees, at ${x}`).toBe(kind);
+    }
+  await place(page, 'badge', { rect: { x: 80, y: 120, width: 5, height: 5 }, rotation: 20 });
+  await settled(page);
+  for (const kind of ['nw', 'ne', 'se', 'sw', 'turn']) expect(await hit(page, 'badge', kind)).toBe(kind);
+});
+
 test('the handles of a block at an edge are reached, and the page scrolls no more for them', async ({
   page,
 }) => {

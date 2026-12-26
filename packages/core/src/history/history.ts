@@ -21,6 +21,14 @@ export type Step = { history: History; emitted: Change | null };
 const MERGE_WINDOW_MS = 1000;
 // Undoing a step sends all its patches at once, and the server takes 500 at most.
 const MERGE_PATCHES = 50;
+// A place, a size or an angle, unlike words: only where it ends counts. A key held down is thus one step, however long
+// and over however many blocks, whose patches never grow.
+const isMeasure = (patches: JsonPatch[]) =>
+  patches.every((patch) => patch.op === 'replace' && typeof patch.value === 'number');
+const lastOfEach = (patches: JsonPatch[]): JsonPatch[] =>
+  [...new Map(patches.map((patch) => [patch.path, patch])).values()].sort((a, b) =>
+    a.path < b.path ? -1 : 1,
+  );
 
 export const createHistory = (definition: Definition): History => ({ definition, past: [], future: [] });
 
@@ -35,6 +43,7 @@ export function commit(history: History, info: ChangeInfo, recipe: (draft: Defin
   const last = history.past.at(-1);
   // Negative when the clock went back, NaN when a date is not one: a new step then starts.
   const elapsed = last ? Date.parse(info.at) - Date.parse(last.at) : Number.NaN;
+  const isHeld = last !== undefined && isMeasure([...last.patches, ...patches]);
   const merges =
     last !== undefined &&
     history.future.length === 0 &&
@@ -42,20 +51,21 @@ export function commit(history: History, info: ChangeInfo, recipe: (draft: Defin
     last.mergeKey === info.mergeKey &&
     // One step has one author.
     last.author.kind === info.author.kind &&
-    last.patches.length + patches.length <= MERGE_PATCHES &&
+    (isHeld || last.patches.length + patches.length <= MERGE_PATCHES) &&
     elapsed >= 0 &&
     elapsed < MERGE_WINDOW_MS;
   if (!merges)
     return { history: { definition: next, past: [...history.past, change], future: [] }, emitted: change };
   // The inverse of a then b is the inverse of b, then the inverse of a.
+  const reduce = isHeld ? lastOfEach : (all: JsonPatch[]) => all;
   const merged = {
     ...change,
-    patches: [...last.patches, ...patches],
-    inverse: [...inverse, ...last.inverse],
+    patches: reduce([...last.patches, ...patches]),
+    inverse: reduce([...inverse, ...last.inverse]),
   };
   const [to, from] = [compact(merged.patches), compact(merged.inverse)];
   // One value back to its start, as a letter typed then erased: undoing it would do nothing.
-  const isBack = to.length === 1 && JSON.stringify(to) === JSON.stringify(from);
+  const isBack = (isHeld || to.length === 1) && JSON.stringify(to) === JSON.stringify(from);
   const past = [...history.past.slice(0, -1), ...(isBack ? [] : [merged])];
   return { history: { definition: next, past, future: [] }, emitted: change };
 }
@@ -65,7 +75,7 @@ const compact = (patches: JsonPatch[]): JsonPatch[] =>
   patches.every(({ op, path }) => op === 'replace' && path === patches[0]?.path)
     ? patches.slice(-1)
     : patches;
-// The history keeps every patch; only what is emitted is reduced.
+// The history keeps every patch of what is typed; only what is emitted is reduced.
 const emit = (
   info: Pick<ChangeInfo, 'id' | 'at' | 'author'>,
   label: string,
