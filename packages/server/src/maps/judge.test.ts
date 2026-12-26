@@ -110,13 +110,13 @@ async function judged(operationalLayers: unknown[], given: Given = {}, more: obj
     { ...config.deployment, maps: { ...config.deployment.maps, labelFonts: ['Noto Sans'] } },
     () => new Date(given.now ?? '2026-01-15T10:00:00Z'),
   );
-  const readPortal = createMapReader({
+  const ofPortal = createMapReader({
     ...{ portalUrl: 'https://portal.example/portal', now: () => new Date() },
     fetch: async () => Response.json(given.portal),
   });
   const seeMap = async (item: string) =>
     given.portal && item === USUAL_BASEMAP
-      ? readPortal({ username: 'amber' }, 'token', item, { warn() {} })
+      ? ofPortal({ username: 'amber' }, 'token', item, { warn() {} })
       : webMapOf(item === ITEM ? webMap : (given.usual ?? null));
   const template = JSON.stringify({ mapOptions: {}, operationalLayers, ...more });
   try {
