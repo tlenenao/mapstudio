@@ -1,3 +1,4 @@
+export { type KeptText, keptTexts } from './kept.ts';
 export {
   type Answers,
   answersSchema,

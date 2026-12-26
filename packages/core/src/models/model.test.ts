@@ -183,6 +183,38 @@ test('what the author wrote stays, but for the texts that the data write', () =>
   });
   expect(blockOf<'kpi'>(model, 'kpi')).toMatchObject({ label: null, target: null });
 });
+test('the text of an image goes as any other when it has a figure, and a code to scan goes whole', () => {
+  const definition = full();
+  const crop = { x: 0, y: 0, width: 1, height: 1 };
+  pageOf(definition).blocks.push(
+    { ...base('image'), type: 'image', asset: null, crop, tone: 'original' },
+    { ...base('icon'), type: 'pictogram', icon: 'wrench', tint: 'text' },
+    {
+      ...base('shape'),
+      alt: 'Un cadre',
+      type: 'shape',
+      shape: 'frame',
+      paint: { kind: 'solid', color: null },
+    },
+    { ...base('qr'), type: 'qr', url: 'https://portal.example/?zone=86421' },
+  );
+  const model = modelOf(definition, ALL);
+  expect(JSON.stringify(model)).not.toMatch(/86421/);
+  expect(['image', 'icon', 'shape'].map((id) => blockOf(model, id).alt)).toEqual([null, null, 'Un cadre']);
+  // It leads to one content, and the schema has no code without an address.
+  expect(blockOf(model, 'qr')).toBeUndefined();
+});
+test('a remark in a formula is not kept', () => {
+  const definition = full();
+  const [layer] = blockOf<'map'>(definition, 'map').layers.slice(-1);
+  const said = (expression: string) => {
+    Object.assign(layer as object, { labels: label(expression) });
+    return blockOf<'map'>(modelOf(definition, ALL), 'map').layers.at(-1)?.labels;
+  };
+  expect(said('$feature.name // Atelier Cobalt')).toBeNull();
+  expect(said('$feature.name /* Atelier Cobalt */')).toBeNull();
+  expect(said('$feature.done / $feature.total')).toEqual(label('$feature.done / $feature.total'));
+});
 test('a title written by hand stays, unless it has a figure', () => {
   const titled = (text: string) => modelOf({ ...full(), title: { mode: 'locked', text } }, ALL).title;
   expect(titled('Fiche de zone')).toEqual({ mode: 'locked', text: 'Fiche de zone' });

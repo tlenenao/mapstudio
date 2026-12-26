@@ -87,14 +87,16 @@ function styleOf(style: LayerSetting['style']): LayerSetting['style'] {
     renderer: { type: 'simple', symbol },
   };
 }
-/** A formula with a text or a number compares with a value, or says one. */
+/** A formula with a text or a number compares with a value, or says one. So may a remark. */
 const labelsOf = (labels: LayerSetting['labels']): LayerSetting['labels'] =>
-  labels && labels !== 'none' && labels.text.from === 'arcade' && /["'`\d]/.test(labels.text.expression)
+  labels &&
+  labels !== 'none' &&
+  labels.text.from === 'arcade' &&
+  /["'`\d]|\/[/*]/.test(labels.text.expression)
     ? null
     : labels;
 const mapOf = (block: BlockOf<'map'>, asks: ReadonlySet<ModelAsk>): Block => ({
   ...block,
-  alt: null,
   extent: asks.has('entity') ? 'auto' : block.extent,
   layers: block.layers.map((layer) => ({
     ...layer,
@@ -110,21 +112,26 @@ const mapOf = (block: BlockOf<'map'>, asks: ReadonlySet<ModelAsk>): Block => ({
   })),
 });
 
-function blockOf(block: Block, asks: ReadonlySet<ModelAsk>): Block {
-  if (block.type === 'text')
-    return FROM_DATA.includes(block.role)
-      ? { ...block, mode: 'auto', alt: null, text: [] }
-      : { ...block, alt: withoutFigure(block.alt) };
+/** Null: that of the application, as for all that shows data. */
+const altOf = (block: Block): string | null =>
+  'data' in block || block.type === 'map' || (block.type === 'text' && FROM_DATA.includes(block.role))
+    ? null
+    : withoutFigure(block.alt);
+/** Null: a code to scan leads to one content, and has no form without its address. */
+function blockOf(whole: Block, asks: ReadonlySet<ModelAsk>): Block | null {
+  const block = { ...whole, alt: altOf(whole) };
+  if (block.type === 'qr') return null;
+  if (block.type === 'text' && FROM_DATA.includes(block.role)) return { ...block, mode: 'auto', text: [] };
   if (block.type === 'map') return mapOf(block, asks);
   if (!('data' in block)) return block;
   // One by one: the type of the data goes with that of the block.
   const { data } = block;
   if (data.from === 'catalogue') data.request = requestOf(data.request, asks);
-  if (block.type === 'kpi') return { ...block, alt: null, target: null, label: withoutFigure(block.label) };
-  const plain = { alt: null, title: withoutFigure(block.title) };
+  if (block.type === 'kpi') return { ...block, target: null, label: withoutFigure(block.label) };
+  const title = withoutFigure(block.title);
   return block.type === 'chart'
-    ? { ...block, ...plain, options: optionsOf(block.options) }
-    : { ...block, ...plain };
+    ? { ...block, title, options: optionsOf(block.options) }
+    : { ...block, title };
 }
 
 /** To begin with, as long as the one of the page. */
@@ -137,7 +144,7 @@ function usualOf(period: Period): Period {
 
 /**
  * The page without its values: neither those of a typed table, nor the texts, limits, filters and marks that the data
- * gave. What is asked goes too. The other texts stay, whatever they say: the author reads them before.
+ * gave. What is asked goes too. The other texts stay, whatever they say: `keptTexts` shows them first.
  */
 export function modelOf(definition: Definition, asked: readonly ModelAsk[]): Definition {
   const asks = new Set(asked);
