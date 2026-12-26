@@ -68,7 +68,7 @@ async function answer(front: Front, request: IncomingMessage): Promise<Response>
     return serveImage(images, method, url, { type: headers.get('content-type') ?? '', body: sent });
   const body = sent.toString();
   // Apart: the calls of `service` are those of an infographic.
-  const ofModel = models.fetch(method, url, body);
+  const ofModel = models.fetch(method, url, headers.get('x-tab'), body);
   if (ofModel) return ofModel;
   return service.fetch(url, { method, headers, ...(body ? { body } : {}) });
 }

@@ -17,6 +17,8 @@ export function causeOf(code: FailureCode | null): string {
       return causes.quota;
     case 'too-recent':
       return causes.recent;
+    case 'locked':
+      return causes.locked;
     default:
       return causes.refused;
   }
