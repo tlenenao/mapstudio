@@ -30,19 +30,11 @@ import type { BlockData, BlockProblem } from '../page/compose.ts';
 import { pagesTexts } from '../texts/pages.ts';
 import { texts } from '../texts.ts';
 import { logoOf, ranked } from '../theme.ts';
+import { canBeAuto, isAutoSources } from './automatic.ts';
 import styles from './blocks.module.css';
 import type { ChartSettings } from './ChartPanel.tsx';
 import type { Edit } from './DataFields.tsx';
-import {
-  addSources,
-  append,
-  canBeAuto,
-  dataBlock,
-  emptyText,
-  hasAutoSources,
-  insertData,
-  isAutoSources,
-} from './data-blocks.ts';
+import { addSources, append, dataBlock, emptyText, hasAutoSources, insertData } from './data-blocks.ts';
 import type { SpaceOf } from './FormFields.tsx';
 import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 import type { ObjectKind } from './objects.ts';

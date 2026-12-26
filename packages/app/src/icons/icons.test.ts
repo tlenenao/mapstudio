@@ -1,7 +1,8 @@
 import { idSchema, svgNodeSchema } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import data from './data.json' with { type: 'json' };
-import { findIcons, ICON_IDS, iconFor, loadIcon } from './icons.ts';
+import { findIcons, iconFor, loadIcon } from './icons.ts';
+import { ICON_IDS } from './ids.ts';
 
 test('every pictogram is a drawing without colour', async () => {
   expect(ICON_IDS.length).toBeGreaterThan(200);

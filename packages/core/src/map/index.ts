@@ -8,5 +8,7 @@ export { inOrder } from './order.ts';
 
 export { paint } from './picture.ts';
 
+export { ramps } from './ramps.ts';
+
 export { scaleBar } from './scale-bar.ts';
 export * from './web-map.ts';

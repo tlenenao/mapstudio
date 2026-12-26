@@ -9,6 +9,7 @@ import {
 import { describe, expect, test } from 'vitest';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
 import { DataError, type DataScope, type PlannedQuery, planRequest } from '../planner/plan.ts';
+import zones from '../planner/windows-zones.json' with { type: 'json' };
 import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
 import { answerQuery, type LayerRow } from '../testing/layer.ts';
 import { generator } from '../testing/random.ts';
@@ -228,7 +229,7 @@ describe('reading of the answers', () => {
   test.each(['W. Europe Standard Time', 'Eastern Standard Time', 'Tokyo Standard Time'])(
     'days stored at midnight in %s stay in their month',
     (timeZone) => {
-      const capabilities = parseCapabilities({ ...json, dateFieldsTimeReference: { timeZone } });
+      const capabilities = parseCapabilities({ ...json, dateFieldsTimeReference: { timeZone } }, zones);
       const zone = capabilities.timeZones.get('repaired_on') as string;
       const rows = repairs.map((row) => ({
         ...row,

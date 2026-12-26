@@ -10,6 +10,7 @@ import {
   neutralLayer,
   neutralSpec,
   type Renderer,
+  ramps,
 } from '@mapstudio/core';
 import type { MapState } from '@mapstudio/map';
 import type { CDPSession, Page } from '@playwright/test';
@@ -800,6 +801,7 @@ test('a symbol out of its scales is neither drawn nor told, at any zoom of the p
         DEFAULT_THEME,
         CLOSE.scale,
         () => ({ width: 1, height: 1, href: '' }),
+        ramps,
       );
       const seen = { drawn: (await shareOf(page, RED)) > 0.5, told: told?.entries.map(({ kind }) => kind) };
       const wanted = { drawn: isShown, told: isShown ? ['swatch'] : undefined };
@@ -851,6 +853,7 @@ test('at its very limit, a symbol is drawn when the legend tells it, at any size
       DEFAULT_THEME,
       (scale * factor) / factor,
       () => ({ width: 1, height: 1, href: '' }),
+      ramps,
     );
     const isDrawn = (await shareOf(page, RED)) > 0.05;
     if (end !== 'done' || isDrawn !== beside >= 1 || isDrawn !== (told !== null))

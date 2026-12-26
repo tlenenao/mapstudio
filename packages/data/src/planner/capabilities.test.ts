@@ -3,6 +3,7 @@ import { buildRequest, type RequestSpec, replayFetch } from '../testing/recordin
 import { RECORDINGS, requests } from '../testing/synthetic.ts';
 import { parseCapabilities } from './capabilities.ts';
 import { DataError } from './plan.ts';
+import zones from './windows-zones.json' with { type: 'json' };
 
 const recorded = async (name: string) => {
   const spec = requests.find((request) => request.name === name) as RequestSpec;
@@ -10,7 +11,8 @@ const recorded = async (name: string) => {
 };
 const map = await recorded('layer');
 const feature = await recorded('feature-layer');
-const zoneOf = (changes: object) => parseCapabilities({ ...map, ...changes }).timeZones.get('repaired_on');
+const zoneOf = (changes: object) =>
+  parseCapabilities({ ...map, ...changes }, zones).timeZones.get('repaired_on');
 
 test('reads a layer of a map service', () => {
   const layer = parseCapabilities(map);
@@ -84,7 +86,7 @@ test('gives the time zone of the dates', () => {
 });
 test.each([false, true])('the dates of edits have their own time zone (others unknown: %s)', (unknown) => {
   const date = (name: string) => ({ name, type: 'esriFieldTypeDate' });
-  const { timeZones } = parseCapabilities({
+  const layer = {
     ...feature,
     fields: [...feature.fields, date('created'), date('edited')],
     dateFieldsTimeReference: { timeZone: 'W. Europe Standard Time' },
@@ -95,7 +97,8 @@ test.each([false, true])('the dates of edits have their own time zone (others un
       editDateField: 'edited',
       dateFieldsTimeReference: { timeZone: 'UTC' },
     },
-  });
+  };
+  const { timeZones } = parseCapabilities(layer, zones);
   expect(Object.fromEntries(timeZones)).toEqual({
     repaired_on: unknown ? 'unknown' : 'Europe/Berlin',
     created: 'Etc/UTC',

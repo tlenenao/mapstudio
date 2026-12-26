@@ -18,8 +18,9 @@ import type { PageTheme } from '../schema/page-theme.ts';
 import { contrastRatio } from '../schema/theme.ts';
 import { convert } from '../schema/units.ts';
 import { groundFactor } from './ground.ts';
-import { hexOf, type Legend, type LegendEntry, type LegendSymbol, titlesOf } from './legend.ts';
+import { type Legend, type LegendEntry, type LegendSymbol, titlesOf } from './legend.ts';
 import { scaleBar, writeDistance, writeScale } from './scale-bar.ts';
+import { hexOf } from './values.ts';
 
 export type DecorInput = {
   // Of the block. Millimetres.

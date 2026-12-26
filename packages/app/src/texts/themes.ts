@@ -15,7 +15,7 @@ const kinds: Record<ThemeNote['kind'], string> = {
   adjusted: 'Assombrie pour rester lisible.',
 };
 
-/** Of the import of a theme, and of the form of a skin. On demand. */
+/** Of the import of a theme. On demand. */
 export const themeTexts = {
   title: 'Importer un thème',
   cancel: 'Annuler',
@@ -43,6 +43,7 @@ export const themeTexts = {
       token: 'Votre session est terminée. Rechargez la page, puis connectez-vous.',
       unpublished: 'Publiez d’abord cette application, puis réessayez.',
       notTheme: 'MapStudio n’a pas trouvé de thème dans cette application. Choisissez-en une autre.',
+      notLoaded: 'La lecture du thème n’a pas pu être chargée. Rechargez la page, puis réessayez.',
       other: 'Le portail n’a pas répondu. Vérifiez votre connexion, puis réessayez.',
     },
   },
@@ -80,32 +81,5 @@ export const themeTexts = {
       `« ${name} » est proposé à toute l’organisation. Chaque personne le verra en rechargeant la page.`,
     already: (name: string) => `« ${name} » est déjà proposé à toute l’organisation.`,
     failed: 'Le changement n’a pas été confirmé. Vérifiez votre connexion, puis réessayez.',
-  },
-  form: {
-    preview: 'Aperçu',
-    incomplete: 'L’aperçu s’affichera quand toutes les couleurs seront écrites, par exemple #1f5a96.',
-    adjusted: kinds.adjusted,
-    lighter: 'Éclaircie : elle était trop foncée pour cet usage.',
-    areas: 'Assombrie dans les graphiques pour rester lisible. Les aplats gardent la couleur.',
-    greys: { surface: 'Fonds', line: 'Traits', muted: 'Textes discrets' },
-    grey: (use: string, rank: number) => `${use}, couleur ${rank} :`,
-    series:
-      'Dans les graphiques, MapStudio change la clarté de ces couleurs, pour qu’on les distingue aussi sans leur teinte :',
-    one: (rank: number) => `Couleur ${rank} :`,
-    noSeries:
-      'Ce style ne se sert pas de ces couleurs : ses graphiques ont une couleur de la charte et des gris.',
-    alike: (pairs: readonly (readonly [number, number])[]) =>
-      `Des couleurs se ressemblent trop dans les graphiques, au moins pour certaines personnes : ${pairs
-        .map(([a, b]) => `${a} et ${b}`)
-        .join(', ')}. Choisissez des teintes plus différentes.`,
-    logo: 'Logo',
-    noLogo: 'Aucun logo.',
-    chooseLogo: 'Choisir un logo',
-    replaceLogo: 'Changer le logo',
-    removeLogo: 'Enlever le logo',
-    logoHint: 'Un SVG, un PNG ou un JPEG. Toute personne connectée à MapStudio pourra le voir.',
-    logoSending: 'Envoi du logo…',
-    logoSent: 'Le logo est prêt. Publiez pour l’enregistrer.',
-    logoAlt: 'Logo choisi',
   },
 };

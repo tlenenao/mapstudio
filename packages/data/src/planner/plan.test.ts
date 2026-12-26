@@ -5,6 +5,7 @@ import { buildRequest, type RequestSpec, replayFetch } from '../testing/recordin
 import { RECORDINGS, requests } from '../testing/synthetic.ts';
 import { type LayerCapabilities, parseCapabilities } from './capabilities.ts';
 import { DataError, type DataScope, MAX_QUERIES, MAX_ROWS, type Plan, planRequest } from './plan.ts';
+import zones from './windows-zones.json' with { type: 'json' };
 
 const recorded = async (name: string) => {
   const spec = requests.find((request) => request.name === name) as RequestSpec;
@@ -36,7 +37,8 @@ const instant = (indicator: Indicator): Indicator => ({
   date: { field: 'repaired_on', precision: 'instant', finest: 'day' },
 });
 const DISTINCT_ZONES: Indicator = { ...REPAIRS, measure: { kind: 'distinct', field: 'zone_code' } };
-const inZone = (timeZone: string) => parseCapabilities({ ...json, dateFieldsTimeReference: { timeZone } });
+const inZone = (timeZone: string) =>
+  parseCapabilities({ ...json, dateFieldsTimeReference: { timeZone } }, zones);
 const withType = (name: string, type: string): LayerCapabilities => ({
   ...layer,
   fields: new Map(layer.fields).set(name, type),

@@ -18,12 +18,10 @@ import { Drawing } from '../page/Drawing.tsx';
 import { Thumbnail } from '../panel/Thumbnail.tsx';
 import { createRequest } from '../persistence/api.ts';
 import { createAssets } from '../persistence/assets.ts';
+import { skinFormTexts as say } from '../texts/skin-form.ts';
 import { skinLabels } from '../texts/skin-labels.ts';
-import { themeTexts } from '../texts/themes.ts';
 import { Swatch } from './Swatch.tsx';
 import styles from './themes.module.css';
-
-const say = themeTexts.form;
 
 /** Under each question: the page in small, and the colours that the page corrects, beside those that were asked for. */
 function notesOf(draft: Draft): Record<string, ReactNode> {

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { layerTimeZone } from './time-zone.ts';
+import { layerTimeZone, zonesFor } from './time-zone.ts';
 
 test.each<[unknown, string | null]>([
   [null, 'UTC'],
@@ -20,6 +20,6 @@ test.each<[unknown, string | null]>([
   [{ timeZone: { toString: 1 } }, null],
   [{}, null],
   ['UTC', null],
-])('%j', (reference, expected) => {
-  expect(layerTimeZone(reference)).toBe(expected);
+])('%j', async (reference, expected) => {
+  expect(layerTimeZone(reference, await zonesFor([null, reference]))).toBe(expected);
 });

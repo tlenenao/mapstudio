@@ -13,6 +13,7 @@ import { SKINS, themeOf } from '../theme/index.ts';
 import { type DecorInput, drawDecor } from './decor.ts';
 import { type Legend, legendOf } from './legend.ts';
 import { paint } from './picture.ts';
+import { ramps } from './ramps.ts';
 import {
   classes,
   LIMITS_10_20_40,
@@ -30,7 +31,13 @@ const NOTHING = { legend: 'none', scaleBar: false, north: false, locator: false 
 const ALL = { scaleBar: true, north: true, locator: true };
 const RED: [number, number, number, number] = [255, 0, 0, 255];
 const legendFor = (renderer: Renderer, theme = DEFAULT_THEME) =>
-  legendOf({ setting: withRenderer(renderer), facts: ZONES, original: null }, theme) as Legend;
+  legendOf(
+    { setting: withRenderer(renderer), facts: ZONES, original: null },
+    theme,
+    null,
+    null,
+    ramps,
+  ) as Legend;
 const inputOf = (changes: Partial<DecorInput> = {}): DecorInput => ({
   ...{ size: { width: 120, height: 90 }, body: 10, legends: [], decor: NOTHING, extent: EXTENT },
   ...{ rotation: 0, insets: [], locator: null, theme: DEFAULT_THEME, measurer: measureText },

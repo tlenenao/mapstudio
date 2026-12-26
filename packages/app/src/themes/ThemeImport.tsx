@@ -1,5 +1,4 @@
 import {
-  charterOfTheme,
   luminance,
   type OwnSkin,
   SKINS,
@@ -15,6 +14,7 @@ import type { DataSession } from '../data/open.ts';
 import { Thumbnail } from '../panel/Thumbnail.tsx';
 import { ApiFailure, codeOf, createRequest } from '../persistence/api.ts';
 import { themeTexts } from '../texts/themes.ts';
+import type { Read } from './charter.ts';
 import { Swatch } from './Swatch.tsx';
 import styles from './themes.module.css';
 
@@ -30,7 +30,6 @@ const day = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' });
 type Session = Pick<DataSession, 'auth' | 'portalUrl' | 'settings'>;
 const requestOf = (auth: Session['auth']) => createRequest({ auth, fetch, tab: crypto.randomUUID() });
 type Found = { items: readonly PortalApp[] } | { failed: string } | null;
-type Read = NonNullable<ReturnType<typeof charterOfTheme>>;
 
 const whyNot = (error: unknown): string => {
   const { failures } = say.choose;
@@ -146,12 +145,15 @@ function Choose({
     setFailure('');
     const { failures } = say.choose;
     try {
-      const { item, base } = await themes.readTheme(id, own.signal);
+      const [{ item, base }, reader] = await Promise.all([
+        themes.readTheme(id, own.signal),
+        import('./charter.ts').catch(() => null),
+      ]);
       if (own.signal.aborted) return;
-      const theme = charterOfTheme(item, base);
+      const theme = reader?.charterOfTheme(item, base);
       if (theme) return onRead(theme);
       const isDraft = typeof item === 'object' && item !== null && '__not_publish' in item;
-      setFailure(isDraft ? failures.unpublished : failures.notTheme);
+      setFailure(!reader ? failures.notLoaded : isDraft ? failures.unpublished : failures.notTheme);
     } catch (error) {
       if (own.signal.aborted) return;
       setFailure(whyNot(error));
