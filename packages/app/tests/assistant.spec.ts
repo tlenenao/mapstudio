@@ -271,6 +271,20 @@ test('the images of the page are in the preview too', async ({ page, images, ser
   await expect(preview(page).locator('path[d="M0 0H2V1Z"]')).toHaveCount(1);
 });
 
+test('the names of the places are read as soon as the panel opens', async ({ page, portal }) => {
+  await open(page);
+  const reads = () =>
+    portal.addresses.filter((address) => /\/(?:Zones|Sectors)\/.*\/query$/.test(address)).length;
+  expect(reads()).toBe(0);
+  await openPanel(page);
+  await expect.poll(reads).toBeGreaterThanOrEqual(2);
+  await page.waitForLoadState('networkidle');
+  const before = reads();
+  await tell(page, 'ce graphique en barres triées');
+  await settled(page);
+  expect(reads()).toBe(before);
+});
+
 test('a question: its choices are buttons, and the field stays free', async ({ page, assistant }) => {
   await open(page);
   await openPanel(page);

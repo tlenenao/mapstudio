@@ -81,6 +81,12 @@ export function createPrints({
   printMap: typeof printMap;
   locks: Pick<LockManager, 'request'>;
 }) {
+  // By block, the preview being printed: composing the page again does not ask for the same one twice.
+  const underWay = new Map<
+    string,
+    { key: string; signal: AbortSignal; stop: AbortController; outcome: Promise<Outcome> }
+  >();
+
   /** The state that the page shows for a map. Undefined: the map is still to be drawn, or the page to be composed. */
   function stateOf({ definition, extents, wheres, maps }: Composition, id: string, rect: Rect) {
     const blocks = definition.pages.flatMap(({ blocks }) => blocks);
@@ -98,7 +104,7 @@ export function createPrints({
   async function printOne(
     composition: Composition,
     { id, rect, format }: { id: string; rect: Rect; format: keyof typeof DPI },
-    signal: AbortSignal,
+    asker: AbortSignal,
     kept: KeptPrints,
   ): Promise<Outcome> {
     const failed = (detail: string, mayRetry = false): Outcome => ({
@@ -119,7 +125,7 @@ export function createPrints({
     const old = kept.get(id);
     if (old?.key === key) return { bytes: old.bytes, template: old.template };
     if (old && old.tries >= TRIES) return failed(printTexts.moving, true);
-    const use = async (url: string, map: OpenMap): Promise<Outcome> => {
+    const use = async (url: string, map: OpenMap, signal: AbortSignal): Promise<Outcome> => {
       // The page shows them.
       await map.symbols();
       signal.throwIfAborted();
@@ -149,19 +155,34 @@ export function createPrints({
       kept.set(id, { key: isAsked ? key : null, bytes, template, tries: (old?.tries ?? 0) + 1 });
       return isAsked && isCurrent() ? { bytes, template } : LATE;
     };
-    try {
-      const url = await service(signal);
-      if (url === null) return failed(printTexts.noService);
-      return isCurrent() ? await live.withCopy(id, place, signal, (map) => use(url, map)) : LATE;
-    } catch (error) {
-      signal.throwIfAborted();
-      // Its block has just gone.
-      if (!live.dataOf(id)) return LATE;
-      const { layer = null } = (error ?? {}) as { layer?: string | null };
-      const title = seen.layers.find(({ facts }) => facts.key === layer)?.facts.title ?? null;
-      const code = codeOf(error);
-      return failed(printTexts.failed(mapTexts.problems[code], title), PASSING.includes(code));
-    }
+    const run = async (signal: AbortSignal): Promise<Outcome> => {
+      try {
+        const url = await service(signal);
+        if (url === null) return failed(printTexts.noService);
+        return isCurrent() ? await live.withCopy(id, place, signal, (map) => use(url, map, signal)) : LATE;
+      } catch (error) {
+        signal.throwIfAborted();
+        // Its block has just gone.
+        if (!live.dataOf(id)) return LATE;
+        const { layer = null } = (error ?? {}) as { layer?: string | null };
+        const title = seen.layers.find(({ facts }) => facts.key === layer)?.facts.title ?? null;
+        const code = codeOf(error);
+        return failed(printTexts.failed(mapTexts.problems[code], title), PASSING.includes(code));
+      }
+    };
+    // An export has one signal for all its turns, and ends each print before the next one.
+    if (format !== 'png') return run(asker);
+    const before = underWay.get(id);
+    if (before?.key === key && !before.signal.aborted) return before.outcome;
+    // Of a page that is no longer that one.
+    before?.stop.abort();
+    const stop = new AbortController();
+    const signal = AbortSignal.any([asker, stop.signal]);
+    const outcome = run(signal).finally(() => {
+      if (underWay.get(id)?.stop === stop) underWay.delete(id);
+    });
+    underWay.set(id, { key, signal, stop, outcome });
+    return outcome;
   }
 
   return {
@@ -170,7 +191,8 @@ export function createPrints({
       ...pageProblems(composition, settings),
       ...overlaps(composition),
     ],
-    /** One map as the print service draws it, for the screen. Rejects only once cancelled. `kept`: while it is open. */
+    /** One map as the print service draws it, for the screen. Rejects only once cancelled. `signal` and `kept`:
+     * of the whole opening. The same map asked for again joins the print under way, another one ends it. */
     async preview(
       composition: Composition,
       id: string,

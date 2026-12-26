@@ -45,7 +45,7 @@ test('P4 the draft of an infographic to refresh', async ({ page, portal, service
     });
   addSources(definition, 'sources');
   service.seed(ID, definition);
-  service.refreshes.push({ id: ID, title: 'Bilan', every: 'year', isRolling: false, lastEdition: null });
+  service.refreshes.push({ id: ID, title: 'Bilan', every: 'year', isRolling: true, lastEdition: null });
   await listen(page);
   await page.goto('/');
   await signIn(page);

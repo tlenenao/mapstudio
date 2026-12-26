@@ -174,6 +174,40 @@ test('every page is there, and what stops a page that was never shown is told wi
   await expectAccessible(page);
 });
 
+test('a map that comes late to another page does not have the first one printed again', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, {
+    ...pageOf(),
+    pages: [
+      { id: 'page-1', blocks: [map(WEBMAPS.simple)] },
+      { id: 'page-2', blocks: [{ ...map(WEBMAPS.blend), id: 'sud', alt: 'Carte du sud' }] },
+    ],
+  });
+  const [asked, late, slow] = [0, 1, 2].map(() => Promise.withResolvers<void>());
+  let sent = 0;
+  maps.before = ({ pathname }) => {
+    if (pathname.includes(WEBMAPS.blend)) return late?.promise;
+    if (!/GPServer.*(execute|submitJob)$/.test(pathname)) return;
+    sent++;
+    asked?.resolve();
+    return slow?.promise;
+  };
+  await open(page);
+  await openPreview(page);
+  await asked?.promise;
+  // The page is composed again with the second map, while the first one is being printed.
+  late?.resolve();
+  await expect(inState(page, 'failed')).toHaveCount(1, { timeout: 60_000 });
+  await expect(inState(page, 'waiting')).toHaveCount(1);
+  slow?.resolve();
+  await expect(inState(page, 'printed')).toHaveCount(1, { timeout: 60_000 });
+  expect(sent).toBe(1);
+  expect(maps.prints).toHaveLength(1);
+});
+
 test('what stops the export is told, though every map is printed', async ({ page, service }) => {
   const test = { is: 'period', period: { kind: 'year', year: 2024 } } as const;
   const layers = [{ ...neutralLayer('zones', ADDRESSES.zones), filters: [{ field: 'gone', test }] }];
