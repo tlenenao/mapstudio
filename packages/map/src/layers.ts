@@ -25,12 +25,25 @@ export type Sheet = {
   failed: Map<unknown, unknown>;
   facts(): LayerFacts[];
   printFacts(): PrintFacts;
+  backdrop(): Backdrop;
   original(key: string): unknown;
   /** Why the background is not there, or not whole. */
   backgroundProblem(): MapError | null;
   /** The layer that is still loading. */
   waiting(): string | null;
   destroy(): void;
+};
+
+/** What is known of the background shown. */
+export type Backdrop = {
+  /** Its addresses, as those of `LayerFacts`. */
+  urls: readonly string[];
+  /** Printed as an image. */
+  isRaster: boolean;
+  /** Some of its layers, such as names, are drawn over every layer of the map. */
+  hasReference: boolean;
+  /** Of each of its layers in tiles, the numbers of its projection: it is only drawn in that one. */
+  tiled: readonly (readonly number[])[];
 };
 
 const childrenOf = (layers: Iterable<AnyLayer>): AnyLayer[] =>
@@ -347,6 +360,15 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     const original = parent && originals.get(parent);
     return original ? [original, ...parentsOf(parent)] : [];
   };
+  const placed = (layer: AnyLayer, facts: LayerFacts): LayerFacts => {
+    const parent = layer.parent as AnyLayer | null;
+    const group = parent && originals.has(parent) ? { group: parent.id } : {};
+    const isOn = originals.get(layer)?.visible;
+    return {
+      ...{ ...facts, ...group, ...(isOn === undefined ? {} : { isOn }) },
+      ...(added.get(layer.id) === layer ? { added: true as const } : {}),
+    };
+  };
   const shown = (layer: AnyLayer): boolean => {
     const parent = layer.parent as AnyLayer | null;
     return layer.visible && (!parent || !originals.has(parent) || shown(parent));
@@ -364,7 +386,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     },
     facts() {
       const known = all().map((layer) =>
-        factsOf(layer, layer.id, originals.get(layer), parentsOf(layer), problemOf(layer)),
+        placed(layer, factsOf(layer, layer.id, originals.get(layer), parentsOf(layer), problemOf(layer))),
       );
       const nothing = { title: '', geometry: null, fields: [], nameField: null, sublayers: null };
       for (const { id = '', title = '', url } of lost)
@@ -391,6 +413,19 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
           raster: bases.some(({ type }) => type !== 'vector-tile'),
           grey: applied.basemap.grey && bases.length > 0,
         },
+      };
+    },
+    backdrop() {
+      const bases = basesOf();
+      return {
+        urls: bases.flatMap((layer) => addressOf(layer) ?? []),
+        isRaster: bases.some(({ type }) => type !== 'vector-tile'),
+        hasReference: (map.basemap?.referenceLayers.length ?? 0) > 0,
+        tiled: bases.flatMap(({ tileInfo }) => {
+          const { wkid, latestWkid } = tileInfo?.spatialReference ?? {};
+          const numbers = [wkid, latestWkid].filter((number) => number != null);
+          return numbers.length > 0 ? [numbers] : [];
+        }),
       };
     },
     original(key) {

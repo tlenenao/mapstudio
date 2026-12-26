@@ -122,15 +122,83 @@ export const panelTexts = {
     outline: () => 'Renforcer le contour',
     charter: () => 'Couleurs de la charte',
   } satisfies Record<StyleFinding['fixes'][number]['label'], (field: string) => string>,
-  advanced: {
-    title: 'Réglages avancés',
-    basemap: 'Fond de carte',
-    basemaps: {
+  basemap: {
+    title: 'Fond de carte',
+    now: {
       default: 'Le fond est celui de votre organisation.',
       'web-map': 'Le fond est celui de la carte du Portal.',
-      item: 'Le fond a été choisi dans le Portal.',
+      item: 'Le fond a été choisi parmi les cartes du Portal.',
       none: 'La carte n’a pas de fond.',
     },
+    choices: {
+      default: 'Fond de l’organisation',
+      'web-map': 'Fond de la carte du Portal',
+      none: 'Aucun fond',
+    },
+    untitled: 'Fond sans titre',
+    loading: 'Lecture des fonds…',
+    failed: 'Les fonds de l’organisation n’ont pas été lus. Attendez un instant, puis réessayez.',
+    lost: 'Votre session est terminée. Reconnectez-vous pour voir les fonds.',
+    empty: 'Votre organisation ne propose pas d’autre fond.',
+    more: 'Autres réglages du fond',
+    other: 'Prendre le fond d’une carte partagée',
+    transparency: 'Transparence du fond (%)',
+    grey: 'Fond en gris',
+    noGrey: 'Un fond gris ne s’imprime pas sur une carte tournée. Remettez la carte droite pour le choisir.',
+    local: 'Projection locale',
+    noLocal:
+      'Ce fond est fait d’images découpées dans une autre projection. Choisissez « Aucun fond », ou un fond fait pour la projection locale.',
+    notes: {
+      image: 'Ce fond sera imprimé en image.',
+      turned:
+        'Ce fond ne pourra pas être imprimé : il est en gris sur une carte tournée. Enlevez le gris, ou remettez la carte droite.',
+      untrusted:
+        'Ce fond ne pourra pas être imprimé : son serveur n’est pas un serveur de confiance de MapStudio. Choisissez un autre fond, ou demandez l’ajout de ce serveur à la personne qui gère MapStudio.',
+      'no-service':
+        'Cette carte ne pourra pas être imprimée : MapStudio n’a pas de service d’impression de confiance. Prévenez la personne qui gère MapStudio.',
+      projection:
+        'Ce fond ne s’affiche pas dans la projection locale. Choisissez un autre fond, ou enlevez la projection locale.',
+    },
+  },
+  layers: {
+    title: 'Couches',
+    none: 'Cette carte n’a pas de couche.',
+    show: (title: string) => `Afficher « ${title} »`,
+    inGroup: (title: string) => `Dans le groupe « ${title} ».`,
+    groupHidden: (title: string) => `Le groupe « ${title} » est masqué : cette couche ne se voit pas.`,
+    edit: 'Modifier la liste des couches',
+    up: 'Monter',
+    down: 'Descendre',
+    remove: 'Retirer',
+    of: (action: string, title: string) => `${action} « ${title} »`,
+    place: (title: string, place: number, count: number) => `${title} : place ${place} sur ${count}`,
+    first: (title: string) => `${title} est déjà tout en haut.`,
+    last: (title: string) => `${title} est déjà tout en bas.`,
+    reference: 'Une partie du fond, comme les noms, reste toujours au-dessus des couches.',
+    add: 'Ajouter une couche',
+    full: 'MapStudio garde les réglages de 30 couches au plus par carte. Retirez une couche ajoutée pour en ajouter une autre.',
+    added: (title: string) => `Couche ajoutée : ${title}`,
+    address: 'Adresse de la couche',
+    addressNote:
+      'Choisissez un service dans la liste, ou collez une adresse. Écrivez à la fin le numéro de la couche : /0 pour la première.',
+    confirm: 'Ajouter cette couche',
+    checking: 'Vérification de la couche…',
+    cancel: 'Annuler',
+    refused: {
+      address:
+        'Écrivez l’adresse complète de la couche, avec son numéro : https://…/FeatureServer/0. Rien ne doit suivre le numéro.',
+      untrusted:
+        'Cette adresse n’est ni dans votre Portal, ni sur un serveur de confiance de MapStudio. Demandez l’ajout de ce serveur à la personne qui gère MapStudio.',
+      protected:
+        'Un indicateur masque les petits nombres de cette couche : MapStudio ne l’ajoute pas. Choisissez une autre couche.',
+      denied: 'Vous n’avez pas accès à cette source. Demandez l’accès à la personne qui la gère.',
+      token: 'Votre session est terminée. Reconnectez-vous, puis réessayez.',
+      silent: 'Le serveur de cette couche ne répond pas. Attendez un instant, puis réessayez.',
+      other: 'Aucune couche lisible à cette adresse. Vérifiez le numéro de la couche.',
+    },
+  },
+  advanced: {
+    title: 'Réglages avancés',
     layers: 'Filtres de la couche',
     render: 'Rendu',
     renders: {
@@ -156,7 +224,11 @@ export const panelTexts = {
       entity: 'Le territoire de la page',
       period: 'La période de la page',
     } satisfies Record<LayerFilter['test']['is'], string>,
-    values: 'Valeurs, séparées par des points-virgules',
+    otherValues: 'Autres valeurs, séparées par des points-virgules',
+    proposed: 'Valeurs de la couche',
+    reading: 'Lecture des valeurs…',
+    notRead: 'Les valeurs de ce champ n’ont pas été lues. Écrivez-les ci-dessous.',
+    most: 'Voici les 50 valeurs les plus fréquentes.',
     from: 'À partir de',
     to: 'Jusqu’à',
     add: 'Filtrer',
@@ -180,5 +252,14 @@ export const panelTexts = {
     filter: 'filtrer une couche',
     labels: 'changer les étiquettes',
     legend: 'changer la légende',
+    basemap: 'changer le fond de carte',
+    transparency: 'changer la transparence du fond',
+    grey: 'changer le gris du fond',
+    projection: 'changer la projection',
+    show: 'afficher une couche',
+    hide: 'masquer une couche',
+    move: 'déplacer une couche',
+    add: 'ajouter une couche',
+    remove: 'retirer une couche',
   },
 };

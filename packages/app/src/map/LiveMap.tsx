@@ -4,12 +4,17 @@ import { mapTexts } from '../texts/map.ts';
 import type { Live, Place } from './live.ts';
 import styles from './map.module.css';
 
-const placeOf = (
-  { webmap, extent, rotation, basemap, layers }: BlockOf<'map'>,
+/** What a block asks of its map, on the screen and in a file. `block`: from `followed`. `rect`: of the map alone. */
+export const placeOf = (
+  { webmap, extent, rotation, projection, basemap, layers }: BlockOf<'map'>,
   framed: MapExtent | null,
   { width, height }: Rect,
+  where: Place['where'],
+  /** Of the deployment, for a map that asks for the local one. */
+  local: number | null,
 ): Place => ({
-  ...{ webmap, rotation, basemap, layers, wkid: null, widthMm: width, heightMm: height, where: {} },
+  ...{ webmap, rotation, basemap, layers, widthMm: width, heightMm: height, where },
+  wkid: projection === 'local' ? local : null,
   extent: extent === 'auto' ? framed : { x: extent.x, y: extent.y, wkid: extent.wkid, scale: extent.scale },
 });
 
@@ -20,6 +25,8 @@ export function LiveMap({
   rect,
   alt,
   extent,
+  where,
+  local,
   background,
   zoom,
   onDone,
@@ -32,6 +39,10 @@ export function LiveMap({
   alt: string | null;
   /** Of an automatic one. Null: that of its web map. Undefined: not known yet, the map stays as it is. */
   extent: MapExtent | null | undefined;
+  /** The filters, by layer. Without its own, a filtered layer shows nothing. */
+  where: Place['where'];
+  /** The projection of the deployment. */
+  local: number | null;
   /** Of the page: seen through a map, as in its file. */
   background: string;
   zoom: number;
@@ -49,7 +60,7 @@ export function LiveMap({
       live.show(
         id,
         { live: screen.current, picture: paper.current },
-        placeOf(block, extent ?? null, rect),
+        placeOf(block, extent ?? null, rect, where, local),
         zoom,
       );
   });

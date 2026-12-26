@@ -1,4 +1,5 @@
 import type { LayerFacts, MapExtent } from '@mapstudio/core';
+import { neutralLayer } from '@mapstudio/core';
 import type { MapState, OpenMap } from '@mapstudio/map';
 import { expect, test, vi } from 'vitest';
 import type { Calm } from './calm.ts';
@@ -72,6 +73,7 @@ function liveWith(count: number) {
         if (listener) world.moved.set(name, listener);
         else world.moved.delete(name);
       },
+      backdrop: () => ({ urls: [], isRaster: false, hasReference: false, tiled: [] }),
       layers: () => [{ title: 'Zones', problem: world.lacking.get(name) ?? null }] as unknown as LayerFacts[],
       hasBackground: () => true,
       isLost: () => world.lost.has(name),
@@ -431,4 +433,21 @@ test.each(['picture', 'live'])('a %s whose credit changes its own scale comes to
   await settled();
   live.refresh();
   expect(live.seen().get('a')?.attributions).toEqual(['Base']);
+});
+test('a style changed keeps the picture before until the next one, another place does not', async () => {
+  const { live, show, gesture } = liveWith(1);
+  await settled();
+  const before = live.pictureOf('a');
+  const release = gesture();
+  const style = { ...neutralLayer('z', null), opacity: 0.5 };
+  show('a', { layers: [style] });
+  await settled();
+  expect(live.pictureOf('a')).toBe(before);
+  release();
+  await settled();
+  expect(live.pictureOf('a')).not.toBe(before);
+  gesture();
+  // Other data: under the name of another entity, it would lie.
+  show('a', { layers: [style], where: { z: '1=1' } });
+  expect(live.pictureOf('a')).toBeNull();
 });

@@ -5,7 +5,7 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom';
 import { useStore } from 'zustand';
 import { questionOf } from '../data/bindings.ts';
-import type { VersionState } from '../data/useBlockData.ts';
+import { todayIn, type VersionState } from '../data/useBlockData.ts';
 import type { EditorStore } from '../editor/store.ts';
 import { createMeasurer } from '../text/freeze.ts';
 import { sentence } from '../texts.ts';
@@ -136,6 +136,7 @@ export function useComposition({
         objects: source && { ...source, tries },
         maps,
         place,
+        today: todayIn(settings.timeZone).toString(),
         about: { ...settings, versions, entityName, isBehind: questionOf(definition) !== question },
       });
       composer.settled().catch(() => setFailed(true));

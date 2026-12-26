@@ -9,7 +9,7 @@ import type WebMap from '@arcgis/core/WebMap.js';
 import { groundFactor, type LayerFacts, type MapExtent, type PrintFacts, viewScale } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
-import { openSheet, type Sheet, writtenOf } from './layers.ts';
+import { type Backdrop, openSheet, type Sheet, writtenOf } from './layers.ts';
 import { afterSeen } from './seen.ts';
 import { isSilent, lacksFiles, onReturn, tell } from './session.ts';
 import { fittingScale, isTrueToScale, type MapState } from './state.ts';
@@ -34,6 +34,7 @@ export type OpenMap = {
   /** `drawingInfo.renderer` of the web map, or of the service. Null: none. */
   original(key: string): unknown;
   printFacts(): PrintFacts;
+  backdrop(): Backdrop;
   attributions(): readonly string[];
   picture(): Promise<Blob>;
   close(): void;
@@ -139,6 +140,7 @@ async function wantedPlace(state: MapState, sheet: Sheet, view: MapView): Promis
   const frame = { width: state.widthMm, height: (state.widthMm * view.height) / view.width };
   return { ...home, scale: home.scale ?? fittingScale({ width, height }, frame) };
 }
+const firstOf = ({ layers }: MapState) => layers.find(({ added }) => added)?.url;
 const WHOLE = { width: 0, height: 0, scale: 50_000_000 };
 async function homeOf({ map }: Sheet, view: MapView): Promise<MapHome> {
   const wkid = wkidOf(view);
@@ -309,7 +311,9 @@ export async function openMap(
     // Of several calls at once, only the last one goes on.
     await Promise.resolve();
     all.throwIfAborted();
-    if (stale || state.webmap !== applied.webmap || state.wkid !== applied.wkid) {
+    // A blank map without a place is framed on its first layer, which only an opening looks for.
+    const isElsewhere = state.webmap === null && state.extent === null && firstOf(state) !== firstOf(applied);
+    if (stale || isElsewhere || state.webmap !== applied.webmap || state.wkid !== applied.wkid) {
       const next = await openLive(container, state, all);
       const old = live;
       ({ live, place: shown } = next);
@@ -376,6 +380,7 @@ export async function openMap(
     isLost: () => !!live.view.fatalError,
     original: (key) => live.sheet.original(key),
     printFacts: () => live.sheet.printFacts(),
+    backdrop: () => live.sheet.backdrop(),
     // Words only: some services write them in HTML.
     attributions: () =>
       live.view.attributionItems.map(

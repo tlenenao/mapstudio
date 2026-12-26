@@ -15,6 +15,7 @@ import { blockOf } from '../editor/announce.ts';
 import { createEditorStore } from '../editor/store.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import { useMaps } from '../map/useMaps.ts';
+import { followed } from '../page/compose.ts';
 import { PageView } from '../page/PageView.tsx';
 import { useComposition } from '../page/useComposition.ts';
 import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
@@ -214,8 +215,11 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
                     if (!maps || block?.type !== 'map') return null;
                     return (
                       <maps.LiveMap
-                        {...{ live: maps.live, block, rect, alt, zoom }}
+                        {...{ live: maps.live, rect, alt, zoom }}
+                        block={followed(block, pageOf(definition).blocks)}
                         extent={composition.extents.get(id)}
+                        where={composition.wheres.get(id) ?? {}}
+                        local={data.settings.projection}
                         background={composition.document.theme.colors.background}
                         onDone={() => select(id)}
                       />

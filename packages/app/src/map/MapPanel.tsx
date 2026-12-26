@@ -4,13 +4,16 @@ import {
   DefinitionError,
   type LayerFacts,
   type LayerSetting,
+  needsOf,
   neutralLayer,
+  neutralSpec,
   policyFor,
   policyProblems,
   protectedLayers,
   StyleRefusal,
   type StyleSpec,
 } from '@mapstudio/core';
+import type { Backdrop } from '@mapstudio/map';
 import { Button, Select } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Choice } from '../blocks/Choice.tsx';
@@ -23,9 +26,11 @@ import { mapStyleTexts, whyNotStyled } from '../texts/map-style.ts';
 import { pageThemeOf } from '../theme.ts';
 import { BasemapSection } from './BasemapSection.tsx';
 import { BreaksField } from './BreaksField.tsx';
+import { FilterFields } from './FilterFields.tsx';
+import { Fold } from './Fold.tsx';
 import { LabelsSection } from './LabelsSection.tsx';
 import { LayersSection } from './LayersSection.tsx';
-import { addressOf, changeLayer, createStyles, settingOf } from './layer-styles.ts';
+import { addressOf, changeLayer, createStyles, layersNow, limitOf, settingOf } from './layer-styles.ts';
 import styles from './map-panel.module.css';
 import type { MapSession, OpenMaps } from './open.ts';
 import { RenderSection } from './RenderSection.tsx';
@@ -36,7 +41,7 @@ import { Suggestions } from './Suggestions.tsx';
 import type { MapSection } from './section.ts';
 
 type Maps = Pick<OpenMaps, 'live' | 'calm' | 'start'>;
-type Edit = (label: string, recipe: (block: BlockOf<'map'>) => void) => void;
+export type Edit = (label: string, recipe: (block: BlockOf<'map'>) => void) => void;
 type Props = {
   maps: Maps;
   store: EditorStore;
@@ -50,9 +55,10 @@ const NONE = ' ';
 // On demand: only once the library is unfolded.
 const loadLibrary = () => import('./StyleLibrary.tsx');
 
-/** What the map says of its layers, from the bottom to the top, and again each time it is drawn. Null: not yet. */
-function useFacts({ live }: Maps, id: string, webmap: string | null): readonly LayerFacts[] | null {
-  const [found, setFound] = useState<{ webmap: string | null; facts: readonly LayerFacts[] } | null>(null);
+type Said = { webmap: string | null; facts: readonly LayerFacts[]; backdrop: Backdrop };
+/** What the map says of its layers and of its background, again each time it is drawn. Null: not yet. */
+function useFacts({ live }: Maps, id: string, webmap: string | null): Said | null {
+  const [found, setFound] = useState<Said | null>(null);
   const shown = useSyncExternalStore(live.subscribe, () => live.shownOf(id));
   const { isLive, lacks } = shown;
   useEffect(() => {
@@ -62,7 +68,9 @@ function useFacts({ live }: Maps, id: string, webmap: string | null): readonly L
       .withMap(id, async (map, version) => {
         const data = live.dataOf(id);
         // When the web map that the page asks for does not come, the one before is still there.
-        return data?.webmap === webmap && data.version === version ? { webmap, facts: map.layers() } : null;
+        return data?.webmap === webmap && data.version === version
+          ? { webmap, facts: map.layers(), backdrop: map.backdrop() }
+          : null;
       })
       .then(
         (next) =>
@@ -76,16 +84,25 @@ function useFacts({ live }: Maps, id: string, webmap: string | null): readonly L
       isOpen = false;
     };
   }, [live, id, webmap, isLive, lacks]);
-  return found && found.webmap === webmap ? found.facts : null;
+  return found && found.webmap === webmap ? found : null;
 }
 
 /** The styles of a selected map. What it asks for is given up once it closes. */
 export function MapPanel(props: Props): ReactNode {
-  const { maps, block } = props;
-  const facts = useFacts(maps, block.id, block.webmap);
+  const { maps, block, session, edit, announce } = props;
+  const said = useFacts(maps, block.id, block.webmap);
+  const facts = useMemo(() => said && layersNow(said.facts, { layers: block.layers }), [said, block.layers]);
   const { problem } = useSyncExternalStore(maps.live.subscribe, () => maps.live.shownOf(block.id));
   const [key, setKey] = useState('');
-  if (!facts) return <p>{problem ? say.noMap : mapTexts.loading}</p>;
+  // Even when the map cannot be drawn: this choice may be why.
+  const basemap = <BasemapSection {...{ session, block, edit }} backdrop={said?.backdrop ?? null} />;
+  if (!facts)
+    return (
+      <div className={styles.panel}>
+        {basemap}
+        <p>{problem ? say.noMap : mapTexts.loading}</p>
+      </div>
+    );
   // Only what has rows, and a shape.
   const known = facts.filter((layer) => layer.geometry !== null && addressOf(layer) !== null).toReversed();
   // At first the one that the person sees over the others.
@@ -93,6 +110,12 @@ export function MapPanel(props: Props): ReactNode {
     known.find((layer) => layer.key === key) ?? known.find(({ visible }) => visible !== false) ?? known[0];
   return (
     <div className={styles.panel}>
+      {basemap}
+      <LayersSection
+        {...{ session, block, facts, edit, announce }}
+        hasReference={said?.backdrop.hasReference ?? false}
+        onAdd={setKey}
+      />
       {chosen ? (
         <>
           <Select
@@ -202,8 +225,7 @@ function LayerPanel({
   );
   const fail = (error: unknown) => {
     if (!(error instanceof DefinitionError)) return setError(whyNotStyled(error));
-    const isLayers = error.issues.some(({ path }) => path.endsWith('/layers'));
-    setError(isLayers ? say.tooManyLayers : say.full);
+    setError(limitOf(error));
   };
   const choose = (change: (spec: StyleSpec) => void, name = '') => {
     const { signal, isLast, giveUp } = begin();
@@ -279,7 +301,17 @@ function LayerPanel({
   const nameOf = (name: string) => fields.find((one) => one.name === name)?.alias || name;
   // The drawing of the web map may read one that is gone, too.
   const lost = style?.spec ? isLost(style.spec, fields) : chosen.problem === 'missing' && fields.length > 0;
-  const section: MapSection = { block, layer, facts, chosen, policy, onChange };
+  const valuesOf: MapSection['valuesOf'] = async (field, signal) => {
+    const { live, start } = maps;
+    const [sdk, map] = await Promise.all([start(), live.withMap(id, async (map) => map)]);
+    const wanted = { ...needsOf(neutralSpec('categories')), field };
+    const mayRead = (layer: LayerFacts) => refusal(layer) === undefined;
+    const found = await sdk.statisticsOf(map, { key, mayRead }, wanted, signal);
+    return found.kind === 'values'
+      ? found.values.toSorted((a, b) => b.count - a.count).map(({ value }) => value)
+      : [];
+  };
+  const section: MapSection = { block, layer, facts, chosen, policy, valuesOf, onChange };
   const original = (
     <Choice
       name={say.original}
@@ -384,7 +416,8 @@ function LayerPanel({
           </StyleFields>
         </>
       )}
-      <Library
+      <Fold
+        title={say.library.title}
         // Unfolded from the start when the layer has a style of the library: a new version of it may be told.
         isOpen={style?.from != null}
       >
@@ -397,7 +430,7 @@ function LayerPanel({
             />
           )}
         </OnDemand>
-      </Library>
+      </Fold>
       <Select
         label={say.legend.place}
         value={block.decor.legend}
@@ -414,24 +447,15 @@ function LayerPanel({
       <details>
         <summary>{say.advanced.title}</summary>
         <div className={styles.group}>
-          <BasemapSection {...section} />
-          <LayersSection {...section} />
+          <details>
+            <summary>{say.advanced.layers}</summary>
+            <FilterFields {...section} />
+          </details>
           <RenderSection {...section} />
           <LabelsSection {...section} />
         </div>
       </details>
     </>
-  );
-}
-
-/** What it holds only comes once it is unfolded. */
-function Library({ isOpen: isOpenAtFirst, children }: { isOpen: boolean; children: ReactNode }): ReactNode {
-  const [isOpen, setIsOpen] = useState(isOpenAtFirst);
-  return (
-    <details open={isOpen} onToggle={({ currentTarget }) => setIsOpen(currentTarget.open)}>
-      <summary>{say.library.title}</summary>
-      {isOpen && children}
-    </details>
   );
 }
 
