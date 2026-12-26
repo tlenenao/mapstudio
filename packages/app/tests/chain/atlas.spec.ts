@@ -1,0 +1,203 @@
+import { readFileSync } from 'node:fs';
+import { type Block, type Definition, pageOf } from '@mapstudio/core';
+import { LOCATED } from '@mapstudio/data/testing';
+import { test as base, expect, type Page } from '@playwright/test';
+import { kpi, pageWith } from '../../../server/src/testing/figures.ts';
+import { connect, createWorld, REPAIRS, type World } from './world.ts';
+
+const free = (y: number, height: number) =>
+  ({ mode: 'free', rect: { x: 15, y, width: 180, height }, rotation: 0, z: 0 }) as const;
+const words = (id: string, role: 'title' | 'body' | 'sources', text: string, y: number): Block => ({
+  ...{ id, type: 'text', role, mode: 'locked', alt: null, placement: free(y, 20) },
+  text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
+});
+const FIXED = 'À Cobalt, 9 réparations.';
+function model(): Definition {
+  const definition = pageWith(
+    words('title', 'title', 'Les réparations', 10),
+    { ...kpi('total'), placement: free(40, 60) },
+    words('note', 'body', 'Les ateliers ouvrent tous les jours.', 120),
+    words('sources', 'sources', `Source : ${LOCATED.source.label}`, 265),
+  );
+  definition.title = { mode: 'locked', text: 'Vélos' };
+  definition.parameters.entity = { level: 'zone', code: 'Z05' };
+  return definition;
+}
+
+const test = base.extend<{ world: World }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the names of the fixtures there.
+  world: async ({}, use) => {
+    const world = await createWorld();
+    await use(world);
+    await world.end();
+  },
+});
+async function saved(world: World, definition = model()): Promise<string> {
+  const made = await world.ask('demo', 'POST', '/api/definitions', { definition, layout: null });
+  expect(made.status).toBe(201);
+  return (await made.json()).id;
+}
+/** The agreement of the author, without a screen. */
+async function launched(world: World): Promise<string> {
+  const plan = { kind: 'atlas', definition: await saved(world), revision: 1, level: 'zone', order: 'name' };
+  const made = await world.ask('demo', 'POST', '/api/jobs', {
+    ...plan,
+    codes: REPAIRS.map(([code]) => code),
+  });
+  expect(made.status).toBe(201);
+  const headers = { cookie: made.headers.get('set-cookie')?.split(';')[0] ?? '' };
+  const { id, authorize } = await made.json();
+  const { headers: sent } = await world.get(authorize, headers);
+  const back = await world.get(world.oauth.authorize(sent.get('location') ?? ''), headers);
+  expect(await back.text()).toContain('Accord reçu');
+  return id;
+}
+async function endOf({ query }: World, job: string): Promise<Record<string, unknown>> {
+  const read = async () => (await query(`select state, failure, done from jobs where id = '${job}'`))[0];
+  await expect
+    .poll(async () => (await read()).state, { timeout: 90_000, intervals: [250] })
+    .toMatch(/^(done|failed|cancelled)$/);
+  return read();
+}
+/** What is left: nothing of the pages, nor of the agreement. */
+const leftIn = async ({ query }: World) => {
+  const [counts] = await query(
+    `select (select count(*)::int from files) as files, (select count(*)::int from job_grants) as grants,
+      (select count(*)::int from exports) as exports,
+      (select count(*)::int from audit where action = 'export') as audited`,
+  );
+  return counts;
+};
+const WHOLE = { files: 1, grants: 0, exports: 1, audited: 1 };
+const NOTHING = { files: 0, grants: 0, exports: 0, audited: 0 };
+/** So many pages were made. */
+const pagesMade = ({ rendered }: World, count: number) =>
+  expect
+    .poll(() => rendered.filter((path) => path === '/render').length, { timeout: 60_000, intervals: [50] })
+    .toBeGreaterThanOrEqual(count);
+/** The words of each page, as a screen reader is told of them. */
+async function wordsOf(file: Buffer): Promise<string[]> {
+  const reader = new URL('../../../../scripts/pdf-checks/tags.mjs', import.meta.url).href;
+  const pages: { text: string }[][] = await (await import(reader)).readPages(file);
+  return pages.map((lines) => lines.map(({ text }) => text.replace(/\s+/g, ' ')).join(' | '));
+}
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+test('from the screen to the PDF: every page says what is true of its entity', async ({
+  page,
+  context,
+  world,
+}) => {
+  await connect(context, world);
+  const definition = model();
+  pageOf(definition).blocks.push(words('fixed', 'body', FIXED, 150));
+  await page.goto(`/e/${await saved(world, definition)}`);
+  await button(page, 'Se connecter').click();
+  await button(page, 'Actions').click();
+  await page.getByRole('menuitem', { name: 'Créer un atlas…' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('status').last()).toHaveText('6 entités choisies, 9 pages en tout.');
+  // Told before the launch, and only this one.
+  await expect(dialog.getByText(`« ${FIXED} »`)).toBeVisible();
+  await expect(dialog.getByText('Les ateliers ouvrent')).toHaveCount(0);
+  await expect(button(page, 'Continuer')).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: /^J’ai vérifié/ }).check();
+  await button(page, 'Continuer').click();
+
+  const opening = context.waitForEvent('page');
+  await button(page, 'Autoriser et lancer').click();
+  const agreement = await opening;
+  await expect(agreement.getByRole('heading')).toHaveText('Accord reçu');
+  await agreement.close();
+  const panel = page.getByRole('region', { name: 'Travail long' });
+  await expect(panel.getByRole('button', { name: /^(Fermer|Télécharger le PDF)$/ }).first()).toBeVisible({
+    timeout: 90_000,
+  });
+  const downloading = page.waitForEvent('download');
+  await button(page, 'Télécharger le PDF').click();
+  const pages = await wordsOf(readFileSync(await (await downloading).path()));
+
+  const zones = [
+    ...[['Amber', 20] as const, ['Cobalt', 9] as const, ['Émeraude', 13] as const],
+    ...[['Indigo', 2] as const, ['Ochre', 40] as const, ['Slate', 8] as const],
+  ];
+  expect(pages).toHaveLength(9);
+  expect(pages[0]).toContain('Vélos');
+  for (const [at, list] of [
+    [1, 'Sommaire'],
+    [8, 'Index'],
+  ] as const) {
+    expect(pages[at]).toContain(list);
+    // Its lines are those of the service: nobody typed them.
+    expect(pages[at]).not.toContain('Donnée saisie');
+  }
+  for (const [i, [name, count]] of zones.entries()) {
+    expect(pages[i + 2]).toContain(`Les réparations — ${name}`);
+    expect(pages[i + 2]).toMatch(new RegExp(`Réparations : ${count}\\b`));
+    expect(pages[i + 2]).toContain(LOCATED.source.label);
+  }
+
+  expect(await leftIn(world)).toEqual(WHOLE);
+  const [{ id }] = await world.query('select id from files');
+  expect((await world.ask('demo', 'GET', `/api/files/${id}`)).status).toBe(200);
+  expect((await world.ask('basil', 'GET', `/api/files/${id}`)).status).toBe(404);
+  // No token of the Portal is written anywhere.
+  const secret = /(access|refresh|code)-\d/;
+  expect(world.lines.filter((line) => secret.test(line))).toEqual([]);
+  const tables = await world.query("select tablename from pg_tables where schemaname = 'public'");
+  for (const { tablename } of tables)
+    expect(JSON.stringify(await world.query(`select t::text from "${tablename}" t`))).not.toMatch(secret);
+});
+test('a service stopped, then killed, in the middle: the atlas is whole, and counted once', async ({
+  world,
+}) => {
+  const job = await launched(world);
+  await pagesMade(world, 3);
+  await world.stop();
+  await world.start();
+  await pagesMade(world, 6);
+  await world.stop();
+  // As a service that could not say that it stopped.
+  await world.query(
+    "update jobs set state = 'running', run = gen_random_uuid(), beat_at = now() - interval '2 minutes'",
+  );
+  await world.start();
+  expect(await endOf(world, job)).toMatchObject({ state: 'done', done: 6 });
+  expect(await leftIn(world)).toEqual(WHOLE);
+});
+test('a token that ends in the middle is renewed; a session that the Portal ends stops the atlas', async ({
+  world,
+}) => {
+  const first = await launched(world);
+  await pagesMade(world, 3);
+  world.oauth.accessTokens.clear();
+  expect(await endOf(world, first)).toMatchObject({ state: 'done' });
+  expect(await leftIn(world)).toEqual(WHOLE);
+
+  const made = world.rendered.filter((path) => path === '/render').length;
+  const second = await launched(world);
+  await pagesMade(world, made + 3);
+  world.oauth.options.failure = 'refused';
+  world.oauth.accessTokens.clear();
+  expect(await endOf(world, second)).toMatchObject({ state: 'failed', failure: 'session' });
+  expect(await leftIn(world)).toEqual(WHOLE);
+});
+test('a threshold published in the middle: no file', async ({ world }) => {
+  const job = await launched(world);
+  await pagesMade(world, 4);
+  const content = { ...LOCATED, version: 2, disclosureThreshold: 5 };
+  const change = { base: { id: LOCATED.id, version: 1 }, content };
+  const published = await world.ask('cedar', 'POST', '/api/catalogue/indicator', change);
+  expect(published.status).toBe(200);
+  expect(await endOf(world, job)).toMatchObject({ state: 'failed', failure: 'protected' });
+  expect(await leftIn(world)).toEqual(NOTHING);
+});
+test('cancelled by its author, and by nobody else', async ({ world }) => {
+  const job = await launched(world);
+  await pagesMade(world, 3);
+  expect((await world.ask('basil', 'GET', `/api/jobs/${job}`)).status).toBe(404);
+  expect((await world.ask('basil', 'DELETE', `/api/jobs/${job}`)).status).toBe(404);
+  await world.ask('demo', 'DELETE', `/api/jobs/${job}`);
+  expect(await endOf(world, job)).toMatchObject({ state: 'cancelled' });
+  await expect.poll(() => leftIn(world)).toEqual(NOTHING);
+});
