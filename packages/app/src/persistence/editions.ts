@@ -30,6 +30,8 @@ export class Unsure extends Error {
 export class Newer extends Error {
   override name = 'Newer';
 }
+/** `prints`: as for an export. */
+type Asked = FreezeRequest & { prints?: PrintTemplate[] };
 export type EditionsClient = {
   /** The newest first. */
   list(definition: string): Promise<EditionSummary[]>;
@@ -41,13 +43,7 @@ export type EditionsClient = {
    * until an edition comes. Other figures are another edition. Rejects with an `ApiFailure`, or `Unsure`. `last`: the
    * newest one that the person sees, null without any; rejects with `Newer` when someone else made a newer one.
    */
-  freeze(
-    definition: string,
-    /** `prints`: as for an export. */
-    request: FreezeRequest & { prints?: PrintTemplate[] },
-    signal: AbortSignal,
-    last?: string | null,
-  ): Promise<Made>;
+  freeze(definition: string, request: Asked, signal: AbortSignal, last?: string | null): Promise<Made>;
   /** Its PDF. Null: it could not be read, and stays with the edition. */
   pdf(edition: EditionSummary): Promise<Blob | null>;
   /** Another format, from the pages as they were frozen. The one that is there, if it was already made. */
@@ -62,10 +58,13 @@ export type EditionsClient = {
 // By content, the edition that is asked for, until it is known to be there. For the tab: a dialog that was closed in
 // doubt and opened again asks for the same one.
 const asked = new Map<string, string>();
-/** All that is frozen, but the name and the moments when it was read: the same figures, read again, are the same. */
-async function contentOf(definition: string, { document, results }: FreezeRequest): Promise<string> {
-  const kept = [definition, document.metadata?.revision, document.pages, results];
-  const text = JSON.stringify(kept, (key, value) => (key === 'queriedAt' ? undefined : value));
+/** All that is frozen, but the name and the moments when it was read, or its layer changed: the same figures, read again,
+ * are the same. The day that the page shows is in its text. */
+async function contentOf(definition: string, { document, results, prints }: Asked): Promise<string> {
+  const kept = [definition, document.metadata?.revision, document.pages, results, prints];
+  const text = JSON.stringify(kept, (key, value) =>
+    key === 'queriedAt' || key === 'updatedAt' ? undefined : value,
+  );
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return new Uint8Array(hash).join();
 }

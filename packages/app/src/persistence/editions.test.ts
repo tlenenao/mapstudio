@@ -69,6 +69,26 @@ test('other figures after a lost answer are another edition, made then', async (
   });
   expect(await editions.list(ID)).toHaveLength(2);
 });
+test('the same page read after its layer changed is the same edition, and another style of a map is not', async () => {
+  const { service, editions } = begin();
+  const asked = (updatedAt: string, template: string) =>
+    ({
+      ...{ name: 'Janvier', document: { metadata: { revision: 1, date: updatedAt }, pages: [] } },
+      results: [{ block: 'a', result: { total: 12, source: { label: 'Suivi', updatedAt } } }],
+      prints: [{ block: 'map', template }],
+    }) as never;
+  const [first, later] = ['2026-01-15T09:00:00.000Z', '2026-01-15T10:00:00.000Z'];
+  let isDown = false;
+  service.fate = ({ name }) => {
+    isDown ||= name === 'POST editions';
+    return isDown ? 'lost' : 'served';
+  };
+  await expect(editions.freeze(ID, asked(first, 'blue'), signal)).rejects.toBeInstanceOf(Unsure);
+  service.fate = () => 'served';
+  expect(await editions.freeze(ID, asked(first, 'red'), signal)).toMatchObject({ isKnown: false });
+  expect(await editions.freeze(ID, asked(later, 'blue'), signal)).toMatchObject({ isKnown: true });
+  expect(await editions.list(ID)).toHaveLength(2);
+});
 test('an answer that is lost is found by its identifier, not by its name', async () => {
   const { service, editions } = begin();
   await editions.freeze(ID, body, signal);
