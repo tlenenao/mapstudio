@@ -1,5 +1,12 @@
 import { type Auth, AuthError, claimWithLocks, createAuth, randomText } from '@mapstudio/auth';
-import { type AppConfig, appConfigSchema, appSettingsSchema, type Right } from '@mapstudio/core';
+import {
+  type AppConfig,
+  type AppSettings,
+  appConfigSchema,
+  appSettingsSchema,
+  CHARTER_SKIN,
+  type Right,
+} from '@mapstudio/core';
 import type { DataSession } from './data/open.ts';
 
 export type Started = {
@@ -15,6 +22,8 @@ export type Session = {
   rights: readonly Right[];
   /** The zonings have contours, and nothing says in which projection to draw them. */
   lacksProjection: boolean;
+  /** The skin of a new infographic: the charter of the organisation, if there is one. */
+  firstSkin: string;
   /** The service makes long jobs. Without it, nothing of them is loaded, asked for or shown. */
   jobs: boolean;
   /**
@@ -97,6 +106,12 @@ export function startAuth(): Promise<Started> {
   return started;
 }
 
+/** In words: the skins themselves would weigh on the library. */
+export function firstSkinOf(skins: AppSettings['skins']): string {
+  const charter = skins.find(({ id }) => id === CHARTER_SKIN);
+  return charter ? `${charter.id}@${charter.version}` : 'editorial@1';
+}
+
 export async function openSession({ auth, config }: Pick<Started, 'auth' | 'config'>): Promise<Session> {
   const askWith = ({ token }: { token: string }) =>
     ask('/api/settings', { 'X-Esri-Authorization': `Bearer ${token}` });
@@ -130,7 +145,8 @@ export async function openSession({ auth, config }: Pick<Started, 'auth' | 'conf
     });
     return opening;
   };
-  const { rights, projection, zonings, jobs } = settings;
+  const { rights, projection, zonings, skins, jobs } = settings;
+  const firstSkin = firstSkinOf(skins);
   const lacksProjection = projection === null && zonings.some(({ hasShapes }) => hasShapes);
-  return { auth, rights, lacksProjection, jobs, openData };
+  return { auth, rights, lacksProjection, firstSkin, jobs, openData };
 }

@@ -85,9 +85,17 @@ const view = {
   /** At once, without waiting for one another. */
   update: (...states: MapState[]): Promise<Ended[]> =>
     Promise.all(states.map((state) => ended(opened().update(state, NEVER)))),
+  /** The second one after this time, in milliseconds. */
+  async replace(first: MapState, second: MapState, after: number): Promise<Ended[]> {
+    const one = ended(opened().update(first, NEVER));
+    await new Promise((resolve) => setTimeout(resolve, after));
+    return [...(await Promise.all([one, ended(opened().update(second, NEVER))]))];
+  },
   layers: () => opened().layers(),
   original: (key: string) => opened().original(key),
+  symbols: () => opened().symbols(),
   printFacts: () => opened().printFacts(),
+  backdrop: () => opened().backdrop(),
   attributions: () => opened().attributions(),
   extent: () => opened().extent(),
   movable: (yes: boolean) => opened().movable(yes ? (extent) => moves.push(extent) : null),
@@ -108,7 +116,7 @@ const view = {
     if (abortAfter !== undefined) setTimeout(() => asking.abort(), abortAfter);
     const { printMap } = await import('@mapstudio/map');
     return printMap(opened(), request, asking.signal).then(
-      (file) => ({ file: Array.from(file, (byte) => String.fromCharCode(byte)).join('') }),
+      ({ bytes }) => ({ file: Array.from(bytes, (byte) => String.fromCharCode(byte)).join('') }),
       (error) => ({
         failure: error.name === 'AbortError' ? error.name : { code: error.code, layer: error.layer },
         said: whole(error),
@@ -130,6 +138,14 @@ const view = {
         .map?.allLayers.toArray()
         .map(({ loadError }) => loadError),
     );
+  },
+  /** How the background is drawn. */
+  async looks() {
+    const { viewOf } = await import('../../../map/src/view.ts');
+    const layers = viewOf(opened()).map?.basemap?.baseLayers.toArray() ?? [];
+    return layers.map((layer) => ({
+      ...{ opacity: layer.opacity, effect: (layer as { effect?: unknown }).effect, loaded: layer.loaded },
+    }));
   },
   logged: () => logged,
   left: () => container.childElementCount,

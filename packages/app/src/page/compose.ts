@@ -60,7 +60,7 @@ import {
   titleTop,
 } from './content.ts';
 import { layersOf } from './layers.ts';
-import type { EntityPlace, SeenMap } from './maps.ts';
+import type { ComposedMap, EntityPlace, SeenMap } from './maps.ts';
 import type { ObjectBlock, ObjectSource } from './objects.ts';
 
 export type { BlockData } from './content.ts';
@@ -83,11 +83,24 @@ export type ComposeInput = {
   maps?: ReadonlyMap<string, SeenMap> | undefined;
   // Null: not asked yet.
   place?: EntityPlace | null;
+  // The current day there, for the filters of the maps. Absent: that of the metadata.
+  today?: string;
+  // From `composePages`, what a page takes from the others: its list of them and the notes, by role, and the data
+  // that its sources cite too.
+  others?: { texts: Partial<Record<TextRole, RichText>>; cited: readonly DataResult[] };
 };
+/** A map that takes the extent of another one, with it. */
+export function followed(block: BlockOf<'map'>, blocks: readonly Block[]): BlockOf<'map'> {
+  const { link } = block;
+  const source = link?.as === 'same' ? blocks.find(({ id }) => id === link.block) : undefined;
+  return source?.type === 'map' ? { ...block, extent: source.extent } : block;
+}
 /** What is drawn around a map follows it, as a block of its own. */
 export const decorIdOf = (map: string): string => `${map}-decor`;
 export type BlockProblem = {
   block: string;
+  // The number of its page, from 1. Absent when there is only one.
+  page?: number;
   kind:
     | 'too-long'
     | 'unplaced'
@@ -108,8 +121,14 @@ export type BlockProblem = {
     | 'map-overlap'
     // A layer of a map is not there, or not whole.
     | 'map-source'
+    // A field that the style or a filter of a layer reads is gone.
+    | 'map-fields'
     // A part of what is around a map finds no room.
     | 'map-legend'
+    // A print would lose a part of a map, or a policy refuses one of its layers.
+    | 'map-print'
+    // A part of a map is an image in the file.
+    | 'map-image'
     // Only for the PDF for a printer, from `preflight`: it touches the edge of the page and cannot go on in the bleed.
     | 'no-bleed'
     // Only for the accessible PDF, from `preflight`. The first two are of the page: their block is ''.
@@ -126,13 +145,18 @@ export type BlockProblem = {
   detail: string;
   // Of `error` and `partial`: another try would fail the same way.
   isLasting?: true;
+  // Of `map-print`: the key of a layer that can be hidden, which solves it.
+  layer?: string;
 };
 export type Composition = {
   // What was composed: the one of the editor may already be newer.
   definition: Definition;
   document: ComputedDocument;
-  // Its page, with the automatic texts as they are written.
-  page: Page;
+  // Its pages, with the automatic texts as they are written.
+  pages: readonly Page[];
+  // Of each page.
+  layouts: readonly PageLayout[];
+  // Of the first one, which the editor shows.
   layout: PageLayout;
   problems: readonly BlockProblem[];
   // What the page has to say, the best first. None without an automatic text.
@@ -141,8 +165,14 @@ export type Composition = {
   written: AutoTexts['texts'];
   // They are those of before, until the next data are there.
   isWaiting: boolean;
-  // Of the automatic maps, by block. Null: that of the web map. Absent: not known yet.
+  // What the maps show, by block. Null: that of the web map. Absent: not known yet.
   extents: ReadonlyMap<string, MapExtent | null>;
+  // The filters of their layers, as their services read them.
+  wheres: ReadonlyMap<string, Record<string, string>>;
+  // Where what is around each map draws something, in the block of the map. Absent: perhaps everywhere.
+  decors?: ReadonlyMap<string, readonly Rect[]>;
+  // What the maps said of themselves when the page was composed.
+  maps?: ReadonlyMap<string, SeenMap> | undefined;
 };
 
 // A plain rectangle or line needs no drawing.
@@ -154,7 +184,7 @@ const needsObjects = (block: Block): block is ObjectBlock =>
 export const slotAfterSlot = (page: Page): Block[] => inOrder(page, slotIdSchema.options);
 /** For whoever reads the page or goes through it: as the blocks are on it, then the free ones from the lowest to the highest. */
 export const readingOrder = (definition: Definition): Block[] => {
-  const page = pageOf(definition);
+  const page = pageOf(definition, 0);
   return inOrder(page, slotOrderOf(page, templateIn(definition), definition.parameters.format));
 };
 function inOrder(page: Page, slots: readonly SlotId[]): Block[] {
@@ -236,8 +266,10 @@ async function layOut(
 }
 
 // By value: neither the identity of a block of the definition nor that of a new drawing says that it changed.
-function same(a: unknown, b: unknown): boolean {
+export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
+  if (a instanceof Map && b instanceof Map)
+    return a.size === b.size && [...a].every(([key, value]) => b.has(key) && same(value, b.get(key)));
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   const [from, to] = [a as Record<string, unknown>, b as Record<string, unknown>];
   const keys = Object.keys(from);
@@ -285,7 +317,7 @@ function isCut(content: ComputedBlock['content'], name: string): boolean {
 // A table typed on the page gives no fact.
 const isAsked = (block: Block): block is DataBlock => isData(block) && block.data.from === 'catalogue';
 /** Of all that a block shows: its other indicators and its reference may come from elsewhere. */
-function resultsOf(data: BlockData | null): DataResult[] {
+export function resultsOf(data: BlockData | null | undefined): DataResult[] {
   const { result, others = [], reference } = shownIn(data) ?? {};
   return [result, ...others, reference].flatMap((one) => one ?? []);
 }
@@ -346,7 +378,7 @@ function dataProblem(
 }
 
 // As long as the schema allows, without half a character.
-const cutTo = (text: string, length: number) =>
+export const cutTo = (text: string, length: number) =>
   text
     .slice(0, length)
     .replace(/[\uD800-\uDBFF]$/, '')
@@ -365,7 +397,7 @@ function originOf(
 }
 
 // Of the file. Automatic, that of the page: its first main title.
-function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): string {
+export function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): string {
   if (title.mode !== 'auto') return title.text;
   const main = blocks
     .flatMap(({ content }) => (content.kind === 'text' ? content.paragraphs : []))
@@ -375,16 +407,46 @@ function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): strin
   return main ? cutTo(main, 200) : title.text;
 }
 
+/** What the blocks of sources of a page say. */
+export const citedIn = (page: Page, blocks: readonly ComputedBlock[]): string[] => {
+  const ids = page.blocks.flatMap((block) =>
+    block.type === 'text' && block.role === 'sources' ? [block.id] : [],
+  );
+  return blocks.flatMap(({ id, content }) =>
+    ids.includes(id) && content.kind === 'text' ? [letters(textOf(content.paragraphs))] : [],
+  );
+};
+// ponytail: a label found inside a longer one counts as cited. Compare whole entries if that hides a source.
+export const isCited = (label: string, cited: readonly string[]): boolean =>
+  cited.some((text) => text.includes(letters(label)));
+
 export async function compose(
   input: ComposeInput,
   measurer: Measurer,
   previous: Composition | null,
 ): Promise<Composition> {
-  const { definition, theme, results, metadata, timeZone, about } = input;
+  const { pages } = input.definition;
+  const isAlone =
+    pages.length === 1 &&
+    !pageOf(input.definition, 0).blocks.some(
+      (block) => block.type === 'text' && (block.role === 'summary' || block.role === 'method'),
+    );
+  if (isAlone) return composePage(input, measurer, previous);
+  // On demand: most documents have one page.
+  return (await import('./pages.ts')).composePages(input, measurer, previous);
+}
+
+/** The first page, as if it was the only one. */
+export async function composePage(
+  input: ComposeInput,
+  measurer: Measurer,
+  previous: Composition | null,
+): Promise<Composition> {
+  const { definition, theme, results, metadata, timeZone, about, others } = input;
   // A block of data without an entry has not been asked for yet.
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
-  const written = pageOf(definition);
+  const written = pageOf(definition, 0);
   const { maps, place = null } = input;
   const mapped = maps ? written.blocks.filter(({ type }) => type === 'map') : [];
   // Without its file, each map says so.
@@ -399,7 +461,7 @@ export async function compose(
   const inTurn = slotAfterSlot(written);
   const shownData = inTurn.flatMap((block) => resultsOf(dataOf(block)));
   const sources = sourcesText(
-    shownData,
+    others ? [...shownData, ...others.cited] : shownData,
     timeZone,
     [about?.licences.find(({ id }) => id === licenceId)?.name, note].flatMap((one) => one || []),
   );
@@ -412,7 +474,11 @@ export async function compose(
   const layOutWith = async (texts: AutoTexts['texts']) => {
     // The definition does not hold these texts: they come with the data.
     const textOf = (block: BlockOf<'text'>) =>
-      isAutoSources(block) ? sources : isAutoText(block) ? (texts.get(block.id)?.text ?? []) : block.text;
+      isAutoSources(block)
+        ? sources
+        : isAutoText(block)
+          ? (texts.get(block.id)?.text ?? [])
+          : (others?.texts[block.role] ?? block.text);
     const page: Page = {
       ...written,
       blocks: written.blocks.map((block) =>
@@ -446,23 +512,45 @@ export async function compose(
     computed.push({ block, shown: old && same(old, next) ? old : next, problem });
   };
   const extents = new Map<string, MapExtent | null>();
+  const wheres = new Map<string, Record<string, string>>();
+  const decors = new Map<string, readonly Rect[]>();
   const ofMaps: BlockProblem[] = [];
+  const { entity, period } = definition.parameters;
+  const today =
+    input.today ?? Temporal.Instant.from(metadata.date).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+  const composed = new Map<string, ComposedMap>();
+  // A map needs the frames of its insets, and a map that takes the extent of another one needs that one.
+  const rankOf = ({ link }: BlockOf<'map'>) => (link ? { inset: 0, same: 2 }[link.as] : 1);
+  const inOrder = placed.flatMap((block) => (kit && block.type === 'map' ? [block] : []));
+  for (const block of inOrder.toSorted((a, b) => rankOf(a) - rankOf(b))) {
+    const seen = maps?.get(block.id);
+    const own = followed(block, written.blocks);
+    const source = own === block ? null : composed.get(block.link?.block ?? '')?.shows;
+    const insets = inOrder.flatMap(({ id, link, rotation }) => {
+      const inset = link?.as === 'inset' && link.block === block.id ? composed.get(id) : null;
+      return inset?.shows ? [{ ...inset.rect, extent: inset.shows, rotation }] : [];
+    });
+    const map = await kit?.composeMap(
+      source ? { ...own, extent: source } : own,
+      layout.rects[block.id] as Rect,
+      {
+        ...{ seen, entity, place, period, today, insets, theme, measurer },
+        body: bodyOf(definition, block.id, layout.grid),
+        credits: isCredited ? [] : (kit?.creditsOf([seen]) ?? []),
+      },
+    );
+    if (!map) continue;
+    composed.set(block.id, map);
+    if (map.extent !== undefined) extents.set(block.id, map.extent);
+    wheres.set(block.id, map.where);
+    decors.set(block.id, map.boxes);
+  }
   for (const block of placed) {
     const whole = layout.rects[block.id] as Rect;
     const body = bodyOf(definition, block.id, layout.grid);
-    const entity = definition.parameters.entity;
-    const seen = maps?.get(block.id);
-    const map =
-      block.type === 'map'
-        ? await kit?.composeMap(block, whole, {
-            ...{ seen, entity, place, theme, body, measurer },
-            credits: isCredited ? [] : (kit?.creditsOf([seen]) ?? []),
-          })
-        : undefined;
-    if (map) {
-      if (map.extent !== undefined) extents.set(block.id, map.extent);
-      ofMaps.push(...map.problems.map((problem) => ({ block: block.id, ...problem })));
-    } else if (block.type === 'map' && maps)
+    const map = composed.get(block.id);
+    if (map) ofMaps.push(...map.problems.map((problem) => ({ block: block.id, ...problem })));
+    else if (block.type === 'map' && maps)
       ofMaps.push({ block: block.id, kind: 'error', detail: texts.blocks.mapsNotLoaded });
     const rect = map ? map.rect : whole;
     const data = dataOf(block);
@@ -519,12 +607,8 @@ export async function compose(
       );
   }
 
-  // ponytail: a label found inside a longer one counts as cited. Compare whole entries if that hides a source.
-  const cited = computed.flatMap(({ block, shown: { content } }) =>
-    block.type === 'text' && block.role === 'sources' && content.kind === 'text'
-      ? [letters(textOf(content.paragraphs))]
-      : [],
-  );
+  const blocks = computed.map(({ shown }) => shown);
+  const cited = citedIn(written, blocks);
   const problems: BlockProblem[] = [
     ...layout.unplaced.map((block) => ({ block, kind: 'unplaced' as const, detail: '' })),
     ...layout.overflowing.map((block) => ({ block, kind: 'too-long' as const, detail: '' })),
@@ -558,9 +642,13 @@ export async function compose(
     // Without data yet: a source that nobody can name.
     const labels = new Set(resultsOf(data).map(({ source }) => source.label));
     for (const label of labels.size > 0 ? labels : [''])
-      if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
+      if (!isCited(label, cited)) add('missing-source', label);
   }
-  const blocks = computed.map(({ shown }) => shown);
+  // Not in the definition either: for who opens one of them to write it.
+  const listed = written.blocks.flatMap((block) => {
+    const text = block.type === 'text' ? others?.texts[block.role] : undefined;
+    return text ? [[block.id, { text }] as const] : [];
+  });
   const title = titleOf(definition, blocks);
   const drawn = { title, format: definition.parameters.format, blocks };
   const { conflicts } = layersOf(drawn);
@@ -569,7 +657,7 @@ export async function compose(
 
   return {
     definition,
-    page,
+    pages: [page],
     document: {
       version: 2,
       title,
@@ -580,12 +668,13 @@ export async function compose(
       files: drawer?.files() ?? [],
       metadata: { ...metadata, ...originOf(shownData) },
     },
+    layouts: [layout],
     layout,
     problems,
     facts: now.facts,
-    written: now.texts,
+    written: others ? new Map([...now.texts, ...listed]) : now.texts,
     isWaiting,
-    extents,
+    ...{ extents, wheres, decors, maps },
   };
 }
 

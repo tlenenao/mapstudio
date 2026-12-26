@@ -30,6 +30,8 @@ export const texts = {
   today:
     'Les deux pages sont calculées avec les données du jour. Les chiffres affichés à la date de la version ont pu être différents.',
   noMaps: 'Les cartes ne sont pas montrées dans la comparaison : seul leur cadre est à sa place.',
+  goneSkin: (page: string) =>
+    `« ${page} » : l’habillage de cette page n’est plus disponible. Elle est montrée avec l’habillage Éditorial.`,
   notDrawn: 'Cette page n’a pas pu être affichée.',
   locked:
     'Ouverte dans un autre onglet ou sur un autre appareil : rien n’a changé. Fermez cette fenêtre, puis choisissez « Reprendre ici » en haut de la page.',

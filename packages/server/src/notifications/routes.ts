@@ -8,7 +8,7 @@ export function noticeRoutes(
   app: FastifyInstance,
   { database, now }: Pick<Dependencies, 'database' | 'now'>,
 ): void {
-  app.get('/notifications', async ({ user }) => noticesOf(database, user));
+  app.get('/notifications', async ({ user }) => noticesOf(database, user, now()));
   app.post('/notifications/read', async ({ user, body }, reply) => {
     await markRead(database, user, parse(readNoticesSchema, body).ids, now());
     return reply.code(204).send();

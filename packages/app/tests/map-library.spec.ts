@@ -168,6 +168,30 @@ test('a style that is kept, then taken after a reload by another map: the same d
   await expect(announced(page)).toHaveText('Annulé : appliquer un style de la bibliothèque');
 });
 
+test('a style of the library goes to a map of the second page', async ({ page, service, library }) => {
+  library.styles = [{ style: styleOf(), mine: true, owner: 'demo' }];
+  const definition = pageOf(mapWith(null));
+  definition.pages.unshift({ id: 'page-0', blocks: [] });
+  service.seed(ID, definition);
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  const second = page.getByRole('region', { name: 'Pages', exact: true }).getByRole('option').nth(1);
+  await expect(second).toBeVisible({ timeout: 30_000 });
+  await second.click();
+  await page.getByRole('button', { name: 'Bloc Zones', exact: true }).click();
+  await expect(settings(page).getByText('Bibliothèque de styles')).toBeVisible({ timeout: 30_000 });
+  await unfold(page);
+  await button(page, 'Rouge').click();
+  await expect(announced(page)).toHaveText('Style appliqué : Rouge');
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => void dispatchEvent(new Event('online')));
+      const [first, last] = service.find(ID).definition.pages;
+      const map = last?.blocks[0];
+      return [first?.blocks.length, map?.type === 'map' && map.layers[0]?.style?.from];
+    })
+    .toEqual([0, 'red@1']);
+});
 test('a style published meanwhile is read again: the next try replaces it', async ({
   page,
   service,

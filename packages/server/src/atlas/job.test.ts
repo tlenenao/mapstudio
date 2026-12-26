@@ -201,6 +201,12 @@ describeWithDatabase('the atlas of a page', () => {
     expect(await atlasKind(deps())(runOf(definition))).toHaveProperty('file');
     expect(joined[0]?.body.match(/\[/g)).toHaveLength(6);
   });
+  test('refused before any page: a model of several pages, none of which is chosen in silence', async () => {
+    const definition = model();
+    definition.pages.push({ id: 'page-2', blocks: [] });
+    expect(await failureOf(atlasKind(deps())(runOf(await stored(definition))))).toEqual(['pages', undefined]);
+    expect(composed).toEqual([]);
+  });
   test('refused before any page: a code that is not in the list, another revision, a map, the quota', async () => {
     const definition = await stored(model());
     const ask = (changes: object, more: object = {}) =>

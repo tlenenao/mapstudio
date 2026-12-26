@@ -6,5 +6,6 @@ export * from './Menu.tsx';
 export * from './plain.ts';
 export * from './Select.tsx';
 export * from './TextField.tsx';
+export * from './ThumbnailList.tsx';
 export * from './Toolbar.tsx';
 export * from './Tooltip.tsx';

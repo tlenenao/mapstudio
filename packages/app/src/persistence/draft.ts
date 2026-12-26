@@ -61,22 +61,37 @@ export function createDrafts(
   store: UseStore = createStore('mapstudio', 'drafts'),
   notes: () => Storage = () => localStorage,
 ): DraftStore {
-  const noteOf = (key: string) => attempt(() => notes().getItem(NOTE + key));
+  // One for each tab: that of a tab which has lost the draft must not replace the one that counts.
+  const nameOf = (key: string, old: unknown) => `${NOTE}${key}:${(old as Partial<Draft> | undefined)?.tab}`;
+  const noteAt = (name: string) => attempt(() => notes().getItem(name));
   /** Not one left since. */
-  const forget = (key: string, note: string | null) => {
-    if (note !== null && noteOf(key) === note) attempt(() => notes().removeItem(NOTE + key));
+  const forget = (name: string, note: string | null) => {
+    if (note !== null && noteAt(name) === note) attempt(() => notes().removeItem(name));
   };
-  /** What was left, unless another tab has claimed the draft since. */
-  const latest = (old: unknown, note: string | null): unknown => {
+  /** The draft `old`, or what its tab left; `forget`: once that is no longer of use. */
+  const latest = (key: string, old: unknown): { draft: unknown; forget: () => void } => {
+    const name = nameOf(key, old);
+    const note = noteAt(name);
     const left = note === null ? null : attempt(() => JSON.parse(note) as Draft);
-    return left && (old === undefined || (old as Draft).tab === left.tab) ? left : old;
+    return { draft: left ?? old, forget: () => forget(name, note) };
   };
+  /** Of that person, those that no draft waits for. */
+  async function sweep(username: string, except?: string): Promise<void> {
+    const names = attempt(() => Array.from(notes(), (_, i) => notes().key(i) ?? '')) ?? [];
+    for (const name of names) {
+      const key = name.slice(NOTE.length, name.lastIndexOf(':'));
+      const id = key.slice(0, ID_LENGTH);
+      if (!name.startsWith(NOTE) || key !== keyOf(id, username) || id === except) continue;
+      if (name !== nameOf(key, await get(key, store))) forget(name, noteAt(name));
+    }
+  }
   /** `when` is asked inside the transaction: another tab may have written since. */
   async function empty(key: string, accepts: (found: unknown) => boolean, tab?: string): Promise<void> {
-    const note = noteOf(key);
-    let emptied = false;
+    let done: (() => void) | null = null;
     const when = (old: unknown) => {
-      emptied = accepts(latest(old, note));
+      const { draft, forget } = latest(key, old);
+      const emptied = accepts(draft);
+      done = emptied ? forget : null;
       return emptied;
     };
     try {
@@ -97,32 +112,32 @@ export function createDrafts(
           }),
       );
     }
-    if (emptied) forget(key, note);
+    (done as (() => void) | null)?.();
   }
   return {
     // `async`: `indexedDB.open` may throw at once.
     async read(id, username) {
       const key = keyOf(id, username);
-      return latest(await get(key, store), noteOf(key));
+      return latest(key, await get(key, store)).draft;
     },
     async claim(id, username, tab) {
       const key = keyOf(id, username);
-      const note = noteOf(key);
-      let found: unknown;
+      let found = latest(key, undefined);
       await update<object>(
         key,
         (old) => {
-          found = latest(old, note);
-          return { ...(found as object | undefined), tab };
+          found = latest(key, old);
+          return { ...(found.draft as object | undefined), tab };
         },
         store,
       );
-      forget(key, note);
-      return found;
+      found.forget();
+      return found.draft;
     },
     async write(draft) {
       const key = keyOf(draft.base.id, draft.username);
-      const note = noteOf(key);
+      const name = nameOf(key, draft);
+      const note = noteAt(name);
       let mine = false;
       await update<Draft>(
         key,
@@ -133,11 +148,13 @@ export function createDrafts(
         },
         store,
       );
-      if (mine) forget(key, note);
+      if (mine) forget(name, note);
       return mine;
     },
     leave(draft) {
-      attempt(() => notes().setItem(NOTE + keyOf(draft.base.id, draft.username), JSON.stringify(draft)));
+      attempt(() =>
+        notes().setItem(nameOf(keyOf(draft.base.id, draft.username), draft), JSON.stringify(draft)),
+      );
     },
     erase: (id, username, tab, when) => empty(keyOf(id, username), when, tab),
     async strip(username, except) {
@@ -145,8 +162,9 @@ export function createDrafts(
         const id = key.slice(0, ID_LENGTH);
         if (key !== keyOf(id, username) || id === except) continue;
         // Read first: a draft that stays is not written again.
-        if (isEmptied(latest(await get(key, store), noteOf(key)))) await empty(key, isEmptied);
+        if (isEmptied(latest(key, await get(key, store)).draft)) await empty(key, isEmptied);
       }
+      await sweep(username, except);
     },
   };
 }

@@ -5,8 +5,8 @@ const MAX_LETTERS = 60;
 // Names of devices, whatever comes after the dot.
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 
-/** From the title of the page, whatever it contains. */
-export function fileNameOf(title: string, output: ExportOutput | 'json'): string {
+/** From the title of the page, whatever it contains. `page`: the number of the only one in the file, if there are others. */
+export function fileNameOf(title: string, output: ExportOutput | 'json', page?: number): string {
   const clean = title
     .normalize('NFC')
     // Refused by some systems; and what is not seen, such as what writes from right to left.
@@ -14,7 +14,7 @@ export function fileNameOf(title: string, output: ExportOutput | 'json'): string
   // Hidden with a dot before; a dot or a space after is lost by some systems.
   const trim = (text: string) => text.replace(/^[ .]+|[ .]+$/g, '');
   const name = trim([...trim(clean)].slice(0, MAX_LETTERS).join('')) || 'infographie';
-  return `${RESERVED.test(name) ? '_' : ''}${name}.${output.replace(/-.*/, '')}`;
+  return `${RESERVED.test(name) ? '_' : ''}${name}${page ? `-page-${page}` : ''}.${output.replace(/-.*/, '')}`;
 }
 
 export function download(file: Blob, name: string): void {

@@ -1,4 +1,4 @@
-import { type Change, type FrozenLayout, newDefinition } from '@mapstudio/core';
+import { type Change, type FrozenLayout, newDefinition, newMapBlock } from '@mapstudio/core';
 import { IDBFactory } from 'fake-indexeddb';
 import { createStore } from 'idb-keyval';
 import { beforeEach, expect, test, vi } from 'vitest';
@@ -265,6 +265,36 @@ test('a copy whose lines are refused is made without them', async () => {
   saving.composed(layoutOf(2001));
   expect(service.find(await saving.copy()).layout).toBeNull();
   expect(service.names().filter((name) => name === 'POST /')).toHaveLength(2);
+});
+test('a copy whose map is refused is made without it, and with all the rest', async () => {
+  const definition = newDefinition('page-1');
+  const maps = ['map-1', 'map-2'].map((id, order) =>
+    newMapBlock(id, { mode: 'grid', slot: 'main', order, span: null }, `${order}`.repeat(32)),
+  );
+  definition.pages[0]?.blocks.push(...maps);
+  service.seed(ID, definition, layoutOf(1));
+  const served = service.fetch;
+  const asked: { from?: string }[] = [];
+  service.fetch = async (url, init) => {
+    if (init?.method !== 'POST' || !String(url).endsWith('/api/definitions')) return served(url, init);
+    asked.push(JSON.parse(String(init.body)));
+    return String(init.body).includes('map-2')
+      ? Response.json(
+          { error: 'style-refused', block: 'map-2', path: '/webmap', kind: 'protected' },
+          { status: 422 },
+        )
+      : served(url, init);
+  };
+  const saving = begin();
+  await settle();
+  await write(saving, 'mine');
+  const copy = service.find(await saving.copy());
+  expect(copy.definition.title.text).toBe('mine');
+  expect(copy.definition.pages[0]?.blocks.map(({ id }) => id)).toEqual(['map-1']);
+  // Its lines were those of the whole page.
+  expect(copy.layout).toBeNull();
+  // What was saved already is not judged again.
+  expect(asked.map(({ from }) => from)).toEqual([ID, ID]);
 });
 test('a copy takes the lines saved with what it copies, never those of what was shown before', async () => {
   service.seed(ID, newDefinition('page-1'), layoutOf(1));

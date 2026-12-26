@@ -2,6 +2,7 @@ import {
   type Action,
   type DataResult,
   type Definition,
+  type Fact,
   pageOf,
   parseDefinition,
   prepareCharts,
@@ -21,6 +22,7 @@ import {
   changesOf,
   createLook,
   isLoading,
+  isOutdated,
   LOOK_MS,
   marksOf,
   type Shown,
@@ -42,6 +44,7 @@ const tools = {
   },
   entities: new Map(),
   facts: new Map(),
+  page: 0,
   settle: ({ definition }: Variant) => definition,
 };
 const base = parseDefinition(
@@ -199,5 +202,52 @@ describe('the look of the next turn', () => {
     await look([], keys);
     expect(contextOf).toHaveBeenCalledWith(without, keys);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+it('marks, counts and names what changes on every page', () => {
+  const pages = parseDefinition({
+    ...base,
+    pages: [base.pages[0], { id: 'page-2', blocks: [dataBlock('kpi', 'second-1', REPAIRS)] }],
+  });
+  const after = proposal(YEAR, ADD)(pages, { page: 1 });
+  expect([...marksOf(pages, after).shown]).toEqual([
+    ['kpi-1', 'changed'],
+    ['chart-1', 'changed'],
+    ['second-1', 'changed'],
+    ['new-1', 'added'],
+  ]);
+  expect(after.definition.pages[1]?.blocks.map(({ id }) => id)).toEqual(['second-1', 'new-1']);
+  const total = (value: number) => new Map([['second-1', ready(resultOf({ total: value }))]]);
+  expect(changesOf(pages, after, { before: total(3), after: total(5) }, tools)).toMatchObject([
+    { block: 'second-1', value: { before: '3', after: '5' } },
+  ]);
+  const all = new Map(['kpi-1', 'chart-1'].map((id) => [id, ready(resultOf())]));
+  expect(isLoading(after.definition, all)).toBe(true);
+  expect(isLoading(after.definition, new Map([...all, ...total(5)]))).toBe(false);
+});
+
+describe('the facts of the texts that are written', () => {
+  const fact: Fact = {
+    ...{ id: 'change:repairs@1', kind: 'change', indicator: 'repairs@1', word: 'up', sense: 'neutral' },
+    ...{ subject: { name: 'Réparations', sentence: null }, provisional: false, score: 1 },
+    values: {
+      change: { kind: 'number', value: 12, unit: '%', decimals: 0 },
+      compared: { kind: 'name', text: 'previous-period' },
+    },
+  };
+  const text = '{f1.subject} : {f1.direction} de {f1.change} {f1.compared}';
+  const { steps } = proposal(YEAR, { do: 'write-text', block: 'text-1', text })(base, {
+    facts: new Map([['f1', fact]]),
+  });
+  it('are still those of the page', () => {
+    expect(refusals(steps)).toEqual([null, null]);
+    // Its rank may change with the others.
+    expect(isOutdated(steps, [{ ...fact, score: 0.5 }])).toBe(false);
+    const other = { ...fact.values, change: { ...fact.values.change, value: 13 } } as Fact['values'];
+    expect(isOutdated(steps, [{ ...fact, values: other }])).toBe(true);
+    // Masked since, or without its block.
+    expect(isOutdated(steps, [])).toBe(true);
+    expect(isOutdated(steps.slice(0, 1), [])).toBe(false);
   });
 });

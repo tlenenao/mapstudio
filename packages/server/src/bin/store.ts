@@ -77,8 +77,8 @@ export function createBin({ database, now }: Pick<Dependencies, 'database' | 'no
       if (numUpdatedRows === 0n) throw new ApiFailure('not-found');
     },
 
-    /** For good. Its editions, which nothing else deletes, only go when the person asks for it. */
-    deleteForever: (user: User, id: string, withEditions: boolean): Promise<void> =>
+    /** For good. `told`: how many editions the person agreed to lose. Nothing else deletes one: another count, others. */
+    deleteForever: (user: User, id: string, told: number): Promise<void> =>
       database.transaction().execute(async (trx) => {
         const row = await trx
           .selectFrom('definitions')
@@ -90,7 +90,7 @@ export function createBin({ database, now }: Pick<Dependencies, 'database' | 'no
           .executeTakeFirst();
         if (!row) throw new ApiFailure('not-found');
         const editions = (await editionsOf(trx, [id])).get(id) ?? 0;
-        if (editions > 0 && !withEditions) throw new ApiFailure('in-use');
+        if (editions !== told) throw new ApiFailure('in-use');
         await erase(trx, id);
         const detail = { editions };
         await audit(trx, { at: now(), actor: user.username, action: 'delete-forever', target: id, detail });

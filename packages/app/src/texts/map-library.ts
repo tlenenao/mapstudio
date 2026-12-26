@@ -56,3 +56,8 @@ export const libraryTexts = {
   exportHelp: 'Un fichier JSON pour un autre outil ArcGIS, sans l’adresse de la couche.',
   step: 'appliquer un style de la bibliothèque',
 };
+/** Why a layer cannot take a style. */
+export const obstacleText = (kind: string): string =>
+  Object.hasOwn(libraryTexts.obstacles, kind)
+    ? libraryTexts.obstacles[kind as keyof typeof libraryTexts.obstacles]
+    : libraryTexts.otherObstacle;

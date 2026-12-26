@@ -22,6 +22,8 @@ const failures: Record<JobFailure, string> = {
   changed:
     'L’infographie a été modifiée ou supprimée après votre demande : le travail s’est arrêté. Relancez-le.',
   page: 'Une page est incomplète : le travail s’est arrêté. Vérifiez la page modèle, puis relancez-le.',
+  pages:
+    'Cette infographie a plusieurs pages, et un atlas n’en répète qu’une. Gardez une seule page dans une copie, puis relancez-le.',
   'too-large': 'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités.',
   'export-quota': 'Vous avez atteint votre nombre d’exports du jour. Relancez ce travail demain.',
   'storage-quota': 'Vos fichiers gardés prennent toute la place permise. Exportez moins de pages à la fois.',

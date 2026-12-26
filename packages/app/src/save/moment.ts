@@ -5,12 +5,17 @@ const TIME = { hour: '2-digit', minute: '2-digit' } as const;
 const DAY = { day: 'numeric', month: 'long', year: 'numeric' } as const;
 /** In the time zone of the reader. */
 export function momentOf(at: string, now: Date): string {
-  const [moment, isToday] = [new Date(at), new Date(at).toDateString() === now.toDateString()];
+  const isToday = new Date(at).toDateString() === now.toDateString();
+  return isToday ? texts.save.at(new Date(at).toLocaleTimeString('fr-FR', TIME)) : dateOf(at);
+}
+/** The same with its day, also today: for a list that is read again later. */
+export function dateOf(at: string): string {
+  const moment = new Date(at);
   const [day, time] = [
     moment.toLocaleDateString('fr-FR', DAY).replace(/^1 /, '1er '),
     moment.toLocaleTimeString('fr-FR', TIME),
   ];
-  return isToday ? texts.save.at(time) : texts.save.on(day, time);
+  return texts.save.on(day, time);
 }
 
 /** Now, and rendered again once midnight has passed: « à 10:42 » would then be a lie. */

@@ -1,0 +1,41 @@
+.list {
+  display: flex;
+  gap: var(--ms-space-2);
+  overflow: auto;
+  /* Room for the outline of an item. */
+  padding: 3px;
+  outline: none;
+}
+
+.item {
+  position: relative;
+  flex: none;
+  font-size: var(--ms-text-small);
+  text-align: center;
+  padding: var(--ms-space-1);
+  border-radius: var(--ms-radius);
+  cursor: pointer;
+  outline: none;
+
+  &[data-hovered] {
+    background: var(--ms-color-hover);
+  }
+  &[data-selected] {
+    background: var(--ms-color-selected);
+    font-weight: 700;
+    box-shadow: 0 0 0 1px var(--ms-color-primary);
+  }
+  &[data-focus-visible] {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: 1px;
+  }
+}
+/* Read, and not seen. */
+.name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

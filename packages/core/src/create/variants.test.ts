@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from 'vitest';
 import { availableCharts, type ChartInput, chartRefusal, inputOf, prepareCharts } from '../charts/index.ts';
 import { byMonth, groups, missing, resultOf } from '../charts/testing/index.ts';
-import type { Template } from '../layout/index.ts';
+import { layoutPage, type Template } from '../layout/index.ts';
 import {
   type Block,
   chartKindSchema,
@@ -12,6 +12,7 @@ import {
   type Indicator,
   pageOf,
 } from '../schema/index.ts';
+import { MAP_TEMPLATES, TEMPLATES } from '../templates/index.ts';
 import {
   asksFor,
   type Catalogue,
@@ -491,4 +492,52 @@ test('a page about change always has its curve, which a threshold refuses over a
     );
   });
   expect(new Set(curves)).toEqual(new Set([true]));
+});
+
+const WEBMAP = 'a'.repeat(32);
+const WITH_MAPS = { ...CATALOGUE, templates: [...TEMPLATES, ...MAP_TEMPLATES] };
+test('without a web map, the pages are those of before: no map of the Portal, no new template', () => {
+  const before = { ...CATALOGUE, templates: TEMPLATES };
+  for (const choice of CHOICES) {
+    const variants = variantsOf({ ...choice, webmap: null }, before);
+    expect(variants).toEqual(variantsOf(choice, before));
+    for (const { definition } of variants) {
+      expect(definition.template.ref).toMatch(/@1$/);
+      expect(blocksOf(definition).filter(({ type }) => type === 'map')).toEqual([]);
+    }
+  }
+});
+test('with a web map, it takes the place of the map, on the entity, with 60 mm each way', () => {
+  const least = { width: Infinity, height: Infinity };
+  const shown = new Set<string>();
+  // The other way round, the first one has a reference: it is compared.
+  const all = [WITH_MAPS, { ...WITH_MAPS, indicators: CATALOGUE.indicators.toReversed() }];
+  for (const [choice, catalogue] of CHOICES.flatMap((choice) => all.map((one) => [choice, one] as const)))
+    for (const format of Object.keys(FORMATS) as FormatId[]) {
+      const variants = variantsOf({ ...choice, format, webmap: WEBMAP }, catalogue);
+      expect(variants[0]?.angle).toBe('place');
+      expect(variants.length).toBeLessThanOrEqual(3);
+      for (const { definition, template: ref } of variants) {
+        expect(definitionSchema.safeParse(definition).success).toBe(true);
+        const maps = blocksOf(definition).filter(({ type }) => type === 'map');
+        const template = WITH_MAPS.templates.find((one) => one.ref === ref) as Template;
+        if (!template.wants.some(({ block }) => block === 'map')) {
+          expect(maps).toEqual([]);
+          continue;
+        }
+        expect(maps).toMatchObject([{ webmap: WEBMAP, extent: 'auto' }]);
+        shown.add(ref);
+        for (const density of ['auto', 'airy', 'standard', 'dense'] as const)
+          for (const words of [0, 12, 40]) {
+            const need = ({ type }: Block) => (type === 'text' ? words : 0);
+            const { rects } = layoutPage(pageOf(definition), template, format, density, need);
+            const { width, height } = rects[maps[0]?.id ?? ''] ?? { width: 0, height: 0 };
+            least.width = Math.min(least.width, width);
+            least.height = Math.min(least.height, height);
+          }
+      }
+    }
+  expect([...shown].toSorted()).toEqual(['comparison@2', 'map@1', 'overview@2', 'portrait@1', 'ranking@2']);
+  expect(least.width).toBeGreaterThanOrEqual(60);
+  expect(least.height).toBeGreaterThanOrEqual(60);
 });

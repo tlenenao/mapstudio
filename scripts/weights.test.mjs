@@ -41,6 +41,8 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/create/Create.tsx': { imports: ['index.html'] },
     'src/create/VariantStep.tsx': { imports: ['index.html'] },
     'src/admin/Admin.tsx': { imports: ['index.html'] },
+    'src/admin/Transfer.tsx': { imports: ['index.html'] },
+    'src/admin/Audit.tsx': { imports: ['index.html'] },
     'src/admin/forms.tsx': { imports: ['index.html'] },
     'src/admin/IndicatorCheck.tsx': { imports: ['index.html'] },
     'src/admin/PoliciesTab.tsx': { imports: ['index.html'] },
@@ -69,9 +71,11 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/data/typed.ts': { imports: ['index.html'] },
     'src/map/open.ts': { imports: ['index.html'] },
     'src/page/maps.ts': {},
+    'src/page/locator.ts': {},
     'src/editor/Palette.tsx': { imports: ['index.html'] },
     'src/assistant/command.ts': { imports: ['index.html'] },
     'src/assistant/Assistant.tsx': { imports: ['index.html'] },
+    'src/assistant/open-maps.ts': { imports: ['index.html'] },
     'src/map/MapPanel.tsx': { imports: ['index.html'] },
     'src/atlas/AtlasPanel.tsx': { imports: ['index.html'] },
     'src/models/ModelList.tsx': { imports: ['index.html'] },
@@ -80,7 +84,12 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/models/Check.tsx': { imports: ['index.html'] },
     'src/models/ModelBanner.tsx': { imports: ['index.html'] },
     'src/jobs/Progress.tsx': { imports: ['index.html'] },
+    'src/onboarding/Help.tsx': { imports: ['index.html'] },
+    'src/library/Notices.tsx': { imports: ['index.html'] },
+    'src/library/Bin.tsx': { imports: ['index.html'] },
     'src/icons/data.json': {},
+    'src/themes/SkinForm.tsx': { imports: ['index.html'] },
+    'src/themes/ThemeImport.tsx': { imports: ['index.html'] },
     ...changes,
   };
   const dist = mkdtempSync(join(tmpdir(), 'weights-'));
@@ -117,7 +126,7 @@ test('counts a shared import once, and what loads on demand in the editor', () =
     'src/export/ExportDialog.tsx': 10,
   });
   assert.equal(status, 0);
-  assert.match(stdout, /^library: 102\.\d KB of 150$/m);
+  assert.match(stdout, /^library: 103\.\d KB of 150$/m);
   assert.match(stdout, /^editor: 215\.\d KB of 350$/m);
 });
 test('counts the forms of chart beyond what is already there', () => {
@@ -144,7 +153,7 @@ test('counts the script of a Worker, once, with the screens that start it', () =
     },
   );
   assert.equal(status, 0);
-  assert.match(stdout, /^library: 4\.\d KB of 150$/m);
+  assert.match(stdout, /^library: 5\.\d KB of 150$/m);
   assert.match(stdout, /^editor: 109\.\d KB of 350$/m);
 });
 test('counts a Worker started by a Worker, and what they import', () => {
@@ -159,7 +168,7 @@ test('counts a Worker started by a Worker, and what they import', () => {
     },
   );
   assert.equal(status, 0);
-  assert.match(stdout, /^library: 4\.\d KB of 150$/m);
+  assert.match(stdout, /^library: 5\.\d KB of 150$/m);
   assert.match(stdout, /^editor: 160\.\d KB of 350$/m);
 });
 test('fails above a budget, and names the ten largest modules', () => {
@@ -280,7 +289,7 @@ test('refuses a Brotli file that is missing, unless it would be larger than its 
   assert.match(missing.stderr, /src-routes-Library\.tsx\.js\.br is missing/);
   const larger = weigh({ 'src/routes/Library.tsx': noise('library', 50) });
   assert.equal(larger.status, 0);
-  assert.match(larger.stdout, /^library: 53\.\d KB of 150$/m);
+  assert.match(larger.stdout, /^library: 54\.\d KB of 150$/m);
 });
 
 const withMaps = {

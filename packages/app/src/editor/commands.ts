@@ -22,8 +22,8 @@ export type CommandEntry = {
 
 const { undo, redo, zoom, commands } = texts.editor;
 const chosen = ({ store }: PaletteContext) => {
-  const { selection, history } = store.getState();
-  return pageOf(history.definition).blocks.find(({ id }) => id === selection[0]);
+  const { selection, history, page } = store.getState();
+  return pageOf(history.definition, page).blocks.find(({ id }) => id === selection[0]);
 };
 const zoomEntry = (to: ZoomTo, keys: string): CommandEntry => ({
   ...{ id: `zoom-${to}`, label: zoom[to], keys },

@@ -12,6 +12,7 @@ import {
   type JobFailure,
   type PageTheme,
   SKINS,
+  type Skin,
   themeOf,
 } from '@mapstudio/core';
 import type { FastifyBaseLogger } from 'fastify';
@@ -82,6 +83,23 @@ async function composed(request: ComposeRequest, signal: AbortSignal, deps: Make
   return data;
 }
 
+/** That of the page, with a skin of the organisation or of a person as well. */
+async function themeIn(
+  { parameters: { theme } }: Definition,
+  { catalogue, log }: Pick<MakeDeps, 'catalogue' | 'log'>,
+): Promise<PageTheme> {
+  const known = themeOf(theme, SKINS);
+  if (known) return known;
+  const [id = '', version] = theme.split('@');
+  const entry = await catalogue.read('skin', id, Number(version), log).catch((error) => {
+    if (error instanceof ApiFailure) return null;
+    throw error;
+  });
+  return (
+    (entry?.content && themeOf(theme, [entry.content as Skin])) ?? (themeOf(FALLBACK, SKINS) as PageTheme)
+  );
+}
+
 /** By reference, those that the blocks name. One that is missing is left out: its block will fail. */
 export async function indicatorsOf(
   definition: Definition,
@@ -147,11 +165,11 @@ export async function makePage(
     await run.step(run.done, 'page');
     const request = composeRequestSchema.parse({
       ...{ definition, layout, results, timeZone: config.timeZone, isList },
-      theme: themeOf(definition.parameters.theme, SKINS) ?? (themeOf(FALLBACK, SKINS) as PageTheme),
+      theme: await themeIn(definition, deps),
       metadata: { author: run.author, date: now.toISOString(), revision: run.plan.revision },
       about: {
-        indicators: [...indicators].map(([ref, { name, sentence, dimensions }]) => ({
-          ...{ ref, name, sentence },
+        indicators: [...indicators].map(([ref, { name, definition, sentence, dimensions }]) => ({
+          ...{ ref, name, definition, sentence },
           dimensions: dimensions.map(({ id, zoning }) => ({ id, zoning })),
         })),
         subjects: subjects.map(({ id, name }) => ({ id, name })),

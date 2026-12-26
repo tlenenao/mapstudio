@@ -6,7 +6,6 @@ import {
   FORMATS,
   type FrozenParagraph,
   PAGE_WARNINGS,
-  pageOf,
   type Rect,
   remotePictureMap,
   type SvgNode,
@@ -19,6 +18,7 @@ import { covers, shapeOf } from '../page/layers.ts';
 const WARNINGS: readonly BlockProblem['kind'][] = PAGE_WARNINGS;
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.
 const WITH_SVG: readonly ExportOutput[] = ['svg', 'pdf-accessible'];
+export const fileOf = (output: ExportOutput) => (WITH_SVG.includes(output) ? 'svg' : 'pdf');
 
 const isWritten = (text: string) => /\S/.test(text);
 const wordsOf = ({ lines }: FrozenParagraph) =>
@@ -61,8 +61,11 @@ const linesOf = ({ style, y, lines }: FrozenParagraph): Rect[] => {
     .map(({ x, width, baseline }) => ({ x, y: y + baseline - 0.7 * size, width, height: 0.9 * size }));
 };
 
+const isRead = (block: ComputedBlock) =>
+  [...textsOf(block).map(wordsOf), (block.content.kind !== 'text' && block.alt) || ''].some(isWritten);
+const isMainTitle = (text: FrozenParagraph) => text.tag === 'h1' && isWritten(wordsOf(text));
 /** What a screen reader would not be told: Chromium leaves out, without a word, what it does not paint. */
-function unheard({ format, blocks }: ComputedPage, needsTitle: boolean): BlockProblem[] {
+function unheard({ format, blocks }: ComputedPage): BlockProblem[] {
   const { width, height } = FORMATS[format];
   const sheet = shapeOf({
     ...{ rect: { x: 0, y: 0, width, height }, rotation: 0 },
@@ -74,7 +77,7 @@ function unheard({ format, blocks }: ComputedPage, needsTitle: boolean): BlockPr
       .map(({ tag }) => ({ block: block.id, tag })),
   );
   const isLate = titles.some(({ tag }) => tag === 'h1') && titles[0]?.tag !== 'h1';
-  const problems = blocks.flatMap((block): BlockProblem[] => {
+  return blocks.flatMap((block): BlockProblem[] => {
     const { id, alt, content } = block;
     const texts = textsOf(block);
     // The end of the block hides them.
@@ -101,65 +104,116 @@ function unheard({ format, blocks }: ComputedPage, needsTitle: boolean): BlockPr
     ];
     return kinds.flatMap(([is, kind, detail = '']) => (is ? [{ block: id, kind, detail }] : []));
   });
-  const isRead = blocks.some((block) =>
-    [...textsOf(block).map(wordsOf), (block.content.kind !== 'text' && block.alt) || ''].some(isWritten),
-  );
-  const ofPage = !isRead
-    ? 'nothing-to-read'
-    : needsTitle && !titles.some(({ tag }) => tag === 'h1')
-      ? 'no-title'
-      : null;
-  return ofPage ? [{ block: '', kind: ofPage, detail: '' }, ...problems] : problems;
 }
 
-/** What stops the export of a page, and what the person should only know. From `composer.settled()`. */
+/** The page alone, for a picture. `page`: from 0. */
+export function onlyPage(composition: Composition, page: number): Composition {
+  const { definition, document, problems } = composition;
+  // It may have been removed since.
+  const at = Math.min(page, document.pages.length - 1);
+  const alone = <T>(pages: readonly T[]) => pages.slice(at, at + 1);
+  if (document.pages.length === 1) return composition;
+  const pages = alone(document.pages);
+  const used = new Set(
+    pages
+      .flatMap(({ blocks }) => blocks)
+      .flatMap(({ content }) =>
+        content.kind === 'map'
+          ? [content.files.pdf, content.files.svg]
+          : content.kind === 'image'
+            ? [content.file]
+            : [],
+      ),
+  );
+  return {
+    ...composition,
+    definition: { ...definition, pages: alone(definition.pages) },
+    pages: alone(composition.pages),
+    document: { ...document, pages, files: document.files.filter(({ id }) => used.has(id)) },
+    problems: problems.filter((problem) => problem.page === undefined || problem.page === at + 1),
+  };
+}
+
+/**
+ * What stops the export of the pages, and what the person should only know. From `composer.settled()`. `ofMaps`: what the
+ * maps say of their print, whose files come later. Without it, a map without its file stops the export.
+ */
 export function preflight(
-  { definition, document, problems: found }: Composition,
+  { definition, document, problems: composed }: Composition,
   output: ExportOutput,
   // This one alone.
   only?: string,
+  ofMaps?: readonly BlockProblem[],
 ): { blocking: BlockProblem[]; warnings: BlockProblem[] } {
-  const file = WITH_SVG.includes(output) ? 'svg' : 'pdf';
+  const file = fileOf(output);
   // A drawing keeps its place among the blocks: nothing is laid over the page.
-  const problems = found.filter(({ kind }) => file === 'pdf' || kind !== 'map-overlap');
-  const drawn = new Map(document.pages[0]?.blocks.map(({ id, content }) => [id, content]));
+  const problems = [...composed, ...(ofMaps ?? [])].filter(
+    ({ kind }) => file === 'pdf' || kind !== 'map-overlap',
+  );
+  const { pages } = document;
+  const drawn = new Map(pages.flatMap(({ blocks }) => blocks).map(({ id, content }) => [id, content]));
+  const pageOfBlock = new Map(
+    definition.pages.flatMap(({ blocks }, i) =>
+      blocks.flatMap(({ id }) => [id, decorIdOf(id)].map((one) => [one, i + 1] as const)),
+    ),
+  );
   const reported = new Set(problems.filter(({ kind }) => !WARNINGS.includes(kind)).map(({ block }) => block));
-  const undrawn = pageOf(definition).blocks.flatMap((block): BlockProblem[] => {
+  const written = definition.pages.flatMap(({ blocks }) => blocks);
+  const undrawn = written.flatMap((block): BlockProblem[] => {
     const { id, type } = block;
     const content = drawn.get(id);
     if (!content || reported.has(id)) return [];
-    if (type !== 'map') return [];
+    if (type !== 'map' || ofMaps) return [];
     return content.kind === 'map' && content.files[file] !== null
       ? []
       : [{ block: id, kind: 'missing-map', detail: '' }];
   });
-  const [page] = document.pages;
   const isAccessible = output === 'pdf-accessible';
   const heavy = isAccessible ? tooHeavyMap(document) : null;
   const remote = isAccessible && !heavy ? remotePictureMap(document) : null;
   const atEdge =
-    page && output === 'pdf-printer'
-      ? page.blocks.filter((block) => stopsAtEdge(block, page.format, document.bleed))
+    output === 'pdf-printer'
+      ? pages.flatMap(({ blocks, format }) =>
+          blocks.filter((block) => stopsAtEdge(block, format, document.bleed)),
+        )
       : [];
-  // Otherwise, the file is called by its main title.
-  const needsTitle = definition.title.mode === 'auto';
+  // Not the number of a page.
+  const own = pages
+    .flatMap(({ blocks }) => blocks)
+    .filter(({ id }) => pages.length === 1 || pageOfBlock.has(id));
+  const ofDocument = !own.some(isRead)
+    ? 'nothing-to-read'
+    : // Otherwise, the file is called by its main title.
+      definition.title.mode === 'auto' && !own.flatMap(textsOf).some(isMainTitle)
+      ? 'no-title'
+      : null;
+  const heard: BlockProblem[] = isAccessible
+    ? [
+        ...(ofDocument ? [{ block: '', kind: ofDocument, detail: '' } as const] : []),
+        ...pages.flatMap(unheard),
+      ]
+    : [];
   const isTold = ({ block, kind }: BlockProblem) =>
     [...problems, ...undrawn].some((other) => other.block === block && other.kind === kind);
   // What is around a map belongs to it, and is told once with it.
-  const owners = new Map(pageOf(definition).blocks.map(({ id }) => [decorIdOf(id), id]));
+  const owners = new Map(written.map(({ id }) => [decorIdOf(id), id]));
   const ofSheet = [
     ...atEdge.map(({ id }): BlockProblem => ({ block: id, kind: 'no-bleed', detail: '' })),
-    ...(isAccessible && page ? unheard(page, needsTitle) : []),
+    ...heard,
   ].map((problem) => ({ ...problem, block: owners.get(problem.block) ?? problem.block }));
   const isFirst = ({ block, kind, detail }: BlockProblem, i: number) =>
     i === ofSheet.findIndex((o) => o.block === block && o.kind === kind && o.detail === detail);
-  const all = [
+  const found: BlockProblem[] = [
     ...problems,
     ...undrawn,
     ...(heavy ? [{ block: heavy, kind: 'heavy-map', detail: '' } as const] : []),
     ...(remote ? [{ block: remote, kind: 'remote-picture', detail: '' } as const] : []),
     ...ofSheet.filter((problem, i) => isFirst(problem, i) && !isTold(problem)),
   ];
+  const all = found.map((problem): BlockProblem => {
+    const page = problem.page ?? pageOfBlock.get(problem.block);
+    return pages.length > 1 && page ? { ...problem, page } : problem;
+  });
   const isWarning = ({ kind }: BlockProblem) =>
     WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
   const told = only === undefined ? all : all.filter(({ block }) => block === only);

@@ -1,0 +1,74 @@
+.bell {
+  min-height: 2rem;
+  padding: var(--ms-space-1) var(--ms-space-3);
+  border: 1px solid var(--ms-color-control);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+  color: var(--ms-color-text);
+  font: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: 2px;
+  }
+}
+
+.unread {
+  border-color: var(--ms-color-primary);
+  background: var(--ms-color-primary);
+  color: var(--ms-color-on-primary);
+  font-weight: 700;
+}
+
+.centre {
+  box-sizing: border-box;
+  width: min(28rem, 100vw - 2rem);
+  max-height: 70vh;
+  padding: var(--ms-space-3) var(--ms-space-4);
+  overflow: auto;
+  border: 1px solid var(--ms-color-control);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+  color: var(--ms-color-text);
+
+  /* Under its button. Elsewhere, in the middle of the window, as the browser puts it. */
+  @supports (position-area: bottom) {
+    margin: var(--ms-space-1) 0;
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-inline;
+  }
+
+  & p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  & ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  & li {
+    display: grid;
+    justify-items: start;
+    gap: var(--ms-space-1);
+    padding: var(--ms-space-3) 0;
+  }
+  & li + li {
+    border-top: 1px solid var(--ms-color-line);
+  }
+}
+
+.new {
+  color: var(--ms-color-primary);
+  font-size: var(--ms-text-small);
+}
+
+.centre .when {
+  color: var(--ms-color-muted);
+  font-size: var(--ms-text-small);
+}
+
+.hidden {
+  composes: hidden from "../save/save.module.css";
+}

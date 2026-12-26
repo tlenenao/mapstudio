@@ -1,12 +1,21 @@
 import {
   colorsOf,
+  DIVIDED,
   diagnose,
+  forOtherMeasure,
   type LayerFacts,
   type PageTheme,
+  paletteKeyOf,
+  paletteOf,
+  palettesFor,
   type Renderer,
   type StyleContext,
   type StyleFinding,
   type StyleSpec,
+  sizesOf,
+  toType,
+  typesFor,
+  VARYING,
 } from '@mapstudio/core';
 import { Button, Select } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useRef } from 'react';
@@ -14,17 +23,6 @@ import { focusHeading } from '../focus.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import { Committed, NumberField } from './Committed.tsx';
 import styles from './map-panel.module.css';
-import {
-  DIVIDED,
-  forOtherMeasure,
-  paletteKeyOf,
-  paletteOf,
-  palettesFor,
-  sizesOf,
-  toType,
-  typesFor,
-  VARYING,
-} from './recipes.ts';
 import type { MapSection } from './section.ts';
 
 const say = panelTexts.settings;
@@ -58,7 +56,7 @@ export function Check({
   );
 }
 /** Told once the person has closed the picker: each colour that they pass over would be a step of undo. */
-function Color({
+export function Color({
   label,
   value,
   onChange,
@@ -97,6 +95,7 @@ export function StyleFields({
   policy,
   theme,
   context,
+  hasOldColors,
   onChange,
   children,
 }: Pick<MapSection, 'chosen' | 'policy'> & {
@@ -106,6 +105,8 @@ export function StyleFields({
   field: string | null;
   theme: PageTheme;
   context: StyleContext;
+  /** Drawn in another skin than that of the page. */
+  hasOldColors: boolean;
   onChange: (change: (spec: StyleSpec) => void) => void;
   /** The limits of the classes. */
   children: ReactNode;
@@ -260,6 +261,22 @@ export function StyleFields({
         }))}
         onChange={(next) => next !== key && write({ palette: paletteOf(next, palette, firstColors) })}
       />
+      {hasOldColors && (
+        <div className={styles.alert} role="note">
+          <p>{say.oldColors}</p>
+          <div className={styles.fixes}>
+            <Button
+              onPress={() => {
+                // It goes away once pressed.
+                focusHeading();
+                write({});
+              }}
+            >
+              {say.newColors}
+            </Button>
+          </div>
+        </div>
+      )}
       {palette.kind === 'diverging' && (
         <NumberField
           label={say.center}

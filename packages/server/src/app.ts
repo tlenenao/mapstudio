@@ -10,6 +10,7 @@ import { auditRoutes } from './audit.ts';
 import { binRoutes } from './bin/routes.ts';
 import { createBin } from './bin/store.ts';
 import { catalogueRoutes } from './catalogue/routes.ts';
+import { skinRoutes } from './catalogue/skins.ts';
 import { createCatalogue } from './catalogue/store.ts';
 import type { Config } from './config.ts';
 import type { Database } from './database.ts';
@@ -38,6 +39,7 @@ import { createQuotas } from './quotas/store.ts';
 import { createSecurity, serializers } from './security.ts';
 import { styleRoutes } from './styles/routes.ts';
 import { createStyles } from './styles/store.ts';
+import { remember, transferRoutes } from './transfer.ts';
 
 type Check = () => Promise<void>;
 
@@ -138,19 +140,25 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
         const assistant = config.assistant && {
           provider: config.assistant.provider === 'simulated' ? ('simulated' as const) : ('model' as const),
         };
+        // Every opening of the application passes here: this person can be given the contents of another.
+        await remember(dependencies.database, user);
         const offered = await catalogue.offered(log);
+        const ownSkins = await catalogue.ownSkins(user, log);
         return {
           trustedUrls,
           publicUrls,
           timeZone,
           ...offered,
+          ownSkins,
           ...deployment,
           rights: user.rights,
           assistant,
           jobs: !!grants && Object.keys(kinds).length > 0,
         };
       });
-      catalogueRoutes(api, catalogue, config.deployment);
+      const assets = createAssets({ ...dependencies, quotas });
+      catalogueRoutes(api, catalogue, config.deployment, assets);
+      skinRoutes(api, catalogue, dependencies.newId);
       const store = createStore(dependencies);
       const judge = createJudge(catalogue, config.deployment);
       definitionRoutes(api, store, judge);
@@ -160,7 +168,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       // The person of each export in progress. In memory: one process only (ADR-30).
       const running: string[] = [];
       api.register(exportRoutes(store, judge, dependencies, counters, running, quotas));
-      api.register(assetRoutes(createAssets({ ...dependencies, quotas })));
+      api.register(assetRoutes(assets));
       measureRoutes(api, counters, dependencies);
       quotaRoutes(api, quotas);
       opsRoutes(api, running, dependencies);
@@ -169,6 +177,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       auditRoutes(api, dependencies.database);
       noticeRoutes(api, dependencies);
       binRoutes(api, createBin(dependencies));
+      transferRoutes(api, dependencies, grants ? (trx, job) => grants.destroy(trx, job) : eraseGrant);
       if (!grants) {
         const left = createJobs({ ...dependencies, destroy: eraseGrant });
         let retry: NodeJS.Timeout | undefined;

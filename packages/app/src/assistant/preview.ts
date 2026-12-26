@@ -19,6 +19,8 @@ import { type Applied, applierOf, type ListTools, protectionOf, type Refused, to
 import { indicatorOf, type Names, named } from './names.ts';
 import type { Keys, Look } from './turns.ts';
 
+// Of all the pages: the period or the entity changes them all.
+const blocksIn = ({ pages }: Definition): Block[] => pages.flatMap(({ blocks }) => blocks);
 type Results = ReadonlyMap<string, BlockData>;
 
 /** `off`: the person left it out. */
@@ -57,6 +59,19 @@ export function stepsOf(
   return { steps, definition: history.definition };
 }
 
+const saidBy = ({ id, word, values }: Fact) => JSON.stringify([id, word, values]);
+/** Whether one of the facts that were `told` is not one of `facts`, those of the page beside it. */
+export const hasChanged = (told: readonly Fact[], facts: readonly Fact[]): boolean => {
+  const current = new Set(facts.map(saidBy));
+  return told.some((fact) => !current.has(saidBy(fact)));
+};
+/** The same for the texts that these steps write. */
+export const isOutdated = (steps: readonly Step[], facts: readonly Fact[]): boolean =>
+  hasChanged(
+    steps.filter(isApplied).flatMap((step) => step.facts ?? []),
+    facts,
+  );
+
 export type Marks = {
   // By identifier of block, on the page that is proposed.
   shown: ReadonlyMap<string, 'added' | 'changed'>;
@@ -65,7 +80,7 @@ export type Marks = {
 };
 export function marksOf(base: Definition, { steps, definition }: Steps): Marks {
   const [before, after] = [base, definition].map(
-    (one) => new Map(pageOf(one).blocks.map((b) => [b.id, b])),
+    (one) => new Map(blocksIn(one).map((block) => [block.id, block])),
   ) as [Map<string, Block>, Map<string, Block>];
   const touched = new Set(steps.filter(isApplied).flatMap(({ blocks }) => blocks));
   const shown = [...after.keys()].flatMap((id): [string, 'added' | 'changed'][] => {
@@ -93,12 +108,12 @@ export function changesOf(
   names: Names,
 ): readonly FigureChange[] {
   const { shown } = marksOf(base, after);
-  const blocks = new Map(pageOf(base).blocks.map((block) => [block.id, block]));
+  const blocks = new Map(blocksIn(base).map((block) => [block.id, block]));
   const resultOf = (from: Results, id: string) => {
     const data = from.get(id);
     return data?.status === 'ready' ? data.loaded.result : null;
   };
-  return pageOf(after.definition).blocks.flatMap((block): FigureChange[] => {
+  return blocksIn(after.definition).flatMap((block): FigureChange[] => {
     if (!isData(block) || shown.get(block.id) !== 'changed') return [];
     const [old, next] = [resultOf(results.before, block.id), resultOf(results.after, block.id)];
     if (!old || !next) return [];
@@ -114,22 +129,24 @@ export function changesOf(
 }
 
 export const isLoading = (definition: Definition, results: Results): boolean =>
-  pageOf(definition).blocks.some(
+  blocksIn(definition).some(
     (block) => isData(block) && (results.get(block.id)?.status ?? 'loading') === 'loading',
   );
+const isMissing = (data: BlockData | undefined) =>
+  data?.status === 'error' || (data?.status === 'ready' && !!data.failed);
+export const hasFailed = (definition: Definition, results: Results): boolean =>
+  blocksIn(definition).some(({ id }) => isMissing(results.get(id)));
 /** What the page says in the place of the data, or beside them. */
 export const missingOf = (definition: Definition, results: Results, names: Names): readonly string[] =>
-  pageOf(definition).blocks.flatMap((block) => {
-    const data = results.get(block.id);
-    const isMissing = data?.status === 'error' || (data?.status === 'ready' && data.failed);
-    return isMissing ? [named(block, names)] : [];
+  blocksIn(definition).flatMap((block) => {
+    return isMissing(results.get(block.id)) ? [named(block, names)] : [];
   });
 /** The forms of a new page, once each of its data has come or failed. */
 export const settledOf = (variant: Variant, results: Results): Definition =>
   settle(
     variant,
     new Map(
-      pageOf(variant.definition).blocks.flatMap((block) => {
+      pageOf(variant.definition, 0).blocks.flatMap((block) => {
         const data = results.get(block.id);
         return isData(block) && data?.status === 'ready' ? [[block.id, inputIn(block, data.loaded)]] : [];
       }),
@@ -137,7 +154,9 @@ export const settledOf = (variant: Variant, results: Results): Definition =>
   );
 
 export const LOOK_MS = 10_000;
-export type Shown = { definition: Definition; facts: readonly Fact[] };
+/** The facts of a page whose data are not there: not the same as a page that has none. */
+export const NOT_YET: readonly Fact[] = [];
+export type Shown = { definition: Definition; facts: readonly Fact[]; hasFailed?: boolean };
 /**
  * The context of the page for the next turn. `change`: the page with these actions, and the same once its data are
  * there. After ten seconds, or if they fail, the model goes on without them.
@@ -149,7 +168,7 @@ export const createLook =
   }): Look =>
   async (actions, keys) => {
     const { definition, shown } = deps.change(actions, keys);
-    const without: Shown = { definition, facts: [] };
+    const without: Shown = { definition, facts: NOT_YET };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Shown>((resolve) => {
       timer = setTimeout(() => resolve(without), LOOK_MS);

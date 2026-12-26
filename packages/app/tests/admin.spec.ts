@@ -125,7 +125,7 @@ test.describe('the access', () => {
     await page.goto('/');
     await signIn(page);
     await expect(heading(page, 'Bibliothèque')).toBeVisible();
-    await expect(page.getByRole('link', { name: /^Gérer les/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Gérer le catalogue' })).toHaveCount(0);
     await page.goto('/admin');
     await expect(heading(page, 'Vous n’avez pas accès à cet écran')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
@@ -135,7 +135,7 @@ test.describe('the access', () => {
   test('from the library, and back', async ({ page, portal }) => {
     await page.goto('/');
     await signIn(page);
-    await page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' }).click();
+    await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
     await expect(heading(page, 'Gestion du catalogue')).toBeVisible();
     await page.getByRole('link', { name: 'Revenir à la bibliothèque' }).click();
     await expect(heading(page, 'Bibliothèque')).toBeVisible();
@@ -151,6 +151,17 @@ test.describe('the access', () => {
     await page.keyboard.press('Home');
     await expect(tab(page, 'Sujets')).toBeFocused();
     await expect(row(page, 'Atelier')).toBeVisible();
+  });
+  test('all the tabs fit in a narrow window', async ({ page, catalogue }) => {
+    catalogue.rights = ['indicators', 'settings'];
+    // A window of 640 pixels at a zoom of 200 %.
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page);
+    await expect(page.getByRole('tab')).toHaveCount(7);
+    for (const one of await page.getByRole('tab').all())
+      expect((await one.boundingBox())?.width).toBeGreaterThan(40);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await test.info().attach('tabs', { body: await page.screenshot(), contentType: 'image/png' });
   });
   test('each tab, list and form, is accessible', async ({ page }) => {
     await open(page);
@@ -519,7 +530,7 @@ test.describe('what is typed is never lost', () => {
   test('an answer that comes once the screen is gone changes nothing', async ({ page, catalogue }) => {
     await page.goto('/');
     await signIn(page);
-    await page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' }).click();
+    await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
     await press(page, 'Modifier « Atelier »');
     await field(page, 'Nom').fill('Ma saisie');
     const release = hold(catalogue);
@@ -668,7 +679,7 @@ test.describe('what is typed is never lost', () => {
   test('a reload, then the button « Back »', async ({ page }) => {
     await page.goto('/');
     await signIn(page);
-    await page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' }).click();
+    await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
     await press(page, 'Créer un sujet');
     await field(page, 'Nom').fill('Ma saisie');
     await page.reload();
@@ -812,8 +823,15 @@ test.describe('the policies of the layers', () => {
   test('only for who may change the settings, from the library too', async ({ page }) => {
     await page.goto('/');
     await signIn(page);
-    await page.getByRole('link', { name: 'Gérer les politiques des couches' }).click();
-    await expect(page.getByRole('tab')).toHaveText(['Politiques des couches']);
+    await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
+    await expect(page.getByRole('tab')).toHaveText([
+      'Habillages',
+      'Politiques des couches',
+      'Transfert',
+      'Journal',
+      'Exploitation',
+    ]);
+    await tab(page, 'Politiques des couches').click();
     await says(page, /^Aucune politique pour l’instant/);
   });
   test('an indicator that is retired, or lowered since, is still to be signed for', async ({
@@ -830,6 +848,7 @@ test.describe('the policies of the layers', () => {
     ];
     await page.goto('/admin');
     await signIn(page);
+    await tab(page, 'Politiques des couches').click();
     await press(page, 'Créer une politique');
     await field(page, 'Adresse de la couche').fill(LAYER);
     await says(page, /^Couche lue/);
@@ -846,6 +865,7 @@ test.describe('the policies of the layers', () => {
   }) => {
     await page.goto('/admin');
     await signIn(page);
+    await tab(page, 'Politiques des couches').click();
     await press(page, 'Créer une politique');
     await press(page, 'Chercher');
     await press(page, 'Repair workshops');

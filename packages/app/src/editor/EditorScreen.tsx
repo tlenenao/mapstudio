@@ -1,68 +1,22 @@
-import { type ChartProblem, pageOf, templateOf } from '@mapstudio/core';
+import { pageOf, templateOf } from '@mapstudio/core';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
+import { SidePanel } from '../blocks/SidePanel.tsx';
 import type { DataSession } from '../data/open.ts';
 import { useMaps } from '../map/useMaps.ts';
 import { OnDemand } from '../OnDemand.tsx';
-import type { Composition } from '../page/compose.ts';
 import { spaceOf } from '../page/content.ts';
 import { type PageSource, useComposition } from '../page/useComposition.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
 import { pageThemeOf } from '../theme.ts';
-import { blockOf, nameOf } from './announce.ts';
 import { Canvas } from './Canvas.tsx';
 import styles from './editor.module.css';
-import { reducedOf } from './placement.ts';
+import { warningsOf } from './warnings.ts';
 
 const MAX_WARNINGS = 3;
 const loadAssistant = () => import('../assistant/Assistant.tsx');
-
-// The problems, then what the author asked for and the layout could not give.
-function warningsOf({ definition, layout, problems }: Composition, ofMaps: string[]): string[] {
-  const { reduced, unplaced, tooLong, crowded, problem, missingGlyphs, missingAlt, missingSources } =
-    texts.editor;
-  return [
-    ...problems.flatMap(({ block: id, kind, detail }) => {
-      const block = blockOf(definition, id);
-      const say = (text: string) => (block ? [problem(nameOf(block), text)] : []);
-      switch (kind) {
-        case 'error':
-        case 'partial':
-        case 'annotation':
-        case 'map-legend':
-          return say(detail);
-        case 'no-data':
-          return say(`${texts.blocks.problems['no-data']}.`);
-        case 'chart':
-          return say(`${texts.blocks.problems[detail as ChartProblem]}.`);
-        case 'missing-glyph':
-          return say(missingGlyphs(detail));
-        case 'missing-alt':
-          return say(missingAlt);
-        default:
-          return [];
-      }
-    }),
-    ...ofMaps,
-    ...(problems.some(isUncited) ? [missingSources] : []),
-    ...layout.unplaced.flatMap((id) => {
-      const block = blockOf(definition, id);
-      return block?.placement.mode === 'grid' ? [unplaced(nameOf(block), block.placement.slot)] : [];
-    }),
-    ...layout.overflowing.flatMap((id) => {
-      const block = blockOf(definition, id);
-      return block ? [tooLong(nameOf(block))] : [];
-    }),
-    ...reducedOf(pageOf(definition), layout).flatMap(({ id, wanted, obtained }) => {
-      const block = blockOf(definition, id);
-      return block ? [reduced(nameOf(block), wanted, obtained)] : [];
-    }),
-    ...(layout.crowded ? [crowded] : []),
-  ];
-}
 
 export function EditorScreen({
   store,
@@ -98,7 +52,7 @@ export function EditorScreen({
   const [message, setMessage] = useState({ text: '', count: 0 });
   const announce = useCallback((text: string) => setMessage(({ count }) => ({ text, count: count + 1 })), []);
   const hasMap = useStore(store, ({ history }) =>
-    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
+    history.definition.pages.some(({ blocks }) => blocks.some(({ type }) => type === 'map')),
   );
   const entity = useStore(store, ({ history }) => history.definition.parameters.entity);
   const { maps, shown, seen, place, ...ofMaps } = useMaps(session, hasMap, entity);
@@ -110,19 +64,28 @@ export function EditorScreen({
   const blockSpace = useCallback(
     async (id: string) => {
       const { document } = (await composer?.settled()) ?? {};
-      const content = document?.pages[0]?.blocks.find((block) => block.id === id)?.content;
+      const content = document?.pages
+        .flatMap(({ blocks }) => blocks)
+        .find((block) => block.id === id)?.content;
       return content?.kind === 'drawing' ? spaceOf(content.drawing) : undefined;
     },
     [composer],
   );
 
+  const current = useStore(store, (state) => state.page);
+  // It may be older than the page added or removed.
+  const page = Math.min(current, (composition?.definition.pages.length ?? 1) - 1);
   // The request to start with, often empty: another object each time that one is made. Null: closed.
   const [asked, setAsked] = useState<{ text: string } | null>(null);
   const openAssistant = useCallback((text: string) => setAsked({ text }), []);
   const isHeld = useStore(store, (state) => state.isHeld);
   const opener = useRef<HTMLButtonElement>(null);
   const ofPage = composition
-    ? warningsOf(composition, maps?.warningsOf(pageOf(composition.definition).blocks, shown) ?? [])
+    ? warningsOf(
+        composition,
+        page,
+        maps?.warningsOf(pageOf(composition.definition, page).blocks, shown) ?? [],
+      )
     : [];
   const left = ofPage.length - MAX_WARNINGS;
   const warnings = [
@@ -165,6 +128,7 @@ export function EditorScreen({
             {...{ store, composition, saving, onExportLost, maps, announce }}
             renew={session?.renew}
             settled={composer.settled}
+            projection={session?.settings.projection ?? null}
             onAsk={session?.settings.assistant ? openAssistant : undefined}
           />
         ) : (
@@ -184,7 +148,18 @@ export function EditorScreen({
         <OnDemand load={loadAssistant} notLoaded={texts.editor.assistantNotLoaded}>
           {({ Assistant }) => (
             <Assistant
-              {...{ session, store, results, versions, definitionId, metadata, entityName }}
+              {...{
+                session,
+                store,
+                results,
+                versions,
+                definitionId,
+                metadata,
+                entityName,
+                maps,
+                seen,
+                place,
+              }}
               request={asked}
               onClose={() => {
                 setAsked(null);
@@ -219,7 +194,7 @@ export function EditorScreen({
             again();
           }}
           spaceOf={blockSpace}
-          layout={composition?.layout}
+          layout={composition?.layouts[page]}
           announce={announce}
         >
           {/* Always mounted, as the other region: one added with its text may not be announced. */}

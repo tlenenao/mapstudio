@@ -207,7 +207,7 @@ function inputFor({ can, page, blocks, offer }: AssistContext): ContextInput {
     ...{ id: versionOf(key)[0], version: Number(versionOf(key)[1]), name },
   })) as ContextInput['settings']['skins'];
   return {
-    ...{ definition, selection: [], request: '', can, entities, kinds: offer.kinds, facts: [] },
+    ...{ definition, page: 0, selection: [], request: '', can, entities, kinds: offer.kinds, facts: [] },
     settings: { subjects, indicators, skins },
     templates: offer.templates.map(({ key, name }) => ({ ref: key, name })),
   };

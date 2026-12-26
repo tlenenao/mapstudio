@@ -206,7 +206,7 @@ test('the exported file: a drawing that ArcGIS reads, without an address', async
       labelExpressionInfo: { expression: '$feature["name"]' },
       labelPlacement: 'esriServerPolygonPlacementAlwaysHorizontal',
       // The first one is the farthest.
-      ...{ minScale: 50_000, maxScale: 1000 },
+      ...{ minScale: 50_000, maxScale: 1000, repeatLabel: false },
       symbol: {
         ...{ type: 'esriTS', color: [16, 32, 48, 255], haloColor: [255, 255, 255, 255], haloSize: 1 },
         font: { family: 'Noto Sans', size: 9, style: 'normal', weight: 'bold' },

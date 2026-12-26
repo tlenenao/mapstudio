@@ -10,15 +10,15 @@ import {
   round,
   wrap,
 } from '../charts/draw.ts';
+import { boxOf } from '../quality/geometry.ts';
 import type { Rect } from '../schema/common.ts';
 import type { SvgAttributes, SvgNode } from '../schema/computed.ts';
 import type { MapContent, MapExtent } from '../schema/map.ts';
 import type { PageTheme } from '../schema/page-theme.ts';
-import type { MapSymbol } from '../schema/renderer.ts';
 import { contrastRatio } from '../schema/theme.ts';
 import { convert } from '../schema/units.ts';
 import { groundFactor } from './ground.ts';
-import { hexOf, type Legend, type LegendEntry, titlesOf } from './legend.ts';
+import { hexOf, type Legend, type LegendEntry, type LegendSymbol, titlesOf } from './legend.ts';
 import { scaleBar, writeDistance, writeScale } from './scale-bar.ts';
 
 export type DecorInput = {
@@ -41,8 +41,9 @@ export type DecorInput = {
   theme: PageTheme;
   measurer: MeasureText;
 };
-// `frame`: the map alone. `decor`: over the whole block. `overflow`: something asked could not be drawn.
-export type Decor = { frame: Rect; decor: SvgNode | null; overflow: boolean };
+// `frame`: the map alone. `decor`: over the whole block. `boxes`: where it draws something. `overflow`: something asked
+// could not be drawn.
+export type Decor = { frame: Rect; decor: SvgNode | null; boxes: readonly Rect[]; overflow: boolean };
 
 const mm = (points: number) => convert(points, 'pt', 'mm');
 // Points.
@@ -119,7 +120,8 @@ function hatchOf(signs: string, { x, y, width, height }: Rect): string {
 }
 
 // Of the place that a symbol takes. An area or a line has a size of its own in a legend.
-function sizeOf(symbol: MapSymbol, em: number): DrawingSize {
+function sizeOf(symbol: LegendSymbol, em: number): DrawingSize {
+  if (symbol.type === 'picture') return symbol.image;
   if (symbol.type === 'esriSFS') return { width: 1.8 * em, height: 1.05 * em };
   if (symbol.type === 'esriSLS') return { width: 2.6 * em, height: mm(Math.max(THINNEST, symbol.width)) };
   const edge = symbol.outline?.color ? mm(Math.max(THINNEST, symbol.outline.width ?? 0)) : 0;
@@ -164,8 +166,10 @@ const CORNERS = {
   ],
 } as const;
 /** A symbol around a place. Its colours are opaque. */
-function drawSymbol(symbol: MapSymbol, cx: number, cy: number, em: number, theme: PageTheme): SvgNode[] {
+function drawSymbol(symbol: LegendSymbol, cx: number, cy: number, em: number, theme: PageTheme): SvgNode[] {
   const { width, height } = sizeOf(symbol, em);
+  if (symbol.type === 'picture')
+    return [element('image', { ...symbol.image, x: round(cx - width / 2), y: round(cy - height / 2) })];
   if (symbol.type === 'esriSLS') {
     const line = lineOf(symbol, width);
     const ends: Point[] = [
@@ -220,7 +224,7 @@ function drawSymbol(symbol: MapSymbol, cx: number, cy: number, em: number, theme
 // ---- Legend
 
 type Piece = DrawingSize & { nodes: SvgNode[] };
-type Row = { symbol: MapSymbol; label: string };
+type Row = { symbol: LegendSymbol; label: string };
 const moved = (nodes: SvgNode[], x: number, y: number): SvgNode =>
   element('g', { transform: `translate(${round(x)} ${round(y)})` }, nodes);
 function pile(pieces: readonly Piece[], space: number): Piece {
@@ -256,7 +260,8 @@ function rowsOf(pen: Pen, given: readonly Row[], width: number, stacked: boolean
   const { em, line, theme } = pen;
   const [before, space] = [0.5 * em, 1.4 * em];
   const widest = max(given.map(({ symbol }) => sizeOf(symbol, em).width));
-  const rows: { symbol: MapSymbol; size: DrawingSize; lines: string[]; text: number; height: number }[] = [];
+  const rows: { symbol: LegendSymbol; size: DrawingSize; lines: string[]; text: number; height: number }[] =
+    [];
   const read = new Map<string, string>();
   for (const { symbol, label } of given) {
     const lines = label === '' ? [] : linesOf(pen, label, width - widest - before);
@@ -434,7 +439,7 @@ function layLegend({ size, body, legends, decor, theme, measurer }: DecorInput):
 
 const EARTH_RADIUS = 6_378_137;
 // The names of Web Mercator are several: they shrink the ground in the same way.
-const sameProjection = (a: MapExtent, b: MapExtent) =>
+export const sameProjection = (a: MapExtent, b: MapExtent) =>
   a.wkid === b.wkid || [a, b].every((one) => groundFactor({ ...one, y: EARTH_RADIUS }) !== 1);
 // The part of a segment that is in the frame.
 function clip([ax, ay]: Point, [bx, by]: Point, { width, height }: DrawingSize): Point[] | null {
@@ -461,12 +466,13 @@ function turned(x: number, y: number, degrees: number): Point {
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   return [x * cos - y * sin, x * sin + y * cos];
 }
-function insetNodes(
+type Plate = { box: Rect; nodes: SvgNode[] };
+function insetPlate(
   { extent, rotation, theme }: DecorInput,
   frame: Rect,
   inset: DecorInput['insets'][number],
-): SvgNode[] {
-  if (!sameProjection(extent, inset.extent)) return [];
+): Plate | null {
+  if (!sameProjection(extent, inset.extent)) return null;
   const perMetre = 1000 / extent.scale;
   const [east, south] = [inset.extent.x - extent.x, extent.y - inset.extent.y];
   const [dx, dy] = turned(east * perMetre, south * perMetre, rotation);
@@ -487,14 +493,16 @@ function insetNodes(
   const whole = corners.every(([x, y]) => x >= 0 && x <= frame.width && y >= 0 && y <= frame.height);
   const sides = corners.map((corner, i) => clip(corner, corners[(i + 1) % 4] as Point, frame));
   const d = whole ? pathOf(corners, 'Z') : sides.map((side) => (side ? pathOf(side) : '')).join('');
-  if (d === '') return [];
+  if (d === '') return null;
   const { accent } = theme.strokes;
   // On a ground of any colour.
-  return [stroke(d, theme.colors.background, 3 * accent), stroke(d, theme.colors.accent, accent)];
+  return {
+    box: boxOf(whole ? corners : sides.flatMap((side) => side ?? [])),
+    nodes: [stroke(d, theme.colors.background, 3 * accent), stroke(d, theme.colors.accent, accent)],
+  };
 }
 
 // What is written over the map has the colour of the page behind it.
-type Plate = { box: Rect; nodes: SvgNode[] };
 const MARGIN = 2;
 const behind = ({ x, y, width, height }: Rect, { colors }: PageTheme): SvgNode => {
   const box = { x: round(x), y: round(y), width: round(width), height: round(height) };
@@ -575,7 +583,8 @@ export function drawDecor(input: DecorInput): Decor {
     width: round(size.width - (legend && beside ? legend.width + GAP : 0)),
     height: round(size.height - (legend && !beside ? legend.height + GAP : 0)),
   };
-  const nodes = insets.flatMap((inset) => insetNodes(input, frame, inset));
+  const outlines = insets.flatMap((inset) => insetPlate(input, frame, inset) ?? []);
+  const nodes = outlines.flatMap(({ nodes }) => nodes);
   // Where there is no room for all, the first ones win.
   const plates = [
     ...(decor.north || rotation !== 0 ? [northPlate(pen, input, frame)] : []),
@@ -596,11 +605,16 @@ export function drawDecor(input: DecorInput): Decor {
     kept.push(plate.box);
     nodes.push(...plate.nodes);
   }
-  if (legend)
-    nodes.push(moved(legend.nodes, beside ? frame.width + GAP : 0, beside ? 0 : frame.height + GAP));
+  const boxes = [...outlines.map(({ box }) => box), ...kept];
+  if (legend) {
+    const [x, y] = beside ? [frame.width + GAP, 0] : [0, frame.height + GAP];
+    nodes.push(moved(legend.nodes, x, y));
+    boxes.push({ x, y, width: legend.width, height: legend.height });
+  }
   return {
     frame,
     decor: nodes.length > 0 ? drawing(pen, nodes) : null,
+    boxes,
     overflow: cut || kept.length < plates.length,
   };
 }

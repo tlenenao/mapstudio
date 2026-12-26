@@ -1,4 +1,4 @@
-import type { Action, Definition, Entity } from '@mapstudio/core';
+import type { Action, Definition, Entity, Fact } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -11,9 +11,11 @@ import { panel as say } from '../texts/assistant.ts';
 import { texts } from '../texts.ts';
 import type { ListTools } from './apply.ts';
 import styles from './assistant.module.css';
+import type { OpenedMaps } from './map-pictures.ts';
 import { named } from './names.ts';
 import { Preview, useProposal } from './Preview.tsx';
-import { isApplied, stepsOf } from './preview.ts';
+import { hasChanged, isApplied, isOutdated, stepsOf } from './preview.ts';
+import { type FactsOf, useFacts } from './useFacts.ts';
 
 export type Ready = {
   definition: Definition;
@@ -34,6 +36,9 @@ export function Proposal({
   stage,
   isWhole,
   readOnly,
+  opened,
+  factsOf,
+  cited,
   isLed,
   onReady,
   onApplied,
@@ -53,6 +58,10 @@ export function Proposal({
   /** False: the assistant has not finished, and goes on from the page that is `onReady`. */
   isWhole: boolean;
   readOnly: boolean;
+  opened: OpenedMaps | null;
+  factsOf: FactsOf;
+  /** Those that the assistant tells above. */
+  cited: readonly Fact[];
   /** Asked from the palette: « Appliquer » takes the focus from the field as soon as it can be pressed. */
   isLed: boolean;
   onReady: ((ready: Ready) => void) | undefined;
@@ -61,7 +70,7 @@ export function Proposal({
 }): ReactNode {
   const [off, setOff] = useState<ReadonlySet<number> | null>(null);
   const isOff = useCallback((index: number) => off?.has(index) ?? false, [off]);
-  const proposed = useProposal(session, base, actions, isOff, tools);
+  const proposed = useProposal(session, base, actions, isOff, tools, opened);
   const { definition, steps, results, marks, changes, isReady } = proposed;
   // With all of them: one that is left out keeps its name.
   const names = useMemo(
@@ -76,10 +85,16 @@ export function Proposal({
     if (isReady) onReady?.({ definition, results, versions });
   }, [isReady, onReady, definition, results, versions]);
 
+  // A text keeps its figures: they must be those of the page that is proposed, whatever was changed or left out.
+  const holdsFacts = steps.some((step) => isApplied(step) && (step.facts?.length ?? 0) > 0);
+  const needsFacts = isReady && (holdsFacts || cited.length > 0);
+  const checked = useFacts({ definition, results, versions }, factsOf, needsFacts);
+  const isWrong = holdsFacts && checked !== null && isOutdated(steps, checked);
+
   // Only what has been drawn can be applied.
   const [drawn, setDrawn] = useState<Definition | null>(null);
   const onDrawn = useCallback((composition: Composition) => setDrawn(composition.definition), []);
-  const isSeen = isReady && drawn === definition;
+  const isSeen = isReady && drawn === definition && !isWrong && (!holdsFacts || checked !== null);
   const press = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (isLed && isWhole && isSeen && document.activeElement?.matches('input:not([type="checkbox"])'))
@@ -98,9 +113,14 @@ export function Proposal({
   return (
     <section aria-label={say.proposal} className={styles.proposal}>
       {createPortal(
-        <Preview {...{ session, proposed, definitionId, metadata, entityName }} onReady={onDrawn} />,
+        <Preview
+          {...{ session, proposed, definitionId, metadata, entityName, opened }}
+          page={tools.page}
+          onReady={onDrawn}
+        />,
         stage,
       )}
+      {checked && hasChanged(cited, checked) && <p>{say.changed}</p>}
       <ol className={styles.list}>
         {names.map((name, i) => {
           const step = steps[i];
@@ -121,9 +141,20 @@ export function Proposal({
               )}
               {refused && (
                 <div className={styles.note}>
-                  {'label' in refused ? texts.data.refusals[refused.refused] : say.refused}
+                  {refused.refused === 'map'
+                    ? refused.why
+                    : 'label' in refused
+                      ? texts.data.refusals[refused.refused]
+                      : say.refused}
                 </div>
               )}
+              {step &&
+                isApplied(step) &&
+                step.notes?.map((note) => (
+                  <div key={note} className={styles.note}>
+                    {note}
+                  </div>
+                ))}
             </li>
           );
         })}
@@ -150,6 +181,7 @@ export function Proposal({
           </ul>
         </div>
       )}
+      {isWrong && <p>{say.outdated}</p>}
       {readOnly && <p>{say.readOnly}</p>}
       {applied.length === 0 && <p>{off && off.size === actions.length ? say.noneChosen : say.nothing}</p>}
       <div className={styles.buttons}>

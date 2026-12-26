@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type ComposeRequest, composeRequestSchema, type Indicator } from '@mapstudio/core';
+import { type ComposeRequest, composeRequestSchema, type Indicator, SKINS } from '@mapstudio/core';
 import { LOCATED } from '@mapstudio/data/testing';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiFailure } from '../failure.ts';
@@ -86,6 +86,27 @@ test('a page with its figures, its document and its thumbnail', async () => {
   expect(JSON.parse(asked[0]?.body ?? '').metadata).toEqual(written);
   expect(steps).toEqual(['3 data', '3 page']);
   expect(asked).toMatchObject([{ url: 'http://render.example/compose', init: { redirect: 'error' } }]);
+});
+test('the skin of the organisation dresses the page, and one that is gone leaves the usual one', async () => {
+  const [base] = SKINS;
+  if (!base) throw new Error('no skin');
+  const skin = { ...base, id: 'skin-workshop', version: 2 };
+  const { catalogue, ...others } = deps();
+  const read = async (kind: string, id: string, version: number) => {
+    if (kind !== 'skin') return catalogue.read('indicator', id, version, others.log);
+    if (id !== skin.id || version !== skin.version) throw new ApiFailure('not-found');
+    return { content: skin };
+  };
+  const themes = ['skin-workshop@2', 'skin-workshop@1'];
+  for (const theme of themes) {
+    const definition = sixBlocks();
+    definition.parameters.theme = theme;
+    await makePage(
+      { definition, layout: null, run: run() },
+      { ...others, catalogue: { ...catalogue, read } as unknown as MakeDeps['catalogue'] },
+    );
+  }
+  expect(asked.map(({ body }) => JSON.parse(body).theme.ref)).toEqual(['skin-workshop@2', 'editorial@1']);
 });
 test('the renderer gets neither the token, nor an address, nor a row', async () => {
   // Words that only a row holds.

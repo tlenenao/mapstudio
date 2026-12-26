@@ -8,7 +8,7 @@ import {
   type Variant,
   variantsOf,
 } from '@mapstudio/core';
-import { isData } from '../data/bindings.ts';
+import { dataBlocksOf } from '../data/bindings.ts';
 import { pageRecipes } from '../panel/recipes.ts';
 import { labels } from '../texts/assistant.ts';
 import { texts } from '../texts.ts';
@@ -18,10 +18,10 @@ import { clean, indicatorOf } from './names.ts';
 
 const say = texts.page;
 
-/** The blocks whose data follow this setting of the page. */
+/** The blocks whose data follow this setting, on every page: they share it. */
 const following = (key: 'period' | 'entity', definition: Definition, tools: Tools): string[] =>
-  pageOf(definition).blocks.flatMap((block) => {
-    if (!isData(block) || block.data.from !== 'catalogue' || block.data.request[key] !== undefined) return [];
+  dataBlocksOf(definition).flatMap((block) => {
+    if (block.data.from !== 'catalogue' || block.data.request[key] !== undefined) return [];
     const isDated = indicatorOf(block.data.request.indicator, tools)?.date;
     return key === 'entity' || isDated ? [block.id] : [];
   });
@@ -46,30 +46,50 @@ export function setPageEntity(key: string | null, definition: Definition, tools:
 
 type OfPage = 'create' | 'set-template' | 'set-density' | 'set-theme' | 'set-format';
 export const PAGE_APPLIERS: { [N in OfPage]: Applier<Named<N>> } = {
-  // As the first steps of a new page, with the same choices. The skin and the tables of the page stay.
-  create: ({ subject, entity: key, period, format, angle }, _, { settings, entities, newId, settle }) => {
+  // As the first steps of a new page, with the same choices. The skin and the tables stay. Of several pages, only the
+  // one shown changes: it takes the period, the entity, the format and the template that they share.
+  create: (
+    { subject, entity: key, period, format, angle },
+    { parameters: shared, template, pages: { length } },
+    { settings, entities, page, newId, settle },
+  ) => {
     const entity = key === null ? null : entities.get(key);
     if (entity === undefined) return null;
-    const variants = variantsOf({ subject, entity, period, format }, { ...settings, templates: TEMPLATES });
+    const isOne = length === 1;
+    const variants = variantsOf(
+      { ...(isOne ? { entity, period, format } : shared), subject },
+      { ...settings, templates: TEMPLATES },
+    );
     const variant = variants.find((one) => one.angle === angle) ?? variants[0];
     if (!variant) return null;
     const definition = structuredClone(variant.definition);
     const wants: Record<string, Variant['wants'][string]> = {};
     // Those of a variant are always the same: an action on a block of the page before would find a new one.
-    for (const block of pageOf(definition).blocks) {
+    for (const block of pageOf(definition, 0).blocks) {
       const [role, id] = [variant.wants[block.id], newId()];
       if (role) wants[id] = role;
       block.id = id;
     }
     const made = settle({ ...variant, definition, wants });
     const missing = angle === variant.angle ? null : angle;
+    if (!isOne) {
+      changeTemplate(made, template.ref);
+      // An automatic title would name the subject of the document.
+      for (const block of pageOf(made, 0).blocks)
+        if (block.type === 'text' && block.role === 'title' && shared.subject !== subject) {
+          block.mode = 'locked';
+          block.text = [{ kind: 'heading', align: 'left', runs: [{ text: made.title.text }] }];
+        }
+    }
     return {
-      label: labels.create(clean(made.title.text), variant.angle, missing),
-      blocks: pageOf(made).blocks.map(({ id }) => id),
+      label: labels.create(clean(made.title.text), variant.angle, missing, !isOne),
+      blocks: pageOf(made, 0).blocks.map(({ id }) => id),
       recipe: (draft) => {
         const { parameters, template, title, pages } = structuredClone(made);
         const { theme } = draft.parameters;
-        Object.assign(draft, { parameters: { ...parameters, theme }, template, title, pages });
+        if (isOne) Object.assign(draft, { parameters: { ...parameters, theme }, template, title });
+        // The page keeps its name: the request that is in progress knows it by that.
+        pageOf(draft, page).blocks = pageOf({ ...made, pages }, 0).blocks;
       },
     };
   },

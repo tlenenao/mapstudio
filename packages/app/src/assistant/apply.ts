@@ -9,6 +9,9 @@ import {
   type Entity,
   edit,
   type Fact,
+  fillHoles,
+  MAP_ACTION_NAMES,
+  type MapAction,
   parseDefinition,
   type Variant,
 } from '@mapstudio/core';
@@ -21,19 +24,28 @@ import {
   emptyText,
   insertData,
 } from '../blocks/data-blocks.ts';
+import { writeText } from '../blocks/rich-text.ts';
 import { isData } from '../data/bindings.ts';
 import { type Protection, protectedIn } from '../data/useBlockData.ts';
 import { blockOf } from '../editor/announce.ts';
-import { clampSpan, moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
-import { labels } from '../texts/assistant.ts';
+import { clampSpan, moveBlock, pageWith, removeBlocks, resizeBlock } from '../editor/placement.ts';
+import { labels, panel as say } from '../texts/assistant.ts';
+import type { MapTools } from './map-actions.ts';
 import { clean, indicatorOf, type Names, named, offered } from './names.ts';
 import { PAGE_APPLIERS, setPageEntity, setPagePeriod } from './page-actions.ts';
+import type { Keys } from './turns.ts';
 
 export type Tools = Names & {
   settings: Pick<AppSettings, 'subjects' | 'zonings' | 'skins' | 'timeZone'>;
+  /** From 0, the page shown: what is added goes there. */
+  page: number;
   // What the short keys of the context stand for.
   entities: ReadonlyMap<string, Entity>;
   facts: ReadonlyMap<string, Fact>;
+  layers?: Keys['layers'];
+  values?: Keys['values'];
+  /** Absent: no map is open, and none can be changed. */
+  maps?: MapTools | undefined;
   newId: () => string;
   /** The page of `create`, with the form of each block once its data are there. */
   settle: (variant: Variant) => Definition;
@@ -56,13 +68,28 @@ export function toolsAt(index: number, { idOf, ...tools }: ListTools): Tools {
   let count = 0;
   return { ...tools, newId: () => idOf(`${index} ${count++}`) };
 }
-export type Applied = { label: string; blocks: readonly string[]; recipe: (draft: Definition) => void };
-/** `label`: what it would have done, for a refusal of the thresholds alone. */
-export type Refused = { refused: 'gone' | 'impossible' } | { refused: Protection; label: string };
+export type Applied = {
+  label: string;
+  blocks: readonly string[];
+  recipe: (draft: Definition) => void;
+  /** What a reader of the page could take wrong once it is applied. */
+  notes?: readonly string[];
+  /** Those that a text holds, and that the page must still say. */
+  facts?: readonly Fact[];
+};
+/** `label`: what it would have done, for a refusal that has its reason. `why`: that of a map, in words. */
+export type Refused =
+  | { refused: 'gone' | 'impossible' }
+  | { refused: Protection; label: string }
+  | { refused: 'map'; label: string; why: string };
 
 export type Named<N extends ActionName> = Extract<Action, { do: N }>;
 // Null: impossible. The blocks that the action names are there.
-export type Applier<A extends Action> = (action: A, definition: Definition, tools: Tools) => Applied | null;
+export type Applier<A extends Action> = (
+  action: A,
+  definition: Definition,
+  tools: Tools,
+) => Applied | Refused | null;
 
 // Undefined: the panel would not offer it, or `prepareCharts` did not load it yet.
 const formOf = (kind: string) => availableCharts().find((one) => one === kind);
@@ -82,7 +109,7 @@ const onRequest = (id: string, label: string, change: (request: DataRequest) => 
   },
 });
 
-const APPLIERS: { [N in ActionName]: Applier<Named<N>> } = {
+const APPLIERS: { [N in Exclude<ActionName, MapAction['do']>]: Applier<Named<N>> } = {
   ...PAGE_APPLIERS,
   'add-data': ({ as, indicator: ref, slot, kind }, _, tools) => {
     const indicator = offered(ref, tools);
@@ -96,18 +123,36 @@ const APPLIERS: { [N in ActionName]: Applier<Named<N>> } = {
       recipe: (draft) => {
         const block = dataBlock(as, id, indicator);
         if (form && block.type === 'chart') draw(block, form, indicator);
-        insertData(draft, block, sourcesId);
+        insertData(draft, block, sourcesId, tools.page);
         // The template chose the slot of the block: the one that was asked for comes after, as by hand.
         if (slot) moveBlock(draft, id, slot, Number.POSITIVE_INFINITY);
       },
     };
   },
-  'add-text': ({ role }, _, { newId }) => {
+  'add-text': ({ role }, _, { newId, page }) => {
     const id = newId();
     return {
       label: labels.addText(role),
       blocks: [id],
-      recipe: (draft) => append(draft, emptyText(role, id)),
+      recipe: (draft) => append(draft, emptyText(role, id), page),
+    };
+  },
+  'write-text': ({ block: id, text }, definition, tools) => {
+    const block = blockOf(definition, id);
+    const filled = fillHoles(text, tools.facts);
+    if (block?.type !== 'text' || block.role === 'sources' || 'problem' in filled) return null;
+    const { written, proven } = filled;
+    return {
+      label: labels.writeText(named(block, tools)),
+      blocks: [id],
+      notes: proven ? [say.lasting] : [say.lasting, say.unproven],
+      facts: [...tools.facts].flatMap(([key, fact]) => (text.includes(`{${key}.`) ? [fact] : [])),
+      recipe: (draft) => {
+        const target = blockOf(draft, id);
+        if (target?.type !== 'text') return;
+        target.mode = 'locked';
+        writeText(target.text, written.text);
+      },
     };
   },
   remove: (action, definition, tools) => {
@@ -132,7 +177,7 @@ const APPLIERS: { [N in ActionName]: Applier<Named<N>> } = {
   resize: ({ block: id, cols, rows }, definition, tools) => {
     const block = blockOf(definition, id);
     if (block?.placement.mode !== 'grid') return null;
-    const span = clampSpan(definition, block.placement.slot, { cols, rows });
+    const span = clampSpan(definition, block.placement.slot, { cols, rows }, pageWith(definition, id));
     return {
       label: labels.resize(named(block, tools), span),
       blocks: [id],
@@ -206,7 +251,7 @@ const APPLIERS: { [N in ActionName]: Applier<Named<N>> } = {
   },
 };
 /** For `can`: what the assistant may offer. */
-export const APPLIED = Object.keys(APPLIERS) as readonly ActionName[];
+export const APPLIED = [...Object.keys(APPLIERS), ...MAP_ACTION_NAMES] as readonly ActionName[];
 
 function blocksNamedBy(action: Action): readonly string[] {
   if ('blocks' in action) return action.blocks;
@@ -259,9 +304,10 @@ export function applierOf(
   isJudged = true,
 ): Applied | Refused {
   if (blocksNamedBy(action).some((id) => !blockOf(definition, id))) return { refused: 'gone' };
-  const applier = APPLIERS[action.do] as Applier<Action>;
-  const applied = applier(action, definition, tools);
+  const appliers: Record<string, unknown> = { ...APPLIERS, ...tools.maps?.appliers };
+  const applied = (appliers[action.do] as Applier<Action> | undefined)?.(action, definition, tools);
   if (!applied) return { refused: 'impossible' };
+  if ('refused' in applied) return 'label' in applied ? { ...applied, label: cut(applied.label) } : applied;
   const { next, patches } = edit(definition, applied.recipe);
   if (patches.length === 0 || !isValid(withoutRows(next))) return { refused: 'impossible' };
   const label = cut(applied.label);

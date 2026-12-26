@@ -84,8 +84,15 @@ const ELSEWHERE = [
   // The cookie of the job stands for the person: jobs/grants.test.ts.
   'GET /api/jobs/:id/authorize',
   'GET /api/jobs/return',
+  // The skins of the person, and their copy for everyone: catalogue.test.ts.
+  'POST /api/skins',
+  'DELETE /api/skins/:id',
+  'POST /api/skins/:id/promote',
   // For the whole service.
   'GET /api/audit',
+  // Of a whole person, never one of them: transfer.test.ts.
+  'GET /api/transfer',
+  'POST /api/transfer',
   'GET /api/ops',
   'GET /api/quotas',
   'PUT /api/quotas',
@@ -229,7 +236,7 @@ describeWithDatabase('the rights on an infographic', () => {
     if (kind === 'bin') await send('owner', 'DELETE', `/api/definitions/${one.id}`);
     const at = (id: string) =>
       pattern.replace(':id', id).replace(':version', one.version).replace(':asset', one.asset) +
-      (route === 'DELETE /api/bin/:id' ? '?editions=delete' : '');
+      (route === 'DELETE /api/bin/:id' ? '?editions=1' : '');
     const ask = (id: string) => send(who, method, at(id), bodies[route]?.(id));
     const before = await stateOf(one.id);
     const answer = await ask(named);

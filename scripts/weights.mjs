@@ -29,13 +29,24 @@ const editor = [
 // The modules of each screen, with their static imports and the Workers they start. A module loaded on demand counts only if named here.
 // `with`: what is there before, and is not counted.
 const budgets = [
-  { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
+  {
+    screen: 'library',
+    limit: 150,
+    modules: ['index.html', 'src/routes/Library.tsx', 'src/library/Notices.tsx'],
+  },
   // On demand, but not free: over the library.
   {
     screen: 'the shares',
     limit: 100,
     modules: ['src/share/ShareDialog.tsx', 'src/data/open.ts'],
-    with: ['index.html', 'src/routes/Library.tsx'],
+    with: ['index.html', 'src/routes/Library.tsx', 'src/library/Notices.tsx'],
+  },
+  {
+    // Nearly all of it is the dialog.
+    screen: 'the bin',
+    limit: 20,
+    modules: ['src/library/Bin.tsx'],
+    with: ['index.html', 'src/routes/Library.tsx', 'src/library/Notices.tsx'],
   },
   // Who only reads: neither the panels nor the editor of texts.
   {
@@ -154,6 +165,18 @@ const budgets = [
       'src/admin/PoliciesTab.tsx',
     ],
   },
+  {
+    screen: 'admin, a skin open',
+    limit: 200,
+    modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/themes/SkinForm.tsx'],
+  },
+  {
+    // With the dialog and the text field, which the forms have too.
+    screen: 'admin, the transfer and the audit',
+    limit: 25,
+    modules: ['src/admin/Transfer.tsx', 'src/admin/Audit.tsx'],
+    with: ['index.html', 'src/admin/Admin.tsx'],
+  },
   // Once the page has a map, without the SDK, which comes after it.
   {
     screen: 'maps without the SDK',
@@ -168,12 +191,26 @@ const budgets = [
     modules: ['src/editor/Palette.tsx', 'src/assistant/command.ts'],
     with: editor,
   },
+  // Once one of them is asked for, on any screen.
+  {
+    screen: 'help and tour',
+    limit: 6,
+    modules: ['src/onboarding/Help.tsx'],
+    with: ['index.html'],
+  },
   // Once it is asked for.
   {
     screen: 'assistant',
     limit: 45,
     modules: ['src/assistant/Assistant.tsx'],
     with: [...editor, basicCharts],
+  },
+  // Once the page has maps.
+  {
+    screen: 'maps of the assistant',
+    limit: 25,
+    modules: ['src/assistant/open-maps.ts'],
+    with: [...editor, basicCharts, 'src/assistant/Assistant.tsx'],
   },
   // Once the page has one of them, and once one is selected.
   {
@@ -182,12 +219,19 @@ const budgets = [
     modules: ['src/blocks/ObjectPanel.tsx'],
     with: [...editor, basicCharts],
   },
-  // Comes with them: the legend, the scale bar, the north and the locator.
+  // Comes with them: the legend, the scale bar and the north.
   {
     screen: 'what is around a map',
     limit: 12,
     modules: ['src/page/maps.ts'],
     with: [...editor, basicCharts, choices, 'src/map/open.ts'],
+  },
+  // Few maps have one. The filters come apart too, with the SDK, for the maps that have some.
+  {
+    screen: 'the locator of a map',
+    limit: 2,
+    modules: ['src/page/locator.ts'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts', 'src/page/maps.ts'],
   },
   // Once a map is selected.
   {
@@ -202,6 +246,13 @@ const budgets = [
     limit: 30,
     modules: ['src/import/TablePanel.tsx', 'src/data/typed.ts'],
     with: [...editor, basicCharts, choices],
+  },
+  // The import of a theme, once asked for.
+  {
+    screen: 'import of a theme',
+    limit: 15,
+    modules: ['src/themes/ThemeImport.tsx'],
+    with: [...editor, basicCharts],
   },
   // Only where the service makes long jobs, whatever the screen.
   { screen: 'long jobs', limit: 10, modules: ['src/jobs/Progress.tsx'], with: editor },

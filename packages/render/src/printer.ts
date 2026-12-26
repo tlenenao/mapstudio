@@ -1,14 +1,14 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type ComputedDocument, type ExportWarning, MAX_FILE_BYTES } from '@mapstudio/core';
-import { PDFArray, PDFDict, type PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
+import { PDFArray, PDFDict, type PDFDocument, PDFName, PDFNumber, type PDFPage, PDFString } from 'pdf-lib';
 import type { Making } from './browsers.ts';
 import { formatOf } from './export-pdf.ts';
 import { failure, tooLarge } from './failure.ts';
 import { runGhostscript, withTempFolder } from './files.ts';
 import { setPdfMetadata } from './metadata.ts';
 import { loadPdf } from './pdf.ts';
-import { blackenPdf } from './printer/black.ts';
+import { blackenPdf, TOO_LONG } from './printer/black.ts';
 import { type Box, MARKS, pageBoxes } from './printer/boxes.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
 import { countObjects, everything, INKS, verifyPrinterPdf } from './printer/verify.ts';
@@ -20,8 +20,7 @@ const name = PDFName.of;
 // Points. Chromium rounds the size of a sheet.
 const ROUNDING = 1.5;
 
-function setBoxes(pdf: PDFDocument, document: ComputedDocument): void {
-  const page = pdf.getPage(0);
+function setBoxes(page: PDFPage, document: ComputedDocument): void {
   const sheet = page.getMediaBox();
   const { media, bleed, trim } = pageBoxes(formatOf(document), document.bleed, MARKS);
   const [, , width, height] = media;
@@ -44,8 +43,8 @@ function nameLayers(pdf: PDFDocument): void {
 }
 
 // Chromium writes one for each link. Paper has none, and with any annotation Ghostscript gives up PDF/X.
-function removeLinks(pdf: PDFDocument): void {
-  const annots = pdf.getPage(0).node.Annots();
+function removeLinks({ node }: PDFPage): void {
+  const annots = node.Annots();
   for (let i = (annots?.size() ?? 0) - 1; i >= 0; i--)
     if (annots?.lookupMaybe(i, PDFDict)?.lookup(name('Subtype')) === name('Link')) annots.remove(i);
 }
@@ -94,21 +93,41 @@ function warningsOf(pdf: PDFDocument): ExportWarning[] {
   return [...warnings].sort();
 }
 
-/** What Ghostscript gets, from a sheet as printed. */
+/** The map to blame, when the page that holds too much has only one. */
+function blame(error: unknown, { pages }: ComputedDocument): unknown {
+  const { code, page = -1 } = error as { code?: string; page?: number };
+  const maps = pages[page]?.blocks.filter(
+    ({ content }) => content.kind === 'map' && content.files.pdf !== null,
+  );
+  return code === TOO_LONG && maps?.length === 1
+    ? Object.assign(error as Error, { block: maps[0]?.id })
+    : error;
+}
+/** What Ghostscript gets, from the sheets as printed. */
 export async function prepare(printed: Uint8Array, document: ComputedDocument) {
   const source = await loadPdf(printed);
-  if (source.getPageCount() !== 1) throw new Error(`${source.getPageCount()} pages to convert`);
+  const pages = source.getPages();
+  if (pages.length !== document.pages.length)
+    throw new Error(`${pages.length} pages to convert instead of ${document.pages.length}`);
   const warnings = warningsOf(source);
   mixSpotColours(source);
-  blackenPdf(source);
-  setBoxes(source, document);
+  try {
+    blackenPdf(source);
+  } catch (error) {
+    throw blame(error, document);
+  }
+  for (const page of pages) setBoxes(page, document);
   nameLayers(source);
-  removeLinks(source);
+  for (const page of pages) removeLinks(page);
   setPdfMetadata(source, document);
   const before = await source.save();
   // What is too long to check is refused now, not after Ghostscript.
-  const { isHidden } = countObjects(await loadPdf(before));
-  if (isHidden) warnings.push('hidden-content');
+  const written = await loadPdf(before);
+  try {
+    if (pages.some((_, i) => countObjects(written, false, i).isHidden)) warnings.push('hidden-content');
+  } catch (error) {
+    throw blame(error, document);
+  }
   return { before, warnings: warnings.sort() };
 }
 
@@ -125,7 +144,7 @@ async function inProcess<Name extends keyof Tasks>(
     label: 'the printer PDF',
     refuse: (code) =>
       code === 'ERR_WORKER_OUT_OF_MEMORY'
-        ? failure(422, 'The page needs too much memory to convert')
+        ? Object.assign(failure(422, 'The page needs too much memory to convert'), { code: TOO_LONG })
         : undefined,
   });
 }
@@ -141,8 +160,8 @@ async function checkProfile(profile: string): Promise<void> {
 }
 
 /**
- * A PDF declared as PDF/X-4, not validated, in the inks of `profile`, from one sheet printed with its bleed and a band
- * of `MARKS` around it, maps included. Fails rather than give a file in which something was lost: see
+ * A PDF declared as PDF/X-4, not validated, in the inks of `profile`, from sheets printed with their bleed and a
+ * band of `MARKS` around it, maps included. Fails rather than give a file in which something was lost: see
  * `verifyPrinterPdf` for what is checked.
  */
 export async function toPrinterPdf(

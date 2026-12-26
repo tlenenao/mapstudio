@@ -17,9 +17,12 @@ import {
 } from '../schema/index.ts';
 import { holdsAddress, withoutAddress, withoutInvisible } from './address.ts';
 import { type ActionName, type AssistContext, MAX_CONTEXT } from './catalogue.ts';
+import { type KnownMaps, layersOf, MAP_ACTION_NAMES, MAX_BLOCKS_BESIDE_MAPS, type MapsInput } from './map.ts';
 
 export type ContextInput = {
   definition: Definition;
+  /** From 0, the page shown: the only one that is told. */
+  page: number;
   selection: readonly string[];
   request: string;
   can: readonly ActionName[];
@@ -30,8 +33,10 @@ export type ContextInput = {
   kinds: readonly ChartKind[];
   // The best first, as `factsOf` gives them.
   facts: readonly Fact[];
+  // Without it, the maps are blocks like the others.
+  maps?: MapsInput;
 };
-export type Known = {
+export type Known = Partial<KnownMaps> & {
   context: AssistContext;
   // Never sent: what the short keys stand for.
   entities: ReadonlyMap<string, Entity>;
@@ -101,10 +106,10 @@ function matchOf({ name, keywords }: Indicator, asked: ReadonlySet<string>): num
 }
 const idOf = (ref: string) => ref.split('@')[0] as string;
 /** Those of the page first: only the first dimensions can be chosen. */
-function rankedIndicators({ definition, settings, request }: ContextInput) {
+function rankedIndicators({ definition, page, settings, request }: ContextInput) {
   // By identifier: the page may use an older version.
   const shown = new Set(
-    pageOf(definition).blocks.flatMap((block) => {
+    pageOf(definition, page).blocks.flatMap((block) => {
       const asked = requestOf(block);
       return asked ? [asked.indicator, ...asked.with].map(idOf) : [];
     }),
@@ -161,10 +166,11 @@ function trim(context: AssistContext, onPage: number): AssistContext {
     one.about = '';
   }
   pop(indicators, Math.max(1, onPage));
-  for (const list of [themes, templates, subjects]) pop(list, 1);
+  for (const list of [themes, templates, subjects, context.layers ?? []]) pop(list, 1);
   for (let least = MAX.dimensions; least >= 0; least--)
     for (const { dimensions } of indicators.toReversed()) pop(dimensions, least);
   pop(indicators, 1);
+  pop(context.layers ?? [], 0);
   return context;
 }
 
@@ -173,8 +179,13 @@ export function contextOf(input: ContextInput): Known {
   const { definition, settings, can, templates, kinds } = input;
   const { format, theme, subject, entity, period } = definition.parameters;
   const chosen = new Set(input.selection);
-  const page = pageOf(definition);
-  const kept = new Set(firstWith(inOrder(page), ({ id }) => chosen.has(id)).slice(0, MAX.blocks));
+  const page = pageOf(definition, input.page);
+  const hasMaps = !!input.maps && page.blocks.some(({ type }) => type === 'map');
+  const ranked = firstWith(
+    firstWith(inOrder(page), ({ type }) => hasMaps && type === 'map'),
+    ({ id }) => chosen.has(id),
+  );
+  const kept = new Set(ranked.slice(0, hasMaps ? MAX_BLOCKS_BESIDE_MAPS : MAX.blocks));
   const blocks = inOrder(page).filter((block) => kept.has(block));
 
   const isHome = (one: Entity) => one.level === entity?.level && one.code === entity.code;
@@ -185,8 +196,20 @@ export function contextOf(input: ContextInput): Known {
   const facts = new Map(input.facts.slice(0, MAX.facts).map((fact, i) => [`f${i + 1}`, fact]));
   const { indicators, onPage } = rankedIndicators(input);
 
+  const maps = blocks.filter((block) => block.type === 'map');
+  const known =
+    input.maps && maps.length > 0
+      ? layersOf(
+          firstWith(maps, ({ id }) => chosen.has(id)),
+          input.request,
+          input.maps,
+          (name) => safe(name, MAX.name),
+        )
+      : null;
+  const isOfMaps = (name: ActionName) => (MAP_ACTION_NAMES as readonly string[]).includes(name);
+
   const context: AssistContext = {
-    can: [...can],
+    can: can.filter((name) => known || !isOfMaps(name)),
     page: {
       ...{ format, theme, subject, period: { ...period } },
       template: definition.template.ref,
@@ -213,10 +236,12 @@ export function contextOf(input: ContextInput): Known {
       ...{ id, kind: fact.kind, indicator: fact.indicator },
       holes: holesOf(fact).slice(0, MAX.holes),
     })),
+    ...(known && { layers: known.context }),
   };
   return {
     context: trim(context, onPage),
     entities: new Map(candidates.map(({ level, code }, i) => [`e${i + 1}`, { level, code }])),
     facts,
+    ...(known && { layers: known.layers, values: known.values }),
   };
 }

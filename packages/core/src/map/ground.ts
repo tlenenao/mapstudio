@@ -18,3 +18,18 @@ export function viewScale({ scale }: MapExtent, widthMm: number, widthPx: number
   // The SDK counts 96 pixels for an inch.
   return (scale * (widthMm / 25.4) * 96) / widthPx;
 }
+
+/** Denominators: `min` is the closest. None: no limit. */
+export type ScaleRange = { min?: number | null | undefined; max?: number | null | undefined };
+// A scale goes through the size of a view, or the ground of a projection, and comes back rounded.
+const ROUNDING = 1e-6;
+/** With its limits inside, whatever the rounding. 0 and `Infinity`: no limit. */
+export const rangeOf = ({ min, max }: ScaleRange): { min: number; max: number } => ({
+  min: (min ?? 0) * (1 - ROUNDING),
+  max: (max ?? Number.POSITIVE_INFINITY) * (1 + ROUNDING),
+});
+/** The only rule: for a layer and a symbol, on the screen, in the legend and in what is printed. */
+export function isShownAt(scale: number, scales: ScaleRange): boolean {
+  const { min, max } = rangeOf(scales);
+  return scale >= min && scale <= max;
+}

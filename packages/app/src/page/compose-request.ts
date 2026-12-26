@@ -3,7 +3,6 @@ import {
   type ComposeResponse,
   type ComputedDocument,
   frozenLayoutOf,
-  pageOf,
 } from '@mapstudio/core';
 import { type BlockData, isData } from '../data/bindings.ts';
 import { typedOf } from '../data/typed.ts';
@@ -23,7 +22,7 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
     ]),
   );
   // Those of its own tables are in the definition.
-  for (const block of pageOf(asked).blocks) {
+  for (const block of asked.pages.flatMap(({ blocks }) => blocks)) {
     const loaded = isData(block) ? typedOf(block, asked) : null;
     if (!loaded) continue;
     // The page of a list does not say that its lines were typed by someone.
@@ -31,7 +30,10 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
     results.set(block.id, { status: 'ready', loaded: isList ? { ...loaded, result } : loaded });
   }
   const versions: About['versions'] = new Map(
-    indicators.map(({ ref, ...indicator }) => [ref, { status: 'ready', indicator }]),
+    indicators.map(({ ref, ...indicator }) => [
+      ref,
+      { status: 'ready', indicator: { ...indicator, id: ref.split('@')[0] as string } },
+    ]),
   );
   const host = document.body.appendChild(document.createElement('div'));
   // As that of the editor: measured there, never drawn.
@@ -46,10 +48,10 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
       await createMeasurer(host, request.layout),
       null,
     );
-    const { definition, page, problems } = composition;
+    const { definition, pages, problems } = composition;
     const composed: ComputedDocument = composition.document;
     return {
-      definition: { ...definition, pages: [page] },
+      definition: { ...definition, pages: [...pages] },
       document: composed,
       layout: frozenLayoutOf(composed, definition),
       problems: problems.map(({ block, kind, detail }) => ({ block, kind, detail })),

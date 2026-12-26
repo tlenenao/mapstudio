@@ -1,10 +1,12 @@
+import { createPortalContents } from '@mapstudio/data';
 import type { DataSession } from '../data/open.ts';
 import type { MapProblem } from '../texts/map.ts';
 import { createCalm } from './calm.ts';
 import { createLive } from './live.ts';
+import { createPrints } from './prints.ts';
 
-export { mapBlock, pickMap } from './block.ts';
-export { LiveMap } from './LiveMap.tsx';
+export { hideLayer, mapBlock, pickMap } from './block.ts';
+export { LiveMap, placeOf as stateOf } from './LiveMap.tsx';
 export { MapPicker } from './MapPicker.tsx';
 export { MapSettings } from './MapSettings.tsx';
 export { placeOf } from './place.ts';
@@ -18,7 +20,7 @@ const failure = (code: MapProblem) => Object.assign(new Error(code), { code });
 /** The SDK, started for this person. It weighs more than the editor: only once a map is to be drawn. */
 export async function mapsOf(
   { auth, portalUrl, settings: { trustedUrls, publicUrls } }: MapSession,
-  onProblem: () => void,
+  onProblem: (problem: { font: string | null }) => void,
 ): Promise<Maps> {
   if (!new OffscreenCanvas(1, 1).getContext('webgl2')) throw failure('no-webgl');
   const maps = await import('@mapstudio/map').catch(() => Promise.reject(failure('sdk-missing')));
@@ -30,12 +32,31 @@ export async function mapsOf(
   return maps;
 }
 
+// The files of fonts that the server does not have. Told once, until the page is loaded again.
+let absent: readonly string[] = [];
+const waiting = new Set<() => void>();
+const fonts = {
+  subscribe(listener: () => void): () => void {
+    waiting.add(listener);
+    return () => void waiting.delete(listener);
+  },
+  /** As the SDK names them: `noto-sans-bold`. */
+  lacks: (font: string, isBold: boolean): boolean =>
+    absent.includes(`${font.toLowerCase().replaceAll(' ', '-')}-${isBold ? 'bold' : 'regular'}`),
+};
+
 export type OpenMaps = ReturnType<typeof openPageMaps>;
 /** The maps of one page, until `close`. */
 export function openPageMaps(session: MapSession) {
   let started: Promise<Maps> | null = null;
   const start = () => {
-    started ??= mapsOf(session, () => live.refresh()).catch((error) => {
+    started ??= mapsOf(session, ({ font }) => {
+      if (font) {
+        absent = [...absent, font];
+        for (const listener of waiting) listener();
+      }
+      live.refresh();
+    }).catch((error) => {
       // Another try may work.
       started = null;
       throw error;
@@ -47,7 +68,17 @@ export function openPageMaps(session: MapSession) {
     maps: { openMap: async (...given) => (await start()).openMap(...given) },
     calm,
   });
-  const { auth } = session;
+  const { auth, portalUrl, settings } = session;
+  const contents = createPortalContents({
+    ...{ tokens: auth, portalUrl, trustedUrls: [portalUrl, ...settings.trustedUrls] },
+    ...settings.maps,
+  });
+  const prints = createPrints({
+    ...{ live, settings, locks: navigator.locks },
+    // Null on a server that is not trusted: the map holds the tokens of its layers.
+    service: async (signal) => (await contents.readGallery(signal)).printUrl,
+    printMap: async (...given) => (await start()).printMap(...given),
+  });
   let wasAway = false;
   const stopListening = auth.subscribe(() => {
     const isAway = auth.getState().status !== 'signed-in';
@@ -55,8 +86,7 @@ export function openPageMaps(session: MapSession) {
     wasAway = isAway;
   });
   return {
-    live,
-    calm,
+    ...{ live, calm, fonts, prints },
     /** The SDK, once it has started. */
     start,
     close(): void {

@@ -57,6 +57,8 @@ export const noticeDetailSchemas = {
       .max(40),
   }),
   'transferred-to-you': z.strictObject({ definitions: countSchema }),
+  // `to`: who has them now.
+  'transferred-from-you': z.strictObject({ to: accountSchema }),
 };
 export type NoticeKind = keyof typeof noticeDetailSchemas;
 export type NoticeDetail = { [Kind in NoticeKind]: z.infer<(typeof noticeDetailSchemas)[Kind]> };
@@ -71,6 +73,9 @@ export const noticeListSchema = z.strictObject({
       detail: storedDetailSchema,
       createdAt: momentSchema,
       read: z.boolean(),
+      // Of a job that is still there: its title, and its file as long as the person can take it. Read at each request,
+      // and never written in the notice.
+      result: z.strictObject({ title: z.string(), file: uuidSchema.nullable() }).nullable(),
     }),
   ),
 });

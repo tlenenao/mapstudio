@@ -35,6 +35,17 @@ test('only what can be done now is offered', () => {
   store.getState().setReadOnly(true);
   expect(commandsFor('', { ...context, openExport: undefined }).map(({ id }) => id)).toEqual(always);
 });
+test('a block of another page is found on that page', () => {
+  const { store, context, found } = setup();
+  store.getState().change('page', (draft) => {
+    draft.pages.push({ id: 'page-2', blocks: [textBlock('c', 'main', 0)] });
+  });
+  store.getState().setPage(1);
+  store.getState().select(['c']);
+  expect(found('')).toEqual(expect.arrayContaining(['delete', 'deselect', 'export-block']));
+  COMMANDS.find(({ id }) => id === 'export-block')?.run(context);
+  expect(context.openExport).toHaveBeenCalledWith('c');
+});
 test('every word, in any order, without accents nor capitals', () => {
   const { store, found } = setup();
   store.getState().select(['a']);

@@ -1,19 +1,19 @@
 import {
-  type Label,
   type LayerFacts,
   type LayerSetting,
+  labelingInfoOf,
   type MapStyle,
   mapStyleSchema,
   needsOf,
   neutralLayer,
   type PolicyProblem,
   type Renderer,
-  rgbOf,
   type StyleList,
   type StyleSpec,
   styleListSchema,
 } from '@mapstudio/core';
 import { ApiFailure, type SignedRequest } from '../persistence/api.ts';
+import { shapeOf } from './redraw.ts';
 
 /** A style that the person sees. `mine`: they may publish it again, and retire it. */
 export type Shared = StyleList['items'][number];
@@ -128,56 +128,12 @@ export function obstacleOf(
   return judged(spec) ?? (spec && !isDrawnFrom(spec, renderer) ? judged(null) : null) ?? null;
 }
 
-type Shape = 'point' | 'line' | 'polygon';
-/** Of the features: a circle over a filled area says that there is an area. */
-function shapeOf(renderer: Renderer): Shape {
-  if (renderer.type === 'heatmap') return 'point';
-  if (renderer.type === 'dotDensity' || 'backgroundFillSymbol' in renderer) return 'polygon';
-  const symbol =
-    renderer.type === 'simple'
-      ? renderer.symbol
-      : ((renderer.type === 'uniqueValue' ? renderer.uniqueValueInfos : renderer.classBreakInfos)[0]
-          ?.symbol ?? renderer.defaultSymbol);
-  return symbol?.type === 'esriSMS' ? 'point' : symbol?.type === 'esriSLS' ? 'line' : 'polygon';
-}
-const PLACES: Record<Shape, Partial<Record<Label['placement'], string>>> = {
-  point: {
-    above: 'esriServerPointLabelPlacementAboveCenter',
-    center: 'esriServerPointLabelPlacementCenterCenter',
-    below: 'esriServerPointLabelPlacementBelowCenter',
-    right: 'esriServerPointLabelPlacementCenterRight',
-  },
-  line: {
-    above: 'esriServerLinePlacementAboveAlong',
-    center: 'esriServerLinePlacementCenterAlong',
-    below: 'esriServerLinePlacementBelowAlong',
-  },
-  polygon: {},
-};
-const rgba = (hex: string) => [...rgbOf(hex), 255];
-/** A label class of the ArcGIS REST API. It has no word for « never twice ». */
-function labelClassOf({ text, font, bold, size, color, halo, placement, scales }: Label, shape: Shape) {
-  const place = shape === 'polygon' ? 'esriServerPolygonPlacementAlwaysHorizontal' : PLACES[shape][placement];
-  return {
-    labelExpressionInfo: {
-      expression: text.from === 'field' ? `$feature[${JSON.stringify(text.field)}]` : text.expression,
-    },
-    ...(place ? { labelPlacement: place } : {}),
-    // There, the smallest scale is the farthest. Zero: no limit.
-    ...{ minScale: scales.max ?? 0, maxScale: scales.min ?? 0 },
-    symbol: {
-      ...{ type: 'esriTS', color: rgba(color) },
-      ...(halo ? { haloColor: rgba(halo.color), haloSize: halo.width } : {}),
-      font: { family: font, size, style: 'normal', weight: bold ? 'bold' : 'normal' },
-    },
-  };
-}
 /** The `drawingInfo` of a layer, for another tool. Without its address. */
 export function exportDrawingInfo({ style, labels, opacity }: LayerSetting): Blob {
   const renderer = style?.renderer ?? null;
   const info = {
     renderer,
-    labelingInfo: renderer && labels && labels !== 'none' ? [labelClassOf(labels, shapeOf(renderer))] : null,
+    labelingInfo: renderer && labels && labels !== 'none' ? labelingInfoOf(labels, shapeOf(renderer)) : null,
     transparency: Math.round(100 * (1 - (opacity ?? 1))),
   };
   return new Blob([JSON.stringify(info, null, 2)], { type: 'application/json' });

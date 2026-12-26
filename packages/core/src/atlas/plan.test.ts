@@ -7,6 +7,7 @@ import {
   type AtlasPage,
   MAX_VOLUME_PAGES,
   planAtlas as planOf,
+  undrawnIn,
 } from './plan.ts';
 
 const capacity = { summary: 40, index: 40, synthesis: 40 };
@@ -298,4 +299,11 @@ test('one printed figure, one rank, and then the order of the names', () => {
   };
   expect(by(1)).toEqual(['1d', '2a', '2b', '2c', '5e']);
   expect(by(2)).toEqual(['1d', '2c', '3b', '4a', '5e']);
+});
+
+test('one page is repeated: a second one, even empty, is told', () => {
+  const definition = newDefinition('page-1');
+  expect(undrawnIn(definition)).toBeNull();
+  definition.pages.push({ id: 'page-2', blocks: [] });
+  expect(undrawnIn(definition)).toBe('pages');
 });

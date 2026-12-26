@@ -7,7 +7,6 @@ import {
   type Indicator,
   MAX_SHAPES,
   neutralRequest,
-  pageOf,
   withPageThreshold,
   type ZoneShapes,
   type Zoning,
@@ -28,22 +27,16 @@ import { shallow } from 'zustand/shallow';
 import { note } from '../measures.ts';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
-import { type Ask, asksOf, type BlockData, isData, type Loaded, shownIn } from './bindings.ts';
+import { type Ask, asksOf, type BlockData, dataBlocksOf, type Loaded, shownIn } from './bindings.ts';
+import { messageOf } from './messages.ts';
 import type { DataSession } from './open.ts';
+import { todayIn } from './today.ts';
 
 export type { BlockData } from './bindings.ts';
 
 type Results = ReadonlyMap<string, BlockData>;
 
 const FINGERPRINT_MS = 60_000;
-
-/** Never the message of the server: only what the code says. */
-export function messageOf(error: unknown): string {
-  const { errors, refusals, unread } = texts.data;
-  if (error instanceof ApiFailure) return error.code === 'unauthenticated' ? errors.token : unread;
-  if (!(error instanceof DataError)) return errors.unexpected;
-  return error.reason ? refusals[error.reason] : errors[error.code];
-}
 
 // On demand: few pages have tables typed on them.
 const TYPED: Query<Pick<typeof import('./typed.ts'), 'typedOf'>> = {
@@ -120,10 +113,6 @@ const onVisibility = (changed: () => void) => {
   return () => document.removeEventListener('visibilitychange', changed);
 };
 
-export const todayIn = (timeZone: string): Temporal.PlainDate =>
-  Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate();
-
-const dataBlocksOf = (definition: Definition) => pageOf(definition).blocks.filter(isData);
 const refsIn = (definition: Definition) =>
   dataBlocksOf(definition).flatMap(({ data }) =>
     data.from === 'catalogue' ? [data.request.indicator, ...data.request.with] : [],
@@ -264,7 +253,12 @@ function judgedIn(
   const refused = new Map<string, string>();
   const asked = blocks.flatMap(({ id }, i): Asked[] => {
     const verdict = verdicts[i];
-    if (verdict && 'reason' in verdict) refused.set(id, texts.data.refusals[verdict.reason]);
+    if (verdict && 'reason' in verdict) {
+      const { refusals, allPages } = texts.data;
+      // A page must not give back what another one hides.
+      const isShared = definition.pages.length > 1 && verdict.reason.startsWith('protected-');
+      refused.set(id, `${refusals[verdict.reason]}${isShared ? ` ${allPages}` : ''}`);
+    }
     if (!verdict || 'reason' in verdict) return [];
     let rank = 0;
     return (asks[i] ?? []).map((ask) => {

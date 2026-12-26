@@ -6,7 +6,6 @@ import {
   type Indicator,
   type ModelRecord,
   type Period,
-  pageOf,
   resolvePeriod,
 } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
@@ -16,7 +15,8 @@ import { zoningsOf } from '../atlas/settings.ts';
 import styles from '../create/create.module.css';
 import { PERIODS } from '../create/flow.ts';
 import type { DataSession } from '../data/open.ts';
-import { protectedIn, todayIn, useVersions } from '../data/useBlockData.ts';
+import { todayIn } from '../data/today.ts';
+import { protectedIn, useVersions } from '../data/useBlockData.ts';
 import { nameOf } from '../editor/announce.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import { codeOf, createRequest, mayBeCreated } from '../persistence/api.ts';
@@ -102,7 +102,9 @@ function Form({
   );
   const hidden = useMemo(() => {
     const blocks = protectedIn(page, indicatorOf, settings);
-    return pageOf(page).blocks.flatMap((block) => (blocks.has(block.id) ? [nameOf(block)] : []));
+    return page.pages.flatMap((one) =>
+      one.blocks.flatMap((block) => (blocks.has(block.id) ? [nameOf(block)] : [])),
+    );
   }, [page, indicatorOf, settings]);
 
   const zonings = asks.includes('entity') ? zoningsOf(page, settings) : [];

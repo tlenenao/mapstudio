@@ -12,6 +12,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ApiFailure, parse } from '../failure.ts';
+import { drawsOther } from '../maps/check.ts';
 import type { Judge } from '../maps/judge.ts';
 import type { createStore } from './store.ts';
 
@@ -47,9 +48,24 @@ export function definitionRoutes(
   app.get('/definitions', async (request) => ({
     items: await store.list(request.user, parse(listSchema, request.query)),
   }));
-  app.post('/definitions', async (request, reply) =>
-    reply.code(201).send(await store.create(request.user, parse(createRequestSchema, request.body))),
-  );
+  app.post('/definitions', async (request, reply) => {
+    const asked = parse(createRequestSchema, request.body);
+    const { definition, from } = asked;
+    // One that is not there, or not for this person, gives no right.
+    const stored = from
+      ? await store.read(request.user, from).catch((error) => {
+          if (error instanceof ApiFailure) return null;
+          throw error;
+        })
+      : null;
+    // As a change: a map that is not seen now loses no work, and the export judges it.
+    const before = stored?.definition ?? { ...definition, pages: [] };
+    if (drawsOther(before, definition)) {
+      const check = await judge.forChange(request, definition);
+      await check(before, definition);
+    }
+    return reply.code(201).send(await store.create(request.user, asked));
+  });
   app.get('/definitions/:id', async (request) => store.read(request.user, idOf(request)));
   app.patch('/definitions/:id', async (request) => {
     const [id, tab] = [idOf(request), tabOf(request)];

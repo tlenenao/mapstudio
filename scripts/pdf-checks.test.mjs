@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { joinPdfs } from '../packages/render/src/join.ts';
 import { comparePictures, crossCheck } from './pdf-checks/cross.mjs';
 import { checkJoined } from './pdf-checks/join.mjs';
-import { checkTags, outlineOf, readTags } from './pdf-checks/tags.mjs';
+import { checkPages, checkTags, outlineOf, readTags } from './pdf-checks/tags.mjs';
 
 const { PDFDocument, PDFHexString, PDFName } = createRequire(
   new URL('../packages/render/package.json', import.meta.url),
@@ -93,6 +93,17 @@ test('compares the words with those of the document, whatever the list says', ()
   assert.throws(() => check('Un mot coupé, est- ce lu ?', cut, cut), /words/);
 });
 
+test('compares each page with its own', () => {
+  const [un, deux] = ['Un', 'Deux'].map((text) => ({ depth: 0, role: 'P', text }));
+  const words = (...texts) => texts.flatMap((text) => documentOf({ tag: 'p', lines: [line(text)] }).pages);
+  const document = { pages: words('Un', 'Deux') };
+  checkPages([[un], [deux]], document, 'P Un\n\nP Deux\n');
+  // The same words, but not on their page.
+  assert.throws(() => checkPages([[un, deux], []], document, 'P Un\n\nP Deux\n'), /page 1/);
+  assert.throws(() => checkPages([[un, deux]], document, 'P Un\n\nP Deux\n'), /pages of the document/);
+  assert.throws(() => checkPages([[un], [deux]], document, 'P Un\nP Deux\n'), /pages of the list/);
+});
+
 test('veraPDF: asks for a file to accept and one to refuse, all there and all different', () => {
   const folder = mkdtempSync(join(tmpdir(), 'pdf-checks-'));
   try {
@@ -175,4 +186,17 @@ test('compares the drawings of three files of one page', () => {
   // Not converted.
   assert.throws(() => compare(picture(), picture()), /printer: 1 squares/);
   assert.throws(() => compare(picture(), picture(inks, 5)), /printer: 6 squares/);
+  // As a dark text whose ink is red: less than a quarter of what is around it, and more than any grey changes by.
+  const [black, reddish] = [
+    [0, 0, 0],
+    [40, 0, 0],
+  ];
+  assert.throws(
+    () =>
+      comparePictures({
+        ...{ standard: picture(black), inked: picture(black), accessible: picture(black) },
+        printer: picture(reddish),
+      }),
+    /printer: 9 squares/,
+  );
 });

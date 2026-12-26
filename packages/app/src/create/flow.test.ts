@@ -32,7 +32,7 @@ const trusted = createTrust([new URL(LAYER).origin]);
 const read = (search: string, offered = settings) => readFlow(search, offered, trusted);
 const NOTHING: Flow = {
   ...{ subject: null, entity: null, period: null, format: null, back: null },
-  ...{ layer: null, isFilterLeft: false },
+  ...{ layer: null, webmap: null, isFilterLeft: false },
 };
 
 test('an address leads to the first step without an answer', () => {
@@ -55,13 +55,16 @@ test('what is not valid is not there', () => {
     'period=constructor',
     'format=toString',
     'step=away',
+    'webmap=https://elsewhere.example',
+    `webmap=${'a'.repeat(32)}&webmap=${'b'.repeat(32)}`,
   ];
   for (const one of wrong) expect(read(`subject=${id}&${one}`)).toEqual({ ...NOTHING, subject: id });
 });
 test('the address gives the same answers back', () => {
   const flow: Flow = {
     ...{ subject: id, entity: { level: ZONES.id, code: 'Z 1&x=é' }, period: '12-months' },
-    ...{ format: 'story', back: 'place', layer: LAYER, isFilterLeft: true },
+    ...{ format: 'story', back: 'place', layer: LAYER },
+    ...{ webmap: 'a1'.repeat(16), isFilterLeft: true },
   };
   const address = addressOf(flow);
   expect(address).toMatch(/^\/new\?/);

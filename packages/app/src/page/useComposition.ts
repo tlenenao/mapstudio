@@ -5,6 +5,7 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } fro
 import { flushSync } from 'react-dom';
 import { useStore } from 'zustand';
 import { questionOf } from '../data/bindings.ts';
+import { todayIn } from '../data/today.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import type { EditorStore } from '../editor/store.ts';
 import { createMeasurer } from '../text/freeze.ts';
@@ -138,6 +139,7 @@ export function useComposition({
         results: ranked(definition, results),
         metadata,
         timeZone: settings.timeZone,
+        today: todayIn(settings.timeZone).toString(),
         objects,
         maps,
         place,
