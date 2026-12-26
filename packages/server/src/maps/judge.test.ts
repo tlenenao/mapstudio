@@ -412,6 +412,8 @@ test('the labels of a map image follow the policy of each of its layers', async 
   });
   expect(await judged([image(one(2))], { policies })).toBe('passes');
   expect(await judged([image(one(3))], { policies })).toBe('label');
+  // The service follows each of its layers, not a word on the whole image.
+  expect(await judged([{ ...image(one(3)), showLabels: false }], { policies })).toBe('label');
 });
 
 test('a blank map has the usual background of the Portal, that the service reads', async () => {
@@ -572,6 +574,15 @@ test('a layer of a map image that the map hides is refused', async () => {
   const hidden = { operationalLayers: [image({ id: 2 }, { id: 7, defaultVisibility: false })] };
   expect(await judged([image(sublayer(2))], { webMap: hidden })).toBe('passes');
   expect(await judged([image(sublayer(7))], { webMap: hidden })).toBe('other-layer');
+  // Nor its rows, asked for alone.
+  for (const map of [webMap, hidden]) {
+    const alone = (id: number) => ({ ...plain, url: `${image().url}/${id}` });
+    expect(await judged([alone(2)], { webMap: map })).toBe('passes');
+    expect(await judged([alone(7)], { webMap: map })).toBe('other-layer');
+    expect(await judged([{ ...alone(7), url: `${image().url}/7/?f=json` }], { webMap: map })).not.toBe(
+      'passes',
+    );
+  }
 });
 test.each<[string, object]>([
   ['an address', { url: `${TOOLS}?where=1%3D1` }],

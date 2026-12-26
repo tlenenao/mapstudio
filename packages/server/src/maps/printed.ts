@@ -197,9 +197,13 @@ function isFiltered(
     return rest === '' || (mayFilter && (rest === sql || isClosed(rest)));
   });
 }
-/** Whether a map image shows no layer that the map hides. */
+/** Whether a map image, or one of its layers alone, shows none that the map hides. */
 function isAsShown({ kind, layer }: Printed, { shown, hidden = [] }: Source): boolean {
-  if (kind !== MAPS) return true;
+  if (kind !== MAPS) {
+    const number = /\/(\d+)\/*$/.exec(textOf(layer.url).split(/[?#]/)[0] ?? '')?.[1];
+    if (number === undefined) return true;
+    return shown ? shown.includes(number) : !hidden.includes(number);
+  }
   const printed = [...(shownIn(layer) ?? []), ...sublayersOf(layer).map(({ number }) => number)];
   // Without a word, the service shows those that it wants.
   if (printed.length === 0) return !shown && hidden.length === 0;
@@ -311,7 +315,8 @@ function isAsWritten({ kind, layer }: Printed, labels: LayerSetting['labels']): 
   });
 }
 function isLabelled({ kind, layer }: Printed, address: string, policies: Rules['policies']): boolean {
-  if (layer.showLabels === false) return true;
+  // The print service may not know this word for an image: its layers say it.
+  if (layer.showLabels === false && kind !== MAPS) return true;
   const url = textOf(layer.url);
   const parts =
     kind === MAPS
