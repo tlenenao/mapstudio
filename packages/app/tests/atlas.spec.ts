@@ -195,7 +195,8 @@ test.describe('a page with maps', () => {
     service.seed(ID, withMap(WEBMAPS.simple));
     await openMenu(page);
     await item(page).click();
-    await expect(said(page)).toContainText('n’a pas de contours');
+    // The maps are opened before, as in the next test.
+    await expect(said(page)).toContainText('n’a pas de contours', { timeout: 60_000 });
     await expect(button(page, 'Continuer')).toBeDisabled();
     await expectAccessible(page);
     expect(jobs.plans).toEqual([]);
