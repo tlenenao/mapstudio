@@ -175,4 +175,17 @@ test('compares the drawings of three files of one page', () => {
   // Not converted.
   assert.throws(() => compare(picture(), picture()), /printer: 1 squares/);
   assert.throws(() => compare(picture(), picture(inks, 5)), /printer: 6 squares/);
+  // As a dark text whose ink is red: less than a quarter of what is around it, and more than any grey changes by.
+  const [black, reddish] = [
+    [0, 0, 0],
+    [40, 0, 0],
+  ];
+  assert.throws(
+    () =>
+      comparePictures({
+        ...{ standard: picture(black), inked: picture(black), accessible: picture(black) },
+        printer: picture(reddish),
+      }),
+    /printer: 9 squares/,
+  );
 });
