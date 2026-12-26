@@ -813,7 +813,7 @@ test.describe('the policies of the layers', () => {
     await page.goto('/');
     await signIn(page);
     await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
-    await expect(page.getByRole('tab')).toHaveText(['Habillages', 'Politiques des couches']);
+    await expect(page.getByRole('tab')).toHaveText(['Habillages', 'Politiques des couches', 'Exploitation']);
     await tab(page, 'Politiques des couches').click();
     await says(page, /^Aucune politique pour l’instant/);
   });

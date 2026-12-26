@@ -28,7 +28,7 @@ Toutes les commandes se lancent depuis la racine du dépôt.
    ```
 
 6. **Publier par un proxy inverse** en HTTPS (section suivante). Sans HTTPS, le navigateur refuse la connexion au Portal, sauf sur la machine même, à `http://127.0.0.1:21000`.
-7. **Remplir le catalogue** : se connecter avec un membre d'un des groupes, ouvrir « Gérer les sujets… » dans la bibliothèque, créer un sujet, puis un indicateur, qu'un essai lit avant sa publication. Recharger la page : « Nouvelle infographie » propose alors ce sujet.
+7. **Remplir le catalogue** : se connecter avec un membre d'un des groupes, ouvrir « Gérer le catalogue » dans la bibliothèque, créer un sujet, puis un indicateur, qu'un essai lit avant sa publication. Recharger la page : « Nouvelle infographie » propose alors ce sujet.
 
 ### Un second fichier de composition
 
@@ -164,7 +164,7 @@ Deux groupes du Portal donnent le droit de publier. Leur identifiant est dans l'
 | `ADMIN_GROUP_ID` | les habillages, les règles des couches, les sujets et les indicateurs |
 | `DATA_GROUP_ID` | les sujets et les indicateurs |
 
-L'écran de gestion a quatre onglets : sujets, indicateurs, habillages et politiques des couches. Chaque personne y voit ceux que ses groupes permettent.
+L'écran de gestion a cinq onglets : sujets, indicateurs, habillages, politiques des couches et exploitation. Chaque personne y voit ceux que ses groupes permettent.
 
 Un réglage vide ne donne ce droit à personne. Choisir des groupes où l'on entre **sur invitation seulement** : dans un groupe ouvert, chacun se donnerait le droit en le rejoignant. Toute personne connectée lit le catalogue.
 

@@ -41,6 +41,10 @@ export const texts = {
   },
   sorts,
   charter: { create: 'Écrire la charte de l’organisation', name: 'Charte de l’organisation' },
+  operations: {
+    tab: 'Exploitation',
+    notLoaded: 'Cet onglet n’a pas pu être chargé. Rechargez la page si l’erreur persiste.',
+  },
   retry: 'Réessayer',
   cancel: 'Annuler',
   list: {

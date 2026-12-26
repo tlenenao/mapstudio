@@ -2,6 +2,7 @@ import { type DefinitionSummary, type FormatId, formatIdSchema, newDefinition } 
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
+import { Examples } from '../examples/Examples.tsx';
 import { keepFocus } from '../focus.ts';
 import { Item, linkOf, nameOf } from '../library/Item.tsx';
 import { addressOf, placeOf, Tabs } from '../library/Tabs.tsx';
@@ -246,6 +247,7 @@ export default function Library({
         </label>
         <Button onPress={() => void create()}>{say.blank}</Button>
         {rights.length > 0 && <Link href="/admin">{say.manage}</Link>}
+        <Examples api={api} open={open} />
       </div>
       <Tabs scope={scope} search={search} />
       <label className={styles.field}>
