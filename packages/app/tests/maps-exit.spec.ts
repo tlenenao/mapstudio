@@ -207,7 +207,11 @@ for (const { type, name, layer = 'Zones', field = 'Repairs', random = false, rec
     });
     if (layer !== 'Zones') await pick(page, 'Couche', layer);
     await pick(page, 'Champ à montrer', field);
-    await settings(page).getByRole('button', { name: / 1$/ }).first().click();
+    // The number of the advanced settings may end the name of their button.
+    await settings(page)
+      .getByRole('button', { name: /^(?!Avancé).* 1$/ })
+      .first()
+      .click();
     const styleOf = () => {
       const map = service.find(ID).definition.pages[0]?.blocks[0] as BlockOf<'map'>;
       return map.layers.find(({ key }) => key === layer.toLowerCase())?.style;
