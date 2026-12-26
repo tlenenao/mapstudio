@@ -6,6 +6,7 @@ import {
   capacityOf,
   type Definition,
   entityDefinition,
+  framedMaps,
   type JobFailure,
   type JobPlan,
   type JobResult,
@@ -31,10 +32,17 @@ import { askRenderer, indicatorsOf, type MakeDeps, makePage } from '../jobs/make
 import { alone, createPageMaps } from '../jobs/maps.ts';
 import { JobFailed } from '../jobs/store.ts';
 import type { JobRun } from '../jobs/worker.ts';
+import type { Judge } from '../maps/judge.ts';
+import type { MapReader } from '../maps/web-map.ts';
 import type { QuotaStore } from '../quotas/store.ts';
 
 type AtlasPlan = Extract<JobPlan, { kind: 'atlas' }>;
-export type AtlasDeps = MakeDeps & Pick<Dependencies, 'database' | 'newId'> & { quotas: QuotaStore };
+export type AtlasDeps = MakeDeps &
+  Pick<Dependencies, 'database' | 'newId'> & {
+    quotas: QuotaStore;
+    judge: Pick<Judge, 'forExport'>;
+    readMap: MapReader;
+  };
 
 // Those of `/join`: see join.ts of the renderer.
 const MAX_PARTS = 30;
@@ -43,7 +51,10 @@ const MAX_JOINED_BYTES = 75 * 1024 * 1024;
 const PART_MS = 3 * 3_600_000;
 const TRIES = 3;
 // Another entity might have had its page.
-const OF_A_PAGE: readonly JobFailure[] = ['source', 'print', 'render', 'page', 'too-many-rows', 'heavy-map'];
+const OF_A_PAGE: readonly JobFailure[] = [
+  ...(['source', 'print', 'render', 'page', 'too-many-rows', 'heavy-map', 'no-place'] as const),
+];
+const PROTECTED: readonly unknown[] = ['protected', 'unknown-source', 'unreadable-source'];
 const PDF = { output: 'pdf', type: 'application/pdf' } as const;
 
 /**
@@ -53,7 +64,7 @@ const PDF = { output: 'pdf', type: 'application/pdf' } as const;
 export const atlasKind =
   (deps: AtlasDeps) =>
   async (run: JobRun): Promise<JobResult> => {
-    const { database, catalogue, config, quotas, log, now, waitMs = 2000 } = deps;
+    const { database, catalogue, config, quotas, judge, readMap, log, now, waitMs = 2000 } = deps;
     const { id: job, author, signal } = run;
     if (run.plan.kind !== 'atlas') throw new Error('not an atlas');
     const plan: AtlasPlan = run.plan;
@@ -105,8 +116,34 @@ export const atlasKind =
         throw error;
       }
     };
+    const seeMap = async (item: string, isFresh: boolean) => {
+      const see = (token: string) => readMap({ username: author }, token, item, log, isFresh);
+      const { token } = await run.lease.freshToken();
+      // The Portal says the same of a token that it no longer takes and of a map that it does not show.
+      return (await see(token)) ?? see((await run.lease.refresh(token)).token);
+    };
+    /** The same judge as before the agreement: a threshold or the web map may have changed since. */
+    const judgeMaps = async () => {
+      for (let left = TRIES; ; left--)
+        try {
+          return void (await judge.forExport({ log, seeMap }, definition, prints));
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof ApiFailure)) throw error;
+          const { kind, block } = error.body;
+          if (left === 1 || !(error.code === 'unavailable' || kind === 'map-not-seen')) {
+            log.warn({ job, block, reason: kind ?? error.reason }, 'maps refused');
+            throw new JobFailed(PROTECTED.includes(kind) ? 'protected' : 'print');
+          }
+          await sleep(waitMs, undefined, { signal });
+        }
+    };
     // Before any layer is asked.
     await planOf([]);
+    await judgeMaps();
+    const zoning = config.deployment.zonings.find(({ id }) => id === plan.level);
+    if (framedMaps(pageIn(definition).blocks).framed.length > 0 && zoning && !zoning.hasShapes)
+      throw new JobFailed('no-place');
     const entities = await entitiesOf(plan, run, deps);
     const [pages, ...others] = await planOf(entities);
     if (!pages || others.length > 0) throw new JobFailed('too-large');
@@ -235,6 +272,7 @@ export const atlasKind =
     }
     // Again, at the last moment: a threshold published meanwhile holds for the whole file.
     await planOf([]);
+    await judgeMaps();
     const at = now();
     const { id } = await join(
       parts,

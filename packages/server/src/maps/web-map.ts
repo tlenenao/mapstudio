@@ -465,7 +465,7 @@ export function createMapReader(portal: {
     }
   }
   return async (
-    { username }: User,
+    { username }: Pick<User, 'username'>,
     token: string,
     item: string,
     log: Pick<FastifyBaseLogger, 'warn'>,

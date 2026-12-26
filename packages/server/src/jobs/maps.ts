@@ -9,7 +9,7 @@ import {
   type ComputedDocument,
   type Definition,
   type Entity,
-  followed,
+  framedMaps,
   NO_ROWS,
   pageOf,
   type Rect,
@@ -185,7 +185,7 @@ export function createPageMaps(
   const trustedUrls = [config.portalUrl, ...config.trustedUrls];
   const isTrusted = createTrust(trustedUrls);
   const { lease, tokens, reasonOf } = notedLease(run.lease);
-  const refused = (reason: string, block?: string, failure: 'print' | 'heavy-map' = 'print') => {
+  const refused = (reason: string, block?: string, failure: 'print' | 'heavy-map' | 'no-place' = 'print') => {
     log.warn({ job, block, reason }, 'map not made');
     return new JobFailed(failure);
   };
@@ -208,9 +208,9 @@ export function createPageMaps(
   );
   const { blocks } = pageOf(definition);
   const own = blocks.filter((block): block is BlockOf<'map'> => block.type === 'map');
-  const [first] = own.flatMap((block) =>
-    followed(block, blocks).extent === 'auto' ? (templates.get(block.id) ?? []) : [],
-  );
+  // One for all: the application refuses maps of several projections.
+  const [first] = templates.values();
+  const isFramed = framedMaps(blocks).framed.length > 0;
   const wkid = (first && wkidOf(first)) ?? WEB_MERCATOR;
   const seen = prints.map(({ block, seen }): ComposeMaps['seen'][number] => {
     const named = new Set(own.find(({ id }) => id === block)?.layers.map(({ key }) => key));
@@ -242,6 +242,7 @@ export function createPageMaps(
     /** What the composition of the page of this entity needs. */
     async of(entity: Entity): Promise<ComposeMaps> {
       const zoning = zonings.find(({ id }) => id === entity.level);
+      if (isFramed && !zoning?.hasShapes) throw refused('NO_OUTLINES', undefined, 'no-place');
       if (!zoning?.hasShapes) return { seen, place: { area: null, shapes: null } };
       // Its layer has no such thing: asking again would change nothing.
       const orNull = (error: unknown): null => {
@@ -253,6 +254,8 @@ export function createPageMaps(
           client.extent(zoning, entity, wkid, signal).catch(orNull),
           client.shapes(zoning, entity, projection ?? WEB_MERCATOR, signal, true).catch(orNull),
         ]);
+        // Framed as the web map is, it would show another place without a word.
+        if (isFramed && !area) throw refused('NO_OUTLINE', undefined, 'no-place');
         return {
           seen,
           place: { area: area && { ...area, wkid }, shapes: shapes as ComposeMaps['place']['shapes'] },

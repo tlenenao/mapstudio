@@ -46,7 +46,7 @@ const TABLES: Record<string, readonly LayerRow[]> = {
 
 type Person = { username: string; groups: string[] };
 /** The real service on a database of its own, beside the real renderer. Everything at the Portal is answered here. */
-export async function createWorld() {
+export async function createWorld({ hasShapes = true } = {}) {
   const admin = process.env.TEST_DATABASE_URL;
   if (!admin) throw new Error('TEST_DATABASE_URL is required: the chain needs its database');
   const name = `mapstudio_chain_${randomUUID().replaceAll('-', '')}`;
@@ -115,7 +115,7 @@ export async function createWorld() {
       adminGroupId: ADMIN_GROUP,
     },
     ...{ jobsKey: key, publicUrl: APP, appDir: resolve('packages/app/dist') },
-    deployment: { ...config.deployment, zonings: [{ ...ZONES, hasShapes: true }, SECTORS] },
+    deployment: { ...config.deployment, zonings: [{ ...ZONES, hasShapes }, SECTORS] },
   };
   await createCatalogue({ database, now }).seed(() => [LOCATED]);
   const grants = createGrants({ ...settings, database, fetch: globalThis.fetch, now, key, publicUrl: APP });
