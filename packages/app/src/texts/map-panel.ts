@@ -75,6 +75,8 @@ export const panelTexts = {
       strong: 'Couleur forte de la page',
       custom: 'Couleurs choisies',
     },
+    oldColors: 'Cette couche n’a pas les couleurs de l’habillage de la page.',
+    newColors: 'Prendre les couleurs de l’habillage',
     center: 'Centre des couleurs',
     color: (i: number) => `Couleur ${i}`,
     transparency: 'Transparence (%)',

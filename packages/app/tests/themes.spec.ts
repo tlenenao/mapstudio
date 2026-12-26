@@ -402,6 +402,43 @@ test('a service that hiccups does not change the skin of a page, which waits for
   await expect(button(page, 'Exporter…')).toBeVisible();
 });
 
+for (const [status, error, reason] of [
+  [401, 'unauthenticated', 'Votre session a expiré'],
+  [403, 'forbidden', 'MapStudio a refusé de lire l’habillage'],
+] as const)
+  test(`a skin that is refused with ${status} is not asked for again: the person signs in again`, async ({
+    page,
+    context,
+    service,
+    skins,
+  }) => {
+    const VIOLET = '#7010a0';
+    skins.readable = [skinOf('own-9', { charter: coloured(VIOLET) })];
+    let asked = 0;
+    let isRefused = true;
+    await context.route('**/api/catalogue/skin/own-9/1', (route) => {
+      asked += 1;
+      return isRefused ? route.fulfill({ status, json: { error } }) : route.fallback();
+    });
+    service.seed(ID, seeded('own-9@1'));
+    await page.goto(`/e/${ID}`);
+    await signIn(page);
+    const alert = page.getByRole('alert').filter({ hasText: 'ni affichée ni exportée' });
+    await expect(alert).toBeVisible();
+    const first = asked;
+    // Longer than before the first of the other tries.
+    await page.waitForTimeout(3500);
+    expect(asked).toBe(first);
+    await expect(alert).toContainText(reason);
+    await expect(alert).not.toContainText('réessaie');
+    await expectAccessible(page);
+    isRefused = false;
+    // The Portal knows the person, and sends them back to the same page.
+    await button(page, 'Se reconnecter').first().click();
+    await expect(painted(page, VIOLET)).toBeAttached({ timeout: 20_000 });
+    await expect(alert).toHaveCount(0);
+  });
+
 test('without the thresholds nor the skin, the page is closed with a single message', async ({
   page,
   context,
@@ -410,10 +447,13 @@ test('without the thresholds nor the skin, the page is closed with a single mess
   service.seed(ID, seeded('own-9@1'));
   await page.goto('/');
   await signIn(page);
+  const link = page.locator(`a[href="/e/${ID}"]`).first();
+  // The settings of the sign-in are read by now.
+  await expect(link).toBeVisible();
   const outage = (route: Route) => route.fulfill({ status: 503, json: { error: 'unavailable' } });
   await context.route('**/api/settings', outage);
   await context.route('**/api/catalogue/skin/**', outage);
-  await page.locator(`a[href="/e/${ID}"]`).first().click();
+  await link.click();
   await expect(page.getByRole('alert').filter({ hasText: /./ })).toHaveCount(1);
   await expect(page.getByText(/n’a pas pu être lu : MapStudio/)).toHaveCount(0);
   await expect(page.locator('[data-block]')).toHaveCount(0);
@@ -471,7 +511,7 @@ test('the charter of the organisation is written with its logo, and new infograp
   await page.goto('/');
   await signIn(page);
   await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
-  await expect(page.getByRole('tab')).toHaveText(['Habillages']);
+  await expect(page.getByRole('tab')).toHaveText(['Habillages', 'Politiques des couches']);
   await button(page, 'Écrire la charte de l’organisation').click();
   await expect(page.getByText('Identifiant').locator('..')).toContainText('charter');
   const accent = page.getByRole('textbox', { name: 'Accent' });
@@ -543,4 +583,28 @@ test('an earlier version of the page is compared in its own skin', async ({ page
     versions.getByRole('figure', { name }).locator(`svg [fill="${RED}"]`);
   await expect(drawn(/^Janvier, le /).first()).toBeAttached();
   await expect(drawn('Page actuelle')).toHaveCount(0);
+});
+
+test('a version whose skin is gone says so when it is compared', async ({ page, service, skins }) => {
+  skins.readable = [skinOf('own-9', { charter: coloured('#a01030') })];
+  service.seed(ID, seeded('own-9@1'));
+  await open(page);
+  await button(page, 'Actions').click();
+  await page.getByRole('menuitem', { name: 'Versions' }).click();
+  const versions = page.getByRole('dialog', { name: 'Versions' });
+  await versions.getByRole('textbox', { name: 'Nom de la version' }).fill('Janvier');
+  await button(page, 'Nommer cette version').click();
+  await expect(versions.getByRole('listitem')).toHaveCount(1);
+  service.elsewhere(ID, [{ op: 'replace', path: '/parameters/theme', value: 'editorial@1' }]);
+  skins.readable = [];
+  await page.reload();
+  await expect(choice(page, 'Éditorial')).toBeChecked();
+  await button(page, 'Actions').click();
+  await page.getByRole('menuitem', { name: 'Versions' }).click();
+  await versions.getByRole('button', { name: /^Comparer la version « Janvier »/ }).click();
+  await expect(versions.getByRole('figure', { name: 'Page actuelle' })).toBeVisible();
+  await expect(versions.getByText(/n’est plus disponible/)).toHaveText(
+    /« Janvier.* » : l’habillage de cette page n’est plus disponible/,
+  );
+  await expectAccessible(page);
 });

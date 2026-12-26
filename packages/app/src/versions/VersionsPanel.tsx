@@ -10,7 +10,7 @@ import { createVersions, nameVersion, restoreVersion, store } from '../persisten
 import { causeOf } from '../save/cause.tsx';
 import { momentOf, useNow } from '../save/moment.ts';
 import { texts } from '../texts/versions.ts';
-import { readSkin } from '../theme.ts';
+import { pageThemeOf, readSkin } from '../theme.ts';
 import { PagePreview } from './PagePreview.tsx';
 import styles from './versions.module.css';
 
@@ -169,8 +169,8 @@ export default function VersionsPanel({ id, session, saving, onClose }: ActionPr
           api.read(id),
           versions.read(id, version.id),
         ]);
-        // Gone, the page is shown with another one.
-        await readSkin(request, old.definition.parameters.theme);
+        // Gone, the page is shown with another one, and `texts.goneSkin` says so.
+        for (const { definition } of [present, old]) await readSkin(request, definition.parameters.theme);
         show({ name: version.name, at, present, old, data });
       },
       version.id,
@@ -227,6 +227,15 @@ export default function VersionsPanel({ id, session, saving, onClose }: ActionPr
             </div>
             <p>{texts.today}</p>
             {[compared.present, compared.old].some(hasMap) && <p>{texts.noMaps}</p>}
+            {[
+              { record: compared.present, name: texts.present },
+              { record: compared.old, name: compared.name },
+            ].map(
+              ({ record, name }) =>
+                pageThemeOf(record.definition).unknown && (
+                  <p key={record === compared.old ? 'old' : 'present'}>{texts.goneSkin(name)}</p>
+                ),
+            )}
             <div className={styles.pages}>
               <PagePreview label={texts.present} record={compared.present} data={compared.data} />
               <PagePreview

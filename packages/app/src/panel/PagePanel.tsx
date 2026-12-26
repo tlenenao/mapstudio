@@ -27,9 +27,10 @@ import { type ReactNode, useId, useState } from 'react';
 import { EntityFields } from '../data/EntityFields.tsx';
 import type { EditorActions } from '../editor/store.ts';
 import type { MapSession } from '../map/open.ts';
+import { followSkin } from '../map/redraw.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import { texts } from '../texts.ts';
-import { learnSkins, skinOf, skinTheme } from '../theme.ts';
+import { learnSkins, pageThemeOf, skinOf, skinTheme } from '../theme.ts';
 import styles from './panel.module.css';
 import { Thumbnail } from './Thumbnail.tsx';
 
@@ -128,6 +129,7 @@ export const pageRecipes = {
   },
   theme: (ref: string) => (draft: Definition) => {
     draft.parameters.theme = ref;
+    followSkin(draft, pageThemeOf(draft).theme);
   },
 };
 
@@ -163,10 +165,7 @@ export function PagePanel({
       ? [{ ...skin, theme, note: isOld ? say.olderSkin : isImported ? say.importedSkin : '' }]
       : [];
   });
-  const choose = (name: string, ref: string) =>
-    change(say.chosen(name), (draft) => {
-      draft.parameters.theme = ref;
-    });
+  const choose = (name: string, ref: string) => change(say.chosen(name), pageRecipes.theme(ref));
   return (
     <>
       {(zonings.length > 0 || entity) && (

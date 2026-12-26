@@ -814,6 +814,7 @@ test.describe('the policies of the layers', () => {
     await signIn(page);
     await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
     await expect(page.getByRole('tab')).toHaveText(['Habillages', 'Politiques des couches']);
+    await tab(page, 'Politiques des couches').click();
     await says(page, /^Aucune politique pour l’instant/);
   });
   test('an indicator that is retired, or lowered since, is still to be signed for', async ({
@@ -830,6 +831,7 @@ test.describe('the policies of the layers', () => {
     ];
     await page.goto('/admin');
     await signIn(page);
+    await tab(page, 'Politiques des couches').click();
     await press(page, 'Créer une politique');
     await field(page, 'Adresse de la couche').fill(LAYER);
     await says(page, /^Couche lue/);
@@ -846,6 +848,7 @@ test.describe('the policies of the layers', () => {
   }) => {
     await page.goto('/admin');
     await signIn(page);
+    await tab(page, 'Politiques des couches').click();
     await press(page, 'Créer une politique');
     await press(page, 'Chercher');
     await press(page, 'Repair workshops');

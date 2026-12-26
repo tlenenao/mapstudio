@@ -14,6 +14,7 @@ import {
   styleListSchema,
 } from '@mapstudio/core';
 import { ApiFailure, type SignedRequest } from '../persistence/api.ts';
+import { shapeOf } from './redraw.ts';
 
 /** A style that the person sees. `mine`: they may publish it again, and retire it. */
 export type Shared = StyleList['items'][number];
@@ -128,19 +129,7 @@ export function obstacleOf(
   return judged(spec) ?? (spec && !isDrawnFrom(spec, renderer) ? judged(null) : null) ?? null;
 }
 
-type Shape = 'point' | 'line' | 'polygon';
-/** Of the features: a circle over a filled area says that there is an area. */
-function shapeOf(renderer: Renderer): Shape {
-  if (renderer.type === 'heatmap') return 'point';
-  if (renderer.type === 'dotDensity' || 'backgroundFillSymbol' in renderer) return 'polygon';
-  const symbol =
-    renderer.type === 'simple'
-      ? renderer.symbol
-      : ((renderer.type === 'uniqueValue' ? renderer.uniqueValueInfos : renderer.classBreakInfos)[0]
-          ?.symbol ?? renderer.defaultSymbol);
-  return symbol?.type === 'esriSMS' ? 'point' : symbol?.type === 'esriSLS' ? 'line' : 'polygon';
-}
-const PLACES: Record<Shape, Partial<Record<Label['placement'], string>>> = {
+const PLACES: Record<ReturnType<typeof shapeOf>, Partial<Record<Label['placement'], string>>> = {
   point: {
     above: 'esriServerPointLabelPlacementAboveCenter',
     center: 'esriServerPointLabelPlacementCenterCenter',
@@ -156,7 +145,10 @@ const PLACES: Record<Shape, Partial<Record<Label['placement'], string>>> = {
 };
 const rgba = (hex: string) => [...rgbOf(hex), 255];
 /** A label class of the ArcGIS REST API. It has no word for « never twice ». */
-function labelClassOf({ text, font, bold, size, color, halo, placement, scales }: Label, shape: Shape) {
+function labelClassOf(
+  { text, font, bold, size, color, halo, placement, scales }: Label,
+  shape: ReturnType<typeof shapeOf>,
+) {
   const place = shape === 'polygon' ? 'esriServerPolygonPlacementAlwaysHorizontal' : PLACES[shape][placement];
   return {
     labelExpressionInfo: {

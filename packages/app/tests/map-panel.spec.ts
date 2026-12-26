@@ -7,8 +7,13 @@ import {
   neutralSpec,
   newDefinition,
   newMapBlock,
+  type PageTheme,
   type Renderer,
+  resolve,
+  SKINS,
+  type Statistics,
   type StyleSpec,
+  themeOf,
 } from '@mapstudio/core';
 import { REPAIRS, WAIT_TIME } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
@@ -347,6 +352,53 @@ test('« Actualiser » says that it erases what was changed by hand', async ({ p
   await page.keyboard.press('Control+z');
   await expect(announced(page)).toHaveText('Annulé : actualiser le style d’une couche');
   await poll(page, () => styleOf(service)).toMatchObject({ edited: true, renderer });
+});
+
+test('the colours of the page follow its skin; a palette that was chosen stays, and may be taken again', async ({
+  page,
+  service,
+}) => {
+  const drawn = (spec: StyleSpec, statistics: Statistics, theme: string) =>
+    resolve(spec, statistics, { geometry: 'polygon', fields: [] }, themeOf(theme, SKINS) as PageTheme);
+  const single = neutralSpec('single');
+  const classes: StyleSpec = { ...neutralSpec('classes'), field: 'ratio', breaks: 'fixed' };
+  const found: Statistics = { kind: 'classes', limits: [11, 27, 60], min: 1, max: 99 };
+  const layer = (key: 'zones' | 'repairs', spec: StyleSpec, statistics: Statistics) => ({
+    ...neutralLayer(key, ADDRESSES[key]),
+    style: { from: null, spec, renderer: drawn(spec, statistics, 'editorial@1'), edited: false },
+  });
+  service.seed(
+    ID,
+    pageOf(block({ layers: [layer('zones', classes, found), layer('repairs', single, { kind: 'none' })] })),
+  );
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(page.getByRole('button', { name: 'Bloc Zones', exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  await page
+    .getByRole('radiogroup', { name: 'Habillage' })
+    .getByRole('radio', { name: 'Institutionnel', exact: true })
+    .click();
+  await poll(page, () => styleOf(service, 'repairs')?.renderer).toEqual(
+    drawn(single, { kind: 'none' }, 'institutional@1'),
+  );
+  expect(styleOf(service)?.renderer).toEqual(drawn(classes, found, 'editorial@1'));
+
+  await page.getByRole('button', { name: 'Bloc Zones', exact: true }).click();
+  await expect(select(page, 'Couche')).toBeVisible({ timeout: 30_000 });
+  await expect(settings(page)).toContainText('n’a pas les couleurs de l’habillage');
+  await expectAccessible(page);
+  await button(page, 'Prendre les couleurs de l’habillage').click();
+  await poll(page, () => styleOf(service)?.renderer).toEqual(drawn(classes, found, 'institutional@1'));
+  expect(styleOf(service)?.spec).toEqual(classes);
+  await expect(button(page, 'Prendre les couleurs de l’habillage')).toHaveCount(0);
+
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await poll(page, () => styleOf(service, 'repairs')?.renderer).toEqual(
+    drawn(single, { kind: 'none' }, 'editorial@1'),
+  );
 });
 
 test('what a policy refuses is not there, and a protected layer cannot be styled', async ({
