@@ -4,6 +4,7 @@ import {
   convert,
   type Definition,
   FORMATS,
+  followed,
   pageOf,
   type Rect,
   type RichText,
@@ -13,6 +14,7 @@ import {
 } from '@mapstudio/core';
 import { Button, Toolbar, Tooltip } from '@mapstudio/ui';
 import {
+  type ComponentType,
   Fragment,
   type PointerEvent,
   type ReactNode,
@@ -30,10 +32,10 @@ import { writeText } from '../blocks/rich-text.ts';
 import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import { questionOf } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
-import type ExportDialogComponent from '../export/ExportDialog.tsx';
+import type { FreezeDialogProps, Freezer } from '../editions/FreezeDialog.tsx';
 import type PrintPreviewComponent from '../export/PrintPreview.tsx';
 import type { PageMaps } from '../map/useMaps.ts';
-import { type Composition, decorIdOf, followed } from '../page/compose.ts';
+import { type Composition, decorIdOf } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import type { Saving } from '../persistence/useSync.ts';
 import { exportTexts } from '../texts/export.ts';
@@ -91,6 +93,7 @@ const loadTextEditor = () => import('../blocks/TextEditor.tsx');
 const loadPalette = () => import('./Palette.tsx');
 const loadAsking = () => import('../assistant/command.ts');
 const loadExportDialog = () => import('../export/ExportDialog.tsx');
+const loadFreezeDialog = () => import('../editions/FreezeDialog.tsx');
 // Most documents have one page.
 const loadPagesBar = () => import('./PagesBar.tsx');
 // Once the page has a detached block.
@@ -113,6 +116,9 @@ function show(marks: Element, rects: readonly Rect[]) {
   });
 }
 
+/** The menu of the actions asks for an edition, and `onOpened` says that it was heard. Always the same function. */
+export type Freeze = { isAsked: boolean; onOpened: () => void };
+
 export function Canvas({
   store,
   composition,
@@ -120,6 +126,7 @@ export function Canvas({
   saving,
   renew,
   onExportLost,
+  freezing,
   maps,
   projection,
   announce,
@@ -133,6 +140,8 @@ export function Canvas({
   saving: Saving | undefined;
   renew: DataSession['renew'] | undefined;
   onExportLost: ((isLost: boolean) => void) | undefined;
+  // For the editions, asked for from the menu of the actions.
+  freezing: (Freezer & Freeze) | undefined;
   // Null until they are loaded.
   maps: PageMaps | null;
   /** The local one, of the deployment. */
@@ -598,7 +607,8 @@ export function Canvas({
   };
 
   // While it is open.
-  const [ExportDialog, setExportDialog] = useState<typeof ExportDialogComponent | null>(null);
+  const [ExportDialog, setExportDialog] = useState<ComponentType<FreezeDialogProps> | null>(null);
+  const isFreezing = useRef(false);
   const opener = useRef<HTMLButtonElement>(null);
   // From the press on its button to its closing by the person.
   const exporting = useRef(false);
@@ -611,27 +621,40 @@ export function Canvas({
   // A block alone, or the page.
   const [exported, setExported] = useState<string>();
   const openExport = useCallback(
-    (block?: string) => {
+    (block?: string, freeze = false) => {
+      // An edition on its way is not given up for an export.
+      if (ExportDialog && isFreezing.current) return document.querySelector('dialog')?.focus();
+      isFreezing.current = freeze;
       exporting.current = true;
       setExported(block);
       onExportLost?.(false);
       // Its toolbar would cover the dialog.
       store.getState().edit(null);
-      if (ExportDialog) return document.querySelector('dialog')?.focus();
+      if (ExportDialog && !freeze) return document.querySelector('dialog')?.focus();
       announce(texts.loading);
-      loadExportDialog().then(
+      const load: () => Promise<{ default: ComponentType<FreezeDialogProps> }> = freeze
+        ? loadFreezeDialog
+        : loadExportDialog;
+      load().then(
         (loaded) => {
           setExportDialog(() => loaded.default);
           announce('');
         },
         () => {
           exporting.current = false;
+          isFreezing.current = false;
           announce(exportTexts.notLoaded);
         },
       );
     },
     [store, announce, onExportLost, ExportDialog],
   );
+  const { isAsked = false, onOpened } = freezing ?? {};
+  useEffect(() => {
+    if (!isAsked) return;
+    onOpened?.();
+    openExport(undefined, true);
+  }, [isAsked, onOpened, openExport]);
 
   const [PrintPreview, setPrintPreview] = useState<typeof PrintPreviewComponent | null>(null);
   const openPreview = useCallback(() => {
@@ -870,7 +893,9 @@ export function Canvas({
               ? (id, layer) => maps.hideLayer(store, id, layer, composition.maps?.get(id))
               : undefined
           }
-          {...(exported === undefined && { opener })}
+          {...(exported === undefined && !isFreezing.current && { opener })}
+          freezer={freezing}
+          onFrozen={announce}
           // The bar of an open text would cover it.
           onFocus={() => store.getState().edit(null)}
           onSelect={(id) => {
@@ -880,6 +905,7 @@ export function Canvas({
           }}
           onClose={() => {
             exporting.current = false;
+            isFreezing.current = false;
             setExportDialog(null);
           }}
         />

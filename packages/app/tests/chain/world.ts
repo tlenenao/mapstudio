@@ -19,6 +19,7 @@ import { openDatabase } from '../../../server/src/database.ts';
 import { createGrants } from '../../../server/src/jobs/grants.ts';
 import { migrate } from '../../../server/src/migrate.ts';
 import { config } from '../../../server/src/testing/service.ts';
+import { mapServices } from '../arcgis.ts';
 
 const port = 21002 + 10 * Number(process.env.LANE ?? 0);
 export const APP_PORT = port;
@@ -45,7 +46,7 @@ const TABLES: Record<string, readonly LayerRow[]> = {
 
 type Person = { username: string; groups: string[] };
 /** The real service on a database of its own, beside the real renderer. Everything at the Portal is answered here. */
-export async function createWorld() {
+export async function createWorld({ hasShapes = true } = {}) {
   const admin = process.env.TEST_DATABASE_URL;
   if (!admin) throw new Error('TEST_DATABASE_URL is required: the chain needs its database');
   const name = `mapstudio_chain_${randomUUID().replaceAll('-', '')}`;
@@ -62,6 +63,7 @@ export async function createWorld() {
   pool.on('error', () => {});
 
   const oauth = createOAuthServer({ rotation: 'strict' });
+  const services = mapServices(oauth.accessTokens);
   // By token, those who need no browser.
   const people = new Map<string, Person>([
     ['seed-demo', { username: 'demo', groups: [] }],
@@ -73,17 +75,24 @@ export async function createWorld() {
 
   async function answer(url: string, method: string, body: string, bearer: string): Promise<Response> {
     const { origin, pathname, search } = new URL(url);
+    const address = origin + pathname;
     if (pathname.includes('/sharing/rest/oauth2/'))
       return oauth.fetch(url, { method, ...(method === 'POST' && { body: new URLSearchParams(body) }) });
-    const params = Object.fromEntries(new URLSearchParams(body || search));
-    const token = params.token || bearer.replace(/^Bearer /, '');
+    const { token: written, ...params } = Object.fromEntries([
+      ...new URLSearchParams(search),
+      ...new URLSearchParams(body),
+    ]);
+    const token = written || bearer.replace(/^Bearer /, '');
+    const rows = TABLES[address.replace(/\/query$/, '')];
+    if (!rows && !pathname.endsWith('/community/self')) {
+      const found = services.answer({ method, url: decodeURI(address), params, token });
+      return found ?? Response.json({ error: { code: 400, message: 'Not simulated.', details: [] } });
+    }
     const person = people.get(token) ?? (oauth.accessTokens.has(token) && { username: 'demo', groups: [] });
     if (!person) return Response.json({ error: { code: 498, message: 'Invalid token.', details: [] } });
     if (pathname.endsWith('/community/self'))
       return Response.json({ username: person.username, groups: person.groups.map((id) => ({ id })) });
-    const rows = TABLES[`${origin}${pathname}`.replace(/\/query$/, '')];
-    if (!rows) return Response.json({ error: { code: 400, message: 'Not simulated.', details: [] } });
-    return Response.json(layerAnswer(rows, params, pathname.endsWith('/query')));
+    return Response.json(layerAnswer(rows ?? [], params, pathname.endsWith('/query')));
   }
   // The data client of the service has no other one than that of the process.
   globalThis.fetch = async (input, init) => {
@@ -106,7 +115,7 @@ export async function createWorld() {
       adminGroupId: ADMIN_GROUP,
     },
     ...{ jobsKey: key, publicUrl: APP, appDir: resolve('packages/app/dist') },
-    deployment: { ...config.deployment, zonings: [{ ...ZONES, hasShapes: true }, SECTORS] },
+    deployment: { ...config.deployment, zonings: [{ ...ZONES, hasShapes }, SECTORS] },
   };
   await createCatalogue({ database, now }).seed(() => [LOCATED]);
   const grants = createGrants({ ...settings, database, fetch: globalThis.fetch, now, key, publicUrl: APP });
@@ -126,7 +135,7 @@ export async function createWorld() {
   };
   await start();
   return {
-    ...{ oauth, answer, lines, rendered, start },
+    ...{ oauth, answer, lines, rendered, start, maps: services.maps },
     stop: () => app.close(),
     query: async (text: string) => (await pool.query(text)).rows,
     /** As the application of this person asks it. */
@@ -161,7 +170,12 @@ export async function connect(context: BrowserContext, { answer, oauth }: World)
       return route.fulfill({ status: 302, headers: { location: oauth.authorize(url) } });
     const bearer = request.headers()['x-esri-authorization'] ?? '';
     const response = await answer(url, request.method(), request.postData() ?? '', bearer);
-    const headers = { ...Object.fromEntries(response.headers), 'access-control-allow-origin': '*' };
+    // The map SDK sends its cookies: any origin is then not enough.
+    const headers = {
+      ...Object.fromEntries(response.headers),
+      'access-control-allow-origin': request.headers().origin ?? '*',
+      'access-control-allow-credentials': 'true',
+    };
     await route.fulfill({
       ...{ status: response.status, headers },
       body: Buffer.from(await response.arrayBuffer()),

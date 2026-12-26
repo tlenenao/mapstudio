@@ -52,6 +52,9 @@ export const editionSummarySchema = z.strictObject({
   createdAt: z.iso.datetime(),
   author: z.string(),
   files: z.array(editionFileSchema),
+  // For a person it is shared with, who does not open it. `refused`: they do not read every layer whose figures it
+  // shows. `unknown`: one of these layers did not answer, and may do so later.
+  closed: z.enum(['refused', 'unknown']).optional(),
 });
 export type EditionSummary = z.infer<typeof editionSummarySchema>;
 

@@ -20,11 +20,24 @@ describeWithDatabase('the audit', () => {
     const target = randomUUID();
     const detail = { output: 'pdf', revision: 3 } as const;
     await audit(database, { at, actor: 'amber', action: 'export', target, detail });
-    await audit(database, { at, actor: 'amber', action: 'model-promote', target: null });
+    await audit(database, {
+      at,
+      actor: 'amber',
+      action: 'model-promote',
+      target: null,
+      detail: { version: 2 },
+    });
     const { status, body } = await jade('GET', '/api/audit');
     expect(status).toBe(200);
     expect(auditPageSchema.parse(body).items).toEqual([
-      { id: '2', at: at.toISOString(), actor: 'amber', action: 'model-promote', target: null, detail: {} },
+      {
+        id: '2',
+        at: at.toISOString(),
+        actor: 'amber',
+        action: 'model-promote',
+        target: null,
+        detail: { version: 2 },
+      },
       { id: '1', at: at.toISOString(), actor: 'amber', action: 'export', target, detail },
     ]);
   });

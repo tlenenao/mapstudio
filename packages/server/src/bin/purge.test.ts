@@ -20,6 +20,7 @@ const idOf = (url: string) => url.split('/').at(-1) as string;
 const NOTHING = {
   infographics: 0,
   kept: 0,
+  models: 0,
   files: 0,
   jobs: 0,
   notifications: 0,

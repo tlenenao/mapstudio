@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { setImmediate as pause } from 'node:timers/promises';
-import { createScale, type Reading, seeWebMap, type WebMap } from '@mapstudio/core';
+import { createScale, type Reading, webMapOf as readWebMap, seeWebMap, type WebMap } from '@mapstudio/core';
 import type { FastifyBaseLogger } from 'fastify';
 import { ApiFailure, reasonOf } from '../failure.ts';
 import type { User } from '../identity.ts';
@@ -11,6 +12,9 @@ const KEPT_BY_PERSON = 40;
 /** Answers in memory, for the service: the two exports and the writes already take most of its 300 MB. */
 const ANSWERS_AT_ONCE = 3;
 const MAX_WAIT_MS = 10_000;
+
+export const markOf = (text: string) => createHash('sha256').update(text).digest('base64url').slice(0, 11);
+export const webMapOf = (data: unknown): WebMap | null => readWebMap(data, markOf);
 
 /** Reads the answers one at a time, and lets the service do something else between two of them. */
 function createReading() {
@@ -106,6 +110,7 @@ export function createMapReader(portal: {
           // With the token that shows the map: what the person cannot see is not known.
           ask: async (path, read) => reading(await askPortal(portal, token, path), read),
           now: () => performance.now(),
+          mark: markOf,
           isNotShown: (error) => ['PORTAL_ERROR', 'SyntaxError'].includes(reasonOf(error)),
         },
         item,
@@ -118,7 +123,7 @@ export function createMapReader(portal: {
     }
   }
   return async (
-    { username }: User,
+    { username }: Pick<User, 'username'>,
     token: string,
     item: string,
     log: Pick<FastifyBaseLogger, 'warn'>,

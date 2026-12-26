@@ -2,7 +2,7 @@ import type { PolicyProblem, PrintProblemKind } from '@mapstudio/core';
 
 const layer = (title: string) => `la couche « ${title || 'sans nom'} »`;
 // Never rounded down: it would say that a map as heavy as the limit is too heavy.
-const megabytes = (bytes: number) =>
+export const megabytes = (bytes: number) =>
   `${(Math.ceil((bytes / 1024 / 1024) * 10) / 10).toLocaleString('fr')} Mo`;
 // After the name of the layer. What is told here cannot be printed as the screen shows it.
 const lost = {

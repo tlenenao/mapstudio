@@ -154,7 +154,7 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
       await world.gate;
       signal.throwIfAborted();
       if (world.fails.has(name)) throw Object.assign(new Error(), { code: 'print-failed', layer: 'zones' });
-      return { bytes: new Uint8Array(world.bytes), state };
+      return { bytes: new Uint8Array(world.bytes), state, template: `{"of":"${name}"}` };
     },
   });
   const change = (id: string, changes: Partial<BlockOf<'map'>>, where: Record<string, string> = {}) => {
