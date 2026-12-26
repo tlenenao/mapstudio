@@ -10,6 +10,10 @@ export const summaryText = (entries: readonly PageEntry[]): RichText =>
   entries.length === 0
     ? [lineOf()]
     : entries.map(({ title, page }) => lineOf({ text: `${page} · ${title}` }));
+/** In the block of a new list. Those made before have none, and nothing moves on their pages. */
+export const SUMMARY_HEADING: RichText = [
+  { kind: 'heading', align: 'left', runs: [{ text: 'Dans ce document' }] },
+];
 
 type Named = { pages: readonly { blocks: readonly { id: string }[] }[] };
 /** The number of a page, as a block that its definition does not hold. It has its own place, in the margin. */

@@ -33,7 +33,7 @@ export async function slowDown(page: Page): Promise<void> {
   await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 }
 
-const note = (timing: Timing) =>
+export const note = (timing: Timing) =>
   test.info().annotations.push({ type: 'timing', description: JSON.stringify(timing) });
 const forget = (page: Page) =>
   page.evaluate(() => {

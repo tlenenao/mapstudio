@@ -4,7 +4,7 @@ Trois conteneurs : le service, le rendu et PostgreSQL. Il faut Docker 28 ou plus
 
 ## Installer
 
-Toutes les commandes se lancent depuis la racine du dépôt.
+Toutes les commandes se lancent depuis la racine du dépôt. Avant d'installer, [`docs/real-portal.md`](../docs/real-portal.md) permet d'essayer en quelques minutes le Portal lui-même : application, durées, couches et impression. Pour les premières semaines d'usage, voir [`docs/pilot.md`](../docs/pilot.md).
 
 1. **Déclarer l'application dans le Portal** : ajouter un élément « Application », puis l'enregistrer. Son adresse de redirection est l'adresse publique de MapStudio suivie de `/auth/callback`, par exemple `https://mapstudio.example/auth/callback`. L'identifiant obtenu va dans `OAUTH_CLIENT_ID` ; le secret ne sert pas.
 2. **Créer les deux groupes** de personnes qui publient (voir « Catalogue »). Sans `ADMIN_GROUP_ID` ni `DATA_GROUP_ID`, personne ne peut remplir le catalogue.
@@ -202,7 +202,7 @@ Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes
 
 ## Travaux longs
 
-Une série de pages ou un export lourd se fait dans le service, sans navigateur ouvert. Sans `JOBS_KEY`, cette fonction est coupée : les routes répondent `jobs-off` et l'application ne la propose pas. **Cette version sait garder l'accord d'une personne, mais ne sait encore faire aucun travail long : même avec la clé, l'application ne propose rien.** Créer la clé, 32 octets au hasard :
+Une série de pages ou un export lourd se fait dans le service, sans navigateur ouvert. Sans `JOBS_KEY`, cette fonction est coupée : les routes répondent `jobs-off` et l'application ne la propose pas. **Cette version ne connaît qu'un travail long : l'atlas**, une page répétée pour chaque entité choisie. Créer la clé, 32 octets au hasard :
 
 ```sh
 node -p 'require("node:crypto").randomBytes(32).toString("base64")'
@@ -218,7 +218,7 @@ Chaque travail reçoit du Portal son propre accord, distinct de la session du na
 2. **Durée.** Le service demande un accord de 130 minutes. Si l'organisation limite les jetons de rafraîchissement à moins de 2 heures, ou si le Portal ne dit pas la durée accordée, chaque travail est refusé avec cette raison.
 3. **Journaux du proxy.** Le Portal passe un code dans l'adresse de retour. Le proxy ne doit garder la chaîne de requête d'aucune des deux adresses de retour, `/auth/callback` et `/api/jobs/return`. L'exemple de « Proxy inverse » le fait déjà ; le journal d'erreurs de nginx y est coupé pour ces deux adresses, car il écrit la ligne de requête entière quand le service ne répond pas.
 
-Le jeton d'un travail est fermé par la clé dans la table `job_grants`, et effacé dès que le travail se termine. Il n'est **pas révoqué** auprès du Portal : il reste valable jusqu'à sa date, 130 minutes au plus, et le dernier jeton d'accès 30 minutes. Si le Portal ne répond pas, un travail attend 20 minutes, puis échoue. **Rien de tout cela n'a encore été essayé avec un Portal réel.**
+Le jeton d'un travail est fermé par la clé dans la table `job_grants`, et effacé dès que le travail se termine. Il n'est **pas révoqué** auprès du Portal : il reste valable jusqu'à sa date, 130 minutes au plus, et le dernier jeton d'accès 30 minutes. Si le Portal ne répond pas, un travail attend 20 minutes, puis échoue. **Rien de tout cela n'a encore été essayé avec un Portal réel** : [`docs/real-portal.md`](../docs/real-portal.md) dit comment le vérifier avant d'activer la fonction.
 
 Un travail au plus par personne, deux en même temps dans tout le service, deux heures au plus chacun à partir de l'accord. Si le service s'arrête proprement, ses travaux reprennent au démarrage. S'il est tué, ils reprennent une minute après son dernier signe de vie ; tués trois fois, ils sont déclarés perdus. Un travail terminé est effacé après 90 jours, avec les fichiers qu'il a faits. Ce qu'un travail annulé ou échoué avait commencé est effacé aussitôt.
 
@@ -300,7 +300,7 @@ Une édition ne change jamais, même par son auteur : la base refuse toute modif
 
 **Place.** Pour 15 personnes, prévoir jusqu'à 30 Go dans le volume, et autant dans chaque sauvegarde : ces fichiers sont déjà compressés. **`backup.sh` garde 42 sauvegardes** : prévoir leur disque en conséquence. Une copie de plus de 90 jours n'est plus servie ni comptée, et le nettoyage l'efface. **Une sauvegarde contient tout** : infographies, images, copies d'export et éditions. La garder comme les données elles-mêmes, et penser qu'un fichier expiré y reste jusqu'à la fin de cette sauvegarde.
 
-**Une couche protégée après coup ne retire aucun fichier déjà fait.** Une copie d'export ou une édition reste téléchargeable par la personne à qui elle appartient, et par elle seule : elle avait déjà ce fichier. Pour retirer du service les fichiers des infographies qui montrent cette couche, donner à `shown` l'identifiant d'une carte web qui la contient, et recommencer pour chacune. Sans un identifiant entier, de 32 chiffres ou lettres de a à f, la commande n'efface rien (`DELETE 0`) :
+**Une couche protégée après coup ne retire aucun fichier déjà fait.** Une copie d'export ou une édition reste téléchargeable par la personne à qui elle appartient, et dès lors par elle seule : elle avait déjà ce fichier. Pour retirer du service les fichiers des infographies qui montrent cette couche, donner à `shown` l'identifiant d'une carte web qui la contient, et recommencer pour chacune. Sans un identifiant entier, de 32 chiffres ou lettres de a à f, la commande n'efface rien (`DELETE 0`) :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database psql --username mapstudio --set shown='identifiant de la carte web' <<'SQL'
@@ -313,6 +313,16 @@ SQL
 ```
 
 Tous les fichiers de ces infographies partent, y compris le document et le PDF de leurs éditions, et ne reviennent pas. Une carte retirée d'une infographie, sans version ni édition qui la garde, n'est pas trouvée : effacer alors les copies de la personne (`where owner = '…' and edition_id is null`). Restent les sauvegardes, et ce que chacun a déjà téléchargé.
+
+**Ce que voient les personnes avec qui l'infographie est partagée.** Elles voient le nom des éditions. Elles n'ouvrent une édition et ses fichiers que si elles lisent elles-mêmes chaque couche qui a servi à calculer ses chiffres, celles des zonages comprises : MapStudio demande la description de la couche avec leur propre jeton (sans jeton pour `PUBLIC_URLS`), et garde un oui 5 minutes. Au moindre doute, il refuse :
+
+- une couche hors de `PORTAL_URL`, `TRUSTED_URLS` et `PUBLIC_URLS`, ou dont l'adresse n'est pas en `https` ou ne finit pas par le numéro de la couche ;
+- une couche dont la description ne permet pas les requêtes (`Query`), ou dit que chaque personne n'y lit que ses propres lignes ;
+- une couche qui ne répond pas en 5 secondes, ou qui renvoie vers une autre adresse : la personne est alors invitée à réessayer ;
+- une couche qu'un indicateur protège aujourd'hui par un seuil, même si l'édition date d'avant ;
+- une édition qui montre une carte : rien ne dit quelles couches son image contient.
+
+Les copies d'export restent à la personne qui les a faites. **Limite : une couche lisible peut cacher des lignes à certaines personnes** (vue filtrée, droits par ligne). Le plus souvent, MapStudio ne peut pas le voir, et le rappelle à la personne au moment de figer : ces personnes lisent alors dans l'édition des chiffres calculés sur toutes les lignes que voyait la personne qui l'a figée. Ne pas partager une telle infographie avec un groupe qui n'a pas les mêmes droits.
 
 Voir la place que prend chaque personne :
 
@@ -347,9 +357,18 @@ Il est **éteint par défaut**, et rien à l'écran n'en parle alors. `ASSISTANT
 | `mistral-free` | `ASSISTANT_KEY`, et l'adresse du Portal dans `ASSISTANT_OPEN_PORTALS` | un essai, avec un Portal dont tout le contenu est public |
 | `production` | `ASSISTANT_URL` en `https://`, `ASSISTANT_MODEL`, `ASSISTANT_KEY`, `ASSISTANT_AGREEMENT=signed` | l'usage réel |
 
-**Avant `production`**, signer avec le fournisseur un accord de sous-traitance qui dit où les données sont traitées, combien de temps elles sont gardées, et qu'elles n'entraînent aucun modèle. La personne qui l'a signé écrit alors `signed`.
+L'ouvrir, dans cet ordre :
 
-Ce qui part au fournisseur : la demande telle que la personne l'écrit, les derniers échanges, la composition de la page, et **les textes du catalogue écrits par l'administrateur** (noms des sujets, des dimensions et des thèmes, noms et définitions des indicateurs), avec des noms de territoires. Ne rien écrire de confidentiel dans ces textes. Ne partent ni les textes de la page, ni les chiffres. Ne partent ni le jeton, ni le nom de la personne : le service n'a pas de champ pour eux, et refuse une demande où un jeton a été collé.
+1. Écrire `ASSISTANT=on`, sans rien d'autre, et relancer `docker compose -f deploy/compose.yaml up -d server`. Le bouton « Assistant » paraît dans l'éditeur, et le panneau écrit « Réponses d'exemple. ».
+2. Relire les textes du catalogue et les noms des couches : ils partiront (voir plus bas).
+3. **Signer avec le fournisseur un accord de sous-traitance** qui dit où les données sont traitées, combien de temps elles sont gardées, et qu'elles n'entraînent aucun modèle.
+4. Faire la revue de protection des données et la revue de sécurité ([ADR-36](../docs/adr/0036-data-protection-and-ai-oversight.md)), avec la [liste de ce qui part, champ par champ](../docs/adr/0077-assistant-context.md).
+5. Mesurer le modèle choisi avec les demandes d'évaluation du projet : au moins 85 % d'actions justes au premier tour, les premiers mots en moins de 2 secondes et l'aperçu en moins de 10 secondes. **Aucun modèle n'a encore été mesuré, et la commande qui lance cette mesure n'existe pas encore** : les demandes et leur juge sont dans `packages/server/src/assistant/testing/`.
+6. La personne qui a signé l'accord écrit `ASSISTANT_AGREEMENT=signed`, avec les autres réglages de `production`. Sans ce mot, le service refuse de démarrer.
+
+Pour le fermer, retirer `ASSISTANT` et relancer le service : le bouton s'en va à la prochaine ouverture d'une page, et les infographies faites avec lui restent comme elles sont.
+
+Ce qui part au fournisseur : la demande telle que la personne l'écrit, les derniers échanges, la composition de la page, et **les textes du catalogue écrits par l'administrateur** (noms des sujets, des dimensions et des thèmes, noms et définitions des indicateurs), avec les noms des territoires que la demande cite. Pour une page avec une carte, partent aussi les noms de ses couches et de leurs champs, sauf ceux qu'un seuil ou l'administration ferme. Ne rien écrire de confidentiel dans ces textes. Ne partent ni les textes de la page, ni les chiffres. Ne partent ni le jeton, ni le nom de la personne : le service n'a pas de champ pour eux, et refuse une demande où un jeton a été collé.
 
 La clé est un secret : elle vit dans `deploy/.env`, que Git ignore, et le service ne l'écrit dans aucun message.
 

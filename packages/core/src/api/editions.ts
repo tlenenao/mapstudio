@@ -11,7 +11,14 @@ export const MAX_RESULTS_BYTES = 2 * 1024 * 1024;
 // Aggregated and already masked. A list, so that no block name is ever the key of an object.
 export const editionResultsSchema = bounded(
   z
-    .array(z.strictObject({ block: idSchema, result: dataResultSchema }))
+    .array(
+      z.strictObject({
+        ...{ block: idSchema, result: dataResultSchema },
+        // Of its other indicators and of what it is compared with. The oldest editions do not have them.
+        others: z.array(dataResultSchema).max(2).optional(),
+        reference: dataResultSchema.optional(),
+      }),
+    )
     .max(200)
     .refine((results) => new Set(results.map(({ block }) => block)).size === results.length, {
       error: 'duplicate block',
@@ -52,6 +59,9 @@ export const editionSummarySchema = z.strictObject({
   createdAt: z.iso.datetime(),
   author: z.string(),
   files: z.array(editionFileSchema),
+  // For a person it is shared with, who does not open it. `refused`: they do not read every layer whose figures it
+  // shows. `unknown`: one of these layers did not answer, and may do so later.
+  closed: z.enum(['refused', 'unknown']).optional(),
 });
 export type EditionSummary = z.infer<typeof editionSummarySchema>;
 
@@ -62,15 +72,3 @@ export const editionRecordSchema = z.strictObject({
   results: editionResultsSchema,
 });
 export type EditionRecord = z.infer<typeof editionRecordSchema>;
-
-// Of the infographics whose refresh period has ended, the longest without an edition first. 50 at most.
-export const refreshSchema = z.strictObject({
-  id: uuidSchema,
-  title: z.string(),
-  every: z.enum(['month', 'quarter', 'half-year', 'year']),
-  // Null: never frozen. The period then runs from the creation.
-  lastEdition: z.strictObject({ id: uuidSchema, createdAt: z.iso.datetime() }).nullable(),
-  // False: the period of the page is fixed. It is not due, and can be made to move.
-  isRolling: z.boolean(),
-});
-export type Refresh = z.infer<typeof refreshSchema>;

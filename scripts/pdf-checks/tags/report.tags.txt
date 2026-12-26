@@ -1,6 +1,6 @@
 H1 Le rapport de l’atelier
 Figure Réparations : 1 234 567, année 2024.
-P 1 · Le rapport de l’atelier
+H2 Dans ce document
 P 2 · Les réparations
 P 3 · Notes et sources
 P Page 1 sur 3

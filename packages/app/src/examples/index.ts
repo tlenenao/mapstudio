@@ -15,4 +15,9 @@ export const EXAMPLES: readonly { id: string; name: string; load(): Promise<unkn
     name: 'Réparer plutôt que jeter',
     load: () => import('./repairs.ts').then(({ poster }) => poster()),
   },
+  {
+    id: 'guide',
+    name: 'Guide de MapStudio',
+    load: () => import('./guide.ts').then(({ guide }) => guide()),
+  },
 ];

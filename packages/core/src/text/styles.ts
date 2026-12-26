@@ -22,7 +22,7 @@ const HEADING = { size: 1.3, lineHeight: 1.25 };
 
 /** Written as a title: its words are not cut at the end of a line. */
 export const isHeading = (role: TextRole, kind: Paragraph['kind']): boolean =>
-  role === 'title' || (role === 'body' && kind === 'heading');
+  role === 'title' || ((role === 'body' || role === 'summary') && kind === 'heading');
 
 export function styleOf(
   role: TextRole,
@@ -35,7 +35,7 @@ export function styleOf(
   let color = MUTED.has(role) ? colors.muted : colors.text;
   // The same colour as the bands of the panels, dark enough for a text.
   if (heading && panel === 'solid') color = readable(colors.primary, colors.background, 4.5);
-  const { size, lineHeight } = role === 'body' && heading ? HEADING : ROLES[role];
+  const { size, lineHeight } = heading && role !== 'title' ? HEADING : ROLES[role];
   const small = role === 'sources' || role === 'note';
   let tag: FrozenParagraph['tag'] = 'p';
   if (kind === 'bullet') tag = 'li';

@@ -128,7 +128,7 @@ test('a click changes the template, keeps every block, and one step goes back', 
   service.seed(ID, seeded());
   await open(page);
   await expect(choice(page, 'Gabarit', 'Grille')).toBeChecked();
-  await expect(group(page, 'Gabarit').getByRole('radio')).toHaveCount(TEMPLATES.length + 2);
+  await expect(group(page, 'Gabarit').getByRole('radio')).toHaveCount(TEMPLATES.length + 3);
   await expectAccessible(page);
   for (const { name, ref } of TEMPLATES) {
     await choice(page, 'Gabarit', name).click();
@@ -148,7 +148,7 @@ test('the first grid is only offered to the pages that have it', async ({ page, 
   service.seed(ID, seeded('grid@2'));
   await open(page);
   await expect(choice(page, 'Gabarit', 'Grille équilibrée')).toBeChecked();
-  await expect(group(page, 'Gabarit').getByRole('radio')).toHaveCount(TEMPLATES.length + 1);
+  await expect(group(page, 'Gabarit').getByRole('radio')).toHaveCount(TEMPLATES.length + 2);
   await expect(choice(page, 'Gabarit', 'Grille')).toHaveCount(0);
 });
 test('the arrows choose the template, the format and the density', async ({ page, service }) => {

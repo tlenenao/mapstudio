@@ -1,7 +1,9 @@
 import { formatNumber, formatRange } from '../charts/numbers.ts';
 import { GRID_TEMPLATE, gridOf, type PageShape, rectOf, shapeOfFormat } from '../layout/index.ts';
+import { followed } from '../map/follow.ts';
 import {
   type Block,
+  type BlockOf,
   type ComputedBlock,
   type ComputedDocument,
   type Definition,
@@ -61,9 +63,25 @@ function named(text: RichText, name: string): RichText {
   });
 }
 
+/**
+ * The maps of a page, for its atlas. `framed`: on the entity of each page. `replaced`: those of them that the author had
+ * placed by hand. `kept`: placed by hand to show where another map is, thus the same on each page.
+ */
+export function framedMaps(
+  blocks: readonly Block[],
+): Record<'framed' | 'replaced' | 'kept', BlockOf<'map'>[]> {
+  const maps = blocks.filter((block) => block.type === 'map');
+  const situating = new Set(maps.flatMap(({ link }) => (link?.as === 'inset' ? [link.block] : [])));
+  const isPlaced = (block: BlockOf<'map'>) => followed(block, blocks).extent !== 'auto';
+  // A map that has the extent of another one goes with it.
+  const isKept = (block: BlockOf<'map'>) =>
+    isPlaced(block) && situating.has(block.link?.as === 'same' ? block.link.block : block.id);
+  const framed = maps.filter((block) => !isKept(block));
+  return { framed, replaced: framed.filter(isPlaced), kept: maps.filter(isKept) };
+}
+
 /** What pointed at the entity of the base points at the new one. */
 function movedBlock(block: Block, from: string | null, to: string, name: string): Block {
-  if (block.type === 'map') return { ...block, extent: 'auto' };
   if (block.type === 'text' && block.role === 'title' && block.mode === 'locked')
     return { ...block, text: named(block.text, name) };
   if (block.type !== 'chart' || from === null) return block;
@@ -97,10 +115,17 @@ export function entityDefinition(
     ...base,
     title: title.mode === 'auto' ? title : { ...title, text: joined(title.text, name) },
     parameters: { ...parameters, entity: { level, code } },
-    pages: pages.map((page) => ({
-      ...page,
-      blocks: page.blocks.map((block) => movedBlock(block, from, code, name)),
-    })),
+    pages: pages.map((page) => {
+      const framed = new Set<Block>(framedMaps(page.blocks).framed);
+      return {
+        ...page,
+        blocks: page.blocks.map((block) =>
+          block.type === 'map' && framed.has(block)
+            ? { ...block, extent: 'auto' as const }
+            : movedBlock(block, from, code, name),
+        ),
+      };
+    }),
   };
 }
 

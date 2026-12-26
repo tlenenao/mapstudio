@@ -19,7 +19,9 @@ import { createStore, MAX_BYTES } from './definitions/store.ts';
 import { release } from './exports/body.ts';
 import { exportRoutes } from './exports/routes.ts';
 import { ApiFailure, reasonOf } from './failure.ts';
+import { createReaders } from './files/readers.ts';
 import { fileRoutes } from './files/routes.ts';
+import { createLayerReader } from './files/sources.ts';
 import { createFiles } from './files/store.ts';
 import { createIdentity } from './identity.ts';
 import { eraseGrant } from './jobs/grants.ts';
@@ -28,6 +30,8 @@ import { createJobs, type Grants } from './jobs/store.ts';
 import { createWorker, type JobKinds } from './jobs/worker.ts';
 import { createJudge } from './maps/judge.ts';
 import { createMapReader } from './maps/web-map.ts';
+import { modelRoutes } from './models/routes.ts';
+import { createModels } from './models/store.ts';
 import { noticeRoutes } from './notifications/routes.ts';
 import { createCounters } from './ops/counters.ts';
 import { measureRoutes } from './ops/measures.ts';
@@ -118,7 +122,8 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
   app.register(
     async (api) => {
       const portal = { ...config, fetch: dependencies.fetch, now };
-      security.requireUser(api, createIdentity(portal), createMapReader(portal), now);
+      const readMap = createMapReader(portal);
+      security.requireUser(api, createIdentity(portal), readMap, createLayerReader(portal), now);
       api.setNotFoundHandler(async () => {
         throw new ApiFailure('not-found');
       });
@@ -128,9 +133,10 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const catalogue = createCatalogue(dependencies);
       const { grants } = dependencies;
       const quotas = createQuotas(dependencies.database);
+      const judge = createJudge(catalogue, config.deployment, now);
       const {
         jobKinds: kinds = grants
-          ? { atlas: atlasKind({ ...dependencies, catalogue, quotas, log: app.log }) }
+          ? { atlas: atlasKind({ ...dependencies, catalogue, quotas, judge, readMap, log: app.log }) }
           : {},
       } = dependencies;
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
@@ -158,8 +164,8 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       catalogueRoutes(api, catalogue, config.deployment, assets);
       skinRoutes(api, catalogue, dependencies.newId);
       const store = createStore(dependencies);
-      const judge = createJudge(catalogue, config.deployment);
       definitionRoutes(api, store, judge);
+      modelRoutes(api, createModels({ ...dependencies, store }), judge);
       styleRoutes(api, createStyles(dependencies));
       const counters = createCounters(dependencies, app.log);
       // The person of each export in progress. In memory: one process only (ADR-30).
@@ -170,7 +176,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       quotaRoutes(api, quotas);
       opsRoutes(api, running, dependencies);
       if (config.assistant) assistantRoutes(api, config.assistant, dependencies);
-      fileRoutes(api, createFiles(dependencies), store);
+      fileRoutes(api, createFiles(dependencies), store, createReaders(dependencies, catalogue));
       auditRoutes(api, dependencies.database);
       noticeRoutes(api, dependencies);
       binRoutes(api, createBin(dependencies));
@@ -200,7 +206,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const worker = createWorker({ jobs, lease: grants.lease, log: app.log, kinds });
       app.addHook('onListen', async () => worker.start());
       app.addHook('preClose', () => worker.stop());
-      jobRoutes(api, { jobs, grants, worker, kinds, store });
+      jobRoutes(api, { jobs, grants, worker, kinds, store, judge });
     },
     { prefix: '/api' },
   );

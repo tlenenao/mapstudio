@@ -189,7 +189,7 @@ function go(view: MapView, sheet: Sheet, extent: MapExtent, { rotation, widthMm 
 }
 
 /** Resolves when the view has nothing more to draw. */
-async function drawn(view: MapView, signal: AbortSignal): Promise<void> {
+export async function drawn(view: MapView, signal: AbortSignal): Promise<void> {
   // A change is only seen by the view at its next image.
   await new Promise(requestAnimationFrame);
   await reactiveUtils.whenOnce(() => view.fatalError || !view.updating, signal);
@@ -315,6 +315,8 @@ export async function openMap(
   let onMove: ((extent: MapExtent) => void) | null = null;
   // The person has signed in again: all is to be asked again.
   let stale = false;
+  // The gesture was ended from outside. The view may still have some of its moves to play.
+  let isOver = false;
   let watching: { remove(): void } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -330,6 +332,10 @@ export async function openMap(
       Math.abs(center.y - shown.y) > least ||
       Math.abs(nominal / shown.scale - 1) > 1e-6;
     if (!moved) return;
+    if (isOver) {
+      go(live.view, live.sheet, shown, applied);
+      return;
+    }
     shown = { ...shown, x: center.x, y: center.y, scale: nominal };
     applied = { ...applied, extent: shown };
     live.sheet.fit(ratioOf(shown, applied.widthMm, live.view), nominal);
@@ -405,6 +411,11 @@ export async function openMap(
     sayBackground();
   }
 
+  const begin = (event: Event) => {
+    if (!(event instanceof KeyboardEvent && (event.ctrlKey || event.metaKey))) isOver = false;
+  };
+  for (const type of ['pointerdown', 'wheel', 'keydown'])
+    container.addEventListener(type, begin, { capture: true, passive: true, signal: closed.signal });
   const stopReturns = onReturn(() => {
     stale = true;
     // The next `update` tries again.
@@ -417,12 +428,14 @@ export async function openMap(
     movable(listener) {
       if (onMove) report();
       onMove = listener;
+      isOver = false;
       listen();
       if (listener) live.view.focus();
     },
     settle() {
       if (!onMove) return;
       report();
+      isOver = true;
       // The same place again: the view stops there.
       live.view.viewpoint = live.view.viewpoint.clone() as never;
     },

@@ -9,12 +9,13 @@ const personSchema = z
   .regex(/^\P{Cc}+$/u);
 
 const countSchema = z.int().min(0);
-/** Numbers only: who transfers does not read what is transferred. `definitions`: those of the bin too. */
+/** Numbers only: who transfers does not read what is transferred. `definitions`: those of the bin too, as for `models`. */
 export const transferCountsSchema = z.strictObject({
   definitions: countSchema,
   styles: countSchema,
   assets: countSchema,
   files: countSchema,
+  models: countSchema,
 });
 export type TransferCounts = z.infer<typeof transferCountsSchema>;
 

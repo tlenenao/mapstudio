@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { layerTimeZone, zonesFor } from './time-zone.ts';
+import { layerTimeZone } from './time-zone.ts';
+import { zonesFor } from './zones.ts';
 
 test.each<[unknown, string | null]>([
   [null, 'UTC'],

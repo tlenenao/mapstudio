@@ -16,12 +16,12 @@ type Accounts = {
   /** The answers wait for it. */
   held: Promise<void> | null;
 };
-const NONE = { definitions: 0, styles: 0, assets: 0, files: 0 };
+const NONE = { definitions: 0, styles: 0, assets: 0, files: 0, models: 0 };
 
 async function simulate(context: BrowserContext, portal: Portal): Promise<Accounts> {
   const accounts: Accounts = {
     known: ['amber', 'basil'],
-    counts: { definitions: 12, styles: 3, assets: 1, files: 0 },
+    counts: { definitions: 12, styles: 3, assets: 1, files: 0, models: 0 },
     ...{ asked: [], sent: [], fate: 'served', lines: [], held: null },
   };
   portal.settings = () => ({ rights: ['settings'] });
@@ -155,7 +155,7 @@ test('contents that changed since the count are counted and asked again', async 
   await fill(page, 'amber', 'basil');
   await button(page, 'Compter ses contenus').click();
   await button(page, 'Transférer…').click();
-  accounts.counts = { definitions: 40, styles: 9, assets: 5, files: 2 };
+  accounts.counts = { definitions: 40, styles: 9, assets: 5, files: 2, models: 0 };
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /^Transférer à/ }).click();
   await expect(dialog).toContainText('Les contenus de « amber » ont changé depuis le comptage.');
@@ -165,7 +165,7 @@ test('contents that changed since the count are counted and asked again', async 
   await dialog.getByRole('button', { name: /^Transférer à/ }).click();
   await expect(page.getByText(/^Transféré de .* : 40 infographies/)).toBeVisible();
   // Given by someone else meanwhile: nothing is left to ask.
-  accounts.counts = { definitions: 1, styles: 0, assets: 0, files: 0 };
+  accounts.counts = { definitions: 1, styles: 0, assets: 0, files: 0, models: 0 };
   await fill(page, 'amber', 'basil');
   await button(page, 'Compter ses contenus').click();
   await button(page, 'Transférer…').click();

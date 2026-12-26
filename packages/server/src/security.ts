@@ -4,6 +4,7 @@ import { securityHeaders } from '@mapstudio/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from './config.ts';
 import { ApiFailure, reasonOf } from './failure.ts';
+import type { LayerReader } from './files/sources.ts';
 import type { User } from './identity.ts';
 import type { MapReader } from './maps/web-map.ts';
 
@@ -13,6 +14,8 @@ declare module 'fastify' {
     user: User;
     /** A web map, as this person sees it, now or 5 minutes ago at most. The token stays inside. */
     seeMap: (item: string, isFresh: boolean) => ReturnType<MapReader>;
+    /** Those of these layers that this person reads, now or 5 minutes ago at most. The token stays inside. */
+    readLayers: (sources: readonly string[]) => ReturnType<LayerReader>;
   }
   interface FastifyContextConfig {
     public?: boolean;
@@ -152,12 +155,14 @@ export function createSecurity(config: Config) {
       api: FastifyInstance,
       identify: (token: string) => Promise<User | null>,
       readMap: MapReader,
+      readLayers: LayerReader,
       now: () => Date,
     ): void {
       const limit = createLimit(now);
       const limitWrites = createWriteLimit();
       api.decorateRequest('user');
       api.decorateRequest('seeMap');
+      api.decorateRequest('readLayers');
       api.addHook('onRequest', async (request, reply) => {
         reply.header('Cache-Control', 'no-store');
         const token = tokens.get(request);
@@ -171,6 +176,7 @@ export function createSecurity(config: Config) {
           limitWrites(user, request, reply);
         request.user = user;
         request.seeMap = (item, isFresh) => readMap(user, token, item, request.log, isFresh);
+        request.readLayers = (sources) => readLayers(user, token, sources, request.log);
       });
     },
   };

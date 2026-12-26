@@ -28,6 +28,7 @@ const CLOCK_TOLERANCE_MS = 3_600_000;
 export type PurgeCount = {
   infographics: number;
   kept: number;
+  models: number;
   files: number;
   jobs: number;
   notifications: number;
@@ -209,7 +210,7 @@ async function purgeAt(
   signal: AbortSignal | undefined,
 ): Promise<PurgeCount> {
   const count: PurgeCount = {
-    ...{ infographics: 0, kept: 0, files: 0, jobs: 0, notifications: 0, audit: 0 },
+    ...{ infographics: 0, kept: 0, models: 0, files: 0, jobs: 0, notifications: 0, audit: 0 },
     ...{ images: 0, marked: 0, unmarked: 0 },
   };
 
@@ -252,6 +253,16 @@ async function purgeAt(
     );
   const stillInBin = (id: string, limit: Date, from: Kysely<Database> = db) =>
     from.selectFrom('definitions').select('id').where('id', '=', id).where('deleted_at', '<=', limit);
+
+  // The infographics made from it stay.
+  async function models() {
+    const limit = daysBefore(trusted, BIN_DAYS);
+    const old = db.selectFrom('models').select('id').where('deleted_at', '<=', limit).limit(BATCH);
+    for (let gone = BATCH; gone > 0; count.models += gone) {
+      signal?.throwIfAborted();
+      gone = await changed(db.deleteFrom('models').where('id', 'in', old).where('deleted_at', '<=', limit));
+    }
+  }
 
   // The copies of exports after their 90 days, and what a stopped service left unfinished.
   async function files() {
@@ -331,8 +342,16 @@ async function purgeAt(
       }
   }
 
-  // The infographics first: their images are then unused. A part that fails does not stop the others.
-  for (const [part, run] of Object.entries({ infographics, files, jobs, notifications, audit, images })) {
+  // The infographics and the models first: their images are then unused. A part that fails does not stop the others.
+  for (const [part, run] of Object.entries({
+    infographics,
+    models,
+    files,
+    jobs,
+    notifications,
+    audit,
+    images,
+  })) {
     try {
       await run();
     } catch (error) {

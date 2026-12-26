@@ -9,6 +9,8 @@ const acts: Record<AuditAction, string> = {
   series: 'Série',
   'model-share': 'Partage d’un modèle',
   'model-promote': 'Modèle de l’organisation',
+  'model-withdraw': 'Retrait d’un modèle de l’organisation',
+  'model-delete': 'Suppression d’un modèle de l’organisation',
   transfer: 'Transfert',
   'delete-forever': 'Suppression définitive',
 };

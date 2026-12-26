@@ -73,8 +73,16 @@ async function idFor(who, document) {
   }
   return ids[key];
 }
-export const exportOf = async (document, output, who = 'first') =>
-  post(who, `/definitions/${await idFor(who, document)}/exports`, JSON.stringify({ output, document }));
+// Their files are drawn here, by no print service: what they were printed from has no layer.
+const template = JSON.stringify({ mapOptions: {}, operationalLayers: [] });
+const printsOf = ({ pages }) =>
+  pages.flatMap(({ blocks }) =>
+    blocks.filter(({ content }) => content.kind === 'map').map(({ id }) => ({ block: id, template })),
+  );
+export async function exportOf(document, output, who = 'first') {
+  const path = `/definitions/${await idFor(who, document)}/exports`;
+  return post(who, path, JSON.stringify({ output, document, prints: printsOf(document) }));
+}
 export const twoAtOnce = (document, output, people = ['first', 'second']) =>
   Promise.all(people.map((who) => exportOf(document, output, who)));
 // Since the start of the container. As the kernel counts for the limit: files read are in it too.

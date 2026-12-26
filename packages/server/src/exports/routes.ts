@@ -13,6 +13,7 @@ import {
   idSchema,
   MAX_EXPORT_BYTES,
   MAX_FILE_BYTES,
+  type PrintTemplate,
 } from '@mapstudio/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
@@ -28,7 +29,7 @@ import { createFiles, type OpenFile } from '../files/store.ts';
 import type { Judge } from '../maps/judge.ts';
 import type { Counters } from '../ops/counters.ts';
 import type { QuotaStore } from '../quotas/store.ts';
-import { outline, piecesOf, readOnce, release } from './body.ts';
+import { askFor, memberOf, piecesOf, readOnce, release, withPrints } from './body.ts';
 
 // The memory of the service holds no more: scripts/pdf-checks/run.mjs measures it.
 const EXPORTS_AT_ONCE = 2;
@@ -65,8 +66,9 @@ export const summaryOf = ({ metadata, pages }: Pick<ComputedDocument, 'metadata'
   ),
 });
 function read(body: Buffer) {
-  const { output, document } = parse(exportRequestSchema, outline(body));
-  return { output, ...summaryOf(document) };
+  const { asked, prints } = withPrints(body);
+  const { output, document, block } = parse(exportRequestSchema, asked);
+  return { output, block, prints, ...summaryOf(document) };
 }
 
 // In the audit, where each file has one line, written with it: the trace goes with its infographic, not this.
@@ -238,24 +240,39 @@ export const exportRoutes =
         throw new ApiFailure('export-quota');
       return judge.forExport(request, definition);
     }
-    /** Only the present revision is judged, and only the maps that it holds. */
+    /**
+     * What the maps were printed from, by a print service that the browser asked itself. Nothing proves that the file
+     * comes from it: see ADR-60, a token never leaves the browser for an export. `isAgain`: a threshold may have been
+     * published meanwhile, and nothing else is read again.
+     */
+    async function judgePrints(
+      request: FastifyRequest,
+      definition: Definition,
+      prints: readonly PrintTemplate[] | null,
+      isAgain = true,
+    ): Promise<void> {
+      if (isAgain || prints) await judge.forExport(request, definition, prints ?? [], { isAgain: true });
+    }
+    /** Only the present revision is judged, and only the maps that it holds, each with what it was printed from. */
     function requirePresent(
       { revision, drawnMaps }: Summary,
       present: DefinitionRecord,
       judged: Set<string>,
+      prints: readonly PrintTemplate[] | null,
     ) {
       // A file never tells a revision that does not exist, nor does its trace.
       if (revision > present.revision) throw new ApiFailure('invalid');
       // Not judged: the present one says nothing of it.
       if (revision < present.revision) throw new ApiFailure('conflict', { revision: present.revision });
       // Nobody could judge it.
-      if (drawnMaps.some((one) => !judged.has(one))) throw new ApiFailure('invalid');
+      const told = new Set(prints?.map(({ block }) => block));
+      if (drawnMaps.some((one) => !judged.has(one) || !told.has(one))) throw new ApiFailure('invalid');
     }
     editionRoutes(
       app,
       store,
       { database, config, now, newId },
-      { files, inPlace, allow, requirePresent, render, types: TYPES },
+      { files, inPlace, allow, judgePrints, requirePresent, render, types: TYPES },
     );
     app.post(
       '/definitions/:id/exports',
@@ -277,14 +294,26 @@ export const exportRoutes =
           const present = await store.read(user, id);
           const judged = await allow(request, present.definition);
           const body = await place.read();
-          const { output, ...summary } = read(body);
+          const { output, block, prints, ...summary } = read(body);
           const { revision } = summary;
-          requirePresent(summary, present, judged);
+          requirePresent(summary, present, judged, prints);
+          await judgePrints(request, present.definition, prints, false);
           let timer = setTimeout(() => place.stop('RENDER_SILENT'), TIMEOUT_MS);
           raw.once('close', () => clearTimeout(timer));
-          const { file, size, warnings } = await render(piecesOf(body), place.signal);
+          const { file, size, warnings } = await render(
+            // As it came, or without what the renderer does not read.
+            prints ? askFor(output, piecesOf(body, memberOf(body, 'document')), block) : piecesOf(body),
+            place.signal,
+          );
           clearTimeout(timer);
           place.signal.throwIfAborted();
+          // The file is made, and nobody has any of it yet. What is left is the time that it takes to be sent.
+          try {
+            await judgePrints(request, present.definition, prints);
+          } catch (error) {
+            await file.return?.();
+            throw error;
+          }
           timer = setTimeout(() => {
             // The answer has started: nothing else tells why it stops.
             request.log.error({ reason: 'FILE_NOT_TAKEN' }, 'request failed');

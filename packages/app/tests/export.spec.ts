@@ -497,6 +497,7 @@ test.describe('a failure', () => {
     unsupported: /Choisissez un autre/,
     'map-refused': /cartes.* trop lourdes.* Simplifiez/,
     'in-use': /sert encore ailleurs\. Rechargez/,
+    'no-source-access': /Vous ne pouvez pas ouvrir ce fichier.* Demandez-le à la personne/,
     'storage-quota': /fichiers gardés.* Prévenez la personne/,
     'job-running': /Attendez sa fin ou annulez-le/,
     'jobs-off': /Demandez-les à la personne/,

@@ -31,7 +31,11 @@ const styled = (type: 'single' | 'heatmap', more: Partial<LayerSetting> = {}): L
 });
 const feature = (key: string, url: string) => ({ key, facts: { url, sublayers: [] } });
 const image = (key: string, url: string) => ({ key, facts: { url: null, sublayers: [url] } });
-const webMap = (layers: WebMap['layers'], basemap: WebMap['basemap'] = []): WebMap => ({ layers, basemap });
+const webMap = (layers: WebMap['layers'], basemap: WebMap['basemap'] = []): WebMap => ({
+  layers,
+  basemap,
+  sources: [],
+});
 const SEEN = webMap([feature('repairs', REPAIRS), feature('tools', TOOLS)]);
 
 type Changes = { webmap?: string | null; layers?: LayerSetting[]; from?: MapContent['basemap']['source'] };

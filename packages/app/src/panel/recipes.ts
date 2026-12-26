@@ -13,6 +13,9 @@ export const pageRecipes = {
   density: (density: Definition['template']['density']) => (draft: Definition) => {
     draft.template.density = density;
   },
+  every: (every: Definition['refresh']['every']) => (draft: Definition) => {
+    draft.refresh.every = every;
+  },
   theme: (ref: string) => (draft: Definition) => {
     draft.parameters.theme = ref;
     followSkin(draft, pageThemeOf(draft).theme);

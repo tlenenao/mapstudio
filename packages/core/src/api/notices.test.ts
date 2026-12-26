@@ -14,7 +14,9 @@ test.each([
   ['edition', { revision: 3 }],
   ['series', { pages: 12 }],
   ['model-share', { group: GROUP }],
-  ['model-promote', {}],
+  ['model-promote', { version: 2 }],
+  ['model-withdraw', { version: 2 }],
+  ['model-delete', { version: 2 }],
   ['transfer', { from: 'amber', to: 'jade' }],
   ['delete-forever', { editions: 0 }],
 ] as const)('the detail of %s takes what it names, and nothing more', (action, detail) => {

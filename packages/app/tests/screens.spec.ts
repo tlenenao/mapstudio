@@ -332,7 +332,7 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await titled(page, 'Sur quel support');
       await check(page, 'the formats');
       await page.getByRole('link', { name: 'Suivant' }).click();
-      await says(page, '3 points de départ sont prêts.');
+      await says(page, '4 points de départ sont prêts.');
       await check(page, 'the pages');
       portal.down.layers = true;
       await page.reload();
@@ -670,6 +670,22 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await press(page, /^Publier/);
       await says(page, /^Votre session a expiré/);
       await check(page, 'a lost session');
+    },
+  ],
+  [
+    '/refresh',
+    'what is to refresh',
+    async ({ page, service }) => {
+      await enter(page, '/refresh');
+      await says(page, 'Rien à actualiser pour le moment.');
+      await check(page, 'nothing is due');
+      seed(service);
+      service.refreshes.push({
+        ...{ id: ID, title: 'Bilan', every: 'month', lastEdition: null, isRolling: true },
+      });
+      await page.reload();
+      await says(page, /^Aucune édition avant celle-ci/);
+      await check(page, 'a first draft');
     },
   ],
   [

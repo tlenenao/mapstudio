@@ -1,6 +1,7 @@
 import { type ComputedDocument, computedDocumentSchema, idSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { request } from './envelope.ts';
+import type { PrintTemplate } from './jobs.ts';
 
 // Apart from `index.ts`: the application sends these requests, and does not carry their schema.
 
@@ -32,7 +33,29 @@ export const exportRequestSchema = request(
       error: 'a picture has one page',
     }),
 );
+/** What the renderer draws. */
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
+/** What a browser asks the service for. `prints`: what each map was printed from, that the service judges and keeps to itself. */
+export type AskedExport = ExportRequest & { prints?: PrintTemplate[] };
+
+/** The document with these files, by block, in place of the frames of its maps. */
+export function withMapFiles(
+  document: ComputedDocument,
+  files: ReadonlyMap<string, ComputedDocument['files'][number]>,
+): ComputedDocument {
+  const { background } = document.theme.colors;
+  const pages = document.pages.map((page) => ({
+    ...page,
+    blocks: page.blocks.map((block) => {
+      const file = files.get(block.id);
+      if (!file) return block;
+      const use = file.type === 'application/pdf' ? 'pdf' : 'svg';
+      const names = { pdf: null, svg: null, [use]: file.id };
+      return { ...block, content: { kind: 'map' as const, files: names, background } };
+    }),
+  }));
+  return { ...document, pages, files: [...document.files, ...files.values()] };
+}
 
 // What changed in the PDF for a printer although it was made. Without a schema: the application reads them.
 export const EXPORT_WARNINGS = ['gradient-rasterized', 'transparency-shift', 'hidden-content'] as const;
@@ -46,12 +69,7 @@ export function exportWarningsOf(value: string | null): ExportWarning[] {
 
 /** The problems of a page that let it be exported. Any other one: something is missing, or it would tell something false. */
 export const PAGE_WARNINGS = [
-  'no-data',
-  'annotation',
-  'map-legend',
-  'map-image',
-  'missing-alt',
-  'no-bleed',
+  ...(['no-data', 'annotation', 'map-legend', 'map-image', 'missing-alt', 'no-bleed'] as const),
 ] as const;
 
 // Of the maps drawn in an accessible PDF. Two exports at once with 4 MB each take 949 of the 1536 MB of the renderer;

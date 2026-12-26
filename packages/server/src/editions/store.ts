@@ -1,4 +1,5 @@
 import {
+  type Access,
   type Definition,
   DefinitionError,
   type EditionFile,
@@ -86,7 +87,19 @@ export function createEditions({ database, now, newId }: Pick<Dependencies, 'dat
     return { id, output: trace.output, size };
   }
 
+  const found = async (row: Row) => {
+    const files = await filesOf(database, [row.id]);
+    return { definitionId: row.definition_id, summary: summaryOf(row, files.get(row.id) ?? []) };
+  };
+
   return {
+    /** Whoever has it: the caller checks its infographic. */
+    async at(id: string) {
+      const query = database.selectFrom('editions').select(COLUMNS).where('id', '=', id);
+      const row = await query.executeTakeFirst();
+      return row ? found(row) : null;
+    },
+
     /** The edition with both its files, or nothing. */
     freeze: (edition: NewEdition, document: OpenFile, pdf: OpenFile): Promise<EditionSummary> =>
       database.transaction().execute(async (trx) => {
@@ -131,17 +144,20 @@ export function createEditions({ database, now, newId }: Pick<Dependencies, 'dat
       return rows.map((row) => summaryOf(row, files.get(row.id) ?? []));
     },
 
-    /** Without its content. Reached through its infographic, by its owner alone. */
-    async find(user: User, id: string): Promise<{ definitionId: string; summary: EditionSummary }> {
+    /** Without its content. Reached through its infographic, by its owner alone unless `access` says more. */
+    async find(
+      user: User,
+      id: string,
+      access: Access = 'own',
+    ): Promise<{ definitionId: string; summary: EditionSummary }> {
       const row = await database
         .selectFrom('editions')
         .select(COLUMNS)
         .where('id', '=', id)
-        .where(({ exists }) => exists(reachable(database, user, sql.ref('editions.definition_id'), 'own')))
+        .where(({ exists }) => exists(reachable(database, user, sql.ref('editions.definition_id'), access)))
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
-      const files = await filesOf(database, [id]);
-      return { definitionId: row.definition_id, summary: summaryOf(row, files.get(id) ?? []) };
+      return found(row);
     },
 
     /** After `find`, which checks the person. */

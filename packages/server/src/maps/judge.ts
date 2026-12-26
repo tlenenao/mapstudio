@@ -2,16 +2,24 @@ import { setImmediate as pause } from 'node:timers/promises';
 import {
   type Definition,
   type DrawnLayer,
+  type FilterContext,
   MAX_MAPS,
   type Page,
+  type PrintTemplate,
   protectedLayers,
+  type RefusalKind,
   refSchema,
+  type Source,
+  USUAL_BASEMAP,
+  type WebMap,
 } from '@mapstudio/core';
 import type { FastifyRequest } from 'fastify';
 import type { createCatalogue } from '../catalogue/store.ts';
 import type { Deployment } from '../deployment.ts';
 import { ApiFailure } from '../failure.ts';
 import { itemsOf, mapsOf, type Rules, refusalsOf } from './check.ts';
+import { addedSource, holdsPopup, printedLayer, printProblem } from './printed.ts';
+import { webMapOf } from './web-map.ts';
 
 /** The exact versions of the indicators that a definition reads, wherever they are in it. */
 function indicatorsOf(value: unknown, found = new Set<string>()): Set<string> {
@@ -23,11 +31,21 @@ function indicatorsOf(value: unknown, found = new Set<string>()): Set<string> {
   return found;
 }
 
+// In place of the item of a web map.
+const PRINTED = 'template';
+const WHOLE = { source: { from: 'web-map' }, opacity: 1, grey: false } as const;
+const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
+const DAY_MS = 86_400_000;
+
 type Asked = Pick<FastifyRequest, 'log' | 'seeMap'>;
 export type Judge = ReturnType<typeof createJudge>;
 
 /** Judges the maps of a definition as the person who asks sees them, or throws `style-refused`. */
-export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { maps }: Deployment) {
+export function createJudge(
+  catalogue: ReturnType<typeof createCatalogue>,
+  { maps }: Deployment,
+  now: () => Date,
+) {
   async function rulesFor(
     { log, seeMap }: Asked,
     definition: Definition,
@@ -38,11 +56,11 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
       itemsOf({ ...definition, pages: [page] }, maps).slice(0, MAX_MAPS),
     );
     const items = new Set(shown.flatMap(({ items }) => items));
-    const seeing = Promise.all([...items].map(async (item) => [item, await seeMap(item, isFresh)] as const));
-    const [{ policies, indicators, isWhole }, seen] = await Promise.all([
-      catalogue.protection(indicatorsOf(definition.pages), log),
-      seeing,
-    ]);
+    const seen = await Promise.all(
+      [...items].map(async (item) => [item, await seeMap(item, isFresh)] as const),
+    );
+    // Last: a threshold published while the Portal answers counts.
+    const { policies, indicators, isWhole } = await catalogue.protection(indicatorsOf(definition.pages), log);
     return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
   }
   /** More maps in a page than the editor allows, blank or not, unless it had as many `before`: one can always go. */
@@ -69,6 +87,99 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
         await pause();
       }
   }
+  /** All that this map draws, or why the service could not see a part of it. */
+  async function sourcesOf(
+    asked: Asked,
+    {
+      webmap,
+      layers,
+      basemap: { source },
+    }: Extract<Definition['pages'][number]['blocks'][number], { type: 'map' }>,
+    { seen }: Rules,
+  ): Promise<Source[] | 'map-not-seen' | 'map-too-large'> {
+    const found = layers.filter(({ added }) => added).map(addedSource);
+    const isOwn = source.from === 'web-map';
+    const add = (map: WebMap | 'too-large' | null | undefined, isWanted: (one: Source) => boolean) => {
+      if (!map || map === 'too-large') return map ? 'map-too-large' : 'map-not-seen';
+      found.push(...map.sources.filter(isWanted));
+      return null;
+    };
+    const why = webmap === null ? null : add(seen.get(webmap), ({ isBase }) => isOwn || !isBase);
+    if (why) return why;
+    if (source.from === 'web-map' || source.from === 'none') return found;
+    const item = source.from === 'item' ? source.item : maps.basemap;
+    const base = item === null ? await asked.seeMap(USUAL_BASEMAP, false) : seen.get(item);
+    return add(base, ({ isBase }) => isBase) ?? found;
+  }
+  /**
+   * A template comes from a browser: it is judged as the web map that it is, then each of its layers must be one that
+   * this map draws, with its filter, and with labels that its policy allows.
+   */
+  async function refuseTemplates(
+    asked: Asked,
+    definition: Definition,
+    rules: Rules,
+    prints: readonly PrintTemplate[],
+    isAtlas: boolean,
+  ): Promise<void> {
+    const { entity, period } = definition.parameters;
+    const contexts = [0, -DAY_MS, DAY_MS].map(
+      (more): FilterContext => ({
+        ...{ entity: entity?.code ?? null, period },
+        // The day of the page, in its time zone, or before midnight.
+        today: new Date(now().getTime() + more).toISOString().slice(0, 10),
+      }),
+    );
+    for (const { page, block } of definition.pages.flatMap((page) =>
+      page.blocks.map((block) => ({ page, block })),
+    )) {
+      const print = prints.find((one) => one.block === block.id);
+      if (block.type !== 'map' || !print) continue;
+      await pause();
+      const refuse = (kind: RefusalKind, layer = ''): never => {
+        throw new ApiFailure('style-refused', {
+          ...{ block: block.id, path: '/webmap', kind },
+          ...(layer && { layer: layer.slice(0, 100) }),
+        });
+      };
+      const written = JSON.parse(print.template);
+      const { operationalLayers, tables = [] } = written ?? {};
+      const base = written?.baseMap?.baseMapLayers ?? [];
+      if (![operationalLayers, base, tables].every(Array.isArray)) return refuse('other-layer');
+      if (holdsPopup(written)) refuse('label');
+      const layers = [...operationalLayers, ...base, ...tables].map(
+        (layer) => printedLayer(layer) ?? refuse('unknown-source', textOf(layer?.id)),
+      );
+      // It draws the symbols of layers that it names: only those that are printed.
+      const legend = written.layoutOptions?.legendOptions?.operationalLayers ?? [];
+      const ids = new Set(layers.map(({ id }) => id));
+      if (!Array.isArray(legend) || legend.some((one) => !ids.has(one?.id))) refuse('other-layer');
+      const drawn = webMapOf({ operationalLayers: layers.flatMap(({ shown }) => shown ?? []) });
+      if (!drawn) return refuse('map-too-large');
+      const alone = {
+        ...definition,
+        pages: [{ ...page, blocks: [{ ...block, webmap: PRINTED, layers: [], basemap: WHOLE }] }],
+      };
+      const seen = new Map([[PRINTED, drawn]]);
+      for (const { kind, ...place } of refusalsOf(alone, { ...rules, seen }, null))
+        throw new ApiFailure('style-refused', { ...place, kind });
+
+      const sources = await sourcesOf(asked, block, rules);
+      const settings = new Map(block.layers.map((setting) => [setting.key, setting]));
+      const own = block.webmap === null ? null : rules.seen.get(block.webmap);
+      const known = own && own !== 'too-large' ? own.layers : [];
+      for (const [i, layer] of layers.entries()) {
+        if (i % 50 === 49) await pause();
+        const address =
+          settings.get(layer.id)?.url ?? known.find(({ key }) => key === layer.id)?.facts.url ?? '';
+        const kind = printProblem(layer, address, {
+          ...{ sources, settings, contexts, isAtlas },
+          policies: rules.policies,
+        });
+        if (kind) refuse(kind, layer.id);
+      }
+    }
+  }
   return {
     /** To call outside a transaction: it waits for the Portal. What it gives judges a change, inside one. */
     async forChange(asked: Asked, next: Definition) {
@@ -78,14 +189,23 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
         await refuse(now, rules, before);
       };
     },
-    /** Gives the blocks that it judged. The web maps are read again: they may have changed. */
-    async forExport(asked: Asked, definition: Definition): Promise<Set<string>> {
+    /**
+     * Gives the blocks that it judged. The web maps are read again, as they may have changed, unless it `isAgain`: what
+     * is printed is then that of the first time. `prints`: the templates of the print service.
+     */
+    async forExport(
+      asked: Asked,
+      definition: Definition,
+      prints: readonly PrintTemplate[] = [],
+      { isAtlas = false, isAgain = false } = {},
+    ): Promise<Set<string>> {
       const maps = new Set(mapsOf(definition).map(({ id }) => id));
       if (maps.size === 0) return maps;
       refuseMany(definition, null);
-      const rules = await rulesFor(asked, definition, true);
+      const rules = await rulesFor(asked, definition, !isAgain);
       if (!rules.isWhole) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
       await refuse(definition, rules, null);
+      await refuseTemplates(asked, definition, rules, prints, isAtlas);
       return maps;
     },
   };

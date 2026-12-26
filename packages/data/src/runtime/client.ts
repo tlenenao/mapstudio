@@ -13,7 +13,7 @@ import {
 import { bucketsOf, type DayRange } from '@mapstudio/core/schema';
 import { type Member, type SharedGroup, sharedGroups } from '../disclosure/groups.ts';
 import { admit, type Frame } from '../disclosure/page.ts';
-import { type LayerCapabilities, parseCapabilities, zonesOf } from '../planner/capabilities.ts';
+import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
 import {
   DataError,
   type DataScope,
@@ -23,6 +23,7 @@ import {
   planRequest,
   rangesOf,
 } from '../planner/plan.ts';
+import { zonesOf } from '../planner/zones.ts';
 import { entitiesOf, entityQuery, MAX_ENTITIES } from '../zoning/entities.ts';
 import type { ZoneExtent } from '../zoning/extent.ts';
 import { type Basis, basisOf, normalise } from '../zoning/normalise.ts';

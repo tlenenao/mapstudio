@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { type Block, type Definition, pageOf } from '@mapstudio/core';
+import { type Block, type Definition, neutralLayer, newMapBlock, pageOf } from '@mapstudio/core';
 import { LOCATED } from '@mapstudio/data/testing';
-import { test as base, expect, type Page } from '@playwright/test';
+import { type BrowserContext, test as base, expect, type Page } from '@playwright/test';
 import { kpi, pageWith } from '../../../server/src/testing/figures.ts';
+import { ADDRESSES, CENTER, WEBMAPS } from '../arcgis.ts';
 import { connect, createWorld, REPAIRS, type World } from './world.ts';
 
 const free = (y: number, height: number) =>
@@ -24,10 +25,10 @@ function model(): Definition {
   return definition;
 }
 
-const test = base.extend<{ world: World }>({
-  // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the names of the fixtures there.
-  world: async ({}, use) => {
-    const world = await createWorld();
+const test = base.extend<{ hasShapes: boolean; world: World }>({
+  hasShapes: [true, { option: true }],
+  world: async ({ hasShapes }, use) => {
+    const world = await createWorld({ hasShapes });
     await use(world);
     await world.end();
   },
@@ -148,6 +149,149 @@ test('from the screen to the PDF: every page says what is true of its entity', a
   for (const { tablename } of tables)
     expect(JSON.stringify(await world.query(`select t::text from "${tablename}" t`))).not.toMatch(secret);
 });
+/** Three maps: one around the entity, one placed by hand, and one that shows where the first one is. */
+function mapped(): Definition {
+  const definition = model();
+  const [x, y] = CENTER;
+  const extent = { x, y, wkid: 3857, scale: 1_000_000 };
+  const filters = [{ field: 'code', test: { is: 'entity' as const } }];
+  const mapAt = (id: string, alt: string, left: number, changes: object) => ({
+    ...newMapBlock(
+      id,
+      { mode: 'free', rect: { x: left, y: 150, width: 55, height: 60 }, rotation: 0, z: 1 },
+      WEBMAPS.simple,
+    ),
+    ...{ alt, layers: [{ ...neutralLayer('zones', ADDRESSES.zones), filters }], ...changes },
+  });
+  pageOf(definition).blocks.push(
+    mapAt('auto', 'Autour', 15, { link: { block: 'where', as: 'inset' } }),
+    mapAt('fixed', 'Partout', 75, { extent }),
+    mapAt('where', 'Situation', 135, { extent }),
+  );
+  return definition;
+}
+async function openPanel(page: Page, world: World, definition: Definition) {
+  await page.goto(`/e/${await saved(world, definition)}`);
+  await button(page, 'Se connecter').click();
+  await button(page, 'Actions').click();
+  await page.getByRole('menuitem', { name: 'Créer un atlas…' }).click();
+  return page.getByRole('dialog');
+}
+async function agreed(page: Page, context: BrowserContext, { query }: World): Promise<string> {
+  await button(page, 'Continuer').click();
+  const opening = context.waitForEvent('page');
+  await button(page, 'Autoriser et lancer').click();
+  await expect((await opening).getByRole('heading')).toHaveText('Accord reçu');
+  const [{ id }] = await query('select id from jobs');
+  return id;
+}
+test('a page with maps: each entity has its own, printed by the service', async ({
+  page,
+  context,
+  world,
+}) => {
+  await connect(context, world);
+  const dialog = await openPanel(page, world, mapped());
+  await expect(button(page, 'Continuer')).toBeEnabled({ timeout: 60_000 });
+  // Before the agreement.
+  await expect(dialog).toContainText('Chaque carte sera cadrée sur l’entité de sa page.');
+  await expect(dialog).toContainText('Votre cadrage sera remplacé : « Partout ».');
+  await expect(dialog).toContainText('Garde son cadrage, pour situer une autre carte : « Situation ».');
+  const id = await agreed(page, context, world);
+  expect(await endOf(world, id)).toEqual({ state: 'done', failure: null, done: 6 });
+
+  // Three for each page, each with the filter of its entity.
+  const printed = world.maps.prints.map(({ webMap, format }) => {
+    const layer = webMap.operationalLayers.find(({ url }) => url === ADDRESSES.zones);
+    const [, code] = /code = '(Z\d+)'/.exec(layer?.layerDefinition?.definitionExpression ?? '') ?? [];
+    return { format, code, scale: webMap.mapOptions.scale };
+  });
+  expect(printed.map(({ code }) => code).toSorted()).toEqual(
+    REPAIRS.flatMap(([code]) => [code, code, code]).toSorted(),
+  );
+  expect(new Set(printed.map(({ format }) => format))).toEqual(new Set(['PDF']));
+  const scales = Map.groupBy(printed, ({ scale }) => scale);
+  expect(new Map([...scales].map(([scale, { length }]) => [scale, length]))).toEqual(
+    new Map([
+      [250_000, 12],
+      [1_000_000, 6],
+    ]),
+  );
+  expect(await leftIn(world)).toEqual(WHOLE);
+  const secret = /(access|refresh|code|server)-\d/;
+  expect(world.lines.filter((line) => secret.test(line))).toEqual([]);
+});
+test('the same page is exported as each file: the service takes what the SDK prints', async ({
+  page,
+  context,
+  world,
+}) => {
+  await connect(context, world);
+  const definition = mapped();
+  // Each with its groups, its labels and its own background.
+  const others = [WEBMAPS.groups, WEBMAPS.simple];
+  for (const [i, block] of pageOf(definition)
+    .blocks.filter(({ type }) => type === 'map')
+    .entries())
+    if (block.type === 'map' && i > 0) Object.assign(block, { webmap: others[i - 1], layers: [] });
+  await page.goto(`/e/${await saved(world, definition)}`);
+  await button(page, 'Se connecter').click();
+  await expect(page.locator('[data-map="picture"]')).toHaveCount(3, { timeout: 60_000 });
+  await button(page, 'Exporter…').click();
+  const dialog = page.getByRole('dialog', { name: 'Exporter la page' });
+  const outputs = ['pdf', 'pdf-accessible', 'svg'];
+  for (const output of outputs) {
+    await dialog.getByRole('combobox', { name: 'Fichier' }).selectOption(output);
+    const file = page.waitForEvent('download', { timeout: 60_000 });
+    await dialog.getByRole('button', { name: 'Exporter', exact: true }).click();
+    await Promise.race([
+      file,
+      dialog
+        .getByRole('alert')
+        .innerText({ timeout: 60_000 })
+        .then((said) => Promise.reject(new Error(`${output}: ${said}`))),
+    ]);
+  }
+  expect(await world.query('select output from exports order by created_at')).toEqual(
+    outputs.map((output) => ({ output })),
+  );
+});
+test('a threshold on the layer of a map, published in the middle: no file', async ({
+  page,
+  context,
+  world,
+}) => {
+  await connect(context, world);
+  await openPanel(page, world, mapped());
+  await expect(button(page, 'Continuer')).toBeEnabled({ timeout: 60_000 });
+  const id = await agreed(page, context, world);
+  await expect
+    .poll(() => world.maps.prints.length, { timeout: 60_000, intervals: [50] })
+    .toBeGreaterThanOrEqual(2);
+  // An indicator that the page does not read.
+  const source = { ...LOCATED.source, layerUrl: ADDRESSES.zones };
+  const content = { ...LOCATED, id: 'zones-hidden', disclosureThreshold: 5, source };
+  const published = await world.ask('cedar', 'POST', '/api/catalogue/indicator', { base: null, content });
+  expect(published.status).toBe(200);
+  // The session of the job was renewed since: the map is seen all the same.
+  world.oauth.accessTokens.clear();
+  expect(await endOf(world, id)).toMatchObject({ state: 'failed', failure: 'protected' });
+  await expect.poll(() => leftIn(world)).toEqual(NOTHING);
+});
+test.describe('a zoning without outlines', () => {
+  test.use({ hasShapes: false });
+  test('a map that must be framed on the entity: refused before the agreement', async ({
+    page,
+    context,
+    world,
+  }) => {
+    await connect(context, world);
+    const dialog = await openPanel(page, world, mapped());
+    await expect(dialog).toContainText('le zonage « zones » n’a pas de contours', { timeout: 60_000 });
+    await expect(button(page, 'Continuer')).toBeDisabled();
+    expect(await world.query('select id from jobs')).toEqual([]);
+  });
+});
 test('a service stopped, then killed, in the middle: the atlas is whole, and counted once', async ({
   world,
 }) => {
@@ -180,7 +324,8 @@ test('a token that ends in the middle is renewed; a session that the Portal ends
   world.oauth.options.failure = 'refused';
   world.oauth.accessTokens.clear();
   expect(await endOf(world, second)).toMatchObject({ state: 'failed', failure: 'session' });
-  expect(await leftIn(world)).toEqual(WHOLE);
+  // The service takes its pages away just after its end.
+  await expect.poll(() => leftIn(world)).toEqual(WHOLE);
 });
 test('a threshold published in the middle: no file', async ({ world }) => {
   const job = await launched(world);
@@ -190,7 +335,8 @@ test('a threshold published in the middle: no file', async ({ world }) => {
   const published = await world.ask('cedar', 'POST', '/api/catalogue/indicator', change);
   expect(published.status).toBe(200);
   expect(await endOf(world, job)).toMatchObject({ state: 'failed', failure: 'protected' });
-  expect(await leftIn(world)).toEqual(NOTHING);
+  // The service takes its pages away just after its end.
+  await expect.poll(() => leftIn(world)).toEqual(NOTHING);
 });
 test('cancelled by its author, and by nobody else', async ({ world }) => {
   const job = await launched(world);

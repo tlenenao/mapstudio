@@ -1,7 +1,7 @@
-import { type WebMap, webMapOf } from '@mapstudio/core';
+import type { WebMap } from '@mapstudio/core';
 import { describe, expect, test, vi } from 'vitest';
 import { FORBIDDEN_ITEM, INVALID_TOKEN, json, MISSING_ITEM } from '../testing/service.ts';
-import { createMapReader } from './web-map.ts';
+import { createMapReader, webMapOf } from './web-map.ts';
 
 const turns = async () => {
   for (let i = 0; i < 20; i++) await new Promise(setImmediate);
@@ -282,8 +282,14 @@ test('the basemap is apart, as old maps wrote it too', () => {
   expect(webMapOf({ ...mapWith(), baseMap })).toEqual({
     layers: [],
     basemap: [{ key: 'base', facts: { url: null, sublayers: [`${HOST}/Plan/MapServer`] } }],
+    sources: [
+      {
+        ...{ key: 'base', kind: 'ArcGISTiledMapServiceLayer', isBase: true, filters: [] },
+        from: [expect.stringMatching(/^[\w-]{11}$/)],
+      },
+    ],
   });
-  expect(webMapOf({ operationalLayers: [] })).toEqual({ layers: [], basemap: [] });
+  expect(webMapOf({ operationalLayers: [] })).toEqual({ layers: [], basemap: [], sources: [] });
 });
 test.each<[string, unknown]>([
   ['nothing', null],
@@ -339,7 +345,7 @@ function reading(answer: (url: string) => Promise<Response> = async () => json(m
 }
 test('reads the map with the token of the person, in a header only', async () => {
   const { fetch, read } = reading();
-  expect(await read()).toEqual({ layers: [], basemap: [] });
+  expect(await read()).toEqual({ layers: [], basemap: [], sources: [] });
   const [url, init] = fetch.mock.calls[0] ?? [];
   expect(url).toBe(`https://portal.example/portal/sharing/rest/content/items/${ITEM}/data?f=json`);
   expect(init).toMatchObject({

@@ -162,7 +162,7 @@ const MAX_SERIES = 12;
 // Of the months, enough to compare two seasons; of the years, enough to see a trend.
 const CURVE = { months: 12, years: 5 };
 /** The period of a curve when that of the page holds a single point. Null: no period can say it. */
-function periodOf(unit: TimeUnit, period: Period): { period?: Period } | null {
+export function periodOf(unit: TimeUnit, period: Period): { period?: Period } | null {
   // Its first or its last point, if cut, would look like a fall.
   if (period.kind === 'last-months' && unit !== 'month') return null;
   if (period.kind === 'between' && !isAligned(unit, period)) return null;

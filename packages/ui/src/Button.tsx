@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from 'react';
-import { Button as AriaButton } from 'react-aria-components/Button';
+import { Button as AriaButton, type ButtonProps } from 'react-aria-components/Button';
 import styles from './Button.module.css';
 
 export function Button({
@@ -16,6 +16,10 @@ export function Button({
   'aria-haspopup'?: 'menu';
   'aria-expanded'?: boolean;
   ref?: Ref<HTMLButtonElement>;
-}): ReactNode {
+} & Pick<
+  // For its tooltip.
+  ButtonProps,
+  'aria-describedby' | 'onHoverStart' | 'onHoverEnd' | 'onPressStart' | 'onFocus' | 'onBlur'
+>): ReactNode {
   return <AriaButton {...props} className={`${styles.button} ${styles[variant]}`} />;
 }

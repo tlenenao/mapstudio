@@ -15,6 +15,7 @@ import {
   prepareCharts,
   renderChart,
   renderKpi,
+  SUMMARY_HEADING,
   summaryText,
 } from '@mapstudio/core';
 import { byMonth, resultOf, ZONES } from '../../../core/src/charts/testing/index.ts';
@@ -244,12 +245,10 @@ async function report(): Promise<ComputedDocument> {
   const pages = [
     [
       kpi('kpi', at(12, 40, 87, 17)),
-      await text(
-        'summary',
-        at(111, 40, 87, 60),
-        'summary',
-        summaryText(titles.map((title, i) => ({ title, page: i + 1 }))),
-      ),
+      await text('summary', at(111, 40, 87, 60), 'summary', [
+        ...SUMMARY_HEADING,
+        ...summaryText(titles.map((title, i) => ({ title, page: i + 1 })).slice(1)),
+      ]),
     ],
     [
       await chart('bars', at(12, 40, 87, 60), 'bar', 'Par zone, en 2024', resultOf()),

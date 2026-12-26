@@ -85,3 +85,4 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 74 | [Redistribution du SDK des cartes](0074-map-sdk-redistribution.md) | proposée ; attend la réponse du propriétaire, publication du SDK non autorisée |
 | 75 | [Appliquer un style sans gêner](0075-style-without-disturbing.md) | acceptée, précise [ADR-71](0071-live-maps-in-editor.md) ; poste type non mesuré |
 | 76 | [Petits effectifs : une seule répartition par page, et des groupes réunis](0076-one-grouping-per-page.md) | acceptée, remplace [ADR-73](0073-masking-over-two-groupings.md) |
+| 77 | [Ce qui part vers le fournisseur de l'assistant, champ par champ](0077-assistant-context.md) | acceptée, précise [ADR-36](0036-data-protection-and-ai-oversight.md), [ADR-39](0039-tokenless-gateway.md) et [ADR-42](0042-pluggable-model-provider.md) ; aucun fournisseur réel essayé |

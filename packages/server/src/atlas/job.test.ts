@@ -1,13 +1,27 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ComposeRequest, Definition, Indicator, JobPlan } from '@mapstudio/core';
+import {
+  type AtlasPrint,
+  type ComposeRequest,
+  type ComputedDocument,
+  type Definition,
+  type Indicator,
+  type JobPlan,
+  type LayerFacts,
+  neutralLayer,
+  newMapBlock,
+  USUAL_BASEMAP,
+} from '@mapstudio/core';
 import { drawn, LOCATED, layerAnswer, ZONES } from '@mapstudio/data/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { createAssets } from '../assets/store.ts';
 import { ApiFailure } from '../failure.ts';
 import { JobFailed } from '../jobs/store.ts';
 import type { JobRun } from '../jobs/worker.ts';
+import { createJudge } from '../maps/judge.ts';
+import { webMapOf } from '../maps/web-map.ts';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { chart, kpi, layersOf, pageWith, ZONINGS } from '../testing/figures.ts';
 import { config } from '../testing/service.ts';
@@ -25,9 +39,12 @@ describeWithDatabase('the atlas of a page', () => {
   let steps: string[];
   let warned: object[];
   let problems: { block: string; kind: string; detail: string }[];
+  let rendered: ComputedDocument[];
   let render: (title: string) => Response | null;
   let thresholds: { layer: string; threshold: number }[];
   let indicators: Indicator[];
+  /** Those that the page does not read. */
+  let hidden: Indicator[];
 
   // A real one: the size of a body sent as a stream must be told, or the renderer refuses it.
   const joiner = createServer(async (request, response) => {
@@ -45,16 +62,20 @@ describeWithDatabase('the atlas of a page', () => {
   const network = globalThis.fetch;
   beforeEach(() => {
     layers = layersOf();
-    [composed, joined, steps, warned, problems, thresholds] = [[], [], [], [], [], []];
-    indicators = [LOCATED];
+    [composed, joined, steps, warned, problems, thresholds, rendered] = [[], [], [], [], [], [], []];
+    [indicators, hidden] = [[LOCATED], []];
     render = () => null;
     vi.stubGlobal('fetch', layers.fetch);
   });
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await pool.query('truncate definitions, files, file_pieces, exports, audit, quotas cascade');
+    await pool.query('truncate definitions, files, file_pieces, exports, audit, quotas, assets cascade');
   });
 
+  const blankMap = ({ block }: { block: string }) => ({
+    ...{ id: block, rect: { x: 10, y: 10, width: 100, height: 75 }, rotation: 0, alt: null },
+    content: { kind: 'map', files: { pdf: null, svg: null }, background: '#ffffff' },
+  });
   const deps = (): AtlasDeps => ({
     ...{ database, newId: randomUUID, now: () => new Date('2026-01-15T10:00:00Z'), waitMs: 1 },
     catalogue: {
@@ -70,26 +91,47 @@ describeWithDatabase('the atlas of a page', () => {
       trustedUrls: ['https://portal.example/server'],
       deployment: { ...config.deployment, zonings: ZONINGS },
     },
-    quotas: { of: async () => 1 },
+    judge: createJudge(
+      {
+        protection: async () => ({
+          ...{ indicators: [...indicators, ...hidden], policies: [], isWhole: true },
+        }),
+      } as unknown as Parameters<typeof createJudge>[0],
+      config.deployment,
+      () => new Date(),
+    ),
+    // The background that the Portal gives to all.
+    readMap: async () => webMapOf({ operationalLayers: [] }),
+    quotas: { of: async () => 1 } as unknown as AtlasDeps['quotas'],
     log: { warn: (fields: object) => warned.push(fields) } as unknown as AtlasDeps['log'],
     fetch: (async (url: URL, init: RequestInit) => {
       if (url.pathname === '/join') return network(new URL('/join', address), init);
-      const sent = JSON.parse(String(init.body));
+      // A body with files comes piece by piece.
+      const sent = JSON.parse(await new Response(init.body, { duplex: 'half' } as ResponseInit).text());
       if (url.pathname === '/render') {
         const { title } = sent.document;
+        rendered.push(sent.document);
         const file = `[${title}]`;
         return (
           render(title) ?? new Response(file, { headers: { 'content-length': `${Buffer.byteLength(file)}` } })
         );
       }
       composed.push(sent);
-      const { definition, metadata, theme } = sent as ComposeRequest;
+      const { definition, metadata, theme, maps } = sent as ComposeRequest;
       const { entity } = definition.parameters;
       return Response.json({
         ...{ definition, layout: { version: 1, paragraphs: [] }, problems, thumbnail: 'AAAA' },
+        ...(maps && {
+          maps: maps.seen.map(({ block }) => {
+            const { xmin = 0, ymin = 0 } = maps.place.area ?? {};
+            const filters = [{ layer: 'zones', sql: `(code = '${entity?.code}')` }];
+            return { block, extent: { x: xmin, y: ymin, wkid: 3857, scale: 1000 }, filters };
+          }),
+        }),
         document: {
           ...{ version: 1, title: entity?.code ?? 'service', language: 'fr', bleed: 0, theme, metadata },
-          ...{ files: [], pages: [{ format: 'a4-portrait', blocks: [] }] },
+          files: [],
+          pages: [{ title: 'Page 1', format: 'a4-portrait', blocks: (maps?.seen ?? []).map(blankMap) }],
         },
       });
     }) as unknown as typeof fetch,
@@ -207,7 +249,7 @@ describeWithDatabase('the atlas of a page', () => {
     expect(await failureOf(atlasKind(deps())(runOf(await stored(definition))))).toEqual(['pages', undefined]);
     expect(composed).toEqual([]);
   });
-  test('refused before any page: a code that is not in the list, another revision, a map, the quota', async () => {
+  test('refused before any page: a code that is not in the list, another revision, the quota', async () => {
     const definition = await stored(model());
     const ask = (changes: object, more: object = {}) =>
       failureOf(atlasKind({ ...deps(), ...more })(runOf(definition, changes)));
@@ -218,6 +260,275 @@ describeWithDatabase('the atlas of a page', () => {
     expect(await ask({ definition: await stored(model(), 'basil') })).toEqual(['changed', undefined]);
     expect(await ask({}, { quotas: { of: async () => 0 } })).toEqual(['export-quota', undefined]);
     expect(composed).toEqual([]);
+  });
+  const image = (id: string, asset: string): Definition['pages'][number]['blocks'][number] => ({
+    ...{ id, type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+    placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+  });
+  const added = async (bytes: Buffer, type: 'image/png' | 'application/json', owner = 'amber') => {
+    const own = { ...deps(), quotas: { of: async () => 1000 } } as unknown as Parameters<
+      typeof createAssets
+    >[0];
+    const user = { username: owner, groups: [] } as unknown as Parameters<
+      ReturnType<typeof createAssets>['add']
+    >[0];
+    return (await createAssets(own).add(user, { type, width: 1, height: 1, bytes })).id;
+  };
+  test('the images of the page go with each page that names them, once each', async () => {
+    const bytes = randomBytes(100_000);
+    const drawing = { tag: 'svg', attributes: { viewBox: '0 0 1 1' }, children: [] };
+    const [logo, sign] = [
+      await added(bytes, 'image/png'),
+      await added(Buffer.from(JSON.stringify(drawing)), 'application/json'),
+    ];
+    const page = model();
+    page.pages[0]?.blocks.push(image('one', logo), image('two', logo), image('three', sign));
+    await atlasKind(deps())(runOf(await stored(page)));
+    const [cover, , entity] = composed;
+    expect(entity?.images).toEqual([
+      { id: logo, type: 'image/png', base64: bytes.toString('base64') },
+      { id: sign, drawing },
+    ]);
+    // They stay with the page of an entity.
+    expect(cover?.images).toBeUndefined();
+  });
+  test('images too heavy together, or that are not those of the author: nothing is made', async () => {
+    const heavy = await Promise.all([1, 2, 3].map(() => added(randomBytes(6 * 1024 * 1024), 'image/png')));
+    const page = model();
+    page.pages[0]?.blocks.push(...heavy.map((asset, i) => image(`image-${i}`, asset)));
+    expect(await failureOf(atlasKind(deps())(runOf(await stored(page))))).toEqual([
+      'heavy-images',
+      undefined,
+    ]);
+    const other = model();
+    other.pages[0]?.blocks.push(image('one', await added(randomBytes(10), 'image/png', 'basil')));
+    expect(await failureOf(atlasKind(deps())(runOf(await stored(other))))).toEqual(['page', undefined]);
+    expect(composed).toEqual([]);
+    expect(warned).toMatchObject([{ reason: 'HEAVY_IMAGES' }, { reason: 'NO_IMAGE' }]);
+  });
+
+  const TASK = 'https://portal.example/server/rest/services/Print/GPServer/Export';
+  const FILE = 'https://portal.example/server/rest/directories/output/map.pdf';
+  const PDF = Buffer.from('%PDF-1.7 a map %%EOF');
+  /** The print service, and the places of the zones. */
+  function printing({ file = PDF, area = true }: { file?: Uint8Array; area?: boolean } = {}) {
+    const webMaps: ReturnType<typeof JSON.parse>[] = [];
+    vi.stubGlobal('fetch', async (address: string | URL, init: RequestInit) => {
+      const url = String(address);
+      const at = url.replace(/\?.*/, '');
+      const params = Object.fromEntries(new URLSearchParams(String(init?.body)));
+      if (at.endsWith('/portals/self'))
+        return Response.json({ helperServices: { printTask: { url: TASK } } });
+      if (at.endsWith('/community/groups') || at.endsWith('/search')) return Response.json({ results: [] });
+      if (at === TASK) return Response.json({ executionType: 'esriExecutionTypeSynchronous' });
+      if (at === FILE) return new Response(Buffer.from(file));
+      if (at === `${TASK}/execute`) {
+        webMaps.push(JSON.parse(params.Web_Map_as_JSON as string));
+        return Response.json({ results: [{ paramName: 'Output_File', value: { url: FILE } }] });
+      }
+      const zone = /\(code = 'Z0(\d)'\)/.exec(params.where ?? '');
+      if (params.returnExtentOnly && zone) {
+        const side = Number(zone[1]) * 1000;
+        const extent = { xmin: side, ymin: side, xmax: side + 1, ymax: side + 1 };
+        return Response.json({ count: 1, extent: area ? extent : { xmin: 'NaN' } });
+      }
+      return layers.fetch(url, init);
+    });
+    return webMaps;
+  }
+  const ZONES_LAYER = 'https://portal.example/server/rest/services/zones/FeatureServer/0';
+  const mapped = () => {
+    const page = model();
+    const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
+    const layers = [{ ...neutralLayer('added', ZONES_LAYER), added: true }];
+    page.pages[0]?.blocks.push({ ...newMapBlock('map', placement, null), layers });
+    return page;
+  };
+  const spatialReference = { wkid: 102100, latestWkid: 3857 };
+  const template = JSON.stringify({
+    mapOptions: { extent: { xmin: 0, ymin: 0, xmax: 1, ymax: 1, spatialReference }, scale: 1 },
+    operationalLayers: [
+      {
+        ...{ id: 'zones', url: ZONES_LAYER },
+        layerDefinition: { definitionExpression: '(1=0)' },
+      },
+    ],
+  });
+  const facts: LayerFacts = {
+    ...{ key: 'zones', url: 'https://portal.example/server/x', title: 'Zones', geometry: 'polygon' as const },
+    ...{ fields: [], nameField: null, sublayers: ['https://portal.example/server/x'], problem: null },
+  };
+  const prints = [
+    { block: 'map', template, seen: { layers: [{ facts, original: null }], attributions: [], home: null } },
+  ] satisfies AtlasPrint[];
+
+  test('each map is printed at the place of its entity, with the token of the job', async () => {
+    const webMaps = printing();
+    await atlasKind(deps())(runOf(await stored(mapped()), { prints }));
+    const places = webMaps.map(({ mapOptions, operationalLayers: [zones] }) => [
+      ...[(mapOptions.extent.xmin + mapOptions.extent.xmax) / 2, zones.token],
+      zones.layerDefinition.definitionExpression,
+    ]);
+    expect(places.toSorted()).toEqual([
+      [3000, TOKEN, "((code = 'Z03'))"],
+      [5000, TOKEN, "((code = 'Z05'))"],
+      [6000, TOKEN, "((code = 'Z06'))"],
+    ]);
+    // The renderer gets the map, and neither the token nor the address of a layer.
+    expect(JSON.stringify([composed, rendered])).not.toMatch(
+      /token-of-the-job|server\/x|definitionExpression/,
+    );
+    expect(composed.map(({ maps }) => maps !== undefined)).toEqual([false, false, true, true, true, false]);
+    const [, , page] = rendered;
+    expect(page?.files).toEqual([
+      { id: 'p3-map-1', type: 'application/pdf', base64: PDF.toString('base64') },
+    ]);
+    expect(page?.pages[0]?.blocks[0]?.content).toMatchObject({ files: { pdf: 'p3-map-1', svg: null } });
+    expect(steps).toContain('0 maps');
+    expect(warned).toEqual([]);
+  });
+  test('maps that the author did not agree to: nothing is read', async () => {
+    const webMaps = printing();
+    const ask = async (page: Definition, changes: object) =>
+      failureOf(atlasKind(deps())(runOf(await stored(page), changes)));
+    expect(await ask(mapped(), {})).toEqual(['print', undefined]);
+    expect(await ask(model(), { prints })).toEqual(['print', undefined]);
+    expect(await ask(mapped(), { prints: [{ ...prints[0], template: '{}' }] })).toEqual(['print', undefined]);
+    expect([webMaps, composed, layers.calls]).toEqual([[], [], []]);
+  });
+  test('a map that is too heavy, or that is no clean PDF, stops the atlas at its entity', async () => {
+    const definition = await stored(mapped());
+    const failure = () => failureOf(atlasKind(deps())(runOf(definition, { prints })));
+    printing({ file: Buffer.alloc(8 * 1024 * 1024 + 1) });
+    const first = await failure();
+    expect(first).toEqual(['heavy-map', expect.stringMatching(/^Z0/)]);
+    // A print may go better the next time, but it leaks nothing.
+    const webMaps = printing({ file: Buffer.from(`%PDF-1.7 ${TOKEN} %%EOF`) });
+    expect(await failure()).toEqual(['print', expect.stringMatching(/^Z0/)]);
+    expect(webMaps).toHaveLength(3);
+    expect(warned).toMatchObject([{ block: 'map', reason: 'HEAVY_MAP' }, ...Array(3).fill({ block: 'map' })]);
+    expect([rendered.flatMap(({ files }) => files), await count('exports')]).toEqual([[], 0]);
+    printing();
+    render = (title) => (CODES.includes(title) ? new Response(null, { status: 413 }) : null);
+    expect(await failure()).toEqual(['heavy-map', expect.stringMatching(/^Z0/)]);
+  });
+  test('an entity without a place stops the atlas, and is named: its map would show another place', async () => {
+    const webMaps = printing({ area: false });
+    const failure = await failureOf(atlasKind(deps())(runOf(await stored(mapped()), { prints })));
+    expect(failure).toEqual(['no-place', expect.stringMatching(/^Z0/)]);
+    // A zoning without any: not even a first page.
+    composed = [];
+    const own = deps();
+    const zonings = ZONINGS.map((zoning) => ({ ...zoning, hasShapes: false }));
+    own.config = { ...own.config, deployment: { ...own.config.deployment, zonings } };
+    expect(await failureOf(atlasKind(own)(runOf(await stored(mapped()), { prints })))).toEqual([
+      'no-place',
+      undefined,
+    ]);
+    expect([composed, webMaps]).toEqual([[], []]);
+  });
+  test('the maps are judged before the first page and before the file, with the token of the job', async () => {
+    printing();
+    const definition = mapped();
+    const [item, layer] = [
+      'a'.repeat(32),
+      'https://portal.example/server/rest/services/hidden/FeatureServer/0',
+    ];
+    const block = definition.pages[0]?.blocks.find(({ id }) => id === 'map');
+    Object.assign(block ?? {}, { webmap: item });
+    const asked: { token: string; at: number }[] = [];
+    let isChanged = false;
+    let isRenewed = false;
+    const zones = { id: 'zones', url: ZONES_LAYER };
+    const own = deps();
+    own.readMap = async (_user, token, one) => {
+      // The background that the Portal gives to all is apart.
+      if (one !== item) return webMapOf({ operationalLayers: [] });
+      asked.push({ token, at: rendered.length });
+      if (token === TOKEN && isRenewed) return null;
+      return webMapOf({ operationalLayers: [zones, ...(isChanged ? [{ id: 'more', url: layer }] : [])] });
+    };
+    const id = await stored(definition);
+    const run = () => {
+      const made = runOf(id, { prints });
+      return { ...made, lease: { ...made.lease, refresh: async () => ({ token: 'renewed' }) } };
+    };
+    await atlasKind(own)(run());
+    expect(asked).toEqual([
+      { token: TOKEN, at: 0 },
+      // Before the work of joining the pages, and with the whole file there.
+      { token: TOKEN, at: 6 },
+      { token: TOKEN, at: 6 },
+    ]);
+    // Someone changed the web map in the Portal, and the token of the job was renewed.
+    await pool.query('truncate exports, audit cascade');
+    hidden = [{ ...LOCATED, id: 'hidden', disclosureThreshold: 5, source: { layerUrl: layer, label: '' } }];
+    render = () => {
+      [isChanged, isRenewed] = [true, true];
+      return null;
+    };
+    joined = [];
+    expect(await failureOf(atlasKind(own)(run()))).toEqual(['protected', undefined]);
+    expect([joined, await count('exports')]).toEqual([[], 0]);
+    // And before the first page.
+    [composed, asked.length] = [[], 0];
+    expect(await failureOf(atlasKind(own)(run()))).toEqual(['protected', undefined]);
+    expect([composed, asked.at(-1)?.token]).toEqual([[], 'renewed']);
+  });
+  test('a threshold published while the pages are joined, or during the last judgement: no file', async () => {
+    printing();
+    const definition = mapped();
+    const layer = 'https://portal.example/server/rest/services/hidden/FeatureServer/0';
+    const block = definition.pages[0]?.blocks.find(({ id }) => id === 'map');
+    Object.assign(block ?? {}, { webmap: 'a'.repeat(32) });
+    const id = await stored(definition);
+    const secret = {
+      ...LOCATED,
+      id: 'hidden',
+      disclosureThreshold: 5,
+      source: { layerUrl: layer, label: '' },
+    };
+    const changes = {
+      // On the page, on its map, and in the web map itself.
+      page: () => {
+        thresholds = [{ layer: LOCATED.source.layerUrl, threshold: 5 }];
+      },
+      map: () => {
+        hidden = [{ ...secret, source: { layerUrl: ZONES_LAYER, label: '' } }];
+      },
+      portal: () => {
+        hidden = [secret];
+        isChanged = true;
+      },
+    };
+    let isChanged = false;
+    for (const [what, change] of Object.entries(changes))
+      for (const moment of ['join', 'judgement']) {
+        // Read by the last judgement already: what the Portal says after it is the instant that is left.
+        if (what === 'portal' && moment === 'judgement') continue;
+        [thresholds, hidden, joined, isChanged] = [[], [], [], false];
+        const own = deps();
+        let reads = 0;
+        own.readMap = async (_user, _token, item) => {
+          if (item === USUAL_BASEMAP) return webMapOf({ operationalLayers: [] });
+          const added = isChanged ? [{ id: 'more', url: layer }] : [];
+          if (++reads === 3 && moment === 'judgement') change();
+          return webMapOf({ operationalLayers: [{ id: 'zones', url: ZONES_LAYER }, ...added] });
+        };
+        const { fetch } = own;
+        own.fetch = (async (url: URL, init: RequestInit) => {
+          if (url.pathname === '/join' && moment === 'join') change();
+          return fetch(url, init);
+        }) as typeof own.fetch;
+        const failure = await failureOf(atlasKind(own)(runOf(id, { prints })));
+        expect([what, moment, failure]).toEqual([what, moment, ['protected', undefined]]);
+        expect(joined).toHaveLength(1);
+        for (const table of ['exports', 'audit']) expect(await count(table)).toBe(0);
+        // Its 6 pages, that the worker removes with the job: not the file.
+        expect(await count('files')).toBe(6);
+        await pool.query('truncate files, file_pieces cascade');
+      }
   });
   test('a cancellation leaves neither a file nor a trace', async () => {
     const stop = new AbortController();

@@ -20,10 +20,10 @@
   font: inherit;
   outline: none;
 
-  &[data-invalid] {
+  &[aria-invalid] {
     border-color: var(--ms-color-danger);
   }
-  &[data-focused] {
+  &:focus {
     outline: 2px solid var(--ms-color-focus);
     outline-offset: 1px;
   }

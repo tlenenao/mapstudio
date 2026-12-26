@@ -1,9 +1,17 @@
-import { type DataRequest, neutralRequest, type Zoning } from '@mapstudio/core';
+import { type DataRequest, neutralRequest, newDefinition, sourcesOf, type Zoning } from '@mapstudio/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DataError, DataScope } from '../planner/plan.ts';
 import { createDataClient } from '../runtime/client.ts';
 import type { LayerRow } from '../testing/layer.ts';
-import { LOCATED, layerAnswer, repairsIn, ZONE_ROWS, ZONES } from '../testing/zonings.ts';
+import {
+  LOCATED,
+  layerAnswer,
+  repairsIn,
+  SECTOR_ROWS,
+  SECTORS,
+  ZONE_ROWS,
+  ZONES,
+} from '../testing/zonings.ts';
 import { entitiesOf } from './entities.ts';
 
 type Call = { url: string; init: RequestInit; params: Record<string, string> };
@@ -303,4 +311,56 @@ test('a request that asks for a denominator is normalised, or refused before any
   const all = session.run(LOCATED, { ...request, groupBy: { kind: 'none' } }, scope, never);
   expect(await errorOf(all)).toBe('refused: not-normalisable');
   expect(calls).toEqual([]);
+});
+
+test('every layer that a request reads is a source of the page: its editions open only to who reads them all', async () => {
+  const elsewhere = { layerUrl: 'https://portal.example/server/rest/services/Synthetic/All/MapServer/0' };
+  const located = {
+    ...LOCATED,
+    references: LOCATED.references.map((one) => ({ ...one, source: { ...LOCATED.source, ...elsewhere } })),
+  };
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const call = { url, init, params: Object.fromEntries(new URLSearchParams(String(init.body))) };
+    calls.push(call);
+    const tables = { [ZONES.source.layerUrl]: ZONE_ROWS, [SECTORS.source.layerUrl]: SECTOR_ROWS };
+    const rows = tables[url.replace('/query', '')] ?? repairsIn([['Z04', 9]]);
+    return Response.json(layerAnswer(rows, call.params, url.endsWith('/query')));
+  });
+  const zonings = [ZONES, SECTORS];
+  const by = (dimension: string) => ({ kind: 'dimension' as const, dimension, limit: 9 });
+  const inSector = { entity: { level: 'sector', code: 'S2' } };
+  const inZone = { entity: { level: 'zone', code: 'Z04' } };
+  const read = new Set<string>();
+  for (const [threshold, more] of [
+    [null, { groupBy: by('zone'), normaliseBy: 'residents' }],
+    [null, { groupBy: by('zone'), normaliseBy: 'residents', ...inSector }],
+    [null, { ...inZone, normaliseBy: 'residents', reference: 'sector' }],
+    [null, { ...inZone, reference: 'all' }],
+    [5, { groupBy: by('zone') }],
+  ] as const) {
+    const request: DataRequest = {
+      ...neutralRequest(),
+      ...{ indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none', ...more },
+    };
+    const page = newDefinition('page-1');
+    const block = { type: 'chart', data: { from: 'catalogue', request } };
+    page.pages[0]?.blocks.push(block as unknown as (typeof page.pages)[0]['blocks'][0]);
+    const session = createDataClient({
+      thresholds: () => [],
+      tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
+      ...{ trustedUrls: [], now: () => 0, zonings },
+    });
+    const scope: DataScope = {
+      ...{ period: { kind: 'year', year: 2024 }, entity: null, today: '2026-01-15', timeZone: 'UTC' },
+    };
+    calls = [];
+    const indicator = { ...located, disclosureThreshold: threshold };
+    await session.run(indicator, request, scope, never);
+    if (request.reference) await session.reference(indicator, request, scope, never);
+    const asked = new Set(calls.map(({ url }) => url.replace('/query', '')));
+    const sources = sourcesOf(page, [indicator], zonings);
+    for (const url of asked) expect(sources, JSON.stringify(more)).toContain(url);
+    for (const url of asked) read.add(url);
+  }
+  expect(read.size).toBe(4);
 });

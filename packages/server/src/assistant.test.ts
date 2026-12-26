@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type TurnEvent, turnEventSchema } from '@mapstudio/core';
-import { sampleContext } from '@mapstudio/core/testing';
+import { CAPTURED, sampleContext } from '@mapstudio/core/testing';
 import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
 import { takeTurn } from './assistant/gateway.ts';
@@ -233,6 +233,21 @@ describeWithDatabase('the assistant', () => {
       expect(kept).not.toContain('token-amber');
       expect(kept).not.toContain('secret-7');
     }
+  });
+  test('a model that was captured: nothing of its answers is kept', async () => {
+    const service = serviceOf(MODEL);
+    for (const { text } of CAPTURED) {
+      model.answer = async () => chat(piece(text), piece('', 'stop'), DONE);
+      // Refused, then the same once more.
+      await send(service, turnOf({ request: 'peins en vert le secret-7' }));
+      const repair = { answer: text.slice(0, 16_000), problems: [{ code: 'schema', path: '' }] };
+      await send(service, turnOf({ request: 'peins en vert le secret-7', repair }));
+    }
+    const all = await rows();
+    expect(all.length).toBeGreaterThan(CAPTURED.length);
+    expect(asked.every(({ headers, body }) => !`${headers}${body}`.includes('token-amber'))).toBe(true);
+    for (const kept of [service.log(), JSON.stringify(all)])
+      expect(kept).not.toMatch(/token-amber|secret-7|kestrel/i);
   });
   test.each([
     ['500', async () => new Response('hidden', { status: 500 }), 'unavailable'],

@@ -25,7 +25,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Link, useLocation } from 'wouter';
-import { type BlockData, inputIn, isData } from '../data/bindings.ts';
+import { type BlockData, dataBlocksOf, inputIn } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
 import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
 import { focusHeading } from '../focus.ts';
@@ -45,27 +45,39 @@ import { catalogueOf } from './flow.ts';
 
 type Results = ReadonlyMap<string, BlockData>;
 const isWaiting = (definition: Definition, results: Results) =>
-  pageOf(definition, 0).blocks.some((block) => isData(block) && results.get(block.id)?.status === 'loading');
+  dataBlocksOf(definition).some(({ id }) => results.get(id)?.status === 'loading');
 
 /** The page with the best form for each of its data, once each has come or failed. Null: not yet. */
 function settledOf(variant: Variant, results: Results): Definition | null {
   if (isWaiting(variant.definition, results)) return null;
-  const inputs = pageOf(variant.definition, 0).blocks.flatMap((block) => {
-    const data = isData(block) && results.get(block.id);
-    return data && data.status === 'ready' && isData(block)
-      ? [[block.id, inputIn(block, data.loaded)] as const]
-      : [];
+  const inputs = dataBlocksOf(variant.definition).flatMap((block) => {
+    const data = results.get(block.id);
+    return data?.status === 'ready' ? [[block.id, inputIn(block, data.loaded)] as const] : [];
   });
   return settle(variant, new Map(inputs));
 }
-/** What the key figure says when it is not there. */
-function heroProblem(definition: Definition, results: Results) {
+/** What is not there and that the first page, the only one shown, does not say: its key figure, then the data of the other pages. */
+function problemIn(definition: Definition, results: Results) {
   for (const block of pageOf(definition, 0).blocks) {
     const data = results.get(block.id);
     if (block.type === 'kpi' && block.placement.mode === 'grid' && block.placement.slot === 'hero')
-      if (data?.status === 'error') return data;
+      if (data?.status === 'error') return { ...data, text: say.missing(data.message) };
   }
-  return null;
+  const lost = definition.pages.flatMap(({ blocks }, i) => {
+    const failed = blocks.map(({ id }) => results.get(id)).find((data) => data?.status === 'error');
+    return i > 0 && failed ? [{ ...failed, page: i + 1 }] : [];
+  });
+  const [first] = lost;
+  return first
+    ? {
+        text: say.missingOn(
+          lost.map(({ page }) => page),
+          first.message,
+        ),
+        // Asked again if one of them may come.
+        isLasting: lost.every(({ isLasting }) => isLasting),
+      }
+    : null;
 }
 
 /** One page after the other, and the main thread is free between two. */
@@ -112,6 +124,7 @@ const Card = memo(function Card({
   // Another form may ask for more: a map wants its contours. What is the same is asked once.
   const results = useBlockData(session, definition ?? variant.definition);
   const versions = useVersions(session, definition ?? variant.definition);
+  // Only the first page is shown here.
   const map = pageOf(variant.definition, 0).blocks.find((block) => block.type === 'map');
   const own = map && seen.get(keyOf(variant, map.id));
   const ofMaps = useMemo(
@@ -160,8 +173,8 @@ const Card = memo(function Card({
 
   const { format } = variant.definition.parameters;
   const { width, height } = FORMATS[format];
-  const name = templateOf(variant.template)?.name ?? '';
-  const problem = definition && isReady ? heroProblem(definition, results) : null;
+  const { name = '', pages } = templateOf(variant.template) ?? {};
+  const problem = definition && isReady ? problemIn(definition, results) : null;
   // As in the editor: what opening it again may mend.
   const mapShown = map && shownMaps.get(keyOf(variant, map.id));
   const mapProblem =
@@ -200,7 +213,7 @@ const Card = memo(function Card({
       <div className={styles.about}>
         <div>
           <h2 tabIndex={-1}>{name}</h2>
-          <p className={styles.note}>{texts.page.templates[variant.angle]}</p>
+          <p className={styles.note}>{pages ? texts.page.dossier : texts.page.templates[variant.angle]}</p>
         </div>
         <div className={styles.choose}>
           <Button
@@ -215,7 +228,7 @@ const Card = memo(function Card({
       </div>
       {(problem || failed) && (
         <div className={styles.problem}>
-          <p>{problem ? say.missing(problem.message) : say.notDrawn}</p>
+          <p>{problem ? problem.text : say.notDrawn}</p>
           {problem && !problem.isLasting && !isLost && (
             <Button
               aria-label={say.retryOne(name)}

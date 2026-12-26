@@ -1,12 +1,13 @@
 import type { TransferCounts } from '@mapstudio/core';
 
 const some = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
-const all = ({ definitions, styles, assets, files }: TransferCounts) =>
+const all = ({ definitions, styles, assets, files, models }: TransferCounts) =>
   [
     some(definitions, 'infographie (corbeille comprise)', 'infographies (corbeille comprise)'),
     some(styles, 'style de carte', 'styles de carte'),
     some(assets, 'image', 'images'),
     some(files, 'fichier produit', 'fichiers produits'),
+    some(models, 'modèle', 'modèles'),
   ].join(', ');
 
 export const transferTexts = {

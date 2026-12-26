@@ -3,7 +3,6 @@ import {
   type DataRequest,
   type Definition,
   loadTable,
-  pageOf,
   prepareCharts,
   type Variant,
 } from '@mapstudio/core';
@@ -33,13 +32,13 @@ export function loadVariants(): ReturnType<typeof load> {
   return loading;
 }
 
-/** The data of a variant, the figures first. One page for each: with a threshold, a page is judged as a whole. */
+/** The data of a variant, the figures first. One document for each: with a threshold, it is judged as a whole. */
 export function dataOf({ definition: own }: Variant): Definition {
   const definition = structuredClone(own);
-  const page = pageOf(definition, 0);
-  page.blocks = page.blocks
-    .filter(isData)
-    .toSorted((a, b) => Number(a.type !== 'kpi') - Number(b.type !== 'kpi'));
+  for (const page of definition.pages)
+    page.blocks = page.blocks
+      .filter(isData)
+      .toSorted((a, b) => Number(a.type !== 'kpi') - Number(b.type !== 'kpi'));
   return definition;
 }
 /** The state of the layers, before what is asked of them is known. */

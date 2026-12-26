@@ -9,6 +9,8 @@ const serve = (port: number, mode = '', env = '') => ({
 });
 
 const SPEED = ['**/*-performance.spec.ts', '**/map-restyle.spec.ts'];
+// Without a graphics card, a map takes half the time of all the tests: CI shares them out apart.
+const MAPS = ['**/map-*.spec.ts', '**/create-map.spec.ts', '**/print-preview.spec.ts'];
 
 export default defineConfig({
   testDir: 'packages/app/tests',
@@ -30,7 +32,8 @@ export default defineConfig({
     launchOptions: { args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] },
   },
   projects: [
-    { name: 'parts', testIgnore: ['**/scenarios/**', '**/chain/**', ...SPEED] },
+    { name: 'parts', testIgnore: ['**/scenarios/**', '**/chain/**', ...SPEED, ...MAPS] },
+    { name: 'maps', testMatch: MAPS, testIgnore: SPEED },
     // A test beside it would be measured too: CI runs it on its own machine.
     { name: 'speed', testMatch: SPEED },
     // The whole application, as it is delivered: the other build also holds the pages of the tests.

@@ -75,6 +75,8 @@ export const createTexts = {
   choose: 'Choisir',
   chooseOne: (name: string) => `Choisir « ${name} »`,
   missing: (cause: string) => `Non disponible : le chiffre principal n’a pas pu être lu. ${cause}`,
+  missingOn: (pages: readonly number[], cause: string) =>
+    `Non disponible : des données ${pages.length > 1 ? `des pages ${pages.slice(0, -1).join(', ')} et ${pages.at(-1)}` : `de la page ${pages[0]}`} n’ont pas pu être lues. ${cause}`,
   notDrawn: 'Cette page n’a pas pu être dessinée.',
   retry: 'Réessayer',
   retryOne: (name: string) => `Réessayer « ${name} »`,

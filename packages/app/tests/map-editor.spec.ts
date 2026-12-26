@@ -317,6 +317,59 @@ test('a map that takes long says so after ten seconds, while the page is still e
   await expect(inState(page, 'live')).toHaveCount(1, { timeout: 30_000 });
 });
 
+test('what a drag still does after an undo is no step of its own', async ({ page, service }) => {
+  service.seed(ID, pageOf(map('Zones', WEBMAPS.simple, 0)));
+  await open(page);
+  await frame(page, 'Zones').click();
+  await button(page, 'Déplacer la carte').click();
+  await expect(page.locator('[data-moving] :focus')).toHaveCount(1, { timeout: 30_000 });
+  const box = await mapIn(page, 'Zones').boundingBox();
+  if (!box) throw new Error('No map');
+  // As on a slow machine, where the map learns of the last moves after the key.
+  await page.mouse.move(box.x + 60, box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 100, box.y + 50, { steps: 6 });
+  await page.waitForTimeout(100);
+  await page.keyboard.press('Control+z');
+  await page.mouse.move(box.x + 120, box.y + 60, { steps: 6 });
+  await page.mouse.up();
+  await expect(announced(page)).toContainText('Annulé : déplacer la carte');
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Control+z');
+  await expect(announced(page)).toContainText('Rien à annuler');
+  // The next one counts.
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y + 30, { steps: 6 });
+  await page.mouse.up();
+  await expect(announced(page)).toContainText('Carte déplacée');
+});
+
+test('a drag goes on through a key that undoes nothing', async ({ page, service }) => {
+  service.seed(ID, pageOf(map('Zones', WEBMAPS.simple, 0)));
+  await open(page);
+  await frame(page, 'Zones').click();
+  await button(page, 'Déplacer la carte').click();
+  await expect(page.locator('[data-moving] :focus')).toHaveCount(1, { timeout: 30_000 });
+  const box = await mapIn(page, 'Zones').boundingBox();
+  if (!box) throw new Error('No map');
+  await page.mouse.move(box.x + 60, box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 80, box.y + 40, { steps: 6 });
+  await page.keyboard.press('Control');
+  await page.keyboard.press('Control+c');
+  await page.waitForTimeout(500);
+  // Still the same gesture.
+  await expect(announced(page)).not.toContainText('Carte déplacée');
+  await page.mouse.move(box.x + 120, box.y + 60, { steps: 6 });
+  await page.mouse.up();
+  await expect(announced(page)).toContainText('Carte déplacée');
+  await page.keyboard.press('Control+z');
+  await expect(announced(page)).toContainText('Annulé : déplacer la carte');
+  await page.waitForTimeout(1000);
+  await page.keyboard.press('Control+z');
+  await expect(announced(page)).toContainText('Rien à annuler');
+});
+
 test('an undo right after a drag takes back that drag, and a map that the browser drops opens again', async ({
   page,
   service,

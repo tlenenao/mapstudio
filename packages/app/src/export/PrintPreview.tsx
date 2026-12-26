@@ -76,17 +76,25 @@ export default function PrintPreview({
   const [prints, setPrints] = useState<{ of: Composition; byId: ReadonlyMap<string, Received> } | null>(null);
   // Until the closing: another opening prints again, and so does an export, whose files are not these ones.
   const kept = useRef<KeptPrints>(new Map());
+  // The page may be composed again while a map is printed: only the closing gives the print up.
+  const closing = useRef(new AbortController());
+  useEffect(() => {
+    const stop = new AbortController();
+    closing.current = stop;
+    return () => stop.abort();
+  }, []);
   const { definition, document } = composition;
   const ids = mapsOf(composition);
   useEffect(() => {
     if (!maps) return;
+    const { signal } = closing.current;
     const stop = new AbortController();
     const urls: string[] = [];
     // Another page: its maps have all their tries.
     for (const one of kept.current.values()) one.tries = 0;
     const ask = async (id: string) => {
       for (;;) {
-        const outcome = await maps.prints.preview(composition, id, stop.signal, kept.current);
+        const outcome = await maps.prints.preview(composition, id, signal, kept.current);
         if (stop.signal.aborted) return;
         if ('late' in outcome) {
           await new Promise((resolve) => setTimeout(resolve, PAUSE));
@@ -106,7 +114,7 @@ export default function PrintPreview({
         }));
       }
     };
-    // Rejects only once cancelled.
+    // Rejects only once cancelled, or replaced by the print of another page.
     for (const id of mapsOf(composition)) ask(id).catch(() => {});
     return () => {
       stop.abort();

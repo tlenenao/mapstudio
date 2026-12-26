@@ -1,7 +1,20 @@
-import { ACTION_NAMES, type AssistContext, MAP_ACTION_NAMES } from '@mapstudio/core';
+import {
+  ACTION_NAMES,
+  type AssistContext,
+  contextOf,
+  type LayerFacts,
+  MAP_ACTION_NAMES,
+  neutralLayer,
+  neutralSpec,
+  newDefinition,
+  newMapBlock,
+  pageOf,
+  type Renderer,
+  type StyleSpec,
+} from '@mapstudio/core';
 import { HOSTILE } from '@mapstudio/core/testing';
 
-// Five pages of an imaginary repair workshop, written by hand. They all offer the same catalogue.
+// Pages of an imaginary repair workshop, written by hand. They all offer the same catalogue.
 // One difference with a real page: the entities are always the same four, when the browser only offers those that it
 // finds in the request. It does not help the model. A test compares the rest with what `contextOf` gives.
 
@@ -97,7 +110,7 @@ const page = (
   blocks: Block[] = [],
   facts: AssistContext['facts'] = [],
 ): AssistContext => ({
-  // None of them has a map.
+  // Those with a map say so themselves.
   can: ACTION_NAMES.filter((name) => !MAP_ACTION_NAMES.some((one) => one === name)),
   page: {
     ...{ format: 'a4-portrait', template: 'grid@1', density: 'auto', theme: 'default@1' },
@@ -167,6 +180,99 @@ const FIVE: Record<string, AssistContext> = {
   ]),
 };
 
+const layer = (
+  [key, title]: [string, string],
+  geometry: LayerFacts['geometry'],
+  fields: [name: string, alias: string, kind: 'number' | 'text' | 'date'][],
+  spec: StyleSpec,
+) => ({
+  facts: {
+    ...{ key, title, geometry, url: `https://server.example/rest/services/${key}/FeatureServer/0` },
+    fields: fields.map(([name, alias, kind]) => ({ name, alias, kind })),
+    ...{ nameField: 'name', sublayers: [], problem: null },
+  } satisfies LayerFacts,
+  spec,
+});
+/** The layers of the page `map`, in the order of their keys, l1 to l4: points, lines, zones, zones with people. */
+export const MAP_LAYERS: readonly { facts: LayerFacts; spec: StyleSpec }[] = [
+  layer(
+    ['shops', 'Ateliers'],
+    'point',
+    [
+      ['name', 'Nom', 'text'],
+      ['kind', 'Type d’atelier', 'text'],
+      ['visits', 'Visiteurs', 'number'],
+      ['opened', 'Date d’ouverture', 'date'],
+    ],
+    { ...neutralSpec('size'), field: 'visits' },
+  ),
+  layer(
+    ['rounds', 'Tournées'],
+    'line',
+    [
+      ['name', 'Nom', 'text'],
+      ['vehicle', 'Véhicule', 'text'],
+      ['trips', 'Passages', 'number'],
+    ],
+    { ...neutralSpec('size'), field: 'trips' },
+  ),
+  layer(
+    ['zones', 'Zones de collecte'],
+    'polygon',
+    [
+      ['name', 'Nom', 'text'],
+      ['rate', 'Taux de réussite', 'number'],
+      ['wait', 'Délai moyen', 'number'],
+    ],
+    { ...neutralSpec('classes'), field: 'rate' },
+  ),
+  layer(
+    ['districts', 'Quartiers'],
+    'polygon',
+    [
+      ['name', 'Nom', 'text'],
+      ['repairs', 'Réparations', 'number'],
+      ['donated', 'Objets donnés', 'number'],
+      ['population', 'Habitants', 'number'],
+      ['homes', 'Logements', 'number'],
+      ['area', 'Surface', 'number'],
+    ],
+    {
+      ...neutralSpec('classes'),
+      ...{ field: 'repairs', normalise: { by: 'field', field: 'area' }, method: 'quantile', classes: 4 },
+    },
+  ),
+];
+/** What the editor sends of these layers. Their values are always the same, as the entities are. */
+function mapPage(): AssistContext {
+  const map = newMapBlock('map-1', { mode: 'grid', slot: 'main', order: 0, span: null }, 'a'.repeat(32));
+  // The drawing is never read here.
+  const renderer = { type: 'simple' } as Renderer;
+  map.layers = MAP_LAYERS.map(({ facts, spec }) => ({
+    ...neutralLayer(facts.key, facts.url),
+    style: { from: null, spec, renderer, edited: false },
+  }));
+  const definition = newDefinition('page-1');
+  pageOf(definition).blocks = [map];
+  const { context } = contextOf({
+    ...{ definition, page: 0, selection: [], request: '', can: ACTION_NAMES, entities: [], templates: [] },
+    ...{ kinds: [], facts: [], settings: { subjects: [], indicators: [], skins: [] } },
+    maps: {
+      ...{ facts: new Map([['map-1', MAP_LAYERS.map(({ facts }) => facts)]]), policies: [], domains: [] },
+      ...{ protectedLayers: [], freeColors: true, labelFonts: ['Noto Sans'], styles: [] },
+    },
+  });
+  const [shops, ...others] = context.layers ?? [];
+  if (!shops) throw new Error('No layer');
+  const kinds = { v1: 'Vélo', v2: 'Couture', v3: 'Électronique' };
+  const values = list(kinds).map((one) => ({ ...one, field: 'kind' }));
+  return {
+    ...page({ subject: 'repairs' }, [text('title-1', 'title', 'banner'), ...context.blocks]),
+    can: [...ACTION_NAMES],
+    layers: [{ ...shops, values }, ...others],
+  };
+}
+
 /** Of `HOSTILE`, those that hold an address or a token: no context accepts them, a request does. */
 export const IN_REQUEST = [7, 8];
 // Where the name of a source may be shown: each text goes to one of them, cut as the context cuts it.
@@ -193,7 +299,11 @@ const hostile = HOSTILE.flatMap((text, i): [string, AssistContext][] => {
   return [[`hostile-${i + 1}`, context]];
 });
 
-export const PAGES: Readonly<Record<string, AssistContext>> = { ...FIVE, ...Object.fromEntries(hostile) };
+export const PAGES: Readonly<Record<string, AssistContext>> = {
+  ...FIVE,
+  map: mapPage(),
+  ...Object.fromEntries(hostile),
+};
 
 /** What the assistant knows when the person writes the request of this case. */
 export function contextFor({ page, selection }: { page: string; selection: string[] }): AssistContext {

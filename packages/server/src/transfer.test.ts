@@ -17,7 +17,7 @@ describeWithDatabase('the transfer of contents', () => {
   service.portal.groups.jade = groups;
   service.portal.groups.dana = [config.dataGroupId as string];
   const [amber, basil, jade] = [service.as('amber'), service.as('basil'), service.as('jade')];
-  const none = { definitions: 0, styles: 0, assets: 0, files: 0 };
+  const none = { definitions: 0, styles: 0, assets: 0, files: 0, models: 0 };
   const countOf = async (from: string) =>
     (await jade('GET', `/api/transfer?from=${encodeURIComponent(from)}`)).body;
   /** As the screen does: counted first. */
@@ -53,7 +53,7 @@ describeWithDatabase('the transfer of contents', () => {
       })
       .toBe(count);
   beforeEach(async () => {
-    await sql`truncate definitions, assets, files, map_styles, jobs, job_grants, notifications, audit, people
+    await sql`truncate definitions, models, assets, files, map_styles, jobs, job_grants, notifications, audit, people
       cascade`.execute(database);
     for (const call of [amber, basil, jade]) await call('GET', '/api/settings');
   });
@@ -74,8 +74,10 @@ describeWithDatabase('the transfer of contents', () => {
     await addAsset('amber', 'one');
     await addFile('amber', idOf(first));
     await addFile('amber', idOf(first), -1);
+    const model = { definition: idOf(first), revision: 1, name: 'Fiche', description: '', asks: [] };
+    const { id } = (await amber('POST', '/api/models', model)).body;
     const other = await open(basil, titled('À basil'));
-    const counts = { definitions: 12, styles: 3, assets: 1, files: 1 };
+    const counts = { definitions: 12, styles: 3, assets: 1, files: 1, models: 1 };
     expect(await countOf('amber')).toEqual(counts);
     expect(await ask()).toMatchObject({ status: 200, body: counts });
     expect(await countOf('amber')).toEqual(none);
@@ -83,6 +85,7 @@ describeWithDatabase('the transfer of contents', () => {
     expect((await amber('GET', first)).status).toBe(404);
     expect((await basil('GET', first)).body).toMatchObject({ owner: 'basil', access: 'own' });
     expect((await basil('GET', other)).status).toBe(200);
+    expect((await basil('GET', `/api/models/${id}`)).body).toMatchObject({ owner: 'basil', canEdit: true });
     expect((await basil('GET', '/api/bin')).body.items).toHaveLength(2);
     expect((await basil('POST', `/api/bin/${idOf(binned)}/restore`)).status).toBe(204);
     // Who made it is not rewritten.

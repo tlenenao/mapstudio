@@ -1,5 +1,5 @@
 import { DataError } from './plan.ts';
-import { layerTimeZone, type Zones, zonesFor } from './time-zone.ts';
+import { layerTimeZone, type Zones } from './time-zone.ts';
 
 export type LayerCapabilities = {
   objectIdField: string;
@@ -70,11 +70,6 @@ function readTimeZones(
   return new Map(dates.map(([name]) => [name, zoneOf(name)]));
 }
 
-/** What `parseCapabilities` needs for the time zones of this layer. */
-export const zonesOf = (json: unknown): Promise<Zones> => {
-  const { dateFieldsTimeReference, editFieldsInfo } = objectOf(json);
-  return zonesFor([dateFieldsTimeReference, objectOf(editFieldsInfo).dateFieldsTimeReference]);
-};
 /** Reads the description of a layer. Throws a DataError if it is not one, or if it cannot be queried. */
 export function parseCapabilities(json: unknown, zones?: Zones): LayerCapabilities {
   if (!isObject(json) || 'error' in json) throw new DataError('unexpected');

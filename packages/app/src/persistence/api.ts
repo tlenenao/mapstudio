@@ -1,6 +1,7 @@
 import type { Auth, AuthError, FreshToken } from '@mapstudio/auth';
 import {
   type ApiErrorCode,
+  type AskedExport,
   apiErrorSchema,
   type ChangeRequest,
   type ChangeResponse,
@@ -13,7 +14,6 @@ import {
   definitionSummarySchema,
   EXPORT_WARNINGS_HEADER,
   type ExportOutput,
-  type ExportRequest,
   type ExportWarning,
   exportWarningsOf,
   type FrozenLayout,
@@ -52,7 +52,7 @@ export type ApiClient = {
   /** Out of the bin, as it was. */
   restore(id: string): Promise<void>;
   /** The whole file, or a failure: also when its connection is cut midway. `signal`: the person gave up. */
-  exportFile(id: string, request: ExportRequest, signal: AbortSignal): Promise<ExportedFile>;
+  exportFile(id: string, request: AskedExport, signal: AbortSignal): Promise<ExportedFile>;
 };
 
 /**

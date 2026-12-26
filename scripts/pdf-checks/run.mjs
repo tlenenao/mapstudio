@@ -75,6 +75,7 @@ try {
     varied,
     raw,
     report,
+    guide,
     composition,
   } = await readReferences(browser, 21068, { seed: 4, count: 12 });
   const names = Object.keys(references);
@@ -427,6 +428,14 @@ try {
     const seconds = Object.values(made).map((one) => one.seconds.toFixed(1));
     return `${all.join('; ')}; ${seconds.join(' + ')} s`;
   });
+  await check('guide: the file to give, and the one for screen readers', 'four pages', async () => {
+    const { file } = await exportOf(guide, 'pdf', 'ninth');
+    writeFileSync(resolve(folder, 'guide.pdf'), file);
+    const forReaders = await exportOf(guide, 'pdf-accessible', 'ninth');
+    writeAccessible('guide', forReaders.file, guide);
+    for (const one of [file, forReaders.file]) assert.equal((await readPdf(one, 0)).pages, 4);
+    return `${(file.length / 1024).toFixed(0)} KB`;
+  });
   await check('report: the PNG of page 2', '2480 x 3508, its map', async () => {
     const { file } = await exportOf(onlyPage(report, 1), 'png', 'ninth');
     writeFileSync(resolve(folder, 'report-page-2.png'), file);
@@ -550,6 +559,7 @@ try {
     return 'named: map';
   });
 
+  // The seconds that this check may add to the job: a budget of the job, not of the product.
   await check('an atlas of 20 accessible pages, in 2 lots', '45 s, veraPDF', () =>
     checkAtlas(
       { page: references.a4, count: 20, output: 'pdf-accessible', folder: read, limit: 45 },

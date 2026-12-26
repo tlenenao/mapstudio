@@ -2,6 +2,7 @@ import {
   type Block,
   blocksOfSlot,
   type Definition,
+  followed,
   type Grid,
   layoutPage,
   type Page,
@@ -13,7 +14,6 @@ import {
   templateIn,
   withinPage,
 } from '@mapstudio/core';
-import { followed } from '../page/compose.ts';
 
 export type Span = { cols: number; rows: number };
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);

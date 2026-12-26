@@ -1,9 +1,18 @@
-import type { AppSettings, BlockOf, ComputedDocument, ExportOutput, Rect } from '@mapstudio/core';
+import {
+  type AppSettings,
+  type BlockOf,
+  type ComputedDocument,
+  type ExportOutput,
+  followed,
+  type PrintTemplate,
+  type Rect,
+  withMapFiles,
+} from '@mapstudio/core';
 import type { OpenMap, printMap } from '@mapstudio/map';
 import { nameOf } from '../editor/announce.ts';
 import { fileOf } from '../export/preflight.ts';
-import { type BlockProblem, type Composition, decorIdOf, followed } from '../page/compose.ts';
-import { covers, layersOf, partOf, shapeOf } from '../page/layers.ts';
+import type { BlockProblem, Composition } from '../page/compose.ts';
+import { mapsIn, overlaps } from '../page/map-files.ts';
 import { type MapProblem, mapTexts } from '../texts/map.ts';
 import { printTexts } from '../texts/print.ts';
 import { type CheckSettings, mapProblems, pageProblems } from './checks.ts';
@@ -16,6 +25,8 @@ const DPI = { pdf: 300, svg: 300, png: 96 };
 const HEAVIEST = 8 * 1024 * 1024;
 // Of all of them. They take a third more once sent, and leave 2 MB of `MAX_EXPORT_BYTES` for the rest.
 const HEAVIEST_TOGETHER = 28 * 1024 * 1024;
+// Of the templates of its maps, for free.
+const TOLD = 1024 * 1024;
 // Of one map, for one export: a page that changes without end would be printed without end.
 const TRIES = 2;
 // Where the same request may be answered another time. The other ones ask for a change first.
@@ -25,57 +36,17 @@ const PASSING: readonly MapProblem[] = [
 // One lock is one print, for all the tabs of the person.
 const PLACES = ['mapstudio-print-1', 'mapstudio-print-2'];
 
+/** `template`: what it was printed from, for the service that judges it. */
+type Sheet = { bytes: Uint8Array; template: string };
 /** `mayRetry`: the same page may be printed at another try. */
 type Failed = Pick<BlockProblem, 'block' | 'detail'> & { mayRetry: boolean };
 /** What one export printed, by block, for its next turn. `key` null: not what was asked for. */
-export type KeptPrints = Map<string, { key: string | null; bytes: Uint8Array; tries: number }>;
+export type KeptPrints = Map<string, Sheet & { key: string | null; tries: number }>;
 /** `late`: the page has changed, or a map is not there yet. To compose again, then to ask again. */
-export type Printed = { document: ComputedDocument } | { failed: Failed } | { late: true };
-type Outcome = { bytes: Uint8Array } | Exclude<Printed, { document: unknown }>;
+export type Printed =
+  { document: ComputedDocument; prints: PrintTemplate[] } | { failed: Failed } | { late: true };
+type Outcome = Sheet | Exclude<Printed, { document: unknown }>;
 const LATE = { late: true } as const;
-
-type Files = ReadonlyMap<string, ComputedDocument['files'][number]>;
-const mapsOf = ({ definition }: Composition) =>
-  definition.pages.flatMap(({ blocks }) => blocks.filter(({ type }) => type === 'map'));
-/** The document with these files, by block, in place of the frames of the maps. */
-function withFiles({ document }: Composition, files: Files): ComputedDocument {
-  const { background } = document.theme.colors;
-  const pages = document.pages.map((page) => ({
-    ...page,
-    blocks: page.blocks.map((block) => {
-      const file = files.get(block.id);
-      if (!file) return block;
-      const use = file.type === 'application/pdf' ? 'pdf' : 'svg';
-      const names = { pdf: null, svg: null, [use]: file.id };
-      return { ...block, content: { kind: 'map' as const, files: names, background } };
-    }),
-  }));
-  return { ...document, pages, files: [...document.files, ...files.values()] };
-}
-/** What lies over a map and under a later one: the file could not show it. */
-function overlaps(composition: Composition): BlockProblem[] {
-  const maps = mapsOf(composition);
-  // As they will be.
-  const type = 'application/pdf' as const;
-  const files = new Map(maps.map(({ id }) => [id, { id, type, base64: '' }]));
-  const isMap = new Set(maps.map(({ id }) => id));
-  const mapOf = new Map(maps.map(({ id }) => [decorIdOf(id), id]));
-  return withFiles(composition, files).pages.flatMap((page) => {
-    const found: BlockProblem[] = [];
-    for (const id of layersOf(page).conflicts)
-      if (!mapOf.has(id)) found.push({ block: id, kind: 'map-overlap', detail: '' });
-    // What is around a map is over all of them in the file. It draws in a few places of its block only.
-    for (const [i, block] of page.blocks.entries()) {
-      const map = mapOf.get(block.id);
-      if (map === undefined) continue;
-      const boxes = composition.decors?.get(map) ?? [{ ...block.rect, x: 0, y: 0 }];
-      const later = page.blocks.slice(i + 1).filter(({ id }) => isMap.has(id));
-      if (boxes.some((box) => later.some((other) => covers(partOf(block, box), shapeOf(other)))))
-        found.push({ block: map, kind: 'map-overlap', detail: printTexts.around });
-    }
-    return found;
-  });
-}
 
 /** Runs this in the first of the places that is free. */
 function inTurn<T>(locks: Pick<LockManager, 'request'>, signal: AbortSignal, work: () => Promise<T>) {
@@ -110,6 +81,12 @@ export function createPrints({
   printMap: typeof printMap;
   locks: Pick<LockManager, 'request'>;
 }) {
+  // By block, the preview being printed: composing the page again does not ask for the same one twice.
+  const underWay = new Map<
+    string,
+    { key: string; signal: AbortSignal; stop: AbortController; outcome: Promise<Outcome> }
+  >();
+
   /** The state that the page shows for a map. Undefined: the map is still to be drawn, or the page to be composed. */
   function stateOf({ definition, extents, wheres, maps }: Composition, id: string, rect: Rect) {
     const blocks = definition.pages.flatMap(({ blocks }) => blocks);
@@ -127,7 +104,7 @@ export function createPrints({
   async function printOne(
     composition: Composition,
     { id, rect, format }: { id: string; rect: Rect; format: keyof typeof DPI },
-    signal: AbortSignal,
+    asker: AbortSignal,
     kept: KeptPrints,
   ): Promise<Outcome> {
     const failed = (detail: string, mayRetry = false): Outcome => ({
@@ -145,15 +122,20 @@ export function createPrints({
     // The version changes with the web map, its filters, and each time that the map is opened again.
     const isCurrent = () => state.isWanted() && live.dataOf(id)?.version === version;
     const key = JSON.stringify([version, format, place]);
+    const refusalOf = (map: Parameters<typeof mapProblems>[1]) =>
+      mapProblems(block, map, settings).find(({ kind }) => kind === 'map-print');
+    // Before a print that is kept or under way: a layer may have become protected since.
+    const known = refusalOf(seen);
+    if (known) return failed(known.detail);
     const old = kept.get(id);
-    if (old?.key === key) return { bytes: old.bytes };
+    if (old?.key === key) return { bytes: old.bytes, template: old.template };
     if (old && old.tries >= TRIES) return failed(printTexts.moving, true);
-    const use = async (url: string, map: OpenMap): Promise<Outcome> => {
+    const use = async (url: string, map: OpenMap, signal: AbortSignal): Promise<Outcome> => {
       // The page shows them.
       await map.symbols();
       signal.throwIfAborted();
       const told = toldBy(map);
-      const [refusal] = mapProblems(block, told, settings).filter(({ kind }) => kind === 'map-print');
+      const refusal = refusalOf(told);
       if (refusal) return failed(refusal.detail);
       if (!map.hasBackground()) return failed(mapTexts.background, true);
       const shows = ({ layers, background, home, written }: typeof told) =>
@@ -169,28 +151,43 @@ export function createPrints({
         isCurrent() ? print(map, { widthMm, heightMm, dpi: DPI[format], format, url }, signal) : null,
       );
       if (!printed) return LATE;
-      const { bytes, state } = printed;
+      const { bytes, state, template } = printed;
       // A preview does not leave the browser.
       if (format !== 'png' && bytes.length > HEAVIEST)
         return failed(printTexts.tooHeavy(bytes.length, HEAVIEST));
       // Known by what it shows, never by what was asked for.
       const isAsked = JSON.stringify(state) === JSON.stringify(place);
-      kept.set(id, { key: isAsked ? key : null, bytes, tries: (old?.tries ?? 0) + 1 });
-      return isAsked && isCurrent() ? { bytes } : LATE;
+      kept.set(id, { key: isAsked ? key : null, bytes, template, tries: (old?.tries ?? 0) + 1 });
+      return isAsked && isCurrent() ? { bytes, template } : LATE;
     };
-    try {
-      const url = await service(signal);
-      if (url === null) return failed(printTexts.noService);
-      return isCurrent() ? await live.withCopy(id, place, signal, (map) => use(url, map)) : LATE;
-    } catch (error) {
-      signal.throwIfAborted();
-      // Its block has just gone.
-      if (!live.dataOf(id)) return LATE;
-      const { layer = null } = (error ?? {}) as { layer?: string | null };
-      const title = seen.layers.find(({ facts }) => facts.key === layer)?.facts.title ?? null;
-      const code = codeOf(error);
-      return failed(printTexts.failed(mapTexts.problems[code], title), PASSING.includes(code));
-    }
+    const run = async (signal: AbortSignal): Promise<Outcome> => {
+      try {
+        const url = await service(signal);
+        if (url === null) return failed(printTexts.noService);
+        return isCurrent() ? await live.withCopy(id, place, signal, (map) => use(url, map, signal)) : LATE;
+      } catch (error) {
+        signal.throwIfAborted();
+        // Its block has just gone.
+        if (!live.dataOf(id)) return LATE;
+        const { layer = null } = (error ?? {}) as { layer?: string | null };
+        const title = seen.layers.find(({ facts }) => facts.key === layer)?.facts.title ?? null;
+        const code = codeOf(error);
+        return failed(printTexts.failed(mapTexts.problems[code], title), PASSING.includes(code));
+      }
+    };
+    // An export has one signal for all its turns, and ends each print before the next one.
+    if (format !== 'png') return run(asker);
+    const before = underWay.get(id);
+    if (before?.key === key && !before.signal.aborted) return before.outcome;
+    // Of a page that is no longer that one.
+    before?.stop.abort();
+    const stop = new AbortController();
+    const signal = AbortSignal.any([asker, stop.signal]);
+    const outcome = run(signal).finally(() => {
+      if (underWay.get(id)?.stop === stop) underWay.delete(id);
+    });
+    underWay.set(id, { key, signal, stop, outcome });
+    return outcome;
   }
 
   return {
@@ -199,7 +196,8 @@ export function createPrints({
       ...pageProblems(composition, settings),
       ...overlaps(composition),
     ],
-    /** One map as the print service draws it, for the screen. Rejects only once cancelled. `kept`: while it is open. */
+    /** One map as the print service draws it, for the screen. Rejects only once cancelled. `signal` and `kept`:
+     * of the whole opening. The same map asked for again joins the print under way, another one ends it. */
     async preview(
       composition: Composition,
       id: string,
@@ -220,24 +218,29 @@ export function createPrints({
     ): Promise<Printed> {
       const format = fileOf(output);
       const type = format === 'pdf' ? 'application/pdf' : 'image/svg+xml';
-      const ids = new Set(mapsOf(composition).map(({ id }) => id));
+      const ids = new Set(mapsIn(composition).map(({ id }) => id));
       const maps = composition.document.pages.flatMap(({ blocks }) => blocks.filter(({ id }) => ids.has(id)));
       const files = new Map<string, ComputedDocument['files'][number]>();
       const weights = new Map<string, number>();
+      const prints: PrintTemplate[] = [];
       for (const [i, { id, rect }] of maps.entries()) {
         onStep(i + 1, maps.length);
         const outcome = await printOne(composition, { id, rect, format }, signal, kept);
         signal.throwIfAborted();
         if (!('bytes' in outcome)) return outcome;
-        weights.set(id, outcome.bytes.length);
+        const { bytes, template } = outcome;
+        weights.set(id, bytes.length);
+        prints.push({ block: id, template });
         // Not the name of the block: it may already be as long as a name can be.
-        files.set(id, { id: `map-${i + 1}`, type, base64: outcome.bytes.toBase64() });
+        files.set(id, { id: `map-${i + 1}`, type, base64: bytes.toBase64() });
       }
       const heaviest = [...weights].toSorted(([, a], [, b]) => b - a);
-      const total = heaviest.reduce((sum, [, weight]) => sum + weight, 0);
-      if (total <= HEAVIEST_TOGETHER) return { document: withFiles(composition, files) };
+      // Templates of several hundred thousand letters are rare: the others are among the rest of the request.
+      const told = Math.max(0, (JSON.stringify(prints).length * 3) / 4 - TOLD);
+      const total = heaviest.reduce((sum, [, weight]) => sum + weight, told);
+      if (total <= HEAVIEST_TOGETHER) return { document: withMapFiles(composition.document, files), prints };
       const names = heaviest.slice(0, 2).map(([id, weight]) => {
-        const block = mapsOf(composition).find((one) => one.id === id);
+        const block = mapsIn(composition).find((one) => one.id === id);
         return printTexts.weight(block ? nameOf(block) : '', weight);
       });
       const detail = printTexts.tooHeavyTogether(total, HEAVIEST_TOGETHER, names.join(', '));

@@ -1,7 +1,6 @@
 const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
 
 export const texts = {
-  action: 'Créer un atlas…',
   title: 'Créer un atlas',
   help: 'Un atlas répète cette page pour chaque entité choisie, avec ses propres chiffres, dans un seul PDF. Il commence par une couverture et un sommaire, et se termine par un index.',
   working: 'Lecture de la page…',
@@ -17,14 +16,26 @@ export const texts = {
     `${plural(count, 'entité choisie', 'entités choisies')}, ${plural(pages, 'page', 'pages')} en tout.`,
   fixed: (count: number) =>
     count > 1
-      ? 'Ces textes ne changent pas d’une entité à l’autre. Ils contiennent un chiffre, ou le nom de l’entité de la page modèle : ils peuvent être faux sur les autres pages.'
-      : 'Ce texte ne change pas d’une entité à l’autre. Il contient un chiffre, ou le nom de l’entité de la page modèle : il peut être faux sur les autres pages.',
+      ? 'Ces textes ne changent pas d’une entité à l’autre. Ils contiennent un chiffre, ou le nom d’une entité : ils peuvent être faux sur les autres pages.'
+      : 'Ce texte ne change pas d’une entité à l’autre. Il contient un chiffre, ou le nom d’une entité : il peut être faux sur les autres pages.',
   areRight: 'J’ai vérifié : ils conviennent à toutes les entités choisies',
   isRight: 'J’ai vérifié : il convient à toutes les entités choisies',
   next: 'Continuer',
   close: 'Fermer',
   again: 'Réessayer',
   notRead: 'La page ou ses entités n’ont pas pu être lues. Réessayez dans un instant.',
+  maps: 'Lecture des cartes…',
+  framing: {
+    all: 'Chaque carte sera cadrée sur l’entité de sa page.',
+    replaced: (names: string) => `Votre cadrage sera remplacé : ${names}.`,
+    kept: (names: string) => `Garde son cadrage, pour situer une autre carte : ${names}.`,
+  },
+  /** `why`: a whole sentence. */
+  map: (name: string, why: string) => (name ? `Carte « ${name} » : ${why}` : why),
+  oneScale: (title: string) =>
+    `la couche « ${title || 'sans nom'} » ne peut pas être imprimée à l’échelle de chaque entité : une partie de son dessin dépend de l’échelle, ou n’est pas lue sur un serveur. Masquez-la, ou changez son style.`,
+  projections:
+    'elle n’a pas la même projection qu’une autre carte de la page. Choisissez des cartes de même projection.',
   notSaved: 'La page n’est pas enregistrée : l’atlas en a besoin. Enregistrez-la, puis réessayez.',
   refusals: {
     nothing: 'Choisissez au moins une entité.',
@@ -35,9 +46,9 @@ export const texts = {
       'Ces données ont un seuil de protection : elles ne peuvent pas être réunies dans un atlas. En comparant ses pages, on retrouverait les petits nombres masqués.',
     pages:
       'Cette infographie a plusieurs pages, et un atlas n’en répète qu’une. Dupliquez-la, gardez dans la copie la seule page à répéter, puis créez l’atlas depuis cette copie.',
-    map: 'Cette page contient une carte web : un atlas ne peut pas encore la dessiner pour chaque entité.',
-    image: 'Cette page contient une image importée : un atlas ne peut pas encore la reprendre.',
     'no-zoning': 'Les indicateurs de cette page ne se répartissent dans aucun zonage.',
+    'no-outlines': (zoning: string) =>
+      `Les cartes doivent être cadrées sur chaque entité, et le zonage « ${zoning} » n’a pas de contours. Choisissez un autre zonage, ou retirez les cartes de la page.`,
     'not-own': 'Seule la personne à qui appartient cette infographie peut en faire un atlas.',
   },
 };

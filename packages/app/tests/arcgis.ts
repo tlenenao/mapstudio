@@ -308,6 +308,8 @@ export async function simulateMaps(context: BrowserContext, portal: Portal): Pro
   const handle = async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
+    // The data of the page, beside its maps.
+    if (Object.keys(portal.tables).some((layer) => request.url().startsWith(layer))) return route.fallback();
     const body = new URLSearchParams(request.postData() ?? '');
     const headers = request.headers();
     const [, header] =

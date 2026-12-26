@@ -32,12 +32,14 @@ const MATRIX: Record<string, readonly [boolean, boolean, boolean, boolean, boole
   'POST /api/definitions/:id/copy': /*                        */ [yes, yes, yes, no, no],
   'GET /api/definitions/:id/assets/:asset': /*                */ [yes, yes, yes, no, no],
   'POST /api/definitions/:id/exports': /*                     */ [yes, yes, yes, no, no],
-  // Figures and files made with the rights of the owner: they do not go with the shares.
-  'GET /api/definitions/:id/editions': /*                     */ [yes, no, no, no, no],
+  'GET /api/definitions/:id/model': /*                        */ [yes, yes, no, no, no],
+  'PUT /api/definitions/:id/model': /*                        */ [yes, yes, no, no, no],
+  // Made with the rights of the owner. This edition reads no layer: the others are in editions/readers.test.ts.
+  'GET /api/definitions/:id/editions': /*                     */ [yes, yes, yes, no, no],
   'POST /api/definitions/:id/editions': /*                    */ [yes, no, no, no, no],
-  'GET /api/editions/:id': /*                                 */ [yes, no, no, no, no],
+  'GET /api/editions/:id': /*                                 */ [yes, yes, yes, no, no],
   'POST /api/editions/:id/files': /*                          */ [yes, no, no, no, no],
-  'GET /api/files/:id': /*                                    */ [yes, no, no, no, no],
+  'GET /api/files/:id': /*                                    */ [yes, yes, yes, no, no],
   'POST /api/jobs': /*                                        */ [yes, no, no, no, no],
   'POST /api/bin/:id/restore': /*                             */ [yes, no, no, no, no],
   'DELETE /api/bin/:id': /*                                   */ [yes, no, no, no, no],
@@ -54,6 +56,17 @@ const ELSEWHERE = [
   'GET /api/styles',
   'POST /api/styles',
   'POST /api/styles/:id/retire',
+  // Their own scopes: models/models.test.ts.
+  'GET /api/models',
+  'GET /api/models/bin',
+  'POST /api/models',
+  'GET /api/models/:id',
+  'DELETE /api/models/:id',
+  'POST /api/models/:id/restore',
+  'POST /api/models/:id/versions',
+  'PUT /api/models/:id/scope',
+  'POST /api/models/:id/use',
+  'GET /api/models/:id/assets/:asset',
   // Only the images of the person.
   'POST /api/assets',
   'GET /api/assets/:id',
@@ -164,6 +177,12 @@ describeWithDatabase('the rights on an infographic', () => {
     });
     await send(who === 'editor' ? 'editor' : 'owner', 'PUT', `${url}/lock`, {});
     const edition = await addEdition(database, id, definition, []);
+    // Made from a model that everyone reads.
+    await sql`with made as (insert into models (id, owner, scope, created_at)
+        values (${randomUUID()}::uuid, 'owner', 'organisation', now()) returning id),
+      written as (insert into model_versions (model_id, version, name, description, definition, asks, created_at)
+        select id, 1, 'Fiche', '', ${JSON.stringify(definition)}::jsonb, '{}', now() from made)
+      insert into definition_models select ${id}::uuid, id, 1, 1, '{}' from made`.execute(database);
     return { id, version, asset, edition, file: await keep('owner', id, edition) };
   }
   /** The document of an edition, or the copy of an export. */
@@ -181,6 +200,10 @@ describeWithDatabase('the rights on an infographic', () => {
     'PUT /api/definitions/:id/lock': () => ({ takeOver: true }),
     'PUT /api/definitions/:id/shares': () => ({ shares: [] }),
     'POST /api/definitions/:id/exports': () => page,
+    'PUT /api/definitions/:id/model': () => ({
+      ...{ version: 1, taken: 1 },
+      answers: { entity: null, period: { kind: 'year', year: 2025 }, layers: {} },
+    }),
     'POST /api/definitions/:id/editions': () => ({ name: 'E', document: page.document, results: [] }),
     'POST /api/editions/:id/files': () => ({ output: 'pdf' }),
     'POST /api/jobs': (id) => seriesOf(id),

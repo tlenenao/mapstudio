@@ -12,6 +12,7 @@ const say = jobTexts.launch;
 const REFUSALS: Partial<Record<FailureCode, string>> = {
   'job-running': exportTexts.failures['job-running'],
   'jobs-off': exportTexts.failures['jobs-off'],
+  'style-refused': say.mapRefused,
   unauthenticated: exportTexts.failures.unauthenticated,
 };
 

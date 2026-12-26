@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import { GRID_TEMPLATE, layoutPage } from '../layout/index.ts';
+import { followed } from '../map/follow.ts';
 import {
   type Block,
+  type BlockOf,
   type ComputedBlock,
   type ComputedDocument,
   computedDocumentSchema,
@@ -17,7 +19,14 @@ import {
   parseDefinition,
 } from '../schema/index.ts';
 import { newMapBlock } from '../style/index.ts';
-import { capacityOf, entityDefinition, numbered, type ServiceWords, serviceDefinition } from './pages.ts';
+import {
+  capacityOf,
+  entityDefinition,
+  framedMaps,
+  numbered,
+  type ServiceWords,
+  serviceDefinition,
+} from './pages.ts';
 import type { AtlasPage } from './plan.ts';
 
 const freeze = <T>(value: T): T => {
@@ -181,6 +190,29 @@ test('each map is framed on the entity, and the other blocks stay', () => {
     { ...map('a'), extent: 'auto' },
     { ...map('b'), extent: 'auto' },
   ]);
+});
+test('a map that shows where another one is keeps the place that its author chose', () => {
+  const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
+  const extent = { x: 1, y: 2, wkid: 3857, scale: 25_000 };
+  const map = (id: string, link: BlockOf<'map'>['link'] = null) => ({
+    ...newMapBlock(id, placement, 'a'.repeat(32)),
+    ...{ extent, link },
+  });
+  const blocks: Block[] = [
+    ...[map('where'), map('detail', { block: 'where', as: 'inset' })],
+    ...[map('twin', { block: 'where', as: 'same' }), map('other', { block: 'hand', as: 'same' })],
+    ...[map('hand'), { ...map('free'), extent: 'auto' as const }],
+  ];
+  const base = baseOf({ pages: [{ id: 'page-1', blocks }] });
+  const made = parseDefinition(entityDefinition(base, 'workshop', WORKSHOP));
+  const moved = made.pages[0]?.blocks ?? [];
+  const extents = moved.map((block) => block.type === 'map' && followed(block, moved).extent);
+  expect(extents).toEqual([extent, 'auto', extent, 'auto', 'auto', 'auto']);
+  // What the author is told before: the ones that move, and those among them that were placed by hand.
+  const told = framedMaps(blocks);
+  expect(told.framed.map(({ id }) => id)).toEqual(['detail', 'other', 'hand', 'free']);
+  expect(told.replaced.map(({ id }) => id)).toEqual(['detail', 'other', 'hand']);
+  expect(told.kept.map(({ id }) => id)).toEqual(['where', 'twin']);
 });
 
 type Service = Exclude<AtlasPage, { kind: 'entity' }>;
