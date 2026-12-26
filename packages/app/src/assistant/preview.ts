@@ -105,6 +105,13 @@ export const isLoading = (definition: Definition, results: Results): boolean =>
   pageOf(definition).blocks.some(
     (block) => isData(block) && (results.get(block.id)?.status ?? 'loading') === 'loading',
   );
+/** What the page says in the place of the data, or beside them. */
+export const missingOf = (definition: Definition, results: Results, names: Names): readonly string[] =>
+  pageOf(definition).blocks.flatMap((block) => {
+    const data = results.get(block.id);
+    const isMissing = data?.status === 'error' || (data?.status === 'ready' && data.failed);
+    return isMissing ? [named(block, names)] : [];
+  });
 /** The forms of a new page, once each of its data has come or failed. */
 export const settledOf = (variant: Variant, results: Results): Definition =>
   settle(

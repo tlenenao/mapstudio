@@ -43,6 +43,10 @@ function periodText(period: Period): string {
 export const preview = {
   title: 'Aperçu de la proposition',
   loading: 'L’aperçu se prépare…',
+  ready: (missing: readonly string[]) =>
+    `Aperçu prêt.${missing.length > 0 ? ` Données manquantes : ${missing.join(', ')}.` : ''}`,
+  large: 'Agrandir l’aperçu',
+  whole: 'Voir la page entière',
   failed: 'L’aperçu n’a pas pu être dessiné. Réessayez, ou annulez la proposition.',
   marks: { added: 'Ajouté', changed: 'Modifié' },
   map: 'Carte, dessinée dans l’éditeur',
