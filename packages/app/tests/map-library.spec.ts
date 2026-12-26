@@ -177,9 +177,9 @@ test('a style published meanwhile is read again: the next try replaces it', asyn
   library.styles = [{ style: styleOf(), mine: true, owner: 'demo' }];
   await open(page);
   await button(page, 'Enregistrer ce style').click();
-  const choice = settings(page).getByRole('combobox', { name: 'Enregistrer', exact: true });
-  await expect(choice).toBeFocused();
-  await expect(choice.locator('option:checked')).toHaveText('Une nouvelle version de « Rouge »');
+  const kept = settings(page).getByRole('combobox', { name: 'Enregistrer' });
+  await expect(kept).toBeFocused();
+  await expect(kept.locator('option:checked')).toHaveText('Une nouvelle version de « Rouge »');
   // By another tab.
   library.styles = [{ style: styleOf({ version: 2, renderer: drawing(120) }), mine: true, owner: 'demo' }];
   await button(page, 'Enregistrer').click();
