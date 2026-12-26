@@ -234,7 +234,7 @@ test('30 MB of bodies at once for everyone, and no more', async () => {
   const { port } = own.app.server.address() as AddressInfo;
   let person = 0;
   const MB = 1024 * 1024;
-  // Another person each time. In pieces, without a length, the body counts for 2 MB.
+  // Another person each time. In pieces, without a length, the body counts for the largest one.
   const start = (length: number | null) => {
     const headers = {
       'x-esri-authorization': `Bearer token-p${person++}`,
@@ -249,11 +249,14 @@ test('30 MB of bodies at once for everyone, and no more', async () => {
   const reading = (count: number) =>
     vi.waitFor(() => expect(own.portal.calls.length).toBeGreaterThanOrEqual(count));
   const connections = () => new Promise((done) => own.app.server.getConnections((_, count) => done(count)));
-  for (const length of [2 * MB, null]) {
+  for (const [length, most] of [
+    [2 * MB, 15],
+    [null, 14],
+  ] as const) {
     const before = own.portal.calls.length;
-    const pending = Array.from({ length: 15 }, () => start(length));
-    await reading(before + 15);
-    const refused = start(100);
+    const pending = Array.from({ length: most }, () => start(length));
+    await reading(before + most);
+    const refused = start(length ? 100 : 2 * MB);
     expect(await refused.status).toBe(503);
     // Refused for good, not for now: never to be sent again.
     for (const { sent } of [...pending.slice(1), refused]) sent.destroy();

@@ -21,7 +21,7 @@ const ExportDialog = lazy(() => import('../../src/export/ExportDialog.tsx'));
 
 // The dialog as the editor will show it, on a page whose problems are given by the test.
 const chart = (id: string, title: string): Block => ({
-  ...{ id, type: 'chart', kind: 'bar', mode: 'locked', alt: null, title },
+  ...{ id, type: 'chart', kind: 'bar', mode: 'locked', alt: null, group: null, title },
   data: {
     from: 'catalogue',
     request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
@@ -32,7 +32,9 @@ const chart = (id: string, title: string): Block => ({
 // The same object until the page is edited, as in the store of the editor.
 let definition: Composition['definition'] = {
   ...newDefinition('page-1'),
-  pages: [{ id: 'page-1', blocks: [chart('repairs', 'Réparations'), chart('visits', 'Visites')] }],
+  pages: [
+    { id: 'page-1', grid: null, blocks: [chart('repairs', 'Réparations'), chart('visits', 'Visites')] },
+  ],
 };
 const compositionOf = (title: string, problems: readonly BlockProblem[]): Composition => ({
   definition,

@@ -56,7 +56,7 @@ const block = (changes: Partial<BlockOf<'map'>> = {}, webmap: string | null = WE
 });
 const pageOf = (map: BlockOf<'map'>) => ({
   ...newDefinition('page-1'),
-  pages: [{ id: 'page-1', blocks: [map] }],
+  pages: [{ id: 'page-1', grid: null, blocks: [map] }],
 });
 async function open(page: Page) {
   await page.goto(`/e/${ID}`);

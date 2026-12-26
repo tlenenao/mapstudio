@@ -34,8 +34,8 @@ export function objectBlock(
   { icon, url }: { icon: string; url: string },
 ): ObjectBlock {
   // `locked` without a text: it is to be described. `auto`: an ornament.
-  const common: Pick<ObjectBlock, 'id' | 'mode' | 'alt' | 'placement'> = {
-    ...{ id, mode: 'auto', alt: null },
+  const common: Pick<ObjectBlock, 'id' | 'mode' | 'alt' | 'placement' | 'group'> = {
+    ...{ id, mode: 'auto', alt: null, group: null },
     placement: { mode: 'grid', slot: SLOTS[kind], order: 0, span: null },
   };
   switch (kind) {

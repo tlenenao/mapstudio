@@ -17,7 +17,7 @@ import { autoTexts } from './auto-text.ts';
 import { ready } from './testing.ts';
 
 type Request = Extract<DataBlock['data'], { from: 'catalogue' }>['request'];
-const common = { mode: 'auto', alt: null } as const;
+const common = { mode: 'auto', alt: null, group: null } as const;
 const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
 const bound = (request: Partial<Request>) => ({
   from: 'catalogue' as const,

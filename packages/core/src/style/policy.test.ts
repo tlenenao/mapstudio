@@ -6,15 +6,8 @@ import type { MapSymbol, Renderer } from '../schema/renderer.ts';
 import type { Label, StyleSpec, StyleType } from '../schema/style.ts';
 import { DEFAULT_THEME } from '../schema/theme.ts';
 import { neutralLayer, neutralSpec } from './neutral.ts';
-import {
-  type LayerPolicy,
-  layerPolicySchema,
-  type ProtectedLayer,
-  policyFor,
-  policyProblems,
-  protectedLayers,
-  signaturesToReview,
-} from './policy.ts';
+import { policyFor, policyProblems, protectedLayers, signaturesToReview } from './policy.ts';
+import { type LayerPolicy, layerPolicySchema, type ProtectedLayer } from './policy-schema.ts';
 import { resolve, type Statistics } from './resolve.ts';
 import { POINTS } from './testing.ts';
 

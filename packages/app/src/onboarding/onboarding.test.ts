@@ -28,6 +28,13 @@ test('each shortcut that the help tells does what it says', () => {
     ['Échap désélectionne', { key: 'Escape' }, { kind: 'deselect' }],
     ['Ctrl+Z annule', { key: 'z', ctrlKey: true }, { kind: 'undo' }],
     ['Ctrl+Maj+Z le rétablit', { key: 'Z', ctrlKey: true, shiftKey: true }, { kind: 'redo' }],
+    ['Ctrl+] l’avance d’un rang', { key: ']', ctrlKey: true }, { kind: 'stack', to: 'forward' }],
+    ['Ctrl+[ le recule', { key: '[', ctrlKey: true }, { kind: 'stack', to: 'backward' }],
+    [
+      'Ctrl+Alt+Maj+→ le tourne de 15°',
+      { key: 'ArrowRight', ctrlKey: true, altKey: true, shiftKey: true },
+      { kind: 'turn', by: 15 },
+    ],
   ] as const;
   const all = words.map(([, text]) => text).join(' ');
   for (const [phrase, keys, command] of told) {

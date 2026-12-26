@@ -566,7 +566,7 @@ export async function composePage(
       grid: { ...layout.grid, body },
       // In the grid of the first pages, a figure keeps the size it had.
       ...(template.even && {
-        isHero: placement.mode === 'grid' && placement.slot === 'hero',
+        isHero: placement.slot === 'hero',
         isPoster: template.angle === 'figure',
         least: MIN_BODY[FORMATS[definition.parameters.format].medium],
       }),

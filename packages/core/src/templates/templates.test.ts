@@ -42,7 +42,13 @@ const data = {
   request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
 } as const;
 const block = (kind: Want['block'], id: string, slot: SlotId = 'main', order = 0): Block => {
-  const base = { id, mode: 'auto', alt: null, placement: { mode: 'grid', slot, order, span: null } } as const;
+  const base = {
+    id,
+    mode: 'auto',
+    alt: null,
+    group: null,
+    placement: { mode: 'grid', slot, order, span: null },
+  } as const;
   switch (kind) {
     case 'figure':
       return { ...base, type: 'kpi', label: null, kind: 'figure', target: null, data };
@@ -291,7 +297,14 @@ test('from any template to any other, no block is lost, and one step goes back',
     for (const { ref } of [...TEMPLATES, templateIn(definitionOf([], 'gone@1'))]) {
       const free = {
         ...block('note', 'free'),
-        placement: { mode: 'free', rect: { x: 1, y: 2, width: 30, height: 9 }, rotation: 0, z: 3 },
+        placement: {
+          mode: 'free',
+          slot: null,
+          density: null,
+          rect: { x: 1, y: 2, width: 30, height: 9 },
+          rotation: 0,
+          z: 3,
+        },
       } as Block;
       const start = definitionOf([...typical(from.wants), free], from.ref);
       const sized = pageOf(start).blocks[2] as Block;
@@ -315,9 +328,25 @@ test('every page takes the new template, and its larger text', () => {
   changeTemplate(definition, 'overview@1');
   expect(slotsIn(pageOf(definition, 1))).toEqual({ g: 'hero', u: 'banner' });
   const figure = definitionOf([], 'figure@1');
-  const both = { ...figure, pages: [...figure.pages, { id: 'page-2', blocks: [block('takeaways', 'w')] }] };
+  const both = {
+    ...figure,
+    pages: [...figure.pages, { id: 'page-2', grid: null, blocks: [block('takeaways', 'w')] }],
+  };
   const grid = gridOf('a4-portrait', 'standard');
   expect(bodyOf(both, 'w', grid)).toBeGreaterThan(grid.body);
+});
+test('out of the grid, a text keeps the size that its slot and its density gave it', () => {
+  const definition = definitionOf([block('note', 'w')], 'figure@1');
+  const at = { rect: { x: 0, y: 0, width: 50, height: 50 }, rotation: 0, z: 0 };
+  const written = pageOf(definition).blocks[0] as Block;
+  const [airy, dense] = [gridOf('a4-portrait', 'airy'), gridOf('a4-portrait', 'dense')];
+  written.placement = { mode: 'free', ...at, slot: null, density: null };
+  expect(bodyOf(definition, 'w', airy)).toBe(airy.body);
+  written.placement = { mode: 'free', ...at, slot: 'main', density: 'dense' };
+  expect(bodyOf(definition, 'w', airy)).toBe(1.5 * dense.body);
+  // The one chosen for the whole page is for every text.
+  definition.template.density = 'airy';
+  expect(bodyOf(definition, 'w', airy)).toBe(1.5 * airy.body);
 });
 test('a page with a map is offered the templates made for it, and always the one that it has', () => {
   const refs = (definition: Definition) =>
@@ -331,7 +360,7 @@ test('a page with a map is offered the templates made for it, and always the one
     first.map((ref) => (ref === 'ranking@1' ? 'ranking@2' : ref)),
   );
   const second = { ...definitionOf([], 'overview@1') };
-  second.pages.push({ id: 'page-2', blocks: [map] });
+  second.pages.push({ id: 'page-2', grid: null, blocks: [map] });
   expect(refs(second)).toEqual(refs(definitionOf([map], 'overview@1')));
   expect(refs(definitionOf([map], 'overview@1'))).toEqual([
     'overview@1',
@@ -369,9 +398,10 @@ test('the template of several pages: every page takes it, and none is lost with 
   const start = definitionOf([], 'dossier@1');
   start.pages = (DOSSIER_TEMPLATE.pages ?? []).map((wants, i) => ({
     id: `page-${i + 1}`,
+    grid: null,
     blocks: typical(wants).map((one) => ({ ...one, id: `${i}-${one.id}` })),
   }));
-  start.pages.push({ id: 'page-4', blocks: [block('note', 'last')] });
+  start.pages.push({ id: 'page-4', grid: null, blocks: [block('note', 'last')] });
   const ids = ({ pages }: Definition) => pages.map(({ blocks }) => blocks.map(({ id }) => id).sort());
   const before = ids(start);
   for (const ref of ['overview@1', 'dossier@1', 'grid@2']) {

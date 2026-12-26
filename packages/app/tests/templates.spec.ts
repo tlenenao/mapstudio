@@ -95,7 +95,7 @@ guarded(
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const text = (id: string, slot: SlotId, order: number, role: 'title' | 'body' = 'body'): Block => ({
-  ...{ id, mode: 'locked', alt: null, type: 'text', role },
+  ...{ id, mode: 'locked', alt: null, group: null, type: 'text', role },
   text: [{ kind: 'body', align: 'left', runs: [{ text: `Le texte ${id}` }] }],
   placement: { mode: 'grid', slot, order, span: null },
 });

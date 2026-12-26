@@ -131,7 +131,7 @@ async function pageOf(
   const grid = (slot: 'banner' | 'hero' | 'main' | 'side' | 'footer') => ({
     placement: { mode: 'grid' as const, slot, order: blocks.length, span: null },
   });
-  const common = (id: string) => ({ id, mode: 'locked' as const, alt: null });
+  const common = (id: string) => ({ id, mode: 'locked' as const, alt: null, group: null });
   const catalogue = {
     ...{ from: 'catalogue' as const },
     request: {
@@ -190,7 +190,7 @@ async function pageOf(
   const hex = () => `#${int(0, 0xffffff).toString(16).padStart(6, '0')}`;
   const free = (z: number, side: number, rotation: number) => ({
     placement: {
-      ...{ mode: 'free' as const, rotation, z },
+      ...{ mode: 'free' as const, slot: null, density: null, rotation, z },
       // Some of them touch the edge, or go beyond it.
       rect: { x: int(-5, width - side), y: int(0, height - side), width: side, height: side },
     },
@@ -205,7 +205,11 @@ async function pageOf(
   const page = newDefinition('page-1', format);
   const composition = await compose(
     {
-      ...{ definition: parseDefinition({ ...page, pages: [{ id: 'page-1', blocks }] }), theme, results },
+      ...{
+        definition: parseDefinition({ ...page, pages: [{ id: 'page-1', grid: null, blocks }] }),
+        theme,
+        results,
+      },
       ...{ metadata: { author: 'Zoé Exemple', date: '2025-01-15T10:20:30.000Z', revision: 1 } },
       timeZone: 'Europe/Berlin',
     },

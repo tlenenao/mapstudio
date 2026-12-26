@@ -1,0 +1,20 @@
+.fields {
+  display: grid;
+  gap: var(--ms-space-3);
+}
+.title {
+  margin: 0;
+  font-size: var(--ms-text-body);
+}
+.pair,
+.order {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: var(--ms-space-2);
+}
+.order {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

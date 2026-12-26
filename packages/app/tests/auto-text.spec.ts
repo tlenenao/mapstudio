@@ -35,7 +35,15 @@ const ROWS = [
 
 const placed = (slot: SlotId, order = 0) => ({ mode: 'grid', slot, order, span: null }) as const;
 const text = (role: BlockOf<'text'>['role'], slot: SlotId, words?: string): Block => ({
-  ...{ id: role, type: 'text', role, alt: null, mode: words ? 'locked' : 'auto', placement: placed(slot) },
+  ...{
+    id: role,
+    type: 'text',
+    role,
+    alt: null,
+    group: null,
+    mode: words ? 'locked' : 'auto',
+    placement: placed(slot),
+  },
   text: words ? [{ kind: 'body', align: 'left', runs: [{ text: words }] }] : [],
 });
 function pageWith(...texts: Block[]): Definition {

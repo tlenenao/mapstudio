@@ -221,8 +221,8 @@ describe('with several pages', () => {
     ...base,
     pages: [
       base.pages[0],
-      { id: 'page-2', blocks: [dataBlock('chart', 'second-1', REPAIRS)] },
-      { id: 'page-3', blocks: [textBlock('third-1', 'banner', 0)] },
+      { id: 'page-2', grid: null, blocks: [dataBlock('chart', 'second-1', REPAIRS)] },
+      { id: 'page-3', grid: null, blocks: [textBlock('third-1', 'banner', 0)] },
     ],
   });
   it('a whole page takes the place of the one shown: the title and the other pages stay', () => {

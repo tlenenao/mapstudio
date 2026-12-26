@@ -87,7 +87,7 @@ const block = (changes: Partial<BlockOf<'map'>> = {}, webmap = WEBMAPS.simple) =
 });
 const pageOf = (map: BlockOf<'map'>) => ({
   ...newDefinition('page-1'),
-  pages: [{ id: 'page-1', blocks: [map] }],
+  pages: [{ id: 'page-1', grid: null, blocks: [map] }],
 });
 /** The page with this map, selected and live, and its panel ready. */
 async function open(page: Page) {

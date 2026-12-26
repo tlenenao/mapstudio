@@ -1,18 +1,15 @@
 import { sentence } from '../texts.ts';
+import { exportEntryTexts } from './export-entry.ts';
 import { outputs } from './outputs.ts';
 
 /** Of the export of a page: not in the first files of the other screens. */
 export const exportTexts = {
-  openBlock: 'Exporter ce bloc en SVG',
+  ...exportEntryTexts,
   blockTitle: 'Exporter un bloc',
   ofBlock: (name: string) => `Le bloc « ${name} » seul, en SVG, à sa taille et avec son texte.`,
-  open: 'Exporter…',
-  preview: 'Aperçu…',
-  notLoaded: 'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
   title: 'Exporter la page',
   output: 'Fichier',
   outputs,
-  onPage: (page: number, problem: string) => `Page ${page}. ${sentence(problem)}`,
   onlyPage: (page: number) =>
     `Ce fichier contient seulement la page ${page}, celle qui est affichée. Pour toutes les pages, choisissez un PDF.`,
   accessible: 'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
@@ -59,7 +56,6 @@ export const exportTexts = {
     'Export non lancé : l’infographie n’est pas ouverte. Suivez ce que dit le haut de la page, puis exportez de nouveau.',
   notYetOpen:
     'Export non lancé : l’infographie n’est pas encore ouverte. MapStudio essaie de l’ouvrir : exportez dès qu’elle le sera.',
-  lost: 'La fenêtre d’export s’est fermée, car l’infographie vient d’être rouverte. Si le fichier n’est pas arrivé, exportez de nouveau.',
   notSaved: (reason: string) =>
     `Export non lancé : vos dernières modifications ne sont pas enregistrées. ${reason}`,
   gone: 'Cette infographie a été supprimée ailleurs. Choisissez « Garder ma version » en haut de la page, puis exportez la copie.',

@@ -521,7 +521,7 @@ describeWithDatabase('the exports', () => {
   test('a client that leaves while the Portal is slow keeps its place until its export is over', async () => {
     const { app, start } = await connected();
     const blocks = [newMapBlock('map', { mode: 'grid', slot: 'main', order: 0, span: null }, 'a'.repeat(32))];
-    const definition = { ...titled('Carte'), pages: [{ id: 'page-1', blocks }] };
+    const definition = { ...titled('Carte'), pages: [{ id: 'page-1', grid: null, blocks }] };
     const people = Array.from({ length: 2 }, () => `person-${randomUUID()}`);
     const urls = await Promise.all(people.map((one) => open(service.as(one), definition)));
     const portalSays = Promise.withResolvers<Response>();

@@ -38,7 +38,7 @@ import {
 const range = <T>(length: number, make: (i: number) => T) => Array.from({ length }, (_, i) => make(i));
 const rich = (text: string): RichText => [{ kind: 'heading', align: 'left', runs: [{ text }] }];
 const base = (id: string, slot: 'banner' | 'hero' | 'main' | 'side' = 'main', order = 0) => ({
-  ...{ id, mode: 'locked' as const, alt: null },
+  ...{ id, mode: 'locked' as const, alt: null, group: null },
   placement: { mode: 'grid' as const, slot, order, span: null },
 });
 const request = (indicator: string) => ({
@@ -115,9 +115,21 @@ const everyRequest = {
   entity: { level: 'zone', code: 'Z07' },
   splitBy: { kind: 'dimension' as const, dimension: 'kind', limit: 4 },
   ...{ with: ['delay@2'], reference: 'all', normaliseBy: 'people', spread: false },
+  filter: {
+    match: 'all' as const,
+    groups: [
+      {
+        match: 'any' as const,
+        conditions: [
+          { op: 'in' as const, dimension: 'kind', values: ['K1', 7] },
+          { op: 'between' as const, dimension: 'kind', from: 1, to: 2 },
+        ],
+      },
+    ],
+  },
 };
 const EVERY_DEFINITION: Definition = {
-  schemaVersion: 4,
+  schemaVersion: 5,
   title: { mode: 'locked', text: 'Bilan' },
   parameters: {
     ...{ theme: 'workshop@2', subject: 'workshop', entity: { level: 'zone', code: 'Z01' } },
@@ -138,6 +150,7 @@ const EVERY_DEFINITION: Definition = {
   pages: [
     {
       id: 'page-1',
+      grid: { margin: 12.5, gutter: 4 },
       blocks: [
         titled('Un titre'),
         { ...base('over-1', 'banner', 1), type: 'text', role: 'overline', text: rich('Un sur-titre') },
@@ -158,6 +171,8 @@ const EVERY_DEFINITION: Definition = {
               { kind: 'event', key: '2024-03', label: 'Ouverture' },
               { kind: 'callout', key: 'Z02', label: 'Ici' },
             ],
+            axis: { from: 0, to: 9, title: 'Un axe' },
+            labels: 'all',
           },
         },
         {
@@ -180,7 +195,14 @@ const EVERY_DEFINITION: Definition = {
         },
         {
           ...{ ...base('shape-1'), type: 'shape', shape: 'line' },
-          placement: { mode: 'free', rect: { x: 1, y: 2, width: 3, height: 4 }, rotation: 5, z: 6 },
+          placement: {
+            mode: 'free',
+            slot: 'hero',
+            density: 'dense',
+            rect: { x: 1, y: 2, width: 3, height: 4 },
+            rotation: 5,
+            z: 6,
+          },
           paint: { kind: 'gradient', from: '#112233', to: '#445566', direction: 'down' },
         },
         { ...base('qr-1'), type: 'qr', url: 'https://workshop.example/page' },
@@ -571,7 +593,7 @@ test('the largest page is trimmed, never what it is about', () => {
 
 test('of several pages, the blocks of the one shown', () => {
   const definition = pageWith(chart('main-1'));
-  definition.pages.push({ id: 'page-2', blocks: [chart('main-2')] });
+  definition.pages.push({ id: 'page-2', grid: null, blocks: [chart('main-2')] });
   expect(contextWith({ definition, page: 1 }).blocks.map(({ id }) => id)).toEqual(['main-2']);
 });
 

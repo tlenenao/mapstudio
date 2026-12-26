@@ -4,7 +4,8 @@
   position-try-fallbacks: flip-block;
   inset: auto;
   margin: 12px 12px 6px;
-  border: 0;
+  /* Seen with forced colours only. */
+  border: 1px solid transparent;
   overflow: visible;
   max-width: 20rem;
   padding: var(--ms-space-1) var(--ms-space-2);

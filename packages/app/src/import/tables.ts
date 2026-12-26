@@ -205,7 +205,7 @@ export function blockOfTable(form: Form, id: string, { id: table, columns }: Typ
   const label = labelOf(columns);
   const others = [...columns.keys()].filter((c) => c !== label);
   const value = others.find((c) => columns[c]?.kind === 'number') ?? others[0] ?? 0;
-  const common = { id, mode: 'auto' as const, alt: null };
+  const common = { id, mode: 'auto' as const, alt: null, group: null };
   const slot = form === 'kpi' ? ('hero' as const) : ('main' as const);
   const placement = { mode: 'grid' as const, slot, order: 0, span: null };
   if (form === 'table') {

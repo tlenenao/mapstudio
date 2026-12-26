@@ -11,13 +11,14 @@ import {
   parseDefinition,
   type RichText,
 } from '../schema/index.ts';
+import { ownData } from '../schema/testing/own.ts';
 import { neutralLayer, neutralSpec, newMapBlock } from '../style/index.ts';
 import { type Answers, fromModel, type ModelAsk, missingIn, modelOf, updatedFrom } from './model.ts';
 
 const ALL: ModelAsk[] = ['entity', 'period', 'layers'];
 const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
 const words = (text: string): RichText => [{ kind: 'body', align: 'left', runs: [{ text }] }];
-const base = (id: string) => ({ id, mode: 'locked', alt: 'Baisse à 86421', placement }) as const;
+const base = (id: string) => ({ id, mode: 'locked', alt: 'Baisse à 86421', group: null, placement }) as const;
 const ask = (indicator: string, changes = {}) => ({
   from: 'catalogue' as const,
   request: {
@@ -99,6 +100,7 @@ function full(): Definition {
     pages: [
       {
         id: 'page-1',
+        grid: null,
         blocks: [
           text('title', 'title', 'Déjà 86421 réparations'),
           text('sources', 'sources', 'Relevé 86421'),
@@ -166,7 +168,7 @@ test('no value of the page is left in its model, which is still a valid page', (
 });
 test('what the author wrote stays, but for the texts that the data write', () => {
   const model = modelOf(full(), ALL);
-  expect(blockOf<'text'>(model, 'title')).toMatchObject({ mode: 'auto', text: [], alt: null });
+  expect(blockOf<'text'>(model, 'title')).toMatchObject({ mode: 'auto', text: [], alt: null, group: null });
   expect(blockOf<'text'>(model, 'sources')).toMatchObject({ mode: 'auto', text: [] });
   expect(blockOf<'text'>(model, 'body')).toMatchObject({
     mode: 'locked',
@@ -324,7 +326,7 @@ test('an older version of an indicator is still there', () => {
 /** The page as its model made it, before the person did anything. */
 const madeFrom = (definition: Definition) => fromModel(modelOf(definition, ALL), answers());
 const note = (id: string, said: string): Block => ({
-  ...{ ...base(id), type: 'text', role: 'body', alt: null, text: words(said) },
+  ...{ ...base(id), type: 'text', role: 'body', alt: null, group: null, text: words(said) },
 });
 const without = (definition: Definition, id: string): Definition => ({
   ...definition,
@@ -333,7 +335,7 @@ const without = (definition: Definition, id: string): Definition => ({
 
 test('a new version keeps what the person changed, and the rows that were typed', () => {
   const mine = full();
-  Object.assign(blockOf(mine, 'body') as Block, { alt: null });
+  Object.assign(blockOf(mine, 'body') as Block, { alt: null, group: null });
   const next = without(madeFrom(mine), 'body');
   const updated = updatedFrom(mine, next, madeFrom(mine));
   expect(parseDefinition(updated)).toEqual(updated);
@@ -351,7 +353,14 @@ test('a new version keeps what the person added, moved or removed', () => {
   const next = structuredClone(was);
   Object.assign(blockOf<'text'>(next, 'body'), { text: words('Autrement') });
   pageOf(next).blocks.push(note('more', 'Un ajout du modèle'));
-  const free = { mode: 'free', rect: { x: 15, y: 200, width: 80, height: 40 }, rotation: 0, z: 0 } as const;
+  const free = {
+    mode: 'free',
+    slot: null,
+    density: null,
+    rect: { x: 15, y: 200, width: 80, height: 40 },
+    rotation: 0,
+    z: 0,
+  } as const;
   const mine = structuredClone(without(was, 'curve'));
   Object.assign(blockOf(mine, 'peers') as Block, { placement: free });
   const added: Block[] = [
@@ -360,7 +369,7 @@ test('a new version keeps what the person added, moved or removed', () => {
     { ...structuredClone(blockOf<'kpi'>(was, 'kpi')), id: 'mine' },
   ];
   pageOf(mine).blocks.push(...added);
-  mine.pages.push({ id: 'page-own', blocks: [note('there', 'Ma page')] });
+  mine.pages.push({ id: 'page-own', grid: null, blocks: [note('there', 'Ma page')] });
   mine.parameters.theme = 'other@1';
   const updated = updatedFrom(mine, next, was);
   expect(parseDefinition(updated)).toEqual(updated);
@@ -392,7 +401,7 @@ test('what the application writes by itself is not a change of the person', () =
 });
 test('a page that the person removed does not come back, and no map follows one that is gone', () => {
   const was = madeFrom(full());
-  was.pages.push({ id: 'page-2', blocks: [note('second', 'Deux')] });
+  was.pages.push({ id: 'page-2', grid: null, blocks: [note('second', 'Deux')] });
   const mine = { ...was, pages: was.pages.slice(0, 1) };
   expect(updatedFrom(mine, was, was).pages.map(({ id }) => id)).toEqual(['page-1']);
   const linked = structuredClone(was);
@@ -404,7 +413,7 @@ test('a page that the person removed does not come back, and no map follows one 
 test('the pages keep the order of the person, and a new one comes beside its neighbour', () => {
   const [first] = madeFrom(full()).pages;
   const pagesOf = (said: string, ...ids: string[]) =>
-    ids.map((id) => ({ id, blocks: [note(`in-${id}`, said)] }));
+    ids.map((id) => ({ id, grid: null, blocks: [note(`in-${id}`, said)] }));
   const version = (said: string, ...ids: string[]) =>
     ({ ...madeFrom(full()), pages: [first, ...pagesOf(said, ...ids)] }) as Definition;
   const [one, two, three] = [
@@ -427,6 +436,41 @@ test('the pages keep the order of the person, and a new one comes beside its nei
   const turned = { ...two, pages: two.pages.toReversed() };
   expect(order(updatedFrom(own, turned, one))).toBe('own,c,new,b,page-1');
   expect(order(updatedFrom(moved, turned, one))).toBe('c,new,b,page-1');
+});
+test('a group and a grid of the person stay, as a place does', () => {
+  const was = madeFrom(full());
+  const mine = structuredClone(was);
+  Object.assign(blockOf(mine, 'kpi'), { group: 'mine' });
+  pageOf(mine).grid = { margin: 20, gutter: 2 };
+  const next = structuredClone(was);
+  Object.assign(blockOf<'kpi'>(next, 'kpi'), { label: 'Autre' });
+  Object.assign(blockOf(next, 'curve'), { group: 'theirs' });
+  pageOf(next).grid = { margin: 8, gutter: 4 };
+  const after = updatedFrom(mine, next, was);
+  expect(blockOf<'kpi'>(after, 'kpi')).toMatchObject({ label: 'Autre', group: 'mine' });
+  expect(blockOf(after, 'curve').group).toBe('theirs');
+  expect(pageOf(after).grid).toEqual({ margin: 20, gutter: 2 });
+  expect(pageOf(updatedFrom(was, next, was)).grid).toEqual({ margin: 8, gutter: 4 });
+});
+test('a model keeps the title of an axis, not its limits, nor a filter, nor a statistic of the author', () => {
+  const mine = full();
+  const curve = blockOf<'chart'>(mine, 'curve');
+  curve.options = { ...curve.options, axis: { from: 0, to: 97531, title: 'Réparations' }, labels: 'all' };
+  if (curve.data.from === 'catalogue')
+    curve.data.request.filter = {
+      match: 'all',
+      groups: [{ match: 'any', conditions: [{ op: 'in', dimension: 'sector', values: ['Z-86421'] }] }],
+    };
+  blockOf<'kpi'>(mine, 'kpi').data = ownData('kpi', { name: 'Relevé 86421' });
+  const model = modelOf(mine, ALL);
+  expect(JSON.stringify(model)).not.toMatch(/86421|97531/);
+  expect(blockOf<'chart'>(model, 'curve')).toMatchObject({
+    options: { axis: { from: null, to: null, title: 'Réparations' }, labels: 'all' },
+    data: { request: { filter: null } },
+  });
+  expect(blockOf(model, 'kpi')).toBeUndefined();
+  curve.options.axis.title = 'Sur 86421';
+  expect(blockOf<'chart'>(modelOf(mine, ALL), 'curve').options.axis.title).toBeNull();
 });
 test('a block of the person keeps its table when the new version has it no more, or another one', () => {
   const mine = full();

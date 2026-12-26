@@ -259,6 +259,23 @@ test.describe('Tooltip', () => {
     await target.click();
     await expect(tooltip).toHaveCount(0);
   });
+  test('stays closed when its button comes under a still pointer after a key', async ({ page }) => {
+    const tooltip = page.getByRole('tooltip');
+    const target = button(page, 'Annuler');
+    const place = await target.boundingBox();
+    if (!place) throw new Error('Not drawn');
+    await page.evaluate(() => scrollTo(0, 200));
+    await page.mouse.move(place.x + 10, place.y + 10);
+    await page.keyboard.press('a');
+    await page.evaluate(() => scrollTo(0, 0));
+    await expect(target).toHaveAttribute('data-hovered');
+    await page.waitForTimeout(2000);
+    await expect(tooltip).toHaveCount(0);
+    // The hand is back on the pointer.
+    await page.mouse.move(1, 1, { steps: 5 });
+    await page.mouse.move(place.x + 10, place.y + 10, { steps: 5 });
+    await expect(tooltip).toBeVisible();
+  });
   test('stands under its button when there is no room above, and never out of the window', async ({
     page,
   }) => {

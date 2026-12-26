@@ -8,7 +8,8 @@ import {
   styleSpecSchema,
 } from '../schema/index.ts';
 import { neutralLayer, neutralSpec } from './neutral.ts';
-import { type LayerPolicy, type ProtectedLayer, policyFor, policyProblems } from './policy.ts';
+import { policyFor, policyProblems } from './policy.ts';
+import type { LayerPolicy, ProtectedLayer } from './policy-schema.ts';
 import { resolve, type Statistics } from './resolve.ts';
 import { denominatorOf, diagnose, type StyleContext } from './rules.ts';
 

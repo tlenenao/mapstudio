@@ -80,7 +80,7 @@ const RETRY_MS = 1000;
 const MAX_RETRY_MS = 60_000;
 // Below what the service takes: 2 MB, and the values of `api/envelope.ts` in core.
 const MAX_BYTES = 1_500_000;
-const MAX_VALUES = 105_000;
+const MAX_VALUES = 117_000;
 const MAX_KEEPALIVE_BYTES = 64 * 1024;
 const MAX_LABEL = 240;
 // Of a request without its patches and its layout: six properties, a label, two identifiers.

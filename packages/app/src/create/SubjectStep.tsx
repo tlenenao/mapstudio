@@ -5,13 +5,14 @@ import { Link } from 'wouter';
 import type { DataSession } from '../data/open.ts';
 import { focusHeading } from '../focus.ts';
 import { type Icon, loadIcon } from '../icons/icons.ts';
-import { loadMaps } from '../map/useMaps.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import { Drawing } from '../page/Drawing.tsx';
 import { createTexts as say } from '../texts/create.ts';
 import { texts } from '../texts.ts';
 import styles from './create.module.css';
 import { addressOf, type Flow, type Offered, subjectsOf } from './flow.ts';
+
+const loadPicker = () => import('../map/MapPicker.tsx');
 
 /** Its pictogram, once it is there. Until then, or without one: its first letter. */
 function Badge({ subject: { name, icon: id } }: { subject: Subject }): ReactNode {
@@ -52,7 +53,7 @@ function MapChoice({
       <h2 tabIndex={-1}>{say.map.title}</h2>
       <p className={styles.note}>{say.map.hint}</p>
       {isChoosing ? (
-        <OnDemand load={loadMaps} notLoaded={texts.blocks.mapsNotLoaded}>
+        <OnDemand load={loadPicker} notLoaded={texts.blocks.mapsNotLoaded}>
           {({ MapPicker }) => (
             <MapPicker
               {...{ session, isStart: true }}

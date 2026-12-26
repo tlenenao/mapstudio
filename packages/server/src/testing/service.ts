@@ -135,7 +135,7 @@ export const titled = (text: string): Definition => ({
 export function written(title: string, ...texts: string[]): Definition {
   const definition = titled(title);
   const blocks = texts.map((text, order) => ({
-    ...{ id: `text-${order}`, type: 'text', role: 'body', mode: 'locked', alt: null },
+    ...{ id: `text-${order}`, type: 'text', role: 'body', mode: 'locked', alt: null, group: null },
     text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
     placement: { mode: 'grid', slot: 'main', order, span: null },
   }));
@@ -167,7 +167,15 @@ export async function open(call: Call, definition = titled('Un')): Promise<strin
 export function withImages(title: string, assets: readonly string[]): Definition {
   const definition = titled(title);
   const blocks = assets.map((asset, order) => ({
-    ...{ id: `photo-${order}`, type: 'image', mode: 'locked', alt: 'Un atelier', asset, tone: 'original' },
+    ...{
+      id: `photo-${order}`,
+      type: 'image',
+      mode: 'locked',
+      alt: 'Un atelier',
+      group: null,
+      asset,
+      tone: 'original',
+    },
     placement: { mode: 'grid', slot: 'main', order, span: null },
     crop: { x: 0, y: 0, width: 1, height: 1 },
   }));

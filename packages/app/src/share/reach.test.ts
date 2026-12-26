@@ -109,7 +109,7 @@ test('a map: itself, and the layers that it names', async () => {
   };
   const { definition, reach } = setup([], items, data);
   pageOf(definition).blocks.push({
-    ...{ id: 'map', type: 'map', webmap: MAP, extent: 'auto', alt: null },
+    ...{ id: 'map', type: 'map', webmap: MAP, extent: 'auto', alt: null, group: null },
     placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   } as never);
   expect(await reach()).toEqual({ lacking: ['Bikes of the map'], unverified: ['A file'] });

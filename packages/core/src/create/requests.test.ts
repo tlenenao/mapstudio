@@ -43,9 +43,9 @@ test('what several pages ask, each request once, in their order', () => {
   const definition = {
     ...newDefinition('p'),
     pages: [
-      { id: 'p', blocks: [asking('a', 'stock@1'), asking('b', 'repairs@1')] },
-      { id: 'q', blocks: [asking('c', 'members@1')] },
-      { id: 'r', blocks: [asking('d', 'stock@1')] },
+      { id: 'p', grid: null, blocks: [asking('a', 'stock@1'), asking('b', 'repairs@1')] },
+      { id: 'q', grid: null, blocks: [asking('c', 'members@1')] },
+      { id: 'r', grid: null, blocks: [asking('d', 'stock@1')] },
     ],
   };
   expect(requestsIn(definition).map(({ indicator }) => indicator)).toEqual([

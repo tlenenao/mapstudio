@@ -47,9 +47,9 @@ function seed(service: { seed: (id: string, definition: ReturnType<typeof newDef
   const common = { mode: 'locked' as const, alt: null, type: 'text' as const, role: 'body' as const };
   definition.pages = [
     {
-      id: 'page-1',
+      ...{ id: 'page-1', grid: null },
       blocks: ['Les ateliers ouvrent', 'Les vélos repartent'].map((text, order) => ({
-        ...{ ...common, id: `text-${order}` },
+        ...{ ...common, id: `text-${order}`, group: null },
         placement: { mode: 'grid', slot: 'main', order, span: { cols: 6, rows: 3 } },
         text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
       })),
@@ -300,7 +300,7 @@ test('P5: an atlas, from the menu of the page to its file', async ({ page, conte
   definition.title = { mode: 'locked', text: 'Vélos' };
   definition.parameters.period = { kind: 'year', year: 2024 };
   const rect = { x: 15, y: 15, width: 80, height: 60 };
-  const placement = { mode: 'free', rect, rotation: 0, z: 0 } as const;
+  const placement = { mode: 'free', rect, rotation: 0, z: 0, slot: null, density: null } as const;
   pageOf(definition).blocks.push({ ...dataBlock('kpi', 'total', LOCATED), placement });
   service.seed(ID, definition);
   const jobs = await simulateJobs(context, portal);

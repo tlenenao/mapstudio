@@ -3,7 +3,6 @@ import {
   type Block,
   type Definition,
   definitionSchema,
-  neutralOptions,
   neutralRequest,
   newDefinition,
   parseDefinition,
@@ -15,12 +14,24 @@ import { keptTexts } from './kept.ts';
 import { modelOf } from './model.ts';
 
 const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
-const base = (id: string) => ({ id, mode: 'locked', alt: 'x', placement }) as const;
+const base = (id: string) => ({ id, mode: 'locked', alt: 'x', group: null, placement }) as const;
 const entity = { level: 'zone', code: 'x' };
 const layerUrl = 'https://portal.example/server/rest/services/repairs/FeatureServer/0';
 const request = {
   ...{ indicator: 'repairs@1', groupBy: { kind: 'none' as const }, compare: 'none' as const, entity },
   ...neutralRequest(),
+  filter: {
+    match: 'all' as const,
+    groups: [
+      {
+        match: 'all' as const,
+        conditions: [
+          { op: 'in' as const, dimension: 'kind', values: ['x'] },
+          { op: 'not-in' as const, dimension: 'kind', values: ['x'] },
+        ],
+      },
+    ],
+  },
 };
 const asked = { from: 'catalogue' as const, request };
 const symbol = {
@@ -40,7 +51,8 @@ const blocks: Block[] = [
   {
     ...{ ...base('chart'), type: 'chart', kind: 'bar', data: asked, title: 'x' },
     options: {
-      ...{ ...neutralOptions(), highlight: 'x', target: { value: 1, label: 'x' } },
+      axis: { from: null, to: null, title: 'x' },
+      ...{ labels: 'auto', multiples: false, icon: null, highlight: 'x', target: { value: 1, label: 'x' } },
       annotations: [
         { kind: 'line', at: 'mean', label: 'x' },
         { kind: 'band', at: 'previous', label: 'x' },
@@ -101,7 +113,7 @@ const every = (): Definition => {
         ...{ columns: [{ name: 'x', kind: 'text' }], rows: [['x']] },
       },
     ],
-    pages: [{ id: 'page-1', blocks: structuredClone(blocks) }],
+    pages: [{ id: 'page-1', grid: null, blocks: structuredClone(blocks) }],
   };
 };
 
@@ -116,6 +128,13 @@ const PATTERNED = [
   'block.asset',
   'block.basemap.source<item>.item',
   'block.data<catalogue>.request.entity.level',
+  'block.data<catalogue>.request.filter.groups[].conditions[]<between>.dimension',
+  'block.data<catalogue>.request.filter.groups[].conditions[]<between>.from|1',
+  'block.data<catalogue>.request.filter.groups[].conditions[]<between>.to|1',
+  'block.data<catalogue>.request.filter.groups[].conditions[]<empty>.dimension',
+  'block.data<catalogue>.request.filter.groups[].conditions[]<in>.dimension',
+  'block.data<catalogue>.request.filter.groups[].conditions[]<not-empty>.dimension',
+  'block.data<catalogue>.request.filter.groups[].conditions[]<not-in>.dimension',
   'block.data<catalogue>.request.groupBy<dimension>.dimension',
   'block.data<catalogue>.request.indicator',
   'block.data<catalogue>.request.normaliseBy',
@@ -125,6 +144,7 @@ const PATTERNED = [
   'block.data<catalogue>.request.splitBy<dimension>.dimension',
   'block.data<catalogue>.request.with[]',
   'block.data<table>.table',
+  'block.group',
   'block.icon',
   'block.id',
   'block.layers[].filters[].field',
@@ -180,6 +200,8 @@ function* free(
   if (held && (held.value === null || held.value === undefined)) return;
   // The drawing is written again whole, with a symbol of the page: see below.
   if (path.endsWith('.renderer')) return;
+  // The whole block leaves the page: see model.test.ts.
+  if (path.endsWith('.data<own>')) return;
   if (def.type === 'string') {
     if (isFree(def) !== wanted) return;
     const isUrl = def.format === 'url';

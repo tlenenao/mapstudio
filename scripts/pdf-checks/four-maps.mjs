@@ -1,9 +1,11 @@
 import {
   composeRequestSchema,
+  createRequestSchema,
   DEFAULT_THEME,
   neutralOptions,
   neutralRequest,
   newDefinition,
+  newMapBlock,
 } from '../../packages/core/src/index.ts';
 
 const [ZONES, POINTS] = [500, 230];
@@ -24,7 +26,15 @@ export function fourMaps() {
   const codes = Array.from({ length: ZONES }, code);
   const request = { ...neutralRequest(), indicator: 'repairs@1', compare: 'none' };
   const maps = Array.from({ length: 4 }, (_, order) => ({
-    ...{ id: `map-${order}`, type: 'chart', kind: 'schematic-map', mode: 'auto', alt: null, title: null },
+    ...{
+      id: `map-${order}`,
+      type: 'chart',
+      kind: 'schematic-map',
+      mode: 'auto',
+      alt: null,
+      title: null,
+      group: null,
+    },
     options: neutralOptions(),
     data: {
       from: 'catalogue',
@@ -33,7 +43,7 @@ export function fourMaps() {
     placement: { mode: 'grid', slot: 'main', order, span: null },
   }));
   const sources = {
-    ...{ id: 'sources', type: 'text', role: 'sources', mode: 'locked', alt: null },
+    ...{ id: 'sources', type: 'text', role: 'sources', mode: 'locked', alt: null, group: null },
     placement: { mode: 'grid', slot: 'footer', order: 0, span: null },
     text: [{ kind: 'body', align: 'left', runs: [{ text: 'Source : Atelier' }] }],
   };
@@ -49,10 +59,22 @@ export function fourMaps() {
     zones: codes.map((one, i) => ({ code: one, name: `Zone ${i}`, rings: [ringOf(i)] })),
   };
   return composeRequestSchema.parse({
-    definition: { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: [...maps, sources] }] },
+    definition: {
+      ...newDefinition('page-1'),
+      pages: [{ id: 'page-1', grid: null, blocks: [...maps, sources] }],
+    },
     ...{ layout: null, theme: DEFAULT_THEME, timeZone: 'Europe/Paris' },
     metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
     results: maps.map(({ id }) => ({ block: id, result, others: [], reference: null, shapes })),
     about: { indicators: [], subjects: [], entityName: null, licences: [], defaultLicence: null },
   });
+}
+
+/** What creates an infographic with these maps, by page. */
+export function withMapBlocks(maps) {
+  const pages = maps.map((ids, i) => ({
+    ...{ id: `page-${i + 1}`, grid: null },
+    blocks: ids.map((id, order) => newMapBlock(id, { mode: 'grid', slot: 'main', order, span: null })),
+  }));
+  return createRequestSchema.parse({ definition: { ...newDefinition('page-1'), pages }, layout: null });
 }

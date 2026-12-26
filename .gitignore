@@ -10,6 +10,8 @@ test-results/
 playwright-report/
 pdf-checks/
 !scripts/pdf-checks/
+# Answers and reports of the evaluation of the assistant.
+.evals/
 *.tsbuildinfo
 # Copied from the SDK of the maps by the build. The right to put it here is not established: ADR-74.
 packages/app/public/sdk/

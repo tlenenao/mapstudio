@@ -181,7 +181,7 @@ test.each<[string, Extract<Block, { type: 'table' }>['data']]>([
   ['typed on the page', { from: 'table', table: 't', columns: [0] }],
 ])('a table %s is drawn', (_from, data) => {
   const block: Block = {
-    ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null, data },
+    ...{ id: 'one', type: 'table', mode, placement, group: null, alt: 'Tableau', title: null, data },
     decor: { bars: true, arrows: false, heat: false, sparkline: false },
   };
   const root = { tag: 'svg' as const, attributes: {}, children: [] };
@@ -346,19 +346,25 @@ test('what stops at the edge of the page is told for a printer only, before the 
 });
 
 test.each<[string, Block]>([
-  ['pictogram', { id: 'one', type: 'pictogram', mode, placement, alt: 'Roue', icon: 'wheel', tint: 'text' }],
+  [
+    'pictogram',
+    { id: 'one', type: 'pictogram', mode, placement, group: null, alt: 'Roue', icon: 'wheel', tint: 'text' },
+  ],
   [
     'image',
     {
-      ...{ id: 'one', type: 'image', mode, placement, alt: 'Photo', asset: 'photo' },
+      ...{ id: 'one', type: 'image', mode, placement, group: null, alt: 'Photo', asset: 'photo' },
       ...{ crop: { x: 0, y: 0, width: 1, height: 1 }, tone: 'original' },
     },
   ],
-  ['qr', { id: 'one', type: 'qr', mode, placement, alt: 'Lien', url: 'https://workshop.example/' }],
+  [
+    'qr',
+    { id: 'one', type: 'qr', mode, placement, group: null, alt: 'Lien', url: 'https://workshop.example/' },
+  ],
   [
     'shape with an arrow',
     {
-      ...{ id: 'one', type: 'shape', mode, placement, alt: null },
+      ...{ id: 'one', type: 'shape', mode, placement, group: null, alt: null },
       ...{ shape: 'arrow', paint: { kind: 'solid', color: null } },
     },
   ],
@@ -386,7 +392,10 @@ test('one block alone is only stopped by what is wrong with it', () => {
 });
 test('what is wrong around a map is told of the map, once', () => {
   const rect = { x: 10, y: 10, width: 40, height: 20 };
-  const map: Block = { ...newMapBlock('one', { mode: 'free', rect, rotation: 0, z: 1 }, null), alt: 'Carte' };
+  const map: Block = {
+    ...newMapBlock('one', { mode: 'free', slot: null, density: null, rect, rotation: 0, z: 1 }, null),
+    alt: 'Carte',
+  };
   const out = { rect: { x: 900, y: 10, width: 40, height: 20 } };
   const drawn = [
     textBlock('title', ['h1', 'Titre']),
@@ -417,6 +426,7 @@ const pagesOf = (problems: BlockProblem[], ...drawn: ComputedBlock[][]): Composi
       ...one.definition,
       pages: drawn.map((blocks, i) => ({
         id: `page-${i + 1}`,
+        grid: null,
         blocks: blocks.map(({ id }) => (id === 'map' ? map : freeBlock(id, 0, 0))),
       })),
     },

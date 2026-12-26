@@ -62,7 +62,7 @@ test('a setting made for another address is not the one of this layer', () => {
 });
 test('each choice is one step, an undo is told, and a redo or a choice is not', () => {
   const definition = newDefinition('page');
-  const pages = [{ id: 'page', blocks: [block()] }];
+  const pages = [{ id: 'page', grid: null, blocks: [block()] }];
   let id = 0;
   const store = createEditorStore(
     { ...definition, pages },

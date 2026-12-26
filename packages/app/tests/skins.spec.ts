@@ -18,7 +18,13 @@ import { type Portal, signIn } from './portal.ts';
 const ID = '00000000-0000-4000-8000-000000000001';
 const GONE = 'L’habillage de cette infographie n’est plus disponible. Voici l’habillage Éditorial.';
 const placed = (id: string, slot: SlotId, order: number) =>
-  ({ id, mode: 'auto', alt: null, placement: { mode: 'grid', slot, order, span: null } }) as const;
+  ({
+    id,
+    mode: 'auto',
+    alt: null,
+    group: null,
+    placement: { mode: 'grid', slot, order, span: null },
+  }) as const;
 const chart = (id: string, indicator: string, order: number): Block => ({
   ...placed(id, 'main', order),
   ...{ type: 'chart', kind: 'bar', title: null, options: neutralOptions() },
@@ -40,6 +46,7 @@ const seeded = (theme: string): Definition => {
     pages: [
       {
         id: 'page-1',
+        grid: null,
         blocks: [
           {
             ...placed('title', 'banner', 0),

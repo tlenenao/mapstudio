@@ -25,6 +25,7 @@ const kpi = (id: string): Block => ({
   type: 'kpi',
   mode: 'auto',
   alt: null,
+  group: null,
   label: null,
   kind: 'figure',
   target: null,
@@ -97,6 +98,36 @@ test('a letter typed then erased leaves no step, but both are sent', () => {
   // Not merged: a step like any other.
   expect(title(a, start, info('c3', 6500, 'title')).history.past.length).toBe(3);
 });
+test('a key held down over many blocks is one step, that never grows, and undoes them all', () => {
+  const rect = { x: 0, y: 0, width: 10, height: 10 };
+  const start = commit(three, info('c1', 1), (draft) => {
+    for (const block of blocksOf(draft))
+      block.placement = {
+        ...{ mode: 'free', rect: { ...rect }, rotation: 0, z: 0 },
+        ...{ slot: null, density: null },
+      };
+  }).history;
+  const press = (history: History, i: number, by: number) =>
+    commit(history, info(`k${i}`, 5000 + i * 33, 'move'), (draft) => {
+      for (const { placement } of blocksOf(draft))
+        if (placement.mode === 'free') Object.assign(placement.rect, { x: placement.rect.x + by });
+    });
+  let held = start;
+  for (let i = 0; i < 200; i++) {
+    const { history, emitted } = press(held, i, 1);
+    expect(emitted?.patches).toHaveLength(3);
+    held = history;
+  }
+  expect(held.past).toHaveLength(start.past.length + 1);
+  const undone = undo(held, info('u', 20_000));
+  expect(undone.emitted?.patches).toHaveLength(3);
+  expect(undone.history.definition).toEqual(start.definition);
+  expect(redo(undone.history, info('r', 20_001)).history.definition).toEqual(held.definition);
+  // There and back: nothing to undo.
+  const back = press(press(start, 1, 1).history, 2, -1).history;
+  expect(back.definition).toEqual(start.definition);
+  expect(back.past).toEqual(start.past);
+});
 test('undoing a long run of typing stays small enough to be saved', () => {
   let history = three;
   for (let i = 1; i <= 1000; i++)
@@ -115,8 +146,8 @@ test('undoing or redoing merged typing sends the text once, however long it is',
     block.text = [{ kind: 'body', align: 'left', runs: Array.from({ length: 10 }, () => ({ text })) }];
   };
   const start = commit(three, info('c1', 0), (draft) => {
-    const { id, mode, alt, placement } = kpi('t');
-    blocksOf(draft).push({ id, mode, alt, placement, type: 'text', role: 'body', text: [] });
+    const { id, mode, alt, group, placement } = kpi('t');
+    blocksOf(draft).push({ id, mode, alt, group, placement, type: 'text', role: 'body', text: [] });
     write('a')(draft);
   }).history;
   let typed = start;

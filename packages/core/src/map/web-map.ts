@@ -1,6 +1,7 @@
 import { canReadAddress, isLayerAddress, layerId } from '../schema/address.ts';
 import { neutralLayer } from '../style/neutral.ts';
-import { policyProblems, type RefusalKind } from '../style/policy.ts';
+import { policyProblems } from '../style/policy.ts';
+import type { RefusalKind } from '../style/policy-schema.ts';
 
 // In browsers and in Node alike, but in none of the types that this package may use.
 declare const URL: new (url: string) => { protocol: string; hostname: string };

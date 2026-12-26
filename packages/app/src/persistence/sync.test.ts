@@ -92,7 +92,7 @@ const text = (id: string, size: number, character = 'y'): JsonPatch => {
     op: 'add',
     path: '/pages/0/blocks/0',
     value: {
-      ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null },
+      ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null, group: null },
       placement: { mode: 'grid', slot: 'main', order: 0, span: null },
       text: [{ kind: 'body', align: 'left', runs }],
     },
@@ -548,7 +548,7 @@ test('more than 500 patches: several sends, never inside a change', async () => 
   expect(sent().map(({ patches }) => patches.length)).toEqual([500, 500, 2]);
   expect(title()).toBe('e');
 });
-test('more than 105,000 values, all counted: several sends', async () => {
+test('more than 117,000 values, all counted: several sends', async () => {
   const tab = await edited();
   // Two whole definitions of almost 50,000 values each, then small changes.
   const parts = (first: string) =>

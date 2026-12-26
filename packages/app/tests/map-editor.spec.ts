@@ -54,11 +54,14 @@ const map = (name: string, webmap: string | null, order: number, slot: SlotId = 
   alt: name,
 });
 const NOTE: Block = {
-  ...{ id: 'note', type: 'text', role: 'body', mode: 'locked', alt: null },
+  ...{ id: 'note', type: 'text', role: 'body', mode: 'locked', alt: null, group: null },
   text: [{ kind: 'body', align: 'left', runs: [{ text: 'À côté' }] }],
   placement: { mode: 'grid', slot: 'side', order: 0, span: null },
 };
-const pageOf = (...blocks: Block[]) => ({ ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] });
+const pageOf = (...blocks: Block[]) => ({
+  ...newDefinition('page-1'),
+  pages: [{ id: 'page-1', grid: null, blocks }],
+});
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
 const settings = (page: Page) => page.getByRole('complementary', { name: 'Réglages' });
 const warnings = (page: Page) => settings(page).getByRole('status').first();

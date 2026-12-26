@@ -245,7 +245,7 @@ describeWithDatabase('the atlas of a page', () => {
   });
   test('refused before any page: a model of several pages, none of which is chosen in silence', async () => {
     const definition = model();
-    definition.pages.push({ id: 'page-2', blocks: [] });
+    definition.pages.push({ id: 'page-2', grid: null, blocks: [] });
     expect(await failureOf(atlasKind(deps())(runOf(await stored(definition))))).toEqual(['pages', undefined]);
     expect(composed).toEqual([]);
   });
@@ -262,7 +262,7 @@ describeWithDatabase('the atlas of a page', () => {
     expect(composed).toEqual([]);
   });
   const image = (id: string, asset: string): Definition['pages'][number]['blocks'][number] => ({
-    ...{ id, type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+    ...{ id, type: 'image', asset, alt: 'Emblème', group: null, mode: 'locked', tone: 'original' },
     crop: { x: 0, y: 0, width: 1, height: 1 },
     placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   });
