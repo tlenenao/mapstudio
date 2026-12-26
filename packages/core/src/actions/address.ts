@@ -2,6 +2,18 @@
 export const withoutInvisible = (value: string): string =>
   value.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '');
 
+/**
+ * The same text, each hole being a sign that makes neither an address nor a number with what is beside it, and that
+ * hides none. As long, so that a place in one is the same in the other.
+ */
+export const withoutHoles = (text: string): string =>
+  text.replace(/\{[^{}]*\}/g, (hole, at: number) => {
+    // A letter beside it stays the first one, or the last one, of its word.
+    const [before, after] = [text.slice(0, at), text.slice(at + hole.length)];
+    const start = /[\p{L}\p{N}]$/u.test(before) ? ' ' : 'x';
+    return `${start}${'·'.repeat(hole.length - 2)}${/^[\p{L}\p{N}]/u.test(after) ? ' ' : 'x'}`;
+  });
+
 // What follows the name of a secret: a word, or several between quotes.
 const VALUE = String.raw`["']?\s*(?:[=:]\s*)?(?:"[^"]*"?|'[^']*'?|\S+)`;
 // French typography puts a space before a colon: « Secret : dossiers » is a name, "secret: dossiers" is not.

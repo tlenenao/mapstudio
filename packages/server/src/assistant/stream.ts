@@ -1,4 +1,4 @@
-import { type AssistContext, figuresIn, holdsAddress } from '@mapstudio/core';
+import { type AssistContext, figuresIn, holdsAddress, withoutHoles } from '@mapstudio/core';
 
 // The longest explanation that `replySchemaFor` accepts.
 const MAX_SAY = 600;
@@ -57,14 +57,14 @@ function pendingFrom(atoms: readonly Atom[], end: number, isAccent: boolean): nu
   return from;
 }
 
-/** Where the first number begins that the request does not hold. */
-function figureFrom(text: string, atoms: readonly Atom[], request: string): number {
+/** Where the first number begins. */
+function figureFrom(text: string, atoms: readonly Atom[]): number {
   const numbers = figuresIn(text).join('|');
   const start = atoms.findLast(({ at }) => {
     const before = text.slice(0, at);
     // A place inside a number would give two numbers, or another one.
     const both = [...figuresIn(before), ...figuresIn(text.slice(at))].join('|');
-    return both === numbers && figuresIn(before, request).length === 0;
+    return both === numbers && figuresIn(before).length === 0;
   });
   return start?.at ?? 0;
 }
@@ -91,13 +91,10 @@ function addressFrom(text: string): number {
 /**
  * Reads the explanation in an answer that is not finished: each piece gives what may be shown after the last one.
  * It stops before what `parseReply` refuses, and waits for the end of a number or of a hole. The whole explanation,
- * once checked, takes the place of these pieces: here a number is one of the request or stops the reading, as what
- * the actions do is only known at the end.
+ * once checked, takes the place of these pieces: here a number stops the reading, as what the actions do is only
+ * known at the end.
  */
-export function createSayReader(
-  request: string,
-  facts: AssistContext['facts'] = [],
-): (piece: string) => string {
+export function createSayReader(facts: AssistContext['facts'] = []): (piece: string) => string {
   // Not read yet: the beginning of the answer, then what follows the last whole character.
   let rest = '';
   let say = '';
@@ -137,12 +134,11 @@ export function createSayReader(
     if (refused >= 0) text = text.slice(0, refused);
     else if (!isWhole)
       text = text.slice(0, pendingFrom(atomsOf(text), text.length, /^\\u00[c-f]/i.test(rest)));
-    if (figuresIn(text, request).length > 0) {
-      text = text.slice(0, figureFrom(text, atomsOf(text), request));
+    if (figuresIn(text).length > 0) {
+      text = text.slice(0, figureFrom(text, atomsOf(text)));
       isOver = true;
     }
-    // A space: what is on both sides of a hole does not become one word.
-    const read = text.replace(/\{[^{}]*\}/g, (hole) => ' '.repeat(hole.length));
+    const read = withoutHoles(text);
     if (holdsAddress(read)) {
       text = text.slice(0, addressFrom(read));
       isOver = true;

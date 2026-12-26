@@ -29,6 +29,8 @@ test.each([
   ['au second rang, une seconde', ['second', 'seconde']],
   ['a octuplé, dédoublé', ['octuple', 'dedouble']],
   ['une paire, un couple, une quatorzaine', ['paire', 'couple', 'quatorzaine']],
+  ['twelve ateliers, Thirty-five, two hundred', ['twelve', 'Thirty-five', 'two hundred']],
+  ['xii communes, le xixe siècle, chapitre vi, Xii', ['xii', 'xixe', 'vi', 'Xii']],
   // Accepted: the same word as the number.
   ['un vélo neuf', ['neuf']],
 ])('the numbers of %j', (text, expected) => {
@@ -44,6 +46,7 @@ test.each([
   'le CIVIL, le SAV, I',
   '{f1.subject} : {f12.direction}',
   'un tiers-lieu, des tiers-lieux',
+  'le cadre de vie, des vies, ci-dessous, à la mi-mars, un mix, en ml, v et x, le four, tenir, Vic',
 ])('no number in %j', (text) => {
   expect(figuresIn(text)).toEqual([]);
 });

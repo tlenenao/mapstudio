@@ -106,9 +106,22 @@ test('without a date, no comparison and the period of the page are fine', () => 
 });
 
 const says = (say: string) => JSON.stringify({ say, result: { kind: 'answer' } });
-test('a number is one of the request, or it is refused', () => {
+test('a number is refused, even one of the request: nobody would have checked it', () => {
   expect(problems(says('Une hausse de 12 %.'), 'que retenir ?')).toEqual([{ code: 'figure', path: '/say' }]);
-  expect(problems(says('Je garde les 5 premiers.'), 'garde les 5 premiers')).toEqual([]);
+  for (const say of ['Oui, 45 %.', 'Oui, c’est bien 45.', 'Oui, quarante-cinq pour cent.'])
+    expect(problems(says(say), 'est-ce 45 %, quarante-cinq ?'), say).toEqual([
+      { code: 'figure', path: '/say' },
+    ]);
+  // The setting of an action, as before.
+  const first = {
+    do: 'set-grouping',
+    block: 'main-1',
+    by: { kind: 'dimension', dimension: 'sector', limit: 5 },
+  };
+  const keep = JSON.stringify({
+    ...{ say: 'Je garde les 5 premiers.', result: { kind: 'act', actions: [first], again: false } },
+  });
+  expect(problems(keep, 'garde les 5 premiers')).toEqual([]);
   const ask = { kind: 'ask', question: 'Les 12 mois ?', choices: ['Oui', 'Les 24 mois'] };
   expect(problems(JSON.stringify({ say: 'Un détail.', result: ask }))).toEqual([
     { code: 'figure', path: '/result/question' },
@@ -252,9 +265,9 @@ test.each([
   const ask = { kind: 'ask', question: text, choices: [text, 'Une autre année'] };
   expect(problems(JSON.stringify({ say: text, result: ask }))).toEqual([]);
   expect(sayWith(text, chart)).toEqual([]);
-  // About the data, no figure.
+  // About the data, no figure, not even that of the request.
   expect(problems(says(text))).toEqual(FIGURE);
-  expect(problems(says(text), text)).toEqual([]);
+  expect(problems(says(text), text)).toEqual(FIGURE);
 });
 test.each([
   ...[
@@ -370,6 +383,31 @@ test('a text of the page is a sentence of ours, or words without a figure', () =
   expect(writing('Enfin {f1.change} de moins')).toEqual([`claim ${at}/text`]);
   expect(writing('Voir https://a.example/x')).toEqual([`schema ${at}/text`]);
   expect(writing(' \n')).toEqual([`schema ${at}/text`]);
+});
+test('two sentences of ours follow each other, and nothing else passes with them', () => {
+  const holes = ['subject', 'direction', 'change', 'compared'];
+  const context = sampleContext();
+  for (const block of context.blocks) block.room = 5000;
+  const facts = new Map([['f1', factAbout('Réparations')]]);
+  for (const one of shapesFor('f1', 'change', holes))
+    for (const text of [`${one}. ${one}.`, `${one}. Pour les ateliers.`, `${one}.\n${one}`]) {
+      expect(problems(says(text)), text).toEqual([]);
+      const title = written({ do: 'write-text', block: 'title-1', text });
+      const parsed = parseReply(title, context, '', facts);
+      if (!text.includes('ateliers')) expect(parsed, text).toHaveProperty('reply');
+    }
+  for (const text of [
+    'srv{f1.change}.example',
+    '{f1.change}.portal.example',
+    'http{f1.change}://a',
+    '{f1.change}pwd=abc',
+    '{f1.change} token=abc',
+    'Voir srv . example {f1.change}',
+    '{f1.change}@a',
+  ])
+    expect(problems(says(text)), text).toEqual(SCHEMA);
+  for (const text of ['12{f1.change}', '{f1.change}12', '{f1.change}douze', 'mille{f1.change}mille'])
+    expect(problems(says(text)), text).toEqual([{ code: 'figure', path: '/say' }]);
 });
 test('a text is not longer than its room, once its holes are filled', () => {
   // That of the title of the sample.
