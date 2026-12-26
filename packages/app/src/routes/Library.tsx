@@ -6,7 +6,8 @@ import { Examples } from '../examples/Examples.tsx';
 import { keepFocus } from '../focus.ts';
 import { Item, linkOf, nameOf } from '../library/Item.tsx';
 import { addressOf, placeOf, Tabs } from '../library/Tabs.tsx';
-import { codeOf, createApiClient, mayBeCreated } from '../persistence/api.ts';
+import { codeOf, createApiClient, createRequest, mayBeCreated } from '../persistence/api.ts';
+import { readRefreshes } from '../persistence/refreshes.ts';
 import { problemOf as failureOf } from '../save/cause.tsx';
 import { makeOnce } from '../save/making.ts';
 import { useNow } from '../save/moment.ts';
@@ -14,6 +15,7 @@ import type { Session } from '../session.ts';
 import type ShareDialogComponent from '../share/ShareDialog.tsx';
 import { binTexts } from '../texts/bin.ts';
 import { libraryTexts as say } from '../texts/library.ts';
+import { refreshTexts } from '../texts/refresh.ts';
 import { texts } from '../texts.ts';
 import styles from './library.module.css';
 
@@ -62,6 +64,17 @@ export default function Library({
   const [message, setMessage] = useState<Message & { count: number }>({ text: '', tone: 'info', count: 0 });
   // Apart from `message`: a reading says nothing about the actions, nor they about it.
   const [unread, setUnread] = useState<(Omit<Message, 'tone'> & { turn: number }) | null>(null);
+  // Null: nothing to refresh, or not known. It says nothing of a failure: the screen does, once it is open.
+  const [due, setDue] = useState<number | null>(null);
+  useEffect(() => {
+    const stop = new AbortController();
+    readRefreshes(createRequest({ auth, fetch, tab: crypto.randomUUID() }), stop.signal).then(
+      (items) =>
+        !stop.signal.aborted && items.length > 0 && setDue(items.filter(({ isRolling }) => isRolling).length),
+      () => {},
+    );
+    return () => stop.abort();
+  }, [auth]);
   const [format, setFormat] = useState<FormatId>('a4-portrait');
   const now = useNow();
   const title = useRef<HTMLHeadingElement>(null);
@@ -265,6 +278,7 @@ export default function Library({
           </select>
         </label>
         <Button onPress={() => void create()}>{say.blank}</Button>
+        {due !== null && <Link href="/refresh">{refreshTexts.link(due)}</Link>}
         {rights.length > 0 && <Link href="/admin">{say.manage}</Link>}
         <Examples api={api} open={open} />
       </div>
