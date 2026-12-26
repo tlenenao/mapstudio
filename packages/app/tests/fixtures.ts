@@ -114,9 +114,12 @@ export const flick = (locator: Locator, from: readonly [number, number], to: rea
             },
           }),
         );
+      // The browser gives no capture to a press that it did not see.
+      node.hasPointerCapture = () => true;
       send('pointerdown', from);
       send('pointermove', to);
       send('pointerup', to);
+      Reflect.deleteProperty(node, 'hasPointerCapture');
     },
     [from, to] as const,
   );
