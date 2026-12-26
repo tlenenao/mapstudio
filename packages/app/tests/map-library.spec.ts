@@ -20,13 +20,13 @@ import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
-type Library = { styles: StyleList['items']; asked: number };
+type Library = { styles: StyleList['items']; retired: string[]; asked: number };
 const test = served.extend<{ maps: Maps; library: Library }>({
   maps: [async ({ context, portal }, use) => use(await simulateMaps(context, portal)), { auto: true }],
   // The routes of the service, in memory: the last version of each style.
   library: [
     async ({ context, portal }, use) => {
-      const library: Library = { styles: [], asked: 0 };
+      const library: Library = { styles: [], retired: [], asked: 0 };
       await context.route('**/api/styles**', async (route) => {
         const request = route.request();
         const token = (request.headers()['x-esri-authorization'] ?? '').replace(/^Bearer /, '');
@@ -44,7 +44,9 @@ const test = served.extend<{ maps: Maps; library: Library }>({
         const id = pathname.endsWith('/retire') ? pathname.split('/').at(-2) : body.content.id;
         const last = library.styles.find((one) => one.style.id === id)?.style.version;
         const base = pathname.endsWith('/retire') ? body.base : body.base?.version;
-        if (last !== base) return route.fulfill({ status: 409, json: { error: 'conflict', revision: last } });
+        // The service never gives a retired id again.
+        if (last !== base || library.retired.includes(id))
+          return route.fulfill({ status: 409, json: { error: 'conflict', revision: last } });
         library.styles = library.styles.filter((one) => one.style.id !== id);
         if (!pathname.endsWith('/retire'))
           library.styles.unshift({ style: mapStyleSchema.parse(body.content), mine: true, owner: 'demo' });
@@ -185,6 +187,26 @@ test('a style published meanwhile is read again: the next try replaces it', asyn
   await button(page, 'Enregistrer').click();
   await expect(announced(page)).toHaveText('Style enregistré : Rouge');
   expect(library.styles.map(({ style }) => style)).toEqual([styleOf({ version: 3 })]);
+});
+
+test('a style retired elsewhere meanwhile: the next try keeps it as a new one', async ({
+  page,
+  service,
+  library,
+}) => {
+  service.seed(ID, pageOf(mapWith({ from: 'red@1', spec, renderer: drawing(214), edited: false })));
+  library.styles = [{ style: styleOf(), mine: true, owner: 'demo' }];
+  await open(page);
+  await button(page, 'Enregistrer ce style').click();
+  // By another tab.
+  library.styles = [];
+  library.retired = ['red'];
+  await button(page, 'Enregistrer').click();
+  await expect(settings(page).getByRole('alert')).toContainText('Ce style a changé entre-temps');
+  await button(page, 'Enregistrer').click();
+  await expect(announced(page)).toHaveText('Style enregistré : Rouge');
+  expect(library.styles.map(({ style }) => [style.name, style.version])).toEqual([['Rouge', 1]]);
+  expect(library.styles[0]?.style.id).not.toBe('red');
 });
 
 test('a style whose answer was lost is not a conflict, and is kept once', async ({
