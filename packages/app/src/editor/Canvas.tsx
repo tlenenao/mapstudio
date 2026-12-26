@@ -291,7 +291,7 @@ export function Canvas({
     return store.subscribe((state, before) => {
       if (state.history !== before.history)
         ages.current.of.set(state.history.definition, ++ages.current.last);
-      if (state.readOnly || state.history !== before.history) gesture.current?.cancel();
+      if (state.readOnly || state.isHeld || state.history !== before.history) gesture.current?.cancel();
       if (state.readOnly && before.editing !== null) announce(texts.editor.announce.readOnly);
       if (state.editing !== null && state.editing !== before.editing) startTyping();
     });

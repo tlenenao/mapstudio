@@ -186,6 +186,8 @@ export const texts = {
     failed: 'La page n’a pas pu être mise à jour. Vos modifications sont conservées.',
     tools: 'Outils de la page',
     assistant: 'Assistant',
+    warnings: (count: number) =>
+      count > 1 ? `${count} avertissements sur la page` : '1 avertissement sur la page',
     assistantNotLoaded: 'L’assistant n’a pas pu être chargé.',
     menu: 'Actions',
     menuNotLoaded: 'Le menu n’a pas pu être chargé. Vérifiez votre connexion, puis réessayez.',
@@ -221,6 +223,7 @@ export const texts = {
       undone: (label: string) => `Annulé : ${label}`,
       redone: (label: string) => `Rétabli : ${label}`,
       readOnly: 'Lecture seule : la page ne peut pas être modifiée',
+      held: 'Une proposition est affichée : appliquez-la ou fermez-la pour modifier la page',
     },
     reduced: (
       name: string,

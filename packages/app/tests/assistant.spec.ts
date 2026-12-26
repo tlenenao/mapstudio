@@ -15,6 +15,7 @@ import { createSimulated } from '../../server/src/assistant/simulated.ts';
 import { dataBlock, emptyText } from '../src/blocks/data-blocks.ts';
 import { objectBlock } from '../src/blocks/objects.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
+import { texts } from '../src/texts.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { draftsOf, signIn } from './portal.ts';
@@ -28,7 +29,10 @@ const act = (say: string, actions: Actions, again = false): Answer => [
 ];
 
 /** The answers of the service, one for each call. Without any left, those of the simulated provider. */
-type Assistant = { turns: TurnRequest[]; answers: (Answer | ((turn: TurnRequest) => Answer))[] };
+type Assistant = {
+  turns: TurnRequest[];
+  answers: (Answer | ((turn: TurnRequest) => Answer | Promise<Answer>))[];
+};
 const simulated = createSimulated(RECORDINGS);
 const test = served.extend<{ assistant: Assistant }>({
   assistant: [
@@ -42,7 +46,7 @@ const test = served.extend<{ assistant: Assistant }>({
         const turn = route.request().postDataJSON() as TurnRequest;
         assistant.turns.push(turn);
         const next = assistant.answers.shift();
-        let answer = typeof next === 'function' ? next(turn) : next;
+        let answer = typeof next === 'function' ? await next(turn) : next;
         if (answer === 'never') return;
         if (!answer) {
           const asked = {
@@ -350,23 +354,25 @@ test('an address or a password: said clearly, and nothing leaves', async ({ page
 
 test('the images of the page are in the preview too', async ({ page, images, service, assistant }) => {
   const asset = '00000000-0000-4000-8000-00000000000a';
-  const body = Buffer.from(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><path d="M0 0h2v1z"/></svg>',
-  );
+  const drawing = {
+    tag: 'svg',
+    attributes: { viewBox: '0 0 2 1' },
+    children: [{ tag: 'path', attributes: { d: 'M0 0H2V1Z' }, children: [] }],
+  };
   // Those of someone else: they are read through the definition.
-  images.shared.set(asset, { type: 'image/svg+xml', body });
+  images.shared.set(asset, { type: 'application/json', body: Buffer.from(JSON.stringify(drawing)) });
   const definition = pageOfBlocks();
   const image = objectBlock('image', 'image-1', { icon: '', url: '' });
   pageOf(definition).blocks = [{ ...image, asset, alt: 'Le logo' } as Block];
   service.seed(ID, definition);
   await page.goto(`/e/${ID}`);
   await signIn(page);
-  await expect(page.locator('[data-block] img')).toHaveCount(1);
+  await expect(page.locator('[data-block] path[d="M0 0H2V1Z"]')).toHaveCount(1);
   await openPanel(page);
   assistant.answers = [act('Au carré.', [{ do: 'set-format', format: 'square' }])];
   await tell(page, 'au carré');
   await settled(page);
-  await expect(preview(page).locator('img')).toHaveCount(1);
+  await expect(preview(page).locator('path[d="M0 0H2V1Z"]')).toHaveCount(1);
 });
 
 test('a question: its choices are buttons, and the field stays free', async ({ page, assistant }) => {
@@ -424,9 +430,11 @@ test('an entity named in the request; the page changes meanwhile: the actions ar
 }) => {
   await open(page);
   await openPanel(page);
+  const undone = Promise.withResolvers<void>();
   assistant.answers = [
     act('Au carré.', [{ do: 'set-format', format: 'square' }]),
-    ({ context }) => {
+    async ({ context }) => {
+      await undone.promise;
       const entity = context.offer.entities.find(({ name }) => name === 'Émeraude')?.key ?? null;
       return act('Je limite la page.', [
         { do: 'set-entity', target: 'page', entity },
@@ -436,19 +444,99 @@ test('an entity named in the request; the page changes meanwhile: the actions ar
   ];
   await tell(page, 'au carré');
   await button(page, 'Appliquer').click();
+  // Undone while the model writes: the actions are those of the page as it is now.
   await tell(page, 'seulement emeraude, au carré');
+  await expect.poll(() => assistant.turns.length).toBe(2);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect(page.getByText(/^Annulé/)).toBeVisible();
+  undone.resolve();
   await settled(page);
   await expect(panel(page)).toContainText('35 → 20');
-  // Already square: this one would do nothing.
-  await expect(panel(page).getByRole('listitem').nth(1)).toContainText('Ne peut plus s’appliquer');
-  await button(page, 'Action par action').focus();
-  await page.keyboard.press('Control+z');
-  await expect(panel(page)).not.toContainText('Ne peut plus s’appliquer');
+  await expect(panel(page).getByRole('listitem').nth(1)).not.toContainText('Ne peut plus');
   await button(page, 'Appliquer').click();
   await send(page);
   await expect
     .poll(() => service.find(ID).definition.parameters)
     .toMatchObject({ entity: { level: 'zone', code: 'Z02' }, format: 'square' });
+});
+
+test('what the settings said of the page stays at hand; words not checked yet are said so', async ({
+  page,
+}) => {
+  // The words come, and the end of the answer does not.
+  await page.addInitScript(() => {
+    const plain = window.fetch;
+    window.fetch = (input, init) => {
+      if (!String(input instanceof Request ? input.url : input).endsWith('/api/assistant/turns'))
+        return plain(input, init);
+      const start = (controller: ReadableStreamDefaultController) =>
+        controller.enqueue(new TextEncoder().encode('{"say":"Un record absolu."}\n'));
+      const headers = { 'content-type': 'application/x-ndjson' };
+      return Promise.resolve(new Response(new ReadableStream({ start }), { headers }));
+    };
+  });
+  await open(page);
+  await expect(button(page, 'Assistant')).toHaveAttribute('aria-expanded', 'false');
+  await openPanel(page);
+  await expect(button(page, 'Assistant')).toHaveAttribute('aria-expanded', 'true');
+  await panel(page).getByText('1 avertissement sur la page').click();
+  await expect(panel(page)).toContainText(texts.editor.missingSources);
+  await tell(page, 'au carré');
+  await expect(panel(page)).toContainText('Un record absolu.');
+  await expect(words(page)).toContainText('prépare sa réponse');
+  await expect(panel(page)).toContainText('non vérifiée');
+  await expectAccessible(page);
+});
+
+test('under a preview, no key and no gesture changes the page', async ({ page, service, assistant }) => {
+  await open(page);
+  await page.locator('[data-frame="main-1"]').click();
+  await page.keyboard.press('ArrowUp');
+  await send(page);
+  await expect.poll(() => changes(service).length).toBe(1);
+  await openPanel(page);
+  // A block is held by the pointer when the answer comes, and dropped after it.
+  const shown = Promise.withResolvers<void>();
+  assistant.answers = [
+    async () => {
+      await shown.promise;
+      return act('Au carré.', [{ do: 'set-format', format: 'square' }]);
+    },
+  ];
+  await tell(page, 'au carré');
+  await page.locator('[data-frame="kpi-1"]').hover();
+  await page.mouse.down();
+  await page.mouse.move(500, 500, { steps: 4 });
+  shown.resolve();
+  await settled(page);
+  await page.mouse.move(500, 600, { steps: 4 });
+  await page.mouse.up();
+  // The page has the focus, then a button of the panel.
+  const before = JSON.stringify(service.find(ID).definition);
+  const keys = [
+    'Delete',
+    'ArrowUp',
+    'ArrowDown',
+    'Control+ArrowRight',
+    'Control+z',
+    'Control+y',
+    'Control+v',
+  ];
+  await preview(page).click({ position: { x: 12, y: 200 } });
+  for (const key of keys) await page.keyboard.press(key);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  for (const key of keys) await page.keyboard.press(key);
+  await button(page, 'Annuler').focus();
+  for (const key of keys) await page.keyboard.press(key);
+  await send(page);
+  await expect(button(page, 'Appliquer')).toBeEnabled();
+  await button(page, 'Appliquer').click();
+  await send(page);
+  await expect.poll(() => service.find(ID).definition.parameters.format).toBe('square');
+  // The proposal, and nothing else.
+  expect(changes(service)).toHaveLength(2);
+  expect(JSON.stringify(service.find(ID).definition).replace('"square"', '"a4-portrait"')).toBe(before);
+  await expect(page.getByText('Une proposition est affichée')).toBeVisible();
 });
 
 test('read only: the proposal can be seen, and not applied', async ({ page, service }) => {

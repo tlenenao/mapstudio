@@ -58,8 +58,8 @@ export function Assistant({
   metadata,
   entityName,
   request,
-  onPreview,
   onClose,
+  children,
 }: {
   session: DataSession;
   store: EditorStore;
@@ -72,9 +72,9 @@ export function Assistant({
   entityName: string | undefined;
   /** Sent at once, unless it is empty. */
   request: string;
-  /** Whether a proposal is over the page, which cannot be used meanwhile. Always the same function. */
-  onPreview: (isShown: boolean) => void;
   onClose: () => void;
+  /** What the settings said of the page. */
+  children?: ReactNode;
 }): ReactNode {
   const { auth, data } = session;
   // The skins of the panel of the page: those that this application can draw.
@@ -207,9 +207,9 @@ export function Assistant({
     [keys, settings, versions, asked],
   );
   useLayoutEffect(() => {
-    onPreview(isShown);
-    return () => onPreview(false);
-  }, [onPreview, isShown]);
+    store.getState().setHeld(isShown);
+    return () => store.getState().setHeld(false);
+  }, [store, isShown]);
   const focusField = () => side.current?.querySelector('input')?.focus();
   useEffect(focusField, []);
   // Never lost with a button that goes away, nor left on the page that cannot be used.
@@ -241,6 +241,7 @@ export function Assistant({
         <Banner tone="info">
           {say.about} {session.settings.assistant?.provider === 'simulated' && say.simulated}
         </Banner>
+        {children}
         <form
           className={styles.proposal}
           onSubmit={(event) => {
@@ -256,7 +257,12 @@ export function Assistant({
           </div>
         </form>
         {/* Not announced: only the whole sentence is. */}
-        {isThinking && said && <p className={styles.words}>{said.text}</p>}
+        {isThinking && said && (
+          <div className={styles.words}>
+            <p>{said.text}</p>
+            <p className={styles.note}>{say.unproven}</p>
+          </div>
+        )}
         {/* Always there: a region added with its words may not be announced. */}
         <div role="status" className={styles.words}>
           {applied}

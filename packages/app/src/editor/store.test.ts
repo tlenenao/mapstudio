@@ -134,6 +134,29 @@ describe('createEditorStore', () => {
     setReadOnly(false);
     expect(editing()).toBeNull();
   });
+  it('under a proposal, lets the assistant alone write', () => {
+    const { store, ids } = setup();
+    const { change, select, edit, undo, redo, setHeld } = store.getState();
+    const all = ids();
+    select(['a']);
+    edit('a');
+    setHeld(true);
+    expect(store.getState().editing).toBeNull();
+    change('supprimer', drop);
+    select([]);
+    edit('a');
+    expect([ids(), store.getState().selection, store.getState().editing]).toEqual([all, ['a'], null]);
+    change('supprimer', drop, undefined, { kind: 'assistant' });
+    const left = ids();
+    expect(left).not.toEqual(all);
+    undo();
+    expect(ids()).toEqual(left);
+    setHeld(false);
+    undo();
+    setHeld(true);
+    redo();
+    expect(ids()).toEqual(all);
+  });
   it('changes nothing in read-only mode, by undo and redo either', () => {
     const { store, changes, ids } = setup();
     store.getState().change('supprimer', drop);

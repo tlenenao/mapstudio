@@ -18,6 +18,8 @@ export type EditorState = {
   // The selected block whose text is being typed.
   editing: string | null;
   readOnly: boolean;
+  // A proposal is over the page: only the assistant writes, once it is applied.
+  isHeld: boolean;
 };
 export type EditorActions = {
   /** `author`: the person, unless said. To undo is always a gesture of the person. */
@@ -28,6 +30,7 @@ export type EditorActions = {
   // Null: ends the typing. Of a block that is not selected, or read only, does the same.
   edit(id: string | null): void;
   setReadOnly(value: boolean): void;
+  setHeld(value: boolean): void;
 };
 export type EditorDeps = {
   now: () => string;
@@ -59,27 +62,30 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
       selection: [],
       editing: null,
       readOnly: false,
+      isHeld: false,
       change(label, recipe, mergeKey, author = deps.author) {
-        if (get().readOnly) return;
+        if (get().readOnly || (get().isHeld && author.kind !== 'assistant')) return;
         apply(commit(get().history, { ...info(), author, label, ...(mergeKey && { mergeKey }) }, recipe));
       },
       undo() {
-        if (!get().readOnly) apply(undo(get().history, info()));
+        if (!get().readOnly && !get().isHeld) apply(undo(get().history, info()));
       },
       redo() {
-        if (!get().readOnly) apply(redo(get().history, info()));
+        if (!get().readOnly && !get().isHeld) apply(redo(get().history, info()));
       },
       select(ids) {
-        const { history, selection } = get();
+        const { history, selection, isHeld } = get();
+        if (isHeld) return;
         const next = existing(history, ids);
         if (next.length !== selection.length || next.some((id, at) => id !== selection[at]))
           set(withSelection(next));
       },
       edit(id) {
-        const { selection, readOnly } = get();
-        set({ editing: id !== null && !readOnly && selection.includes(id) ? id : null });
+        const { selection, readOnly, isHeld } = get();
+        set({ editing: id !== null && !readOnly && !isHeld && selection.includes(id) ? id : null });
       },
       setReadOnly: (readOnly) => set({ readOnly, ...(readOnly && { editing: null }) }),
+      setHeld: (isHeld) => set({ isHeld, ...(isHeld && { editing: null }) }),
     };
   });
 }
