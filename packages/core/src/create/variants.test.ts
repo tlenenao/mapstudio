@@ -72,7 +72,7 @@ test('three pages: what matters, the detail, then the values and the method', ()
     ]);
     expect(second?.slice(0, 3)).toEqual(['title', 'subtitle', 'chart']);
     expect(second?.length).toBeGreaterThan(3);
-    expect(third).toEqual(['title', 'table', 'table', 'method', 'sources']);
+    expect(third).toEqual(['title', 'subtitle', 'table', 'table', 'method', 'sources']);
   }
 });
 test('one indicator: still three pages, and a chart on the second one', () => {
@@ -99,7 +99,7 @@ test('it is settled on every page', () => {
   expect(settled).toEqual([
     ['title', 'subtitle', 'kpi', 'takeaways', 'summary'],
     ['title', 'subtitle', 'chart'],
-    ['title', 'table', 'method', 'sources'],
+    ['title', 'subtitle', 'table', 'method', 'sources'],
   ]);
 });
 

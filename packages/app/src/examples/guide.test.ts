@@ -4,6 +4,7 @@ import { COMMANDS } from '../editor/commands.ts';
 import { commandOf } from '../editor/keyboard.ts';
 import icons from '../icons/ids.json' with { type: 'json' };
 import { createTexts } from '../texts/create.ts';
+import { exportTexts } from '../texts/export.ts';
 import { libraryTexts } from '../texts/library.ts';
 import { mapTexts } from '../texts/map.ts';
 import { panelTexts } from '../texts/map-panel.ts';
@@ -50,14 +51,14 @@ test('each shortcut that it tells does what it says', () => {
 });
 
 test('each name that it cites is on the screen, letter for letter', () => {
-  const { blocks, page, export: output } = texts;
+  const { blocks, page } = texts;
   const names: string[] = [
     ...[libraryTexts.create, libraryTexts.blank, libraryTexts.share, createTexts.next, createTexts.choose],
     ...[blocks.insert, blocks.chart, blocks.body, blocks.map, blocks.fields.alt, pagesTexts.add],
     ...[page.template, page.format, page.skin, mapTexts.picker.blank],
     ...[mapTexts.settings.move, mapTexts.settings.done, panelTexts.layers.title, panelTexts.layers.edit],
     ...[panelTexts.field, panelTexts.suggestions.title],
-    ...[output.preview, output.open, output.blocking, output.select, output.start],
+    ...[exportTexts.preview, exportTexts.open, exportTexts.blocking, exportTexts.select, exportTexts.start],
   ];
   const cited = [...all.matchAll(/« (.+?) »/g)].map(([, name]) => name);
   expect(new Set(cited)).toEqual(new Set(names));
