@@ -32,6 +32,8 @@ export function clipOf(definition: Definition, ids: readonly string[], from: str
     all.filter((block) => ids.includes(block.id) && !(block.type === 'text' && block.role === 'summary')),
   );
   for (const block of blocks) {
+    // Where it is seen: it may have been placed on a larger page.
+    if (block.placement.mode === 'free') block.placement.rect = clampFree(definition, block.placement.rect);
     if (block.type !== 'map' || !block.link || ids.includes(block.link.block)) continue;
     // What it showed was that of a map that stays behind.
     block.extent = copyOf(followed(block, all).extent);
@@ -65,6 +67,13 @@ export function readClip(written: string): Clip | 'other-version' | null {
   }
 }
 
+/** Null: it could not be pasted, being too large. */
+export function writeClip(clip: Clip): string | null {
+  const written = JSON.stringify(clip);
+  const read = readClip(written);
+  return read && read !== 'other-version' ? written : null;
+}
+
 const isSame = (a: TypedTable, b: TypedTable) =>
   JSON.stringify({ ...a, id: '' }) === JSON.stringify({ ...b, id: '' });
 /** `offset`: of the detached blocks, in millimetres. Returns the new identifiers, in the order of the clip. */
@@ -96,8 +105,10 @@ export function paste(
   const lowest = Math.min(
     ...blocks.map(({ placement }) => (placement.mode === 'free' ? placement.z : MAX_Z)),
   );
-  // From the last one: each arrives right after the rank of its original, which the next ones must not push.
-  for (const block of blocks.toReversed()) {
+  // In the grid, from the last one: each arrives right after the rank of its original, which the next ones must not
+  // push. The others in their order, which is that of those of the same rank.
+  const isFree = ({ placement }: Block) => placement.mode === 'free';
+  for (const block of [...blocks.filter((block) => !isFree(block)).toReversed(), ...blocks.filter(isFree)]) {
     rename(block, ids.get(block.id) as string);
     block.group = groups.get(block.group ?? '') ?? null;
     if (block.type === 'map' && block.link) block.link.block = ids.get(block.link.block) ?? block.link.block;
@@ -114,20 +125,31 @@ export function paste(
   return [...ids.values()];
 }
 
-const MAX_RUN = 5000;
+// Those of the schema.
+const [MAX_RUN, MAX_LINES] = [5000, 100];
+// An emoji may be several characters.
+const signs = new Intl.Segmenter('fr');
 /** What another application copied, as a text of the page. Null: no words. */
-export function textBlock(words: string, id: string): Block | null {
+export function textBlock(words: string, id: string): { block: Block; isShortened: boolean } | null {
   const lines = words
     .split(/\r\n|\r|\n/)
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: a font has no drawing for them.
-    .map((line) => line.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim())
+    // A font has no drawing for them, and a file cannot hold them.
+    .map((line) =>
+      line
+        .toWellFormed()
+        .replace(/[\p{Cc}\uFFFE\uFFFF]+/gu, ' ')
+        .trim(),
+    )
     .filter(Boolean);
   if (lines.length === 0) return null;
-  const text: RichText = lines.slice(0, 100).map((line) => ({
+  const text: RichText = lines.slice(0, MAX_LINES).map((line) => ({
     ...{ kind: 'body', align: 'left' },
-    runs: [{ text: line.slice(0, MAX_RUN) }],
+    runs: [{ text: line.slice(0, signs.segment(line).containing(MAX_RUN)?.index) }],
   }));
-  return { ...emptyText('body', id), text } as Block;
+  return {
+    block: { ...emptyText('body', id), text } as Block,
+    isShortened: lines.length > MAX_LINES || lines.some(({ length }) => length > MAX_RUN),
+  };
 }
 export const pasteText = (draft: Definition, block: Block, page: number) => append(draft, block, page);
 

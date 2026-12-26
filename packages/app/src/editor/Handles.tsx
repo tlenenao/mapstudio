@@ -17,9 +17,26 @@ const HANDLES: readonly Handle[] = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
 const CURSORS = ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize'];
 // On the screen, between two of them: nearer, the one of a side would cover that of its corner.
 const LEAST_PX = 36;
+const HANDLE_PX = 24;
 const TURN_PX = 30;
 // Half a handle, which stays upright, within the space around the page: further, the canvas would scroll more.
 const BEYOND_PX = 12;
+
+type Spot = { left: number; top: number };
+/** The edge of the page may bring two handles together: the one nearer its middle gives way, along the edge. */
+function spread(handles: Spot[], middle: Spot, least: number): void {
+  const far = (spot: Spot) => Math.hypot(spot.left - middle.left, spot.top - middle.top);
+  const placed: Spot[] = [];
+  for (const spot of handles.toSorted((a, b) => far(b) - far(a))) {
+    for (const other of placed) {
+      const [x, y] = [spot.left - other.left, spot.top - other.top];
+      if (Math.hypot(x, y) >= least) continue;
+      const side = Math.abs(x) > Math.abs(y) ? 'left' : 'top';
+      spot[side] = other[side] + Math.sign(middle[side] - other[side]) * least;
+    }
+    placed.push(spot);
+  }
+}
 
 /** Where a gesture shows the block, or null: where it is on the page. */
 export type Follow = ((id: string, place: { at: Rect; rotation?: number } | null) => void) | null;
@@ -75,10 +92,15 @@ export function Handles({
     };
     return { ...kept, isKept: kept.left === left && kept.top === top };
   };
+  // Around a block smaller than them, they stay side by side.
+  const [across, down] = [halfWidth, halfHeight].map((half) => Math.max(half, HANDLE_PX / 2 / zoom)) as [
+    number,
+    number,
+  ];
   const spots = HANDLES.map((handle) =>
     spotOf(
-      handle.includes('w') ? -halfWidth : handle.includes('e') ? halfWidth : 0,
-      handle.includes('n') ? -halfHeight : handle.includes('s') ? halfHeight : 0,
+      handle.includes('w') ? -across : handle.includes('e') ? across : 0,
+      handle.includes('n') ? -down : handle.includes('s') ? down : 0,
     ),
   );
   const isNear = (i: number, j: number) => {
@@ -89,10 +111,15 @@ export function Handles({
     document.querySelector<HTMLElement>(`[data-frame="${id}"]`)?.focus({ preventScroll: true });
     begin(event, id, kind);
   };
-  const above = halfHeight + TURN_PX / zoom;
+  const above = down + TURN_PX / zoom;
   // Above it, or else under it, or else inside.
-  const turning = [-above, above, TURN_PX / zoom - halfHeight].map((y) => spotOf(0, y));
-  const turn = turning.find(({ isKept }) => isKept) ?? turning[0];
+  const turning = [-above, above, TURN_PX / zoom - down].map((y) => spotOf(0, y));
+  const turn = (turning.find(({ isKept }) => isKept) ?? turning[0]) as Spot;
+  spread(
+    [...spots.filter((_, i) => i % 2 === 1), turn],
+    { left: px(width) / 2, top: px(height) / 2 },
+    HANDLE_PX / zoom,
+  );
   return (
     // The focus stays on the block.
     <div className={styles.layer} aria-hidden="true" onMouseDown={(event) => event.preventDefault()}>
@@ -116,7 +143,7 @@ export function Handles({
         <span
           className={styles.turn}
           data-handle="turn"
-          style={{ left: turn?.left, top: turn?.top }}
+          style={{ left: turn.left, top: turn.top }}
           onPointerDown={press('turn')}
         />
       )}

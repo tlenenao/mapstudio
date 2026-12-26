@@ -46,13 +46,20 @@ function definitionOf(i: number): Definition {
     ...dataBlock('kpi', 'kpi', indicators[i] as Indicator),
     placement: {
       mode: 'free',
-      ...{ rect: { x: 15, y: 15, width: 90, height: 40 }, rotation: 0, z: 0 },
+      ...{ rect: { x: 15, y: 15, width: 90, height: 40 }, rotation: 0, z: 0, slot: null, density: null },
     },
   });
   // Without a title, no accessible file. Without its sources, no file at all.
   pageOf(definition).blocks.push({
-    ...{ id: 'title', mode: 'auto', alt: null, type: 'text', role: 'title' },
-    placement: { mode: 'free', rect: { x: 15, y: 70, width: 150, height: 15 }, rotation: 0, z: 1 },
+    ...{ id: 'title', mode: 'auto', alt: null, group: null, type: 'text', role: 'title' },
+    placement: {
+      mode: 'free',
+      rect: { x: 15, y: 70, width: 150, height: 15 },
+      rotation: 0,
+      z: 1,
+      slot: null,
+      density: null,
+    },
     text: [{ kind: 'body', align: 'left', runs: [{ text: `Bilan ${NAMES[i]}` }] }],
   });
   addSources(definition, 'sources');
@@ -282,8 +289,15 @@ test('a locked text that cites the figure of before is named; two pages are both
       id: 'page-2',
       blocks: [
         {
-          ...{ id: 'note', mode: 'locked', alt: null, type: 'text', role: 'body' },
-          placement: { mode: 'free', rect: { x: 15, y: 15, width: 150, height: 30 }, rotation: 0, z: 0 },
+          ...{ id: 'note', mode: 'locked', alt: null, group: null, type: 'text', role: 'body' },
+          placement: {
+            mode: 'free',
+            rect: { x: 15, y: 15, width: 150, height: 30 },
+            rotation: 0,
+            z: 0,
+            slot: null,
+            density: null,
+          },
           text: [{ kind: 'body', align: 'left', runs: [{ text: 'Avec 1 240 réparations, un record.' }] }],
         },
       ],

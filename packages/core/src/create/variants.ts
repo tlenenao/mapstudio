@@ -342,7 +342,7 @@ function variantOf({ angle, template, pages: drafted }: Draft, subject: Subject,
     period: { ...period },
   });
   definition.template.ref = template.ref;
-  definition.pages = pages.map((made, i) => ({ id: `page-${i + 1}`, blocks: blocksOf(made, i) }));
+  definition.pages = pages.map((made, i) => ({ id: `page-${i + 1}`, grid: null, blocks: blocksOf(made, i) }));
   return { angle, template: template.ref, definition, wants };
 }
 

@@ -301,6 +301,8 @@ describeWithDatabase('definitions', () => {
   });
 
   test('still saves one of version 4 that was just below 2 MB: its migration makes it heavier', async () => {
+    // The requests of a person are counted.
+    const ochre = service.as('ochre');
     const chart = VERSION_4.pages[0]?.blocks.find(({ type }) => type === 'chart');
     const holding = (length: number) => {
       const texts = Array.from({ length: Math.ceil(length / 5000) }, (_, i) =>
@@ -329,10 +331,16 @@ describeWithDatabase('definitions', () => {
     const old = holding(5000 + 2 * 1024 * 1024 - sizeOf(holding(5000)) - 10_000);
     expect(sizeOf(old)).toBeGreaterThan(2 * 1024 * 1024 - 10_000);
     expect(sizeOf(old)).toBeLessThan(2 * 1024 * 1024);
-    const url = await open(amber);
+    const url = await open(ochre);
     await sql`update definitions set definition = ${JSON.stringify(old)}::jsonb
       where id = ${url.split('/').at(-1)}::uuid`.execute(database);
-    expect(await amber('PATCH', url, retitle('a', 1))).toMatchObject({ status: 200 });
+    expect(await ochre('PATCH', url, retitle('a', 1))).toMatchObject({ status: 200 });
+    // Its copy is sent whole.
+    const { definition } = (await ochre('GET', url)).body;
+    expect(sizeOf(definition)).toBeGreaterThan(2 * 1024 * 1024);
+    expect(await ochre('POST', '/api/definitions', { definition, layout: null })).toMatchObject({
+      status: 201,
+    });
   });
 
   test('lists its own infographics, the most recent first, page by page', async () => {

@@ -398,9 +398,10 @@ test('the template of several pages: every page takes it, and none is lost with 
   const start = definitionOf([], 'dossier@1');
   start.pages = (DOSSIER_TEMPLATE.pages ?? []).map((wants, i) => ({
     id: `page-${i + 1}`,
+    grid: null,
     blocks: typical(wants).map((one) => ({ ...one, id: `${i}-${one.id}` })),
   }));
-  start.pages.push({ id: 'page-4', blocks: [block('note', 'last')] });
+  start.pages.push({ id: 'page-4', grid: null, blocks: [block('note', 'last')] });
   const ids = ({ pages }: Definition) => pages.map(({ blocks }) => blocks.map(({ id }) => id).sort());
   const before = ids(start);
   for (const ref of ['overview@1', 'dossier@1', 'grid@2']) {

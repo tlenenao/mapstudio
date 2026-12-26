@@ -31,7 +31,7 @@ for (const { name, from, changed } of [
           mode: 'free',
           rect: { x: 12 + 38 * (i % 5), y: 15 + 45 * Math.floor(i / 5), width: 34, height: 30 },
           // Turned, a block is also aligned by its box: the longest way.
-          ...{ rotation: i % 2 ? 15 : 0, z: i },
+          ...{ rotation: i % 2 ? 15 : 0, z: i, slot: null, density: null },
         },
       });
     service.seed(ID, definition);
