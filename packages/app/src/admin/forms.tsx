@@ -27,14 +27,14 @@ function WithData({ load, ...props }: FormProps & { load: () => Promise<DataForm
   );
 }
 // Apart: nobody opens both at once.
-const loadIndicator = async () => (await import('./IndicatorCheck.tsx')).IndicatorForm;
-const loadPolicy = async () => (await import('./PoliciesTab.tsx')).PolicyForm;
+const indicatorForm = async () => (await import('./IndicatorCheck.tsx')).IndicatorForm;
+const policyForm = async () => (await import('./PoliciesTab.tsx')).PolicyForm;
 
 /** That of each tab. This module loads on demand: `Admin` only shows the lists at first. */
 export const FORMS: Partial<Record<CatalogueKind, ComponentType<FormProps>>> = {
   subject: SubjectForm,
-  indicator: (props) => <WithData {...props} load={loadIndicator} />,
-  'layer-policy': (props) => <WithData {...props} load={loadPolicy} />,
+  indicator: (props) => <WithData {...props} load={indicatorForm} />,
+  'layer-policy': (props) => <WithData {...props} load={policyForm} />,
 };
 
 export const LeaveDialog = ({
