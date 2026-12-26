@@ -317,6 +317,8 @@ const pictureSchema = z
       .string()
       .max(MAX_OUTLINE)
       .regex(/^[MHVZ\d.,]*$/),
+    // Denominators, as those of a layer: outside them, the map does not draw it. None: no limit.
+    scales: z.strictObject({ min: scale.optional(), max: scale.optional() }).optional(),
   })
   .refine(({ columns, rows, pixels }) => pixels.length === 4 * Math.ceil((4 * columns * rows) / 3), {
     error: 'as many pixels as its size says',

@@ -21,6 +21,12 @@ const LARGEST = (MAX_PICTURE_SIDE * 72) / PICTURE_DOTS;
 const LONGEST_FILE = 40_000;
 const MOST = 50;
 
+async function decoded(url: string): Promise<HTMLImageElement> {
+  const picture = new Image();
+  picture.src = url;
+  await picture.decode();
+  return picture;
+}
 /**
  * With its files inside. The SDK draws a symbol without those that are refused or missing, and says nothing: here they
  * fail. Through its requests, for the guards to judge each address.
@@ -41,18 +47,39 @@ async function whole(value: unknown, signal: AbortSignal): Promise<unknown> {
     const isDrawing = /^\s*<(\?xml|svg|!)/i.test(new TextDecoder().decode(bytes.subarray(0, 100)));
     copy.url = `data:image/${isDrawing ? 'svg+xml' : 'png'};base64,${bytes.toBase64()}`;
   }
-  const picture = new Image();
-  picture.src = copy.url as string;
-  await picture.decode();
+  await decoded(copy.url as string);
   return copy;
 }
 
-type Ready = { symbol: CIMSymbol; isPoint: boolean; isLine: boolean; width: number; height: number };
+type Scales = NonNullable<SymbolPicture['scales']>;
+type Ready = {
+  symbol: CIMSymbol;
+  isPoint: boolean;
+  isLine: boolean;
+  width: number;
+  height: number;
+  scales: Scales | null;
+};
+/** Null: at any scale. */
+function scalesOf({ type, minScale, maxScale }: Json): Scales | null {
+  const limit = (value: unknown) => (typeof value === 'number' && value > 0 ? value : undefined);
+  const [min, max] = [limit(maxScale), limit(minScale)];
+  return type === 'CIMSymbolReference' && (min || max) ? { min, max } : null;
+}
+/** The drawing of a layer, once the scales of its symbols are changed. */
+export const rescaled = (json: string, change: (scale: number, isFarthest: boolean) => number): Json =>
+  JSON.parse(json, (_, value) => {
+    const scales = isObject(value) ? scalesOf(value) : null;
+    if (!scales) return value;
+    const { min, max } = scales;
+    return { ...value, minScale: max ? change(max, true) : 0, maxScale: min ? change(min, false) : 0 };
+  });
 /** `width` and `height`: on the map, in points. */
 async function read(json: Json, signal: AbortSignal): Promise<Ready> {
   // Beside its place on the map, a picture would be beside its label too.
   const centred = json.type === 'esriPMS' ? { ...json, xoffset: 0, yoffset: 0 } : json;
-  const own = fromJSON((await whole(centred, signal)) as never);
+  const filled = (await whole(centred, signal)) as Json;
+  const own = fromJSON(filled as never);
   const symbol = own?.type === 'cim' ? own : convertToCIMSymbol(own as never);
   const { symbol: cim, primitiveOverrides } = symbol.data as unknown as {
     symbol: { type: string; effects?: unknown[]; symbolLayers: Json[] };
@@ -61,16 +88,23 @@ async function read(json: Json, signal: AbortSignal): Promise<Ready> {
   // They change it with each row, or their size cannot be changed here.
   if (primitiveOverrides?.length || cim.effects?.length)
     throw new Error('another drawing than that of the map');
+  // The SDK forgets the width: the map stretches the file, and this symbol would not.
+  if (own?.type === 'picture-marker') {
+    const { naturalWidth, naturalHeight } = await decoded(filled.url as string);
+    const scaleX = (own.width * naturalHeight) / (own.height * naturalWidth);
+    for (const layer of cim.symbolLayers) Object.assign(layer, { scaleX });
+  }
   const isPoint = cim.type === 'CIMPointSymbol';
   const isLine = cim.type === 'CIMLineSymbol';
   if (!isPoint && !isLine && cim.type !== 'CIMPolygonSymbol') throw new Error(cim.type);
   const preview = (await renderPreviewHTML(symbol)) as HTMLImageElement;
   // The SDK gives CSS pixels.
-  return { symbol, isPoint, isLine, width: 0.75 * preview.width, height: 0.75 * preview.height };
+  const size = { width: 0.75 * preview.width, height: 0.75 * preview.height };
+  return { symbol, isPoint, isLine, ...size, scales: scalesOf(json) };
 }
 /** `share`: of its size on the map. */
 async function drawn(
-  { symbol, isPoint, isLine, width, height }: Ready,
+  { symbol, isPoint, isLine, width, height, scales }: Ready,
   share: number,
 ): Promise<SymbolPicture> {
   let size = AREA;
@@ -98,7 +132,8 @@ async function drawn(
   const { data } = context.getImageData(0, 0, columns, rows);
   if (data.every((byte, i) => i % 4 !== 3 || byte === 0)) throw new Error('nothing drawn');
   const outline = outlineOf(columns, rows, data);
-  return { type: 'picture', columns, rows, pixels: new Uint8Array(data).toBase64(), outline };
+  const pixels = new Uint8Array(data).toBase64();
+  return { type: 'picture', columns, rows, pixels, outline, ...(scales && { scales }) };
 }
 
 /**

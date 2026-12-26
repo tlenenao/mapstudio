@@ -196,11 +196,11 @@ test('a layer that is not drawn has no legend, one that cannot be read has its n
 
 // A red dot, then nothing.
 const PICTURE = { type: 'picture', columns: 2, rows: 1, pixels: '/wAA/wAAAAA=', outline: '' };
-const readDrawing = (original: unknown) =>
+const readDrawing = (original: unknown, scale: number | null = null) =>
   legendOf(
     { setting: { ...withRenderer(LIMITS_10_20_40), style: null }, facts: ZONES, original },
     DEFAULT_THEME,
-    null,
+    scale,
     (_, opacity) => ({ width: 1, height: 1, href: `${opacity}` }),
   );
 test('a symbol that only the SDK draws is told by its picture', () => {
@@ -228,6 +228,39 @@ test('a picture that would not say the truth, or is not one, gives way to a note
     expect(readDrawing({ ...simple, symbol: { ...PICTURE, ...changes } })?.entries).toEqual(note);
   // The scale of colours says all of it.
   expect(readDrawing({ ...simple, visualVariables: [colorInfo] })?.entries).toMatchObject([{ kind: 'ramp' }]);
+});
+test('a picture that the map does not draw at its scale is not told', () => {
+  const near = { ...PICTURE, scales: { min: null, max: 50_000 } };
+  const far = { ...PICTURE, scales: { min: 50_000, max: null } };
+  const simple = { type: 'simple', symbol: near };
+  for (const original of [simple, { ...simple, visualVariables: [{ ...colorInfo }] }]) {
+    expect(readDrawing(original, 50_001)).toBeNull();
+    for (const scale of [50_000, 1000, null]) expect(readDrawing(original, scale)?.entries).toHaveLength(1);
+  }
+  const labels = (original: unknown, scale: number) =>
+    readDrawing(original, scale)?.entries.map(({ kind, ...entry }) => 'label' in entry && entry.label);
+  const uniqueValueInfos = ['a', 'b', 'c'].map((value) => ({ value, symbol: value === 'a' ? near : far }));
+  const kinds = {
+    type: 'uniqueValue',
+    field1: 'kind',
+    uniqueValueInfos,
+    defaultSymbol: near,
+    defaultLabel: 'z',
+  };
+  expect([1000, 400_000].map((scale) => labels(kinds, scale))).toEqual([
+    ['a', 'z'],
+    ['b', 'c'],
+  ]);
+  const classBreakInfos = [near, far].map((symbol, i) => ({ classMaxValue: i + 1, symbol }));
+  const classes = {
+    type: 'classBreaks',
+    field: 'rate',
+    minValue: 0,
+    classBreakInfos,
+    defaultSymbol: far,
+    defaultLabel: 'z',
+  };
+  expect([1000, 400_000].map((scale) => labels(classes, scale))).toEqual([['de 0 à 1'], ['de 1 à 2', 'z']]);
 });
 
 // ---- The drawings that our own styles make.

@@ -284,6 +284,11 @@ function variableGroups(
   });
 }
 
+const isWithin = (
+  scale: number | null,
+  { min, max }: { min?: number | null | undefined; max?: number | null | undefined },
+) => scale === null || (scale >= (min ?? 0) && scale <= (max ?? Number.POSITIVE_INFINITY));
+
 type ClassBreaks = Extract<DrawnRenderer, { type: 'classBreaks' }>;
 type Swatch = { label: string; symbol: AnySymbol };
 function classesOf({ classBreakInfos, minValue }: ClassBreaks, { whole, center }: Context): Swatch[] {
@@ -326,6 +331,8 @@ function categoriesOf(renderer: Extract<DrawnRenderer, { type: 'uniqueValue' }>)
 
 function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
   const { facts, opaque, theme, scale } = context;
+  const isDrawn = ({ symbol }: { symbol: AnySymbol }) =>
+    symbol.type !== 'picture' || !symbol.scales || isWithin(scale, symbol.scales);
   if (renderer.type === 'heatmap') {
     const stops = renderer.colorStops.map(({ ratio, color }) => ({ value: ratio, draws: color }));
     const { field, legendOptions } = renderer;
@@ -401,7 +408,9 @@ function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
   const swatch = entryOf(false);
   const byDefault = (label: string): Swatch[] =>
     'defaultSymbol' in renderer && renderer.defaultSymbol
-      ? [{ label: clean(renderer.defaultLabel ?? '') || label, symbol: renderer.defaultSymbol }]
+      ? [{ label: clean(renderer.defaultLabel ?? '') || label, symbol: renderer.defaultSymbol }].filter(
+          isDrawn,
+        )
       : [];
 
   let group: Group;
@@ -409,16 +418,17 @@ function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
   let missing: LegendEntry[] = [];
   let symbols: readonly AnySymbol[];
   if (renderer.type === 'simple') {
+    if (!isDrawn(renderer)) return [];
     const label = clean(renderer.label ?? '');
     const swatches = [{ label: label === clean(facts.title) ? '' : label, symbol: renderer.symbol }];
     group = { name: '', unit: '', entries: variables.length > 0 ? [] : swatches.map(swatch) };
     symbols = [renderer.symbol];
   } else if (renderer.type === 'classBreaks') {
     const { field, normalizationType: type, normalizationField, legendOptions } = renderer;
-    const swatches = classesOf(renderer, context);
+    const swatches = classesOf(renderer, context).filter(isDrawn);
     // One class for everything: only the variables say something.
     const single = swatches.length === 1 && swatches[0]?.label === ALL;
-    symbols = renderer.classBreakInfos.map(({ symbol }) => symbol);
+    symbols = renderer.classBreakInfos.filter(isDrawn).map(({ symbol }) => symbol);
     let unit = unitOf(context, field);
     if (type === 'esriNormalizeByPercentOfTotal') unit = '% du total';
     if (type === 'esriNormalizeByLog') unit = 'logarithme décimal';
@@ -432,7 +442,7 @@ function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
     group = { name, unit, entries };
   } else {
     const { field1, field2, field3, legendOptions } = renderer;
-    const known = categoriesOf(renderer);
+    const known = categoriesOf(renderer).filter(isDrawn);
     const swatches = [...known, ...byDefault('Autres')];
     const hidden = swatches.length > MAX_CATEGORIES ? swatches.length - (MAX_CATEGORIES - 1) : 0;
     const names = [field1, field2, field3].flatMap((field) => (field ? [aliasOf(context, field)] : []));
@@ -500,8 +510,8 @@ export function legendOf(
   const { style, visible, opacity } = setting;
   if (visible === false || opacity === 0 || facts.problem) return null;
   const spec = style?.spec ?? null;
-  const { min, max } = spec?.scales ?? facts.scales ?? { min: null, max: null };
-  if (scale !== null && (scale < (min ?? 0) || scale > (max ?? Number.POSITIVE_INFINITY))) return null;
+  const scales = spec?.scales ?? facts.scales;
+  if (scales && !isWithin(scale, scales)) return null;
   const layer = clean(facts.title) || clean(facts.key);
   const renderer = style?.renderer ?? readRenderer(original);
   // A symbol that nothing draws: one of our own would tell a colour that the map does not have.

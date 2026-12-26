@@ -1,7 +1,15 @@
 // `openMap` against the fake services: what is shown, what changes, and what is asked for it.
 
+import { crc32 } from 'node:zlib';
 import { PORTAL } from '@mapstudio/auth/testing';
-import { type LayerSetting, neutralLayer, neutralSpec, type Renderer } from '@mapstudio/core';
+import {
+  DEFAULT_THEME,
+  type LayerSetting,
+  legendOf,
+  neutralLayer,
+  neutralSpec,
+  type Renderer,
+} from '@mapstudio/core';
 import type { MapState } from '@mapstudio/map';
 import type { CDPSession, Page } from '@playwright/test';
 import { IMAGE_TILES, png, STYLE, VECTOR_TILES } from './arcgis/basemaps.ts';
@@ -727,6 +735,131 @@ test('symbols too large for a legend keep their proportions', async ({ page, map
   const webmap = maps.addWebMap('Large', { operationalLayers: [classed(symbols)] });
   await view.open({ ...STATE, webmap, extent: CLOSE });
   expect(await sizesIn(view)).toEqual([31, 63, 125, 15]);
+});
+test('a picture that its symbol stretches keeps the size of the symbol', async ({ page, maps }) => {
+  const view = await begin(page);
+  const imageData = png(RED, 9).toString('base64');
+  const picture = (width: number, height: number, angle = 0) => ({
+    ...{ type: 'esriPMS', width, height, angle, contentType: 'image/png', imageData },
+  });
+  const symbols = {
+    wide: picture(24, 6),
+    high: picture(6, 24),
+    square: picture(12, 12),
+    turned: picture(24, 6, 90),
+  };
+  const webmap = maps.addWebMap('Stretched', { operationalLayers: [classed(symbols)] });
+  await view.open({ ...STATE, webmap, extent: CLOSE });
+  const read = (await view.original('zones')) as {
+    uniqueValueInfos: { symbol: { columns: number; rows: number; pixels: string } }[];
+  };
+  const drawn = read.uniqueValueInfos.map(({ symbol: { columns, rows, pixels } }) => {
+    const bytes = Buffer.from(pixels, 'base64');
+    const dots = bytes.filter((byte, i) => i % 4 === 3 && byte > 200).length;
+    // The whole of it, but its edges.
+    return [columns, rows, dots > 0.8 * columns * rows];
+  });
+  expect(drawn).toEqual([
+    [100, 25, true],
+    [25, 100, true],
+    [50, 50, true],
+    [25, 100, true],
+  ]);
+});
+test('a symbol out of its scales is neither drawn nor told, at any zoom of the page', async ({
+  page,
+  maps,
+}) => {
+  const view = await begin(page);
+  const fill = { type: 'CIMSolidFill', enable: true, color: [...RED, 255] };
+  const symbol = { type: 'CIMPolygonSymbol', symbolLayers: [fill] };
+  const facts = { ...neutralLayer('zones', zones), title: 'Zones', geometry: 'polygon', fields: [] };
+  for (const [scales, isShown] of [
+    [{}, true],
+    [{ minScale: 50_000 }, false],
+    [{ minScale: 390_000 }, false],
+    [{ minScale: 400_000 }, true],
+    [{ maxScale: 400_000 }, true],
+    [{ maxScale: 410_000 }, false],
+    [{ minScale: 500_000, maxScale: 300_000 }, true],
+  ] as const) {
+    const renderer = { type: 'simple', symbol: { type: 'CIMSymbolReference', ...scales, symbol } };
+    const layer = { ...ZONES_LAYER, layerDefinition: { drawingInfo: { renderer } } };
+    const webmap = maps.addWebMap(JSON.stringify(scales), { operationalLayers: [layer] });
+    for (const element of [1, 0.5, 1.5]) {
+      await view.frame(180, 120, { element });
+      expect(await view.open({ ...STATE, webmap, extent: CLOSE, basemap: NO_BASEMAP })).toBe('done');
+      const told = legendOf(
+        {
+          setting: neutralLayer('zones', zones),
+          facts: facts as never,
+          original: await view.original('zones'),
+        },
+        DEFAULT_THEME,
+        CLOSE.scale,
+        () => ({ width: 1, height: 1, href: '' }),
+      );
+      const seen = { drawn: (await shareOf(page, RED)) > 0.5, told: told?.entries.map(({ kind }) => kind) };
+      const wanted = { drawn: isShown, told: isShown ? ['swatch'] : undefined };
+      expect({ ...scales, element, ...seen }).toEqual({ ...scales, element, ...wanted });
+    }
+  }
+});
+test('a file that sets a trap runs nothing, asks nothing, and does not hold the map', async ({
+  page,
+  maps,
+}) => {
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(request.url()));
+  const view = await begin(page);
+  const out = 'https://elsewhere.example';
+  const drawing = (inside: string, size = 'width="20" height="20"', before = '') =>
+    `${before}<svg xmlns="http://www.w3.org/2000/svg" ${size}>${inside}<rect width="20" height="20" fill="rgb(${RED})"/></svg>`;
+  const lots = Array.from({ length: 9 }, (_, i) => `<!ENTITY e${i + 1} "${`&e${i};`.repeat(10)}">`).join('');
+  const files = {
+    script: drawing(`<script>window.evil=1;fetch('${out}/script')</script>`),
+    onload: drawing('', `width="20" height="20" onload="window.evil=1;fetch('${out}/onload')"`),
+    links: drawing(
+      `<style>@import url(${out}/a.css);</style><image href="${out}/in.png" width="20" height="20"/><use href="${out}/a.svg#a"/><foreignObject width="20" height="20"><img xmlns="http://www.w3.org/1999/xhtml" src="${out}/f.png"/></foreignObject>`,
+    ),
+    entity: drawing('<text>&e9;</text>', undefined, `<!DOCTYPE svg [<!ENTITY e0 "lol">${lots}]>`),
+    outside: drawing('<text>&e;</text>', undefined, `<!DOCTYPE svg [<!ENTITY e SYSTEM "${out}/e.txt">]>`),
+    huge: drawing('', 'width="1000000" height="1000000" viewBox="0 0 20 20"'),
+  };
+  const symbols: Record<string, object> = Object.fromEntries(
+    Object.entries(files).map(([name, file]) => [
+      name,
+      {
+        ...{ type: 'esriPMS', width: 9, height: 9, contentType: 'image/svg+xml' },
+        imageData: Buffer.from(file).toString('base64'),
+      },
+    ]),
+  );
+  // A picture that says 60 000 dots by side, and has 81.
+  const lying = Buffer.from(png(RED, 9));
+  lying.writeUInt32BE(60_000, 16);
+  lying.writeUInt32BE(60_000, 20);
+  lying.writeUInt32BE(crc32(lying.subarray(12, 29)), 29);
+  const image = { type: 'esriPMS', contentType: 'image/png', imageData: lying.toString('base64') };
+  Object.assign(symbols, {
+    lying: { ...image, width: 9, height: 9 },
+    giant: { ...image, width: 1e6, height: 1e6, imageData: png(RED, 9).toString('base64') },
+  });
+  const told: Record<string, unknown> = {};
+  for (const [name, symbol] of Object.entries(symbols)) {
+    const webmap = maps.addWebMap(name, { operationalLayers: [classed({ a: symbol })] });
+    // The legend alone reads the file: the map draws a style of ours.
+    expect(await view.open({ ...STATE, webmap, extent: CLOSE, layers: [drawn(RED)] })).toBe('done');
+    await view.symbols();
+    told[name] = (await sizesIn(view))[0];
+  }
+  expect(told).toEqual({
+    ...{ script: 38, onload: 38, outside: 38, huge: 38, giant: 125 },
+    // As they were: the legend says that it does not tell them.
+    ...{ links: 'esriPMS', entity: 'esriPMS', lying: 'esriPMS' },
+  });
+  expect(await page.evaluate(() => 'evil' in window)).toBe(false);
+  expect(asked.filter((url) => url.startsWith(out))).toEqual([]);
 });
 test('a legend given up while it is drawn is drawn by the next state', async ({ page, maps }) => {
   await slowly(page, 1500);

@@ -204,6 +204,38 @@ const STYLES = {
     ],
   },
 } as unknown as Record<string, Renderer>;
+test('the scales of a symbol leave as they are, at any zoom of the page', async ({ page, maps }) => {
+  const symbolLayers = [{ type: 'CIMSolidFill', enable: true, color: [214, 40, 40, 255] }];
+  const symbol = { type: 'CIMPolygonSymbol', symbolLayers };
+  const reference = { type: 'CIMSymbolReference', minScale: 500_000, maxScale: 300_000, symbol };
+  const drawingInfo = { renderer: { type: 'simple', symbol: reference } };
+  const layer = {
+    id: 'zones',
+    title: 'Zones',
+    url: zones,
+    layerType: 'ArcGISFeatureLayer',
+    layerDefinition: { drawingInfo },
+  };
+  const webmap = maps.addWebMap('Pro', { operationalLayers: [layer] });
+  // The service of the tests does not draw it.
+  const sent: string[] = [];
+  await page.route(/Export%20Web%20Map\/execute/, (route) => {
+    sent.push(new URLSearchParams(route.request().postData() ?? '').get('Web_Map_as_JSON') ?? '');
+    return route.abort();
+  });
+  for (const element of [1, 0.5, 2]) {
+    await show(page, { webmap }, { element });
+    await print(page);
+    const { operationalLayers } = JSON.parse(sent.at(-1) ?? '');
+    expect(
+      operationalLayers.find(({ url }: { url?: string }) => url === zones).layerDefinition.drawingInfo
+        .renderer.symbol,
+    ).toMatchObject({
+      minScale: 500_000,
+      maxScale: 300_000,
+    });
+  }
+});
 test('each of the 8 styles leaves as the definition holds it', async ({ page, maps }) => {
   for (const [name, renderer] of Object.entries(STYLES)) {
     const [key, url] = name === 'heatmap' ? ['repairs', repairs] : ['zones', zones];

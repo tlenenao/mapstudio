@@ -17,9 +17,15 @@ import {
   type Original,
   printFactsOf,
 } from './facts.ts';
-import { withPictures } from './pictures.ts';
+import { rescaled, withPictures } from './pictures.ts';
 import { onAnswer, tell } from './session.ts';
 import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './state.ts';
+
+/**
+ * The range of a symbol on a view. At its limit it is shown, whatever the rounding.
+ * ponytail: the graphics card counts the zoom by steps of up to 1 %, so it is shown a little beyond it on the screen.
+ */
+export const limitOf = (scale: number, isFarthest: boolean) => scale * (isFarthest ? 1.01 : 0.99);
 
 /** A map of the SDK with the settings of a state. The web map is never saved. */
 export type Sheet = {
@@ -165,6 +171,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       ...{ minScale: layer.minScale ?? 0, maxScale: layer.maxScale ?? 0, place },
       ...{ filter: layer.definitionExpression ?? null, renderer: layer.renderer ?? null },
     });
+    draw(layer, undefined);
   }
   async function loadAll(layers: AnyLayer[], signal: AbortSignal): Promise<void> {
     const ended = await Promise.allSettled(layers.map((layer) => layer.load({ signal })));
@@ -221,7 +228,15 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     const read = wanted && rendererSchema.safeParse(wanted);
     const good = read?.success && hasFields(layer, read.data);
     if (wanted && !good) broken.add(layer.id);
-    layer.renderer = good ? (fromJSON(read.data) as never) : (original.renderer ?? null);
+    layer.renderer = good ? (fromJSON(read.data) as never) : (fitted(original) ?? null);
+  }
+  const hasScales = ({ renderer }: Original) =>
+    /"m(in|ax)Scale":[1-9]/.test(JSON.stringify(renderer?.toJSON()) ?? '');
+  /** Its symbols have ranges of scales too. */
+  function fitted(original: Original): AnyLayer['renderer'] {
+    if (!hasScales(original)) return original.renderer;
+    const json = JSON.stringify(original.renderer?.toJSON());
+    return fromJSON(rescaled(json, (scale, isFarthest) => limitOf(scale * ratio, isFarthest))) as never;
   }
   function setRange(layer: AnyLayer): void {
     const [closest, farthest] = ranges.get(layer) ?? [0, 0];
@@ -434,7 +449,15 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     fit(next) {
       if (next === ratio) return;
       ratio = next;
-      for (const layer of ranges.keys()) setRange(layer);
+      for (const layer of ranges.keys()) {
+        setRange(layer);
+        const original = originals.get(layer);
+        if (original && hasScales(original))
+          draw(
+            layer,
+            applied.layers.find((setting) => layerOf(setting) === layer),
+          );
+      }
     },
     facts() {
       const known = all().map((layer) =>
