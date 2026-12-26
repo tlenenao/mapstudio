@@ -1,0 +1,31 @@
+.popover {
+  overflow: auto;
+  border: 1px solid var(--ms-color-control);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+}
+
+.menu {
+  padding: var(--ms-space-1);
+  outline: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 10rem;
+  min-height: 2.75rem;
+  padding: var(--ms-space-1) var(--ms-space-3);
+  border-radius: var(--ms-radius);
+  cursor: pointer;
+  outline: none;
+
+  &[data-hovered] {
+    background: var(--ms-color-hover);
+  }
+  &[data-focus-visible] {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: -2px;
+  }
+}

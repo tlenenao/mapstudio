@@ -35,6 +35,11 @@ function conditionOf(text: string, zone: string): (row: LayerRow) => boolean {
     const [low, high] = [read(from), read(to)];
     return (row) => row[field] != null && (row[field] as string) >= low && (row[field] as string) < high;
   }
+  const empty = /^(\w+) IS (NOT )?NULL$/.exec(text);
+  if (empty) {
+    const [, field = '', not] = empty;
+    return (row) => (row[field] == null) === !not;
+  }
   // Everything but one entity: a row without any code is in it.
   const except = /^(\w+) IS NULL OR (\1) <> (.+)$/s.exec(text);
   if (except) {

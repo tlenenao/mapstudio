@@ -61,6 +61,7 @@ export function ranked(
 
 /** Learns one that the settings do not offer: an earlier version, or the skin of someone else. */
 export async function readSkin(request: SignedRequest, ref: string): Promise<void> {
+  if (known.has(ref)) return;
   const response = await request('GET', `/api/catalogue/skin/${ref.replace('@', '/')}`, {
     signal: AbortSignal.timeout(10_000),
   });

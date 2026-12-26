@@ -6,6 +6,7 @@ import { mayWork } from '../blocks/SidePanel.tsx';
 import type { DataSession } from '../data/open.ts';
 import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
 import { Account } from '../editor/Account.tsx';
+import { ActionsButton } from '../editor/ActionsButton.tsx';
 import { EditorScreen } from '../editor/EditorScreen.tsx';
 import styles from '../editor/editor.module.css';
 import { createEditorStore } from '../editor/store.ts';
@@ -98,7 +99,8 @@ function useSkin(ref: string | undefined, auth: Session['auth']): boolean {
   return isReady;
 }
 
-function Opened({ id, session: { auth }, data }: { id: string; session: Session; data: DataSession }) {
+function Opened({ id, session, data }: { id: string; session: Session; data: DataSession }) {
+  const { auth } = session;
   const [, navigate] = useLocation();
   const { saving, view } = useSync(id, auth);
   // Before the first page. Learning them again changes nothing.
@@ -111,13 +113,17 @@ function Opened({ id, session: { auth }, data }: { id: string; session: Session;
   const [isExportLost, setExportLost] = useState(false);
   return (
     <div className={styles.editor}>
-      <SaveStatus
-        saving={saving}
-        view={view}
-        onCopied={(copy) => navigate(`/e/${copy}`)}
-        message={isExportLost ? texts.export.lost : ''}
-        onMessageClosed={() => setExportLost(false)}
-      />
+      <div className={styles.top}>
+        <SaveStatus
+          saving={saving}
+          view={view}
+          onCopied={(copy) => navigate(`/e/${copy}`)}
+          message={isExportLost ? texts.export.lost : ''}
+          onMessageClosed={() => setExportLost(false)}
+        />
+        {/* Not in the page: a restoration opens it again, and its panel must stay to undo it. */}
+        {saving && view?.content && <ActionsButton key={id} id={id} session={session} saving={saving} />}
+      </div>
       {saving && view?.content && hasSkin ? (
         <Page
           key={view.content.key}

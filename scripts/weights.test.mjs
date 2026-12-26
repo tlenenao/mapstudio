@@ -52,6 +52,8 @@ function weigh(kilobytes, changes = {}, ...args) {
     '../core/src/charts/figures.ts': { imports: ['index.html'] },
     'src/blocks/choices.ts': { imports: ['src/blocks/BlockPanel.tsx'] },
     'src/panel/PagePanel.tsx': {},
+    'src/editor/ActionsMenu.tsx': { imports: ['_react.js', '_shared.js'] },
+    'src/versions/VersionsPanel.tsx': { imports: ['_react.js', '_shared.js'] },
     'src/data/EntityPicker.tsx': {},
     'src/Map.tsx': {},
     'src/page/auto-text.ts': { imports: ['index.html'] },
@@ -157,6 +159,15 @@ test('fails above the budget of the management screen alone', () => {
   assert.equal(status, 1);
   assert.match(stderr, /^admin: 20\d\.\d KB of 200/m);
   assert.doesNotMatch(stderr, /library|editor/);
+});
+test('weighs the versions, with their menu, over what the editor already holds', () => {
+  const sizes = { '_shared.js': 100, 'src/editor/ActionsMenu.tsx': 10, 'src/versions/VersionsPanel.tsx': 10 };
+  const { status, stdout } = weigh(sizes);
+  assert.equal(status, 0);
+  assert.match(stdout, /^versions: 20\.\d KB of 25$/m);
+  const heavy = weigh({ ...sizes, 'src/versions/VersionsPanel.tsx': 16 });
+  assert.equal(heavy.status, 1);
+  assert.match(heavy.stderr, /^versions: 26\.\d KB of 25, over budget/m);
 });
 test('fails above the budget of the editor alone', () => {
   const { status, stderr } = weigh({ 'src/blocks/TextEditor.tsx': 351 });

@@ -12,6 +12,7 @@ import {
 import { REPAIRS } from '@mapstudio/data/testing';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { createFakeCatalogue, type FakeCatalogue } from '../src/admin/testing/catalogue.ts';
+import { dataBlock } from '../src/blocks/data-blocks.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, type Portal, signIn } from './portal.ts';
@@ -175,7 +176,7 @@ const seeded = (theme: string): Definition => {
   const definition = newDefinition('page-1');
   return {
     ...definition,
-    parameters: { ...definition.parameters, theme },
+    parameters: { ...definition.parameters, theme, period: { kind: 'year', year: 2024 } },
     pages: [
       {
         id: 'page-1',
@@ -188,6 +189,8 @@ const seeded = (theme: string): Definition => {
             ...{ ...placed('text', 'main'), type: 'text', role: 'body' },
             text: [{ kind: 'body', align: 'left', runs: [{ text: 'Un texte à lire' }] }],
           },
+          // Its panel has a band of the main colour.
+          dataBlock('kpi', 'figure', REPAIRS),
         ],
       },
     ],
@@ -195,6 +198,9 @@ const seeded = (theme: string): Definition => {
 };
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const group = (page: Page) => page.getByRole('radiogroup', { name: 'Habillage' });
+// On the page itself, and not in the list of the skins.
+const painted = (page: Page, color: string) =>
+  page.locator(`[data-block="figure"] [fill="${color}"]`).first();
 const choice = (page: Page, name: string) => group(page).getByRole('radio', { name, exact: true });
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Importer un thème' });
 const online = (page: Page) => page.evaluate(() => void dispatchEvent(new Event('online')));
@@ -259,7 +265,7 @@ test('a theme is imported, named and applied with the keyboard, and nothing of t
   await expect(dialog(page)).toBeHidden();
   await expect(choice(page, 'Atelier jaune')).toBeChecked();
   // The areas have the colour of the theme, and what is written on them can be read.
-  await expect(page.locator(`[data-page] [fill="${YELLOW}"], svg [fill="${YELLOW}"]`).first()).toBeAttached();
+  await expect(painted(page, YELLOW)).toBeAttached();
   await expect(page.getByText(/contraste/i)).toHaveCount(0);
   await expectAccessible(page);
   expect(skins.asked).toHaveLength(asked);
@@ -354,7 +360,7 @@ test('an infographic keeps the version that it was made with, and the skin of so
   ];
   service.seed(ID, seeded(`${CHARTER_SKIN}@1`));
   await open(page);
-  await expect(page.locator(`svg [fill="${RED}"]`).first()).toBeAttached();
+  await expect(painted(page, RED)).toBeAttached();
   const older = group(page).getByRole('radio', { checked: true });
   await expect(older).toHaveAccessibleDescription(/Une version plus récente existe/);
   // The charter comes first.
@@ -364,7 +370,7 @@ test('an infographic keeps the version that it was made with, and the skin of so
   service.seed('00000000-0000-4000-8000-000000000002', seeded('own-9@1'));
   await page.goto('/e/00000000-0000-4000-8000-000000000002');
   await expect(choice(page, 'Habillage personnel')).toBeChecked();
-  await expect(page.locator('svg [fill="#7010a0"]').first()).toBeAttached();
+  await expect(painted(page, '#7010a0')).toBeAttached();
   await expect(page.getByText('L’habillage de cette infographie n’est plus disponible')).toHaveCount(0);
 });
 
@@ -428,4 +434,28 @@ test('an image takes the logo of the organisation', async ({ page, service, skin
       return service.find(ID).definition.pages[0]?.blocks.find(({ type }) => type === 'image');
     })
     .toMatchObject({ asset: LOGO });
+});
+
+test('an earlier version of the page is compared in its own skin', async ({ page, service, skins }) => {
+  const RED = '#a01030';
+  skins.readable = [skinOf('own-9', { charter: coloured(RED) })];
+  service.seed(ID, seeded('own-9@1'));
+  await open(page);
+  await button(page, 'Actions').click();
+  await page.getByRole('menuitem', { name: 'Versions' }).click();
+  const versions = page.getByRole('dialog', { name: 'Versions' });
+  await versions.getByRole('textbox', { name: 'Nom de la version' }).fill('Janvier');
+  await button(page, 'Nommer cette version').click();
+  await expect(versions.getByRole('listitem')).toHaveCount(1);
+  service.elsewhere(ID, [{ op: 'replace', path: '/parameters/theme', value: 'editorial@1' }]);
+  // The page opens again without this skin.
+  await page.reload();
+  await expect(choice(page, 'Éditorial')).toBeChecked();
+  await button(page, 'Actions').click();
+  await page.getByRole('menuitem', { name: 'Versions' }).click();
+  await versions.getByRole('button', { name: /^Comparer la version « Janvier »/ }).click();
+  const drawn = (name: string | RegExp) =>
+    versions.getByRole('figure', { name }).locator(`svg [fill="${RED}"]`);
+  await expect(drawn(/^Janvier, le /).first()).toBeAttached();
+  await expect(drawn('Page actuelle')).toHaveCount(0);
 });
