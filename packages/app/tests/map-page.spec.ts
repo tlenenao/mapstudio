@@ -4,7 +4,7 @@ import { ZONES } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
 import { ADDRESSES, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -95,7 +95,7 @@ test('a map makes room for its legend, and its credits join the sources of the a
   await page.keyboard.press('Escape');
   const field = page.getByRole('combobox', { name: 'Zone' });
   await field.fill('Zone 25');
-  await page.getByRole('option', { name: 'Zone 25', exact: true }).click();
+  await listbox(page).getByRole('option', { name: 'Zone 25', exact: true }).click();
   await expect(page.getByRole('img', { name: /^Zones\. Zone 25\. Carte\./ }).first()).toBeVisible();
   expect(extents(maps)).toHaveLength(2);
   await page.evaluate(() => void dispatchEvent(new Event('online')));
@@ -128,7 +128,7 @@ test('another entity whose map does not open: neither the picture before, nor wh
   maps.fail.add('webmap');
   await page.keyboard.press('Escape');
   await page.getByRole('combobox', { name: 'Zone' }).fill('Zone 25');
-  await page.getByRole('option', { name: 'Zone 25', exact: true }).click();
+  await listbox(page).getByRole('option', { name: 'Zone 25', exact: true }).click();
   await expect(inState(page, 'failed')).toHaveCount(1, { timeout: 30_000 });
   await expect(inState(page, 'failed')).toContainText('Rouvrez-la');
   await expect(inState(page, 'failed').getByRole('img')).toHaveCount(0);

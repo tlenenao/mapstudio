@@ -15,7 +15,7 @@ import type { Page } from '@playwright/test';
 import { layerAt } from './arcgis/layers.ts';
 import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -56,10 +56,10 @@ const button = (page: Page, name: string | RegExp) =>
 const announced = (page: Page) => page.getByRole('main').getByRole('status').nth(1);
 const slider = (page: Page, i: number) => settings(page).getByRole('slider', { name: `Limite ${i}` });
 const select = (page: Page, label: string) =>
-  settings(page).getByRole('button', { name: new RegExp(`(^| )${label}$`) });
+  settings(page).getByRole('combobox', { name: new RegExp(`(^| )${label}$`) });
 async function pick(page: Page, label: string, option: string) {
   await select(page, label).click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await listbox(page).getByRole('option', { name: option, exact: true }).click();
 }
 const mapOf = (service: Service) =>
   service.definitions
@@ -374,10 +374,10 @@ test('what a policy refuses is not there, and a protected layer cannot be styled
     .click();
   await kept(page, service).toMatchObject({ type: 'classes' });
   await select(page, 'Type').click();
-  await expect(page.getByRole('option')).toHaveText(['Symbole unique', 'Classes de couleurs']);
+  await expect(listbox(page).getByRole('option')).toHaveText(['Symbole unique', 'Classes de couleurs']);
   await page.keyboard.press('Escape');
   await select(page, 'Couleurs').click();
-  await expect(page.getByRole('option')).toHaveText(['Du clair au foncé', 'Du foncé au clair']);
+  await expect(listbox(page).getByRole('option')).toHaveText(['Du clair au foncé', 'Du foncé au clair']);
   await page.keyboard.press('Escape');
   await pick(page, 'Couche', 'Repairs');
   await expect(settings(page)).toContainText('masque les petits nombres de cette couche');

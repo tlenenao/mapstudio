@@ -4,7 +4,7 @@ import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { answerQuery, type LayerRow } from '../../data/src/testing/layer.ts';
 import { createFakeCatalogue, type FakeCatalogue } from '../src/admin/testing/catalogue.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { expectNoLeak, type Portal, signIn } from './portal.ts';
 
 const WORKSHOP: Subject = { id: 'workshop', version: 1, name: 'Atelier', description: '', icon: null };
@@ -309,8 +309,8 @@ test.describe('an indicator', () => {
     await page.goto('/');
     await press(page, 'Page vide');
     await press(page, 'Chiffre clé');
-    await page.getByRole('button', { name: 'Indicateur' }).click();
-    await expect(page.getByRole('option')).toHaveText(names);
+    await page.getByRole('combobox', { name: 'Indicateur' }).click();
+    await expect(listbox(page).getByRole('option')).toHaveText(names);
     await page.keyboard.press('Escape');
   }
 

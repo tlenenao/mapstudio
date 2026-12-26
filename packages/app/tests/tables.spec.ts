@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test as served } from './definitions.ts';
 import { workbook, zip } from './files/zip.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -38,8 +38,8 @@ async function open(page: Page) {
   await expect(button(page, 'Tableau')).toBeVisible();
 }
 async function choose(page: Page, label: string, option: string) {
-  await page.getByRole('button', { name: new RegExp(`${label}$`) }).click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await page.getByRole('combobox', { name: new RegExp(`${label}$`) }).click();
+  await listbox(page).getByRole('option', { name: option, exact: true }).click();
 }
 const paste = (page: Page, text: string) =>
   page.evaluate((text) => {
@@ -133,9 +133,9 @@ test('a chart reads the same table, and a column of texts cannot be its values',
   );
   await expect(bars).toContainText('Donnée saisie');
   await expect(settings(page)).toContainText('Une colonne de texte ne peut pas être dessinée');
-  await page.getByRole('button', { name: /Valeurs$/ }).click();
-  await expect(page.getByRole('option', { name: 'Remarque' })).toHaveAttribute('aria-disabled', 'true');
-  await page.getByRole('option', { name: 'Avant' }).click();
+  await page.getByRole('combobox', { name: /Valeurs$/ }).click();
+  await expect(listbox(page).getByRole('option', { name: 'Remarque' })).toBeDisabled();
+  await listbox(page).getByRole('option', { name: 'Avant' }).click();
   await expect(bars).toContainText('1\u202f000');
   for (const kind of ['Courbe', 'Anneau']) {
     await choose(page, 'Afficher comme', kind);

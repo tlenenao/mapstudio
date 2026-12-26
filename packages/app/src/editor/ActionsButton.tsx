@@ -12,6 +12,7 @@ export function ActionsButton(props: Omit<ActionProps, 'onClose'>): ReactNode {
   const [message, setMessage] = useState('');
   const open = async () => {
     setMessage('');
+    if (isOpen) return setIsOpen(false);
     try {
       // Awaited alone: Vite takes a `.then()` into what it wraps, which would not hear that a style failed.
       const loaded = await import('./ActionsMenu.tsx');

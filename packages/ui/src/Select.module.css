@@ -8,12 +8,10 @@
   font-weight: 700;
 }
 
-.button {
-  display: flex;
+.select {
   align-items: center;
-  justify-content: space-between;
-  gap: var(--ms-space-3);
   box-sizing: border-box;
+  width: 100%;
   min-height: 2rem;
   padding: var(--ms-space-1) var(--ms-space-2);
   border: 1px solid var(--ms-color-control);
@@ -25,18 +23,61 @@
   cursor: pointer;
   outline: none;
 
-  &[data-hovered] {
+  &,
+  &::picker(select) {
+    appearance: base-select;
+  }
+  &:hover {
     background: var(--ms-color-hover);
   }
-  &[data-focus-visible] {
+  &:focus-visible {
     outline: 2px solid var(--ms-color-focus);
     outline-offset: 1px;
   }
-  & svg {
-    width: 0.75rem;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
+  &::picker-icon {
+    content: "";
+    box-sizing: border-box;
+    width: 0.4rem;
+    height: 0.4rem;
+    margin: 0 0.15rem 0.2rem auto;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+  }
+  &::picker(select) {
+    box-sizing: border-box;
+    padding: var(--ms-space-1);
+    border: 1px solid var(--ms-color-control);
+    border-radius: var(--ms-radius);
+    background: var(--ms-color-surface);
+    color: var(--ms-color-text);
+  }
+  & option {
+    padding: var(--ms-space-1) var(--ms-space-2);
+    border-radius: var(--ms-radius);
+    cursor: pointer;
+    outline: none;
+
+    &::checkmark {
+      display: none;
+    }
+    &:hover {
+      background: var(--ms-color-hover);
+    }
+    &:checked {
+      background: var(--ms-color-selected);
+      font-weight: 700;
+    }
+    &:disabled {
+      background: none;
+      color: var(--ms-color-muted);
+      text-decoration: line-through;
+      cursor: default;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--ms-color-focus);
+      outline-offset: -2px;
+    }
   }
 }
 
@@ -45,46 +86,4 @@
   font-size: var(--ms-text-small);
   /* One reason per line. */
   white-space: pre-line;
-
-  &:empty {
-    display: none;
-  }
-}
-
-.popover {
-  box-sizing: border-box;
-  min-width: var(--trigger-width);
-  overflow: auto;
-  border: 1px solid var(--ms-color-control);
-  border-radius: var(--ms-radius);
-  background: var(--ms-color-surface);
-}
-
-.list {
-  padding: var(--ms-space-1);
-  outline: none;
-}
-
-.option {
-  padding: var(--ms-space-1) var(--ms-space-2);
-  border-radius: var(--ms-radius);
-  cursor: pointer;
-  outline: none;
-
-  &[data-hovered] {
-    background: var(--ms-color-hover);
-  }
-  &[data-selected] {
-    background: var(--ms-color-selected);
-    font-weight: 700;
-  }
-  &[data-disabled] {
-    color: var(--ms-color-muted);
-    text-decoration: line-through;
-    cursor: default;
-  }
-  &[data-focus-visible] {
-    outline: 2px solid var(--ms-color-focus);
-    outline-offset: -2px;
-  }
 }
