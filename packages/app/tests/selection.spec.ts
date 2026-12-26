@@ -125,6 +125,8 @@ test('three blocks are dragged as one, then a click takes one of them', async ({
   await page.mouse.move(startX, startY);
   await page.mouse.down();
   await page.mouse.move(startX + 13, startY - 41, { steps: 6 });
+  // The last move is drawn with the next image.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const during = await boxOf(page, 'note');
   await page.mouse.up();
   await expect(status(page)).toHaveText('3 blocs déplacés');
