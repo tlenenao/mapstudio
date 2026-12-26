@@ -231,7 +231,7 @@ export default function Library({
         </Banner>
       )}
       <div className={styles.create}>
-        <Button variant="primary" onPress={() => navigate('/new')}>
+        <Button variant="primary" data-tour="create" onPress={() => navigate('/new')}>
           {say.create}
         </Button>
         {/* Native: the one of `ui` weighs a third of what this screen may load. */}
