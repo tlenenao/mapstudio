@@ -96,7 +96,7 @@ test('the keyboard is enough', async ({ page, portal, service }) => {
   };
   await enter(link(page, /Atelier vélo/));
   await expect(heading(page)).toBeFocused();
-  await reach(button(page, /Découpage/));
+  await reach(page.getByRole('combobox', { name: 'Découpage' }));
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
