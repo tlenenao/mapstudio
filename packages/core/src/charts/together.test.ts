@@ -82,11 +82,8 @@ test.each([4, 12])('no form puts a group forward without its name, beside %d oth
       );
       if (JSON.stringify(before) === JSON.stringify(after)) continue;
       shown++;
-      if (
-        !textsOf(after as SvgNode)
-          .join(' ')
-          .includes('ensemble')
-      )
+      // No drawing at all says nothing false.
+      if (!/ensemble|trop petit/.test(textsOf(after as SvgNode).join(' ')))
         wrong.push(`${kind} ${width} × ${height}, ${body}`);
     }
   }
