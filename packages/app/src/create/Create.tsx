@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react
 import { Link, useLocation, useSearch } from 'wouter';
 import type { DataSession } from '../data/open.ts';
 import { OnDemand } from '../OnDemand.tsx';
+import { HelpButton } from '../onboarding/HelpButton.tsx';
 import { Unavailable, useAnswer } from '../SignedIn.tsx';
 import { firstSkinOf, type Session } from '../session.ts';
 import { createTexts as say } from '../texts/create.ts';
@@ -182,7 +183,7 @@ function Steps({ session }: { session: DataSession }): ReactNode {
     );
   }
   return (
-    <main className={styles.screen}>
+    <main className={styles.screen} data-tour="way">
       <header className={styles.header}>
         <Link href="/">{say.library}</Link>
         <nav aria-label={say.way}>
@@ -198,6 +199,7 @@ function Steps({ session }: { session: DataSession }): ReactNode {
             ))}
           </ol>
         </nav>
+        <HelpButton auth={session.auth} />
       </header>
       {subjectsOf(settings).length === 0 ? (
         <>

@@ -1,7 +1,8 @@
 import { type DefinitionSummary, type FormatId, formatIdSchema, newDefinition } from '@mapstudio/core';
 import { Banner, Button } from '@mapstudio/ui';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
+import { Examples } from '../examples/Examples.tsx';
 import { keepFocus } from '../focus.ts';
 import { Item, linkOf, nameOf } from '../library/Item.tsx';
 import { addressOf, placeOf, Tabs } from '../library/Tabs.tsx';
@@ -11,6 +12,7 @@ import { makeOnce } from '../save/making.ts';
 import { useNow } from '../save/moment.ts';
 import type { Session } from '../session.ts';
 import type ShareDialogComponent from '../share/ShareDialog.tsx';
+import { binTexts } from '../texts/bin.ts';
 import { libraryTexts as say } from '../texts/library.ts';
 import { texts } from '../texts.ts';
 import styles from './library.module.css';
@@ -18,6 +20,13 @@ import styles from './library.module.css';
 // That of the service, which gives more when several have the date of the last one.
 const PAGE = 50;
 const TYPING_MS = 250;
+
+// On demand: few people open it.
+const Bin = lazy(() =>
+  import('../library/Bin.tsx').catch(() => ({
+    default: () => <Banner tone="error">{binTexts.noScreen}</Banner>,
+  })),
+);
 
 type Message = { text: string; tone: 'info' | 'error'; action?: ReactNode };
 type Shown = { scope: string; search: string; items: readonly DefinitionSummary[]; hasMore: boolean };
@@ -39,6 +48,11 @@ export default function Library({
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [, navigate] = useLocation();
   const { scope, search } = placeOf(useSearch());
+  const isBin = scope === 'bin';
+  // Read again when something leaves it from here.
+  const [binTurn, setBinTurn] = useState(0);
+  const isBinNow = useRef(isBin);
+  isBinNow.current = isBin;
   const [shown, setShown] = useState<Shown | null>(null);
   // For what ends after another reading.
   const shownNow = useRef(shown);
@@ -77,6 +91,7 @@ export default function Library({
   const read = useCallback(
     async (before?: string) => {
       const turn = ++reads.current;
+      if (scope === 'bin') return;
       reading.current?.abort();
       reading.current = new AbortController();
       try {
@@ -165,8 +180,13 @@ export default function Library({
       return tell(text, 'error', action);
     }
     tell(say.restored(nameOf(item)));
-    next.current = id;
     mark(id, false);
+    if (isBinNow.current) {
+      setBinTurn((turn) => turn + 1);
+      // The button that asked for it is gone.
+      return keepFocus(title);
+    }
+    next.current = id;
     // Read meanwhile without it.
     if (!shownNow.current?.items.some((other) => other.id === id)) await read();
   };
@@ -230,7 +250,7 @@ export default function Library({
         </Banner>
       )}
       <div className={styles.create}>
-        <Button variant="primary" onPress={() => navigate('/new')}>
+        <Button variant="primary" data-tour="create" onPress={() => navigate('/new')}>
           {say.create}
         </Button>
         {/* Native: the one of `ui` weighs a third of what this screen may load. */}
@@ -246,47 +266,63 @@ export default function Library({
         </label>
         <Button onPress={() => void create()}>{say.blank}</Button>
         {rights.length > 0 && <Link href="/admin">{say.manage}</Link>}
+        <Examples api={api} open={open} />
       </div>
       <Tabs scope={scope} search={search} />
-      <label className={styles.field}>
-        {say.search}
-        <input
-          type="search"
-          value={typed}
-          maxLength={200}
-          onChange={(event) => setTyped(event.target.value)}
-        />
-      </label>
-      {unread && (
-        <Banner key={`read-${unread.turn}`} tone="error" action={unread.action}>
-          {unread.text}
-        </Banner>
-      )}
-      <p role="status" className={styles.found}>
-        {items && current?.search.trim() && say.found(items.length, current.hasMore)}
-      </p>
-      {!items && !unread && <p>{texts.loading}</p>}
-      {items?.length === 0 && !current?.hasMore && !current?.search.trim() && (
-        <p>{scope === 'mine' ? say.empty : say.emptyShared}</p>
-      )}
-      {items && items.length > 0 && (
-        <ul aria-label={say[scope]} className={styles.list}>
-          {items.map((item) => (
-            <Item
-              key={item.id}
-              item={item}
-              now={now}
-              onShare={() => void share(item)}
-              onCopy={() => void open(say.copying, () => api.copy(item.id), say.notCopied)}
-              onRemove={() => void remove(item)}
+      {isBin ? (
+        <Suspense fallback={<p>{texts.loading}</p>}>
+          <Bin
+            key={binTurn}
+            auth={auth}
+            now={now}
+            title={title}
+            tell={tell}
+            onRestored={(id) => mark(id, false)}
+          />
+        </Suspense>
+      ) : (
+        <>
+          <label className={styles.field}>
+            {say.search}
+            <input
+              type="search"
+              value={typed}
+              maxLength={200}
+              onChange={(event) => setTyped(event.target.value)}
             />
-          ))}
-        </ul>
-      )}
-      {current?.hasMore && (
-        <div>
-          <Button onPress={() => void read(current.items.at(-1)?.updatedAt)}>{say.more}</Button>
-        </div>
+          </label>
+          {unread && (
+            <Banner key={`read-${unread.turn}`} tone="error" action={unread.action}>
+              {unread.text}
+            </Banner>
+          )}
+          <p role="status" className={styles.found}>
+            {items && current?.search.trim() && say.found(items.length, current.hasMore)}
+          </p>
+          {!items && !unread && <p>{texts.loading}</p>}
+          {items?.length === 0 && !current?.hasMore && !current?.search.trim() && (
+            <p>{scope === 'mine' ? say.empty : say.emptyShared}</p>
+          )}
+          {items && items.length > 0 && (
+            <ul aria-label={say[scope]} className={styles.list}>
+              {items.map((item) => (
+                <Item
+                  key={item.id}
+                  item={item}
+                  now={now}
+                  onShare={() => void share(item)}
+                  onCopy={() => void open(say.copying, () => api.copy(item.id), say.notCopied)}
+                  onRemove={() => void remove(item)}
+                />
+              ))}
+            </ul>
+          )}
+          {current?.hasMore && (
+            <div>
+              <Button onPress={() => void read(current.items.at(-1)?.updatedAt)}>{say.more}</Button>
+            </div>
+          )}
+        </>
       )}
       {sharing && (
         <sharing.Dialog

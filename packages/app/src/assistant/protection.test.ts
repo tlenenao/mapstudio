@@ -20,7 +20,7 @@ import { beforeAll, expect, it } from 'vitest';
 import { groups, resultOf } from '../../../core/src/charts/testing/index.ts';
 import { dataBlock, refOf } from '../blocks/data-blocks.ts';
 import { type BlockData, isData } from '../data/bindings.ts';
-import { todayIn } from '../data/useBlockData.ts';
+import { todayIn } from '../data/today.ts';
 import { autoTexts } from '../page/auto-text.ts';
 import { ready } from '../page/testing.ts';
 import { applierOf, applyActions, type ListTools, stableIds, toolsAt } from './apply.ts';

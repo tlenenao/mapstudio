@@ -123,6 +123,25 @@ describeWithDatabase('the frozen editions', () => {
   });
   const NOTHING = { files: [], editions: [], exports: [] };
 
+  test('frozen during a transfer, its files go to who has the infographic now', async () => {
+    const [someone, next] = [await person(), await person()];
+    portal.groups.jade = [config.adminGroupId as string];
+    const jade = service.as('jade');
+    for (const call of [someone.call, next.call]) await call('GET', '/api/settings');
+    const names = { from: someone.username, to: next.username };
+    renderer.answer = async (request) => {
+      const counts = (await jade('GET', `/api/transfer?from=${names.from}`)).body;
+      expect((await jade('POST', '/api/transfer', { ...names, counts })).status).toBe(200);
+      return make(request);
+    };
+    const { status, body } = await freeze(someone);
+    expect(status).toBe(201);
+    expect(body.files).toHaveLength(2);
+    for (const { id } of body.files) {
+      expect((await get(next.username, `/api/files/${id}`)).statusCode).toBe(200);
+      expect((await get(someone.username, `/api/files/${id}`)).statusCode).toBe(404);
+    }
+  });
   test('keeps the document as it was sent, the accessible PDF, the figures and the layers', async () => {
     const someone = await person();
     const { status, body, headers } = await freeze(someone);

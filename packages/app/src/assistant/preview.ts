@@ -146,7 +146,7 @@ export const settledOf = (variant: Variant, results: Results): Definition =>
   settle(
     variant,
     new Map(
-      pageOf(variant.definition).blocks.flatMap((block) => {
+      pageOf(variant.definition, 0).blocks.flatMap((block) => {
         const data = results.get(block.id);
         return isData(block) && data?.status === 'ready' ? [[block.id, inputIn(block, data.loaded)]] : [];
       }),

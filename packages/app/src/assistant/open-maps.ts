@@ -7,7 +7,7 @@ import {
   policyProblems,
   type Statistics,
 } from '@mapstudio/core';
-import { todayIn } from '../data/useBlockData.ts';
+import { todayIn } from '../data/today.ts';
 import { addressOf } from '../map/layer-styles.ts';
 import { type createStyleClient, obstacleOf } from '../map/library.ts';
 import { whyNotStyled } from '../texts/map-style.ts';

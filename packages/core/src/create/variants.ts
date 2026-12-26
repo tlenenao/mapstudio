@@ -294,7 +294,7 @@ function variantOf({ angle, template, made }: Draft, subject: Subject, choice: C
     period: { ...period },
   });
   definition.template.ref = template.ref;
-  pageOf(definition).blocks = blocks;
+  pageOf(definition, 0).blocks = blocks;
   return { angle, template: template.ref, definition, wants };
 }
 
@@ -339,7 +339,7 @@ function barsOf(block: Block): string | null {
  * `prepareCharts` before, with every form: only the loaded ones are chosen. The requests stay the same.
  */
 export function settle({ definition, wants }: Variant, results: ReadonlyMap<string, ChartInput>): Definition {
-  const figures = pageOf(definition).blocks.flatMap((block) =>
+  const figures = pageOf(definition, 0).blocks.flatMap((block) =>
     block.type === 'kpi' && block.data.from === 'catalogue' ? [block.data.request.indicator] : [],
   );
   const settled = (block: Block): Block | null => {
@@ -362,7 +362,7 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     const { id, mode, alt, placement, data } = block;
     return { id, mode, alt, placement, ...figure(data) };
   };
-  const page = pageOf(definition);
+  const page = pageOf(definition, 0);
   const blocks = page.blocks.flatMap((block) => settled(block) ?? []);
   // A map without contours became bars, as the chart beside it.
   const repeats = (block: Block) => {

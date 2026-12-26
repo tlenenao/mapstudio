@@ -766,7 +766,11 @@ export function Canvas({
     // Never disabled: a button that goes out under the focus loses it.
     const historyButton = (kind: 'undo' | 'redo', shortcut: string) => (
       <Tooltip text={texts.editor[kind]} shortcut={shortcut}>
-        <Button aria-label={`${texts.editor[kind]} (${shortcut})`} onPress={() => run({ kind }, false)}>
+        <Button
+          data-tour={kind}
+          aria-label={`${texts.editor[kind]} (${shortcut})`}
+          onPress={() => run({ kind }, false)}
+        >
           {texts.editor[kind]}
         </Button>
       </Tooltip>
@@ -799,7 +803,7 @@ export function Canvas({
           )}
           <Button onPress={openPreview}>{texts.export.preview}</Button>
           {saving && (
-            <Button ref={opener} onPress={() => openExport()}>
+            <Button ref={opener} data-tour="export" onPress={() => openExport()}>
               {texts.export.open}
             </Button>
           )}
@@ -871,6 +875,7 @@ export function Canvas({
       <section
         ref={scroller}
         className={styles.canvas}
+        data-tour="block"
         aria-label={texts.editor.page}
         tabIndex={pageOf(definition, current).blocks.length ? -1 : 0}
       >
