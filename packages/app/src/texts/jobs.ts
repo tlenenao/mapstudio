@@ -23,7 +23,7 @@ const failures: Record<JobFailure, string> = {
     'L’infographie a été modifiée ou supprimée après votre demande : le travail s’est arrêté. Relancez-le.',
   page: 'Une page est incomplète : le travail s’est arrêté. Vérifiez la page modèle, puis relancez-le.',
   'heavy-images':
-    'Les images importées de la page pèsent plus de 16 Mo ensemble : le travail s’est arrêté. Remplacez les plus lourdes par de plus légères.',
+    'Les images importées de la page pèsent plus de 8 Mo ensemble : le travail s’est arrêté. Remplacez les plus lourdes par de plus légères.',
   'heavy-map':
     'Les cartes imprimées d’une page sont trop lourdes : plus de 8 Mo pour une carte, ou 28 Mo ensemble. Le travail s’est arrêté. Réduisez les cartes, ou choisissez un fond plus simple.',
   'too-large': 'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités.',

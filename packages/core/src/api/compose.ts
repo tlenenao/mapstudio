@@ -50,8 +50,9 @@ const blockResultSchema = z.strictObject({
   shapes: zoneShapesSchema.nullable(),
 });
 
-/** Of the images of a page as they were imported, all together: once written in base64, they fit in the request. */
-export const MAX_COMPOSE_IMAGES_BYTES = 16 * 1024 * 1024;
+/** Of the images of a page as they were imported, all together. With twice as much beside the heaviest contours, the
+ * renderer fills its memory. */
+export const MAX_COMPOSE_IMAGES_BYTES = 8 * 1024 * 1024;
 /** An image that the page names: its bytes, or a drawing that is already clean. */
 export const composeImageSchema = z.union([
   z.strictObject({
