@@ -1,11 +1,17 @@
 import { setImmediate as pause } from 'node:timers/promises';
-import { type Definition, MAX_MAPS, type Page, protectedLayers, refSchema } from '@mapstudio/core';
+import {
+  type Definition,
+  type DrawnLayer,
+  MAX_MAPS,
+  type Page,
+  protectedLayers,
+  refSchema,
+} from '@mapstudio/core';
 import type { FastifyRequest } from 'fastify';
 import type { createCatalogue } from '../catalogue/store.ts';
 import type { Deployment } from '../deployment.ts';
 import { ApiFailure } from '../failure.ts';
 import { itemsOf, mapsOf, type Rules, refusalsOf } from './check.ts';
-import type { Drawn } from './web-map.ts';
 
 /** The exact versions of the indicators that a definition reads, wherever they are in it. */
 function indicatorsOf(value: unknown, found = new Set<string>()): Set<string> {
@@ -51,7 +57,7 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     }
   }
   async function refuse(definition: Definition, rules: Rules, before: Definition | null): Promise<void> {
-    const passed = new Set<Drawn>();
+    const passed = new Set<DrawnLayer>();
     for (const page of definition.pages)
       for (const block of page.blocks) {
         if (block.type !== 'map') continue;

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { commit, createHistory, undo } from '../history/index.ts';
 import { type Cells, gridOf, layoutPage, slotOrderOf, slotsOf, type Want } from '../layout/index.ts';
@@ -16,8 +17,20 @@ import {
   type SlotId,
   slotIdSchema,
 } from '../schema/index.ts';
-import { bodyOf, changeTemplate, EVEN_GRID, slotFor, TEMPLATES, templateIn, templateOf } from './index.ts';
+import { newMapBlock } from '../style/neutral.ts';
+import {
+  bodyOf,
+  changeTemplate,
+  EVEN_GRID,
+  MAP_TEMPLATES,
+  slotFor,
+  TEMPLATES,
+  templateIn,
+  templateOf,
+  templatesFor,
+} from './index.ts';
 
+const ALL = [...TEMPLATES, ...MAP_TEMPLATES];
 const of = (id: string) => {
   const template = templateOf(`${id}@1`);
   if (!template) throw new Error(id);
@@ -84,6 +97,24 @@ test('one template for each angle, by a name that never changes', () => {
   expect(templateOf('grid@1')?.name).toBe('Grille');
   expect(templateOf('overview@9')).toBeNull();
   expect(templateIn(definitionOf([], 'overview@9')).ref).toBe('grid@1');
+});
+
+test('version 1 never moves: the pages that use it stay as they are', () => {
+  const placed = TEMPLATES.flatMap((template) =>
+    formatIdSchema.options.flatMap((format) =>
+      Array.from({ length: 32 }, (_, set) => {
+        const isEmpty = (slot: SlotId) => !(set & (1 << slotIdSchema.options.indexOf(slot)));
+        const page = pageOf(definitionOf(typical(template.wants).filter((_, i) => i % 5 !== set % 6)));
+        const { rects } = layoutPage(page, template, format, 'auto', ({ type }) =>
+          type === 'text' ? 14 : 0,
+        );
+        return [template.slots(format, isEmpty), template.order(format, isEmpty), rects];
+      }),
+    ),
+  );
+  expect(createHash('sha256').update(JSON.stringify(placed)).digest('hex')).toBe(
+    'e7f5aabc3da0ce27a94d38f9b2f2d266b9506821ad9f17d32868e363aa7adce8',
+  );
 });
 
 test('a new page has the even grid, a page of the first one keeps it', () => {
@@ -163,7 +194,7 @@ test('even grid: a size chosen by hand stays', () => {
   });
 });
 
-test.each([...TEMPLATES, EVEN_GRID])(
+test.each([...ALL, EVEN_GRID])(
   '$ref: in every format, whatever is empty, the slots cover the grid once',
   (template) => {
     for (const format of formatIdSchema.options)
@@ -203,7 +234,7 @@ test.each([...TEMPLATES, EVEN_GRID])(
   },
 );
 
-test.each(TEMPLATES)('$ref: all that it expects has a place in every format and density', (template) => {
+test.each(ALL)('$ref: all that it expects has a place in every format and density', (template) => {
   const page = pageOf(definitionOf(typical(template.wants)));
   for (const format of formatIdSchema.options)
     for (const density of densitySchema.options) {
@@ -215,7 +246,7 @@ test.each(TEMPLATES)('$ref: all that it expects has a place in every format and 
     }
   expect(layoutPage(page, template, 'a4-portrait', 'dense', () => 0).crowded).toBe(false);
 });
-test.each([...TEMPLATES, EVEN_GRID])('$ref: a text far too long covers nothing else', (template) => {
+test.each([...ALL, EVEN_GRID])('$ref: a text far too long covers nothing else', (template) => {
   for (const format of formatIdSchema.options)
     for (const density of densitySchema.options) {
       const page = pageOf(definitionOf(typical(template.wants), template.ref, format));
@@ -229,7 +260,7 @@ test.each([...TEMPLATES, EVEN_GRID])('$ref: a text far too long covers nothing e
         }
     }
 });
-test.each(TEMPLATES)('$ref: each block of its own content goes to the slot that expects it', (template) => {
+test.each(ALL)('$ref: each block of its own content goes to the slot that expects it', (template) => {
   const there: Block[] = [];
   for (const { block: kind, slot, count } of template.wants)
     for (let i = 0; i < count; i++) {
@@ -286,6 +317,28 @@ test('every page takes the new template, and its larger text', () => {
   const both = { ...figure, pages: [...figure.pages, { id: 'page-2', blocks: [block('takeaways', 'w')] }] };
   const grid = gridOf('a4-portrait', 'standard');
   expect(bodyOf(both, 'w', grid)).toBeGreaterThan(grid.body);
+});
+test('a page with a map is offered the templates made for it, and always the one that it has', () => {
+  const refs = (definition: Definition) => templatesFor(definition).map(({ ref }) => ref);
+  const map = newMapBlock('m', { mode: 'grid', slot: 'main', order: 0, span: null });
+  const first = TEMPLATES.map(({ ref }) => ref);
+  expect(refs(definitionOf([]))).toEqual(first);
+  expect(refs(definitionOf([], 'ranking@2'))).toEqual(
+    first.map((ref) => (ref === 'ranking@1' ? 'ranking@2' : ref)),
+  );
+  const second = { ...definitionOf([], 'overview@1') };
+  second.pages.push({ id: 'page-2', blocks: [map] });
+  expect(refs(second)).toEqual(refs(definitionOf([map], 'overview@1')));
+  expect(refs(definitionOf([map], 'overview@1'))).toEqual([
+    'overview@1',
+    'change@1',
+    'comparison@2',
+    'portrait@1',
+    'figure@1',
+    'ranking@2',
+    'map@1',
+    'report@1',
+  ]);
 });
 test('the same template, or one that is gone, changes nothing', () => {
   const start = definitionOf(typical(of('map').wants), 'map@1');
@@ -397,7 +450,7 @@ test('any page, in any template and format: a rectangle for each block, or its n
 }, 60_000);
 
 test('the slots are read as they are on the page: down, then to the right', () => {
-  const orders = TEMPLATES.flatMap((template) =>
+  const orders = ALL.flatMap((template) =>
     formatIdSchema.options.flatMap((format) =>
       // Every set of slots with a block.
       Array.from({ length: 32 }, (_, set) => {
@@ -420,7 +473,7 @@ test('the slots are read as they are on the page: down, then to the right', () =
       }),
     ),
   );
-  expect(orders).toHaveLength(8 * formatIdSchema.options.length * 32);
+  expect(orders).toHaveLength(ALL.length * formatIdSchema.options.length * 32);
   // The figures of a place are over its chart.
   const { order } = of('portrait');
   expect(order('a4-portrait').indexOf('hero')).toBeLessThan(order('a4-portrait').indexOf('main'));

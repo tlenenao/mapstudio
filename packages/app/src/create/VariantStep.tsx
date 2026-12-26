@@ -1,6 +1,7 @@
 import {
   type AppSettings,
   type Choice,
+  type ComputedBlock,
   convert,
   type Definition,
   FORMATS,
@@ -28,7 +29,9 @@ import { type BlockData, inputIn, isData } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
 import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
 import { focusHeading } from '../focus.ts';
+import { type PageMaps, useMaps } from '../map/useMaps.ts';
 import { type ComposeInput, type Composition, compose } from '../page/compose.ts';
+import type { EntityPlace, SeenMap } from '../page/maps.ts';
 import { PageView } from '../page/PageView.tsx';
 import { ApiFailure, createApiClient, mayBeCreated } from '../persistence/api.ts';
 import { problemOf } from '../save/cause.tsx';
@@ -81,10 +84,17 @@ type Page = {
   // Nothing can be asked again before a new sign-in.
   isLost: boolean;
   inTurn: ReturnType<typeof createTurns>;
+  // Once the pages are drawn. They share it: one map is drawn after the other. By template, then by block.
+  maps: PageMaps | null;
+  shownMaps: ReturnType<typeof useMaps>['shown'];
+  seen: ReadonlyMap<string, SeenMap>;
+  place: EntityPlace | null;
 };
+/** Two pages name their blocks alike. */
+const keyOf = ({ template }: Variant, id: string) => `${template} ${id}`;
 const Card = memo(function Card({
   variant,
-  page: { session, firstSkin, entityName, metadata, measurer, isLost, inTurn },
+  page: { session, firstSkin, entityName, metadata, measurer, isLost, inTurn, maps, shownMaps, seen, place },
   onDrawn,
   onChoose,
 }: {
@@ -102,6 +112,13 @@ const Card = memo(function Card({
   // Another form may ask for more: a map wants its contours. What is the same is asked once.
   const results = useBlockData(session, definition ?? variant.definition);
   const versions = useVersions(session, definition ?? variant.definition);
+  const map = pageOf(variant.definition).blocks.find((block) => block.type === 'map');
+  const own = map && seen.get(keyOf(variant, map.id));
+  const ofMaps = useMemo(
+    () =>
+      maps && map ? { maps: new Map(own ? [[map.id, own]] : []), place } : { maps: undefined, place: null },
+    [maps, map, own, place],
+  );
   const [composition, setComposition] = useState<Composition | null>(null);
   const [failed, setFailed] = useState(false);
   const isReady = definition !== null && !isWaiting(definition, results);
@@ -114,6 +131,7 @@ const Card = memo(function Card({
         const about = { ...settings, versions, entityName, isBehind: false };
         const input = {
           ...{ definition, metadata, about, timeZone: settings.timeZone },
+          ...ofMaps,
           ...{ theme: pageThemeOf(definition).theme, results: ranked(definition, results) },
         };
         const next = await compose(input, measurer, null);
@@ -126,13 +144,45 @@ const Card = memo(function Card({
     return () => {
       isLast = false;
     };
-  }, [measurer, isReady, definition, results, versions, metadata, entityName, settings, inTurn, onDrawn]);
+  }, [
+    measurer,
+    isReady,
+    definition,
+    results,
+    versions,
+    metadata,
+    entityName,
+    settings,
+    inTurn,
+    onDrawn,
+    ofMaps,
+  ]);
 
   const { format } = variant.definition.parameters;
   const { width, height } = FORMATS[format];
   const name = templateOf(variant.template)?.name ?? '';
   const problem = definition && isReady ? heroProblem(definition, results) : null;
+  // As in the editor: what opening it again may mend.
+  const mapShown = map && shownMaps.get(keyOf(variant, map.id));
+  const mapProblem =
+    maps && map && mapShown && maps.mayReopen(mapShown)
+      ? maps.warningsOf([map], new Map([[map.id, mapShown]])).join(' ')
+      : null;
   const [drawn] = composition?.document.pages ?? [];
+  const renderMap =
+    maps && map && composition
+      ? ({ id, rect, alt }: ComputedBlock) =>
+          id === map.id ? (
+            <maps.LiveMap
+              {...{ live: maps.live, block: { ...map, id: keyOf(variant, id) }, rect, alt, zoom: 1 }}
+              local={settings.projection}
+              extent={composition.extents.get(id)}
+              where={composition.wheres.get(id) ?? {}}
+              background={composition.document.theme.colors.background}
+              onDone={() => {}}
+            />
+          ) : null
+      : undefined;
   return (
     <section className={`${styles.card} ${styles.variant}`}>
       <div
@@ -141,7 +191,7 @@ const Card = memo(function Card({
       >
         {composition && drawn ? (
           <div inert className={styles.page}>
-            <PageView page={drawn} document={composition.document} edges="trim" />
+            <PageView page={drawn} document={composition.document} edges="trim" renderMap={renderMap} />
           </div>
         ) : (
           <p>{failed ? '' : say.preparing}</p>
@@ -179,6 +229,22 @@ const Card = memo(function Card({
           )}
         </div>
       )}
+      {maps && map && mapProblem && (
+        <div className={styles.problem}>
+          <p>{mapProblem}</p>
+          {!isLost && (
+            <Button
+              aria-label={say.retryMap(name)}
+              onPress={() => {
+                focusHeading();
+                void maps.live.reopen(keyOf(variant, map.id));
+              }}
+            >
+              {say.retry}
+            </Button>
+          )}
+        </div>
+      )}
     </section>
   );
 });
@@ -204,7 +270,7 @@ export function VariantStep({
   useMemo(() => firstSkin && learnSkins(settings.skins), [firstSkin, settings]);
   const [, navigate] = useLocation();
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
-  const [variants] = useState(() => variantsOf(choice, catalogueOf(settings)));
+  const [variants] = useState(() => variantsOf(choice, catalogueOf(settings, choice.webmap)));
   const [inTurn] = useState(createTurns);
   const [metadata] = useState(() => {
     const state = auth.getState();
@@ -256,9 +322,28 @@ export function VariantStep({
     },
     [api, navigate],
   );
+  // The first page keeps its time: the maps, and all that draws them, come after the last one.
+  const {
+    maps,
+    shown: shownMaps,
+    seen,
+    place,
+  } = useMaps(...([session, !!choice.webmap && drawn >= variants.length, choice.entity] as const));
   const page = useMemo(
-    () => ({ session, firstSkin, entityName, metadata, measurer, isLost, inTurn }),
-    [session, firstSkin, entityName, metadata, measurer, isLost, inTurn],
+    () => ({
+      session,
+      firstSkin,
+      entityName,
+      metadata,
+      measurer,
+      isLost,
+      inTurn,
+      maps,
+      shownMaps,
+      seen,
+      place,
+    }),
+    [session, firstSkin, entityName, metadata, measurer, isLost, inTurn, maps, shownMaps, seen, place],
   );
   const { width, height } = FORMATS[choice.format];
   if (variants.length === 0)

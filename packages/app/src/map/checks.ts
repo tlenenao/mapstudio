@@ -6,13 +6,12 @@ import {
   type PolicyProblem,
   policyProblems,
   printableProblems,
-  protectedLayers,
 } from '@mapstudio/core';
 import type { BlockProblem, Composition } from '../page/compose.ts';
 import type { SeenMap } from '../page/maps.ts';
 import { printTexts } from '../texts/print.ts';
 
-export type CheckSettings = Pick<AppSettings, 'policies' | 'indicators' | 'maps'>;
+export type CheckSettings = Pick<AppSettings, 'policies' | 'protectedLayers' | 'maps'>;
 
 /**
  * What stops the print of a map, and what the person should only know. A layer that a policy refuses stops it even when
@@ -21,9 +20,9 @@ export type CheckSettings = Pick<AppSettings, 'policies' | 'indicators' | 'maps'
 export function mapProblems(
   { id, layers }: Pick<BlockOf<'map'>, 'id' | 'layers'>,
   seen: Pick<SeenMap, 'layers' | 'background' | 'print'>,
-  { policies, indicators, maps }: CheckSettings,
+  { policies, protectedLayers, maps }: CheckSettings,
 ): BlockProblem[] {
-  const limits = { ...maps, protectedLayers: protectedLayers(indicators) };
+  const limits = { ...maps, protectedLayers };
   const refusalsOf = (facts: LayerFacts, name: string) => {
     const own = layers.find(({ key }) => key === facts.key);
     const found = policyProblems({ setting: own ?? neutralLayer(facts.key, null), facts }, policies, limits);

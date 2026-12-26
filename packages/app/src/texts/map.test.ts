@@ -17,8 +17,9 @@ test('what waiting does not mend is not said to be tried again', () => {
     expect(mapTexts.problems[code]).not.toMatch(/[Rr]éessayez/);
 });
 test('a map that is too heavy is not a server that does not answer', () => {
-  expect(mapTexts.problems['too-heavy']).toMatch(/trop lourde.*retirez/);
-  expect(mapTexts.problems['too-heavy']).not.toMatch(/[Rr]éessayez|instant|répond/);
+  expect(mapTexts.problems['too-heavy']).toMatch(/trop de temps à se dessiner.*Réessayez/);
+  // Its layers may have nothing to do with it: the computer may be busy.
+  expect(mapTexts.problems['too-heavy']).not.toMatch(/lourde|répond/);
   expect(mapTexts.problems.unreachable).toMatch(/ne répond pas.*Rouvrez/);
 });
 test('each failure says what to do, without an address', () => {

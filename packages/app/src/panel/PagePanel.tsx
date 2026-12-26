@@ -15,9 +15,9 @@ import {
   SKINS,
   type Skin,
   slotIdSchema,
-  TEMPLATES,
   type Template,
   templateIn,
+  templatesFor,
   type Zoning,
 } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
@@ -161,12 +161,14 @@ export function PagePanel({
         title={say.template}
         value={ref}
         // The first grid is only for the pages that have it.
-        options={[...TEMPLATES, EVEN_GRID, ...(ref === GRID_TEMPLATE.ref ? [GRID_TEMPLATE] : [])].map(
-          (template) => ({
-            ...{ ...look, template, value: template.ref, name: template.name },
-            note: template.wants.length === 0 ? say.grid : say.templates[template.angle],
-          }),
-        )}
+        options={[
+          ...templatesFor(definition),
+          EVEN_GRID,
+          ...(ref === GRID_TEMPLATE.ref ? [GRID_TEMPLATE] : []),
+        ].map((template) => ({
+          ...{ ...look, template, value: template.ref, name: template.name },
+          note: template.wants.length === 0 ? say.grid : say.templates[template.angle],
+        }))}
         onChange={({ value, name }) =>
           change(say.set(say.template, name), (draft) => changeTemplate(draft, value))
         }

@@ -13,21 +13,33 @@ export function MapPicker({
   session,
   onChoose,
   onCancel,
+  isStart = false,
 }: {
   session: MapSession;
   onChoose: (webmap: string | null, title: string) => void;
   onCancel: () => void;
+  /** For a page that is not there yet: no blank map, and nothing is loaded before the choice. */
+  isStart?: boolean;
 }): ReactNode {
   const contents = useMemo(() => contentsOf(session), [session]);
   // The SDK comes while the person chooses. If it fails, the map says so.
-  useEffect(() => void import('@mapstudio/map').catch(() => {}), []);
+  useEffect(() => {
+    if (!isStart) import('@mapstudio/map').catch(() => {});
+  }, [isStart]);
   return (
     <PortalSearch
       {...{ contents }}
       kind="web-map"
       onChoose={({ id, title }) => onChoose(id, title)}
       first={
-        <Choice name={say.blank} note={say.blankNote} isRefused={false} onChoose={() => onChoose(null, '')} />
+        !isStart && (
+          <Choice
+            name={say.blank}
+            note={say.blankNote}
+            isRefused={false}
+            onChoose={() => onChoose(null, '')}
+          />
+        )
       }
     >
       <Button onPress={onCancel}>{say.cancel}</Button>
