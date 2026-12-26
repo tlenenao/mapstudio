@@ -11,11 +11,11 @@ import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { crc32 } from 'node:zlib';
 import { chromium } from '@playwright/test';
-import { FORMATS, newDefinition, newMapBlock } from '../../packages/core/src/index.ts';
+import { FORMATS } from '../../packages/core/src/index.ts';
 import { comparePictures, crossCheck } from './cross.mjs';
 import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, pictureOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
-import { fourMaps as fourContours } from './four-maps.mjs';
+import { fourMaps as fourContours, withMapBlocks } from './four-maps.mjs';
 import { heaviestParts, joinDuring } from './join.mjs';
 import {
   crossesOf,
@@ -91,12 +91,7 @@ async function idFor(who, document) {
   );
   const key = JSON.stringify([who, maps]);
   if (!ids[key]) {
-    const pages = maps.map((all, i) => ({
-      id: `page-${i + 1}`,
-      blocks: all.map((id, order) => newMapBlock(id, { mode: 'grid', slot: 'main', order, span: null })),
-    }));
-    const definition = { ...newDefinition('page-1'), pages };
-    const { file } = await post(who, '/definitions', JSON.stringify({ definition, layout: null }));
+    const { file } = await post(who, '/definitions', JSON.stringify(withMapBlocks(maps)));
     ids[key] = JSON.parse(file).id;
   }
   return ids[key];
