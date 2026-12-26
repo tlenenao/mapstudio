@@ -29,7 +29,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   await sql`
     create table definition_models (
       definition_id uuid primary key references definitions on delete cascade,
-      model_id uuid not null references models on delete cascade, version integer not null, answers jsonb not null
+      model_id uuid not null references models on delete cascade, version integer not null,
+      taken integer not null, answers jsonb not null
     )`.execute(db);
   await sql`create index definition_models_by_model on definition_models (model_id)`.execute(db);
 }

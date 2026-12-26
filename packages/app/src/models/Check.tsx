@@ -14,7 +14,7 @@ import { useComposition } from '../page/useComposition.ts';
 import styles from './models.module.css';
 
 /**
- * Draws a page out of sight, and tells what would stop it. `definition`: the same one for its life. A map is only its
+ * Draws every page out of sight, and tells what would stop it. `definition`: the same one for its life. A map is only its
  * frame here, as in `versions/PagePreview.tsx`.
  */
 export default function Check({
@@ -51,14 +51,16 @@ export default function Check({
     // Objects that still load would only be missing, but a text takes its place with its data.
     if (!composition || isLoading || composition.isWaiting) return;
     if (composition.problems.some(({ kind }) => kind === 'loading')) return;
-    const { document, layout } = composition;
+    const { document, layouts } = composition;
     const shown = [...results].flatMap(([block, one]): [string, DataResult][] =>
       one.status === 'ready' ? [[block, one.loaded.result]] : [],
     );
-    const found = checkPage({
-      ...{ definition: composition.definition, document, layout, template: templateIn(definition) },
-      ...{ results: new Map(shown), images: new Map() },
-    });
+    const found = layouts.flatMap((layout, page) =>
+      checkPage({
+        ...{ definition: composition.definition, document, page, layout, template: templateIn(definition) },
+        ...{ results: new Map(shown), images: new Map() },
+      }),
+    );
     onChecked(found.filter(({ level }) => level === 'blocking'));
   }, [composition, failed, isLoading, results, definition, onChecked]);
   return <div ref={host} className={styles.host} aria-hidden="true" />;

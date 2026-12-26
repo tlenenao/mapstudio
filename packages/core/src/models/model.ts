@@ -246,31 +246,90 @@ export function missingIn(
   });
 }
 
-/**
- * The page once a new version of its model is applied. `next`: that version, with the answers. What the author locked
- * stays if the model still has it, and so does every row that they typed.
- */
-export function updatedFrom(current: Definition, next: Definition): Definition {
-  const locked = new Map(
-    current.pages.flatMap(({ blocks }) =>
-      blocks.flatMap((block) => (block.mode === 'locked' ? [[block.id, block] as const] : [])),
-    ),
+// ---- From a version to the next one
+
+/** Whatever the order of the keys: one of the two was read from the service. */
+function isSame(a: unknown, b: unknown): boolean {
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return a === b;
+  const other = new Map(Object.entries(b));
+  const mine = Object.entries(a);
+  return (
+    mine.length === other.size && mine.every(([key, one]) => other.has(key) && isSame(one, other.get(key)))
   );
-  const pages = mapBlocks(next, (block) => {
-    const mine = locked.get(block.id);
-    return mine?.type === block.type ? mine : block;
+}
+/** Without its place, nor what the application writes by itself. */
+function writtenOf({ mode, placement: _, ...block }: Block): object {
+  if (block.type === 'text' && mode === 'auto' && FROM_DATA.includes(block.role))
+    return { ...block, text: [] };
+  if (block.type !== 'map') return block;
+  const layers = block.layers.map((layer) =>
+    layer.style?.spec && !layer.style.edited
+      ? { ...layer, style: { ...layer.style, renderer: null } }
+      : layer,
+  );
+  return { ...block, layers };
+}
+const isChanged = (mine: Block, was: Block | undefined) =>
+  !was || (mine.mode === 'locked' && was.mode === 'auto') || !isSame(writtenOf(mine), writtenOf(was));
+const isMoved = (mine: Block, was: Block | undefined) => !isSame(mine.placement, was?.placement);
+/** Each part that the person changed, and the others as they are now. */
+function mergedOf<T extends object>(mine: T, was: T, next: T): T {
+  const own = Object.keys(mine).filter((key) => !isSame(mine[key as keyof T], was[key as keyof T]));
+  return { ...next, ...Object.fromEntries(own.map((key) => [key, mine[key as keyof T]])) };
+}
+const blocksIn = ({ pages }: Definition) =>
+  new Map(pages.flatMap(({ blocks }) => blocks.map((block) => [block.id, block] as const)));
+
+/**
+ * The page once a new version of its model is applied. `was`: the version that it follows, `next`: the new one, both
+ * with the answers. What the person added, changed, moved or removed stays so. The rest is that of the new version.
+ */
+export function updatedFrom(current: Definition, next: Definition, was: Definition): Definition {
+  const [mine, before, after] = [blocksIn(current), blocksIn(was), blocksIn(next)];
+  const merged = (block: Block): Block | null => {
+    const [own, old] = [mine.get(block.id), before.get(block.id)];
+    if (!own) return old ? null : block;
+    const { placement } = isMoved(own, old) ? own : block;
+    return { ...(isChanged(own, old) ? own : block), placement };
+  };
+  const known = new Set(was.pages.map(({ id }) => id));
+  const isThere = ({ id }: { id: string }) => !known.has(id) || current.pages.some((page) => page.id === id);
+  const all = mapBlocks(next, merged);
+  const pages = all.some(isThere) ? all.filter(isThere) : all.slice(0, 1);
+  // One for the whole page, that nobody writes.
+  const isSummary = (block: Block) => block.type === 'text' && block.role === 'summary';
+  const hasSummary = [...after.values()].some(isSummary);
+  current.pages.forEach(({ id, blocks }, index) => {
+    const left = blocks.filter((block) => {
+      const old = before.get(block.id);
+      const isOwn = isChanged(block, old) || isMoved(block, old);
+      return isOwn && !after.has(block.id) && !(hasSummary && isSummary(block));
+    });
+    const page = pages.find((one) => one.id === id) ?? (known.has(id) ? (pages[index] ?? pages[0]) : null);
+    if (page) page.blocks.push(...left);
+    else pages.push({ id, blocks: left });
   });
+  for (const page of pages) {
+    const free = new Set(page.blocks.flatMap((one) => (one.type === 'map' && !one.link ? one.id : [])));
+    page.blocks = page.blocks.map((one) =>
+      one.type === 'map' && one.link && !free.has(one.link.block) ? { ...one, link: null } : one,
+    );
+  }
   const used = new Set(
     pages.flatMap(({ blocks }) =>
       blocks.flatMap((block) => ('data' in block && block.data.from === 'table' ? block.data.table : [])),
     ),
   );
   const tables = new Map(next.tables.map((table): [string, TypedTable] => [table.id, table]));
-  for (const table of current.tables)
-    if (used.has(table.id) || tables.has(table.id)) tables.set(table.id, table);
+  for (const table of current.tables) {
+    const isOwn = !was.tables.some((one) => isSame(one, table));
+    if (isOwn || (used.has(table.id) && !tables.has(table.id))) tables.set(table.id, table);
+  }
+  const isAuto = current.title.mode === 'auto' && was.title.mode === 'auto';
   return {
-    ...next,
-    title: current.title.mode === 'locked' ? current.title : next.title,
+    ...mergedOf(current, was, next),
+    title: isAuto || isSame(current.title, was.title) ? next.title : current.title,
+    parameters: mergedOf(current.parameters, was.parameters, next.parameters),
     tables: [...tables.values()],
     pages,
   };

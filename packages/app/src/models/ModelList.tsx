@@ -20,6 +20,8 @@ export default function ModelList({ auth }: { auth: Auth }): ReactNode {
   const [message, setMessage] = useState<Message | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const isShown = useRef(true);
+  // Before the next render as well.
+  const restoring = useRef(false);
   const read = useCallback(async () => {
     try {
       const items = await models.list();
@@ -40,15 +42,22 @@ export default function ModelList({ auth }: { auth: Auth }): ReactNode {
   }, [read]);
 
   const restore = async (item: ModelSummary) => {
+    if (restoring.current) return;
+    restoring.current = true;
     keepFocus(heading);
     try {
-      await models.restore(item.id);
+      await models.restore(item.id).catch(async (error) => {
+        // Perhaps back already: by a first try whose answer was lost, or from elsewhere.
+        const items = await models.list().catch(() => []);
+        if (!items.some(({ id }) => id === item.id)) throw error;
+      });
       setItems((items) => [item, ...(items ?? []).filter(({ id }) => id !== item.id)]);
       setMessage({ text: say.restored(item.name) });
     } catch (error) {
       const again = <Button onPress={() => void restore(item)}>{say.retry}</Button>;
       setMessage({ ...problemOf(error, (cause) => say.notRestored(item.name, cause), again), isError: true });
     }
+    restoring.current = false;
   };
   const remove = async (item: ModelSummary) => {
     keepFocus(heading);

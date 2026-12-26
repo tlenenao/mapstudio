@@ -69,7 +69,7 @@ export function modelRoutes(
   app.get('/definitions/:id/model', async (request) => models.origin(request.user, idOf(request)));
   app.put('/definitions/:id/model', async (request, reply) => {
     const id = idOf(request);
-    await models.follow(request.user, id, parse(followModelSchema, request.body).version);
+    await models.follow(request.user, id, parse(followModelSchema, request.body));
     return reply.code(204).send();
   });
 }

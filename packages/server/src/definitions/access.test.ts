@@ -182,7 +182,7 @@ describeWithDatabase('the rights on an infographic', () => {
         values (${randomUUID()}::uuid, 'owner', 'organisation', now()) returning id),
       written as (insert into model_versions (model_id, version, name, description, definition, asks, created_at)
         select id, 1, 'Fiche', '', ${JSON.stringify(definition)}::jsonb, '{}', now() from made)
-      insert into definition_models select ${id}::uuid, id, 1, '{}' from made`.execute(database);
+      insert into definition_models select ${id}::uuid, id, 1, 1, '{}' from made`.execute(database);
     return { id, version, asset, edition, file: await keep('owner', id, edition) };
   }
   /** The document of an edition, or the copy of an export. */
@@ -200,7 +200,7 @@ describeWithDatabase('the rights on an infographic', () => {
     'PUT /api/definitions/:id/lock': () => ({ takeOver: true }),
     'PUT /api/definitions/:id/shares': () => ({ shares: [] }),
     'POST /api/definitions/:id/exports': () => page,
-    'PUT /api/definitions/:id/model': () => ({ version: 1 }),
+    'PUT /api/definitions/:id/model': () => ({ version: 1, isLeft: false }),
     'POST /api/definitions/:id/editions': () => ({ name: 'E', document: page.document, results: [] }),
     'POST /api/editions/:id/files': () => ({ output: 'pdf' }),
     'POST /api/jobs': (id) => seriesOf(id),

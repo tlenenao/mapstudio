@@ -35,27 +35,36 @@ const { month, quarter, year } = texts.blocks.periods;
 const PERIOD_NAMES = { month, quarter, year, '12-months': say.lastMonths };
 const WITHDRAWN = 'none';
 const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
-const key = (period: Period) => JSON.stringify(period);
+const key = (one: Period | Entity | null) => JSON.stringify(one);
+
+/** What the person chose themselves, on a reading that another version replaces. */
+type Chosen = Partial<Answers>;
 
 function Form({
   models,
   model: { id, version, name, description, asks, definition },
   session,
-  isChanged,
+  chosen: before,
   onChanged,
 }: {
   models: Models;
   model: ModelRecord;
   session: DataSession;
   /** Read again: another version was published since the first reading. */
-  isChanged: boolean;
-  onChanged: () => void;
+  chosen: Chosen | null;
+  onChanged: (chosen: Chosen) => void;
 }): ReactNode {
   const { settings } = session;
   const [, navigate] = useLocation();
-  const [entity, setEntity] = useState<Entity | null>(definition.parameters.entity);
-  const [period, setPeriod] = useState<Period>(definition.parameters.period);
-  const [chosen, setChosen] = useState<Answers['layers']>({});
+  const usual = definition.parameters;
+  const [entity, setEntity] = useState<Entity | null>(() => {
+    const isOffered =
+      asks.includes('entity') &&
+      zoningsOf(definition, settings).some(({ id }) => id === before?.entity?.level);
+    return (isOffered && before?.entity) || usual.entity;
+  });
+  const [period, setPeriod] = useState<Period>((asks.includes('period') && before?.period) || usual.period);
+  const [chosen, setChosen] = useState<Answers['layers']>(before?.layers ?? {});
   const [places, setPlaces] = useState<readonly Place[] | null>(null);
   const [message, setMessage] = useState<{ text: string; action?: ReactNode } | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -90,7 +99,9 @@ function Form({
   const answers = useMemo((): Answers => {
     const layers = (places ?? []).flatMap(({ ref, candidates, isMissing }): [string, string | null][] => {
       const usual = isMissing ? (candidates[0] ?? null) : ref;
-      const taken = Object.hasOwn(chosen, ref) ? (chosen[ref] ?? null) : usual;
+      const own = chosen[ref];
+      const isOffered = own === null ? isMissing : own === ref ? !isMissing : candidates.includes(own ?? '');
+      const taken = Object.hasOwn(chosen, ref) && isOffered ? (own ?? null) : usual;
       return taken === ref ? [] : [[ref, taken]];
     });
     return { entity, period, layers: Object.fromEntries(layers) };
@@ -108,12 +119,11 @@ function Form({
   }, [page, indicatorOf, settings]);
 
   const zonings = asks.includes('entity') ? zoningsOf(page, settings) : [];
-  const usual = definition.parameters.period;
   const periods = (Object.keys(PERIODS) as (keyof typeof PERIODS)[]).map((id) => ({
     ...{ value: key(PERIODS[id]), label: PERIOD_NAMES[id] },
   }));
-  if (!periods.some(({ value }) => value === key(usual)))
-    periods.unshift({ value: key(usual), label: say.ofModel });
+  if (!periods.some(({ value }) => value === key(usual.period)))
+    periods.unshift({ value: key(usual.period), label: say.ofModel });
   const nameOfRef = (ref: string) => indicatorOf(ref)?.name ?? say.unknown;
   const blocksOf = ({ blocks }: Place) =>
     definition.pages.flatMap((one) =>
@@ -130,7 +140,12 @@ function Form({
       if (isShown.current) navigate(`/e/${made}`);
     } catch (error) {
       const code = codeOf(error);
-      if (code === 'conflict') return onChanged();
+      if (code === 'conflict')
+        return onChanged({
+          ...(key(entity) !== key(usual.entity) && { entity }),
+          ...(key(period) !== key(usual.period) && { period }),
+          layers: chosen,
+        });
       const seeIt = <Link href="/">{createTexts.toLibrary}</Link>;
       if (mayBeCreated(error)) setMessage({ text: createTexts.perhapsCreated, action: seeIt });
       else if (code === 'not-found') setMessage({ text: say.gone });
@@ -152,7 +167,7 @@ function Form({
         {description && <p className={styles.hint}>{description}</p>}
         {places && <p className={styles.hint}>{isEmpty ? say.nothing : say.ready}</p>}
       </div>
-      {isChanged && <Banner tone="info">{say.changed}</Banner>}
+      {before && <Banner tone="info">{say.changed}</Banner>}
       {!isEmpty && (
         <div className={styles.place}>
           {zonings.length > 0 && (
@@ -235,7 +250,7 @@ function Reading({
   ...props
 }: { id: string; onAgain: () => void } & Pick<
   Parameters<typeof Form>[0],
-  'models' | 'session' | 'isChanged' | 'onChanged'
+  'models' | 'session' | 'chosen' | 'onChanged'
 >): ReactNode {
   const { id, models } = props;
   const read = useCallback(() => models.read(id), [models, id]);
@@ -267,8 +282,7 @@ export default function UseModel({ id, session }: { id: string; session: DataSes
   const [models] = useState(() =>
     createModels(createRequest({ auth: session.auth, fetch, tab: crypto.randomUUID() })),
   );
-  const [turn, setTurn] = useState({ count: 0, isChanged: false });
-  const again = (isChanged: boolean) => setTurn(({ count }) => ({ count: count + 1, isChanged }));
+  const [turn, setTurn] = useState<{ count: number; chosen: Chosen | null }>({ count: 0, chosen: null });
   return (
     <>
       <header className={styles.header}>
@@ -276,9 +290,9 @@ export default function UseModel({ id, session }: { id: string; session: DataSes
       </header>
       <Reading
         key={turn.count}
-        {...{ id, models, session, isChanged: turn.isChanged }}
-        onAgain={() => again(false)}
-        onChanged={() => again(true)}
+        {...{ id, models, session, chosen: turn.chosen }}
+        onAgain={() => setTurn(({ count, chosen }) => ({ count: count + 1, chosen }))}
+        onChanged={(chosen) => setTurn(({ count }) => ({ count: count + 1, chosen }))}
       />
     </>
   );

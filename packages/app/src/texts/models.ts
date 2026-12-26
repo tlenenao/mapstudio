@@ -78,6 +78,8 @@ export const modelTexts = {
   kept: 'Textes gardés tels quels',
   keptHint: 'Tout le monde les lira. Pour en retirer un, changez-le d’abord sur la page.',
   nothingKept: 'Aucun texte écrit à la main n’est gardé.',
+  dropped: 'Textes retirés',
+  droppedHint: 'Ils contiennent un chiffre, ou parlent de vos données. Ils restent sur votre page.',
   alert: {
     figure: 'contient un chiffre',
     name: 'contient le nom du lieu',
@@ -113,7 +115,7 @@ export const modelTexts = {
 
   // In the editor.
   newer: (name: string) => `Le modèle « ${name} » de cette page a une nouvelle version.`,
-  newerHint: 'Vos textes, vos blocs figés et vos tableaux restent.',
+  newerHint: 'Ce que vous avez ajouté ou changé sur la page reste.',
   update: 'Mettre à jour',
   ignore: 'Ignorer',
   updating: 'Mise à jour en cours…',

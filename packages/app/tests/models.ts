@@ -2,6 +2,7 @@ import {
   type Answers,
   answersSchema,
   type Definition,
+  followModelSchema,
   fromModel,
   type ModelRecord,
   modelOf,
@@ -12,7 +13,8 @@ import type { FakeService } from '../src/persistence/testing/service.ts';
 
 type Version = Pick<ModelRecord, 'name' | 'description' | 'asks' | 'definition'>;
 type Kept = Pick<ModelRecord, 'scope' | 'group' | 'canEdit'> & { versions: Version[]; isDeleted: boolean };
-type Origin = { model: string; version: number; answers: Answers };
+/** `taken`: absent, the same version. */
+type Origin = { model: string; version: number; taken?: number; answers: Answers };
 export type FakeModels = ReturnType<typeof createFakeModels>;
 const refuse = (status: number, error: string, more: object = {}) =>
   Response.json({ error, ...more }, { status });
@@ -87,14 +89,16 @@ export function createFakeModels(service: FakeService) {
     const model = origin && kept.get(origin.model);
     if (method === 'GET') {
       if (!origin || !model) return Response.json({ model: null });
-      const { version, answers } = origin;
+      const { version, taken = version, answers } = origin;
       const { name } = lastOf(model);
-      return Response.json({
-        model: { id: origin.model, name, version, latest: model.versions.length, answers },
-      });
+      const latest = model.versions.length;
+      const base = version < latest ? model.versions[taken - 1]?.definition : null;
+      return Response.json({ model: { id: origin.model, name, version, latest, answers, base } });
     }
     if (!origin) return refuse(404, 'not-found');
-    origin.version = (body as { version: number }).version;
+    const { version, isLeft } = followModelSchema.parse(body);
+    origin.taken = isLeft ? (origin.taken ?? origin.version) : version;
+    origin.version = version;
     return new Response(null, { status: 204 });
   }
   return {

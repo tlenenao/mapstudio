@@ -38,12 +38,12 @@ test('each call goes to its address', async () => {
   expect(await models.save(body, ID)).toEqual({ id: ID, version: 3 });
   expect(await models.use(ID, { version: 2, answers })).toBe(ID);
   expect(await models.origin(ID)).toBeNull();
-  await models.follow(ID, 2);
+  await models.follow(ID, { version: 2, isLeft: false });
   await models.setScope(ID, { scope: 'personal' });
   await models.remove(ID);
   await models.restore(ID);
   expect(calls.slice(4).filter((call) => !call.startsWith('GET'))).toEqual([
-    `PUT /api/definitions/${ID}/model {"version":2}`,
+    `PUT /api/definitions/${ID}/model {"version":2,"isLeft":false}`,
     `PUT /api/models/${ID}/scope {"scope":"personal"}`,
     `DELETE /api/models/${ID}`,
     `POST /api/models/${ID}/restore`,

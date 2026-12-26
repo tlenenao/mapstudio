@@ -2,6 +2,7 @@ import {
   type Answers,
   answersSchema,
   type Definition,
+  type FollowModel,
   type FormatId,
   fromModel,
   type ModelAsk,
@@ -48,8 +49,14 @@ export type ModelTables = {
   };
   /** The images that their own owner put in a model. */
   model_assets: { model_id: string; asset_id: string };
-  /** The model that an infographic was made from, and the version that its author last took or left aside. */
-  definition_models: { definition_id: string; model_id: string; version: number; answers: Json<unknown> };
+  /** The model that an infographic was made from. `version`: the one that its author last took or left aside. */
+  definition_models: {
+    definition_id: string;
+    model_id: string;
+    version: number;
+    taken: number;
+    answers: Json<unknown>;
+  };
 };
 
 type Mine = Pick<ModelTables['models'], 'owner' | 'scope'>;
@@ -155,6 +162,30 @@ export function createModels({
       .execute();
     await store.giveToModel(trx, user, id, definition);
     return { id, version };
+  }
+  /** That version, with the images that the infographic has in place of those of the model: copies of them. */
+  async function baseOf(id: string, model: string, version: number): Promise<Definition> {
+    const { definition: stored } = await database
+      .selectFrom('model_versions')
+      .select('definition')
+      .where('model_id', '=', model)
+      .where('version', '=', version)
+      .executeTakeFirstOrThrow();
+    const definition = readStored(model, stored);
+    const copies = await database
+      .selectFrom('definition_assets as d')
+      .innerJoin('assets as copy', 'copy.id', 'd.asset_id')
+      .innerJoin('assets as origin', 'origin.sha256', 'copy.sha256')
+      .innerJoin('model_assets as m', 'm.asset_id', 'origin.id')
+      .where('d.definition_id', '=', id)
+      .where('m.model_id', '=', model)
+      .select(['origin.id as from', 'copy.id as to'])
+      .execute();
+    const copyOf = new Map(copies.map(({ from, to }) => [from, to]));
+    for (const { blocks } of definition.pages)
+      for (const block of blocks)
+        if (block.type === 'image' && block.asset) block.asset = copyOf.get(block.asset) ?? block.asset;
+    return definition;
   }
   const told = async (
     trx: Transaction<Database>,
@@ -285,7 +316,10 @@ export function createModels({
         const made = await store.insert(trx, user, { definition, layout: null });
         await trx
           .insertInto('definition_models')
-          .values({ definition_id: made.id, model_id: id, version, answers: JSON.stringify(answers) })
+          .values({
+            ...{ definition_id: made.id, model_id: id, version, taken: version },
+            answers: JSON.stringify(answers),
+          })
           .execute();
         return { id: made.id };
       }),
@@ -297,14 +331,15 @@ export function createModels({
       const row = await withLast(readableModels(database, user))
         .innerJoin('definition_models as d', 'd.model_id', 'models.id')
         .where('d.definition_id', '=', id)
-        .select(['d.version as used', 'd.answers'])
+        .select(['d.version as used', 'd.taken', 'd.answers'])
         .executeTakeFirst();
       const answers = answersSchema.safeParse(row?.answers);
       if (!row || !answers.success) return { model: null };
       const { id: model, name, used, version: latest } = row;
-      return { model: { id: model, name, version: used, latest, answers: answers.data } };
+      const base = used < latest ? await baseOf(id, model, row.taken) : null;
+      return { model: { id: model, name, version: used, latest, answers: answers.data, base } };
     },
-    follow: (user: User, id: string, version: number): Promise<void> =>
+    follow: (user: User, id: string, { version, isLeft }: FollowModel): Promise<void> =>
       database.transaction().execute(async (trx) => {
         const reached = await reachable(trx, user, id, 'edit').select('id').forUpdate().executeTakeFirst();
         const row =
@@ -314,7 +349,11 @@ export function createModels({
             .executeTakeFirst());
         if (!row) throw new ApiFailure('not-found');
         if (version > row.version) throw new ApiFailure('invalid', { path: '/version' });
-        await trx.updateTable('definition_models').set({ version }).where('definition_id', '=', id).execute();
+        await trx
+          .updateTable('definition_models')
+          .set({ version, ...(!isLeft && { taken: version }) })
+          .where('definition_id', '=', id)
+          .execute();
       }),
   };
 }

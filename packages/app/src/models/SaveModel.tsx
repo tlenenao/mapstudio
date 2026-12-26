@@ -128,6 +128,11 @@ export default function SaveModel({ id, session, saving, onClose }: ActionProps)
   const isToCheck = isForAll || scope === 'organisation';
   const model = useMemo(() => read && modelOf(read.record.definition, [...asks]), [read, asks]);
   const kept = useMemo(() => (read && model ? keptTexts(model, read.entity) : []), [read, model]);
+  /** An address is not one of them: see `noCode`. */
+  const dropped = useMemo(() => {
+    const known = new Set(kept.map(({ text }) => text));
+    return read ? keptTexts(read.record.definition, null).filter(({ text }) => !known.has(text)) : [];
+  }, [read, kept]);
   /** As the author would make it now: what overflows does so with real figures. */
   const sample = useMemo(() => {
     if (!read || !model) return null;
@@ -324,6 +329,18 @@ export default function SaveModel({ id, session, saving, onClose }: ActionProps)
                     </li>
                   ))}
                 </ul>
+              )}
+              {dropped.length > 0 && (
+                <>
+                  <h3 id="model-dropped">{say.dropped}</h3>
+                  <p className={styles.note}>{say.droppedHint}</p>
+                  {/* biome-ignore lint/a11y/noNoninteractiveTabindex: as above. */}
+                  <ul className={styles.kept} aria-labelledby="model-dropped" tabIndex={0}>
+                    {dropped.map(({ text }) => (
+                      <li key={text}>« {text} »</li>
+                    ))}
+                  </ul>
+                </>
               )}
               {blocks.some(({ type }) => type === 'qr') && <p>{say.noCode}</p>}
             </section>

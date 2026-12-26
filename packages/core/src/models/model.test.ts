@@ -321,30 +321,91 @@ test('an older version of an indicator is still there', () => {
   expect(missingIn(modelOf(full(), ALL), { ...CATALOGUE, indicators: newer })).toEqual([]);
 });
 
-test('a new version keeps what was locked, if it still has it, and the rows that were typed', () => {
+/** The page as its model made it, before the person did anything. */
+const madeFrom = (definition: Definition) => fromModel(modelOf(definition, ALL), answers());
+const note = (id: string, said: string): Block => ({
+  ...{ ...base(id), type: 'text', role: 'body', alt: null, text: words(said) },
+});
+const without = (definition: Definition, id: string): Definition => ({
+  ...definition,
+  pages: definition.pages.map((page) => ({ ...page, blocks: page.blocks.filter((one) => one.id !== id) })),
+});
+
+test('a new version keeps what the person changed, and the rows that were typed', () => {
   const mine = full();
-  const model = modelOf(mine, ALL);
-  const page = pageOf(model);
-  const next = fromModel(
-    { ...model, pages: [{ ...page, blocks: page.blocks.filter(({ id }) => id !== 'body') }] },
-    answers(),
-  );
-  const updated = updatedFrom(mine, next);
+  Object.assign(blockOf(mine, 'body') as Block, { alt: null });
+  const next = without(madeFrom(mine), 'body');
+  const updated = updatedFrom(mine, next, madeFrom(mine));
   expect(parseDefinition(updated)).toEqual(updated);
   expect(blockOf<'kpi'>(updated, 'kpi')).toEqual(blockOf<'kpi'>(mine, 'kpi'));
+  // Nobody touched it, and the model has it no more.
   expect(blockOf(updated, 'body')).toBeUndefined();
   expect(updated.tables).toEqual(mine.tables);
-  // What nobody locked is that of the model.
+  // Changed, though it is not locked.
   const free = structuredClone(mine);
   Object.assign(blockOf<'kpi'>(free, 'kpi'), { mode: 'auto' });
-  expect(blockOf<'kpi'>(updatedFrom(free, next), 'kpi').target).toBeNull();
+  expect(blockOf<'kpi'>(updatedFrom(free, next, madeFrom(mine)), 'kpi').target?.value).toBe(97531);
 });
-test('a locked block keeps its table when the new version has it no more, or another one', () => {
+test('a new version keeps what the person added, moved or removed', () => {
+  const was = madeFrom(full());
+  const next = structuredClone(was);
+  Object.assign(blockOf<'text'>(next, 'body'), { text: words('Autrement') });
+  pageOf(next).blocks.push(note('more', 'Un ajout du modèle'));
+  const free = { mode: 'free', rect: { x: 15, y: 200, width: 80, height: 40 }, rotation: 0, z: 0 } as const;
+  const mine = structuredClone(without(was, 'curve'));
+  Object.assign(blockOf(mine, 'peers') as Block, { placement: free });
+  const added: Block[] = [
+    note('own', 'Mon paragraphe'),
+    { ...base('code'), type: 'qr', url: 'https://x.example/' },
+    { ...structuredClone(blockOf<'kpi'>(was, 'kpi')), id: 'mine' },
+  ];
+  pageOf(mine).blocks.push(...added);
+  mine.pages.push({ id: 'page-own', blocks: [note('there', 'Ma page')] });
+  mine.parameters.theme = 'other@1';
+  const updated = updatedFrom(mine, next, was);
+  expect(parseDefinition(updated)).toEqual(updated);
+  for (const one of added) expect(blockOf(updated, one.id)).toEqual(one);
+  expect(updated.pages[1]).toEqual(mine.pages[1]);
+  expect(updated.parameters.theme).toBe('other@1');
+  expect(blockOf(updated, 'peers')).toEqual({ ...blockOf(next, 'peers'), placement: free });
+  // What the model wrote changes with it, though a text is locked from the start.
+  expect(blockOf<'text'>(updated, 'body').text).toEqual(words('Autrement'));
+  expect(blockOf(updated, 'more')).toBeDefined();
+  expect(blockOf(updated, 'curve')).toBeUndefined();
+  // Gone from the model, but moved by the person.
+  expect(blockOf(updatedFrom(mine, without(next, 'peers'), was), 'peers')).toEqual(blockOf(mine, 'peers'));
+});
+test('what the application writes by itself is not a change of the person', () => {
+  const was = madeFrom(full());
+  const next = structuredClone(was);
+  const mine = structuredClone(was);
+  // Read again from the service: the order of the keys is another one.
+  mine.parameters = Object.fromEntries(Object.entries(mine.parameters).reverse()) as Definition['parameters'];
+  mine.title.text = '12 réparations';
+  const [now, computed] = [next, mine].map((page) => blockOf<'map'>(page, 'map').layers[0]?.style);
+  Object.assign(computed ?? {}, { renderer: styled('spec', null).style.renderer });
+  Object.assign(now?.spec ?? {}, { title: 'Attente' });
+  next.title = { mode: 'locked', text: 'Les réparations' };
+  const updated = updatedFrom(mine, next, was);
+  expect(updated.title).toEqual(next.title);
+  expect(blockOf<'map'>(updated, 'map')).toEqual(blockOf<'map'>(next, 'map'));
+});
+test('a page that the person removed does not come back, and no map follows one that is gone', () => {
+  const was = madeFrom(full());
+  was.pages.push({ id: 'page-2', blocks: [note('second', 'Deux')] });
+  const mine = { ...was, pages: was.pages.slice(0, 1) };
+  expect(updatedFrom(mine, was, was).pages.map(({ id }) => id)).toEqual(['page-1']);
+  const linked = structuredClone(was);
+  const link = { block: 'map', as: 'same' } as const;
+  pageOf(linked).blocks.push({ ...newMapBlock('own', placement), link });
+  expect(blockOf<'map'>(updatedFrom(linked, was, was), 'own').link).toEqual(link);
+  expect(blockOf<'map'>(updatedFrom(linked, without(was, 'map'), was), 'own').link).toBeNull();
+});
+test('a block of the person keeps its table when the new version has it no more, or another one', () => {
   const mine = full();
-  const next = fromModel(modelOf(mine, ALL), answers());
-  expect(updatedFrom(mine, { ...next, tables: [] }).tables).toEqual(mine.tables);
-  const [table] = next.tables;
-  const other = { ...next, tables: [{ ...table, columns: [{ name: 'Seule', kind: 'text' }] }] } as Definition;
-  const updated = updatedFrom(mine, other);
-  expect(parseDefinition(updated).tables).toEqual(mine.tables);
+  const was = madeFrom(mine);
+  expect(updatedFrom(mine, { ...was, tables: [] }, was).tables).toEqual(mine.tables);
+  const [table] = was.tables;
+  const other = { ...was, tables: [{ ...table, columns: [{ name: 'Seule', kind: 'text' }] }] } as Definition;
+  expect(parseDefinition(updatedFrom(mine, other, was)).tables).toEqual(mine.tables);
 });

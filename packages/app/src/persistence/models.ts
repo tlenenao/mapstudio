@@ -1,5 +1,6 @@
 import {
   copyResponseSchema,
+  type FollowModel,
   type ModelOrigin,
   type ModelRecord,
   type ModelScope,
@@ -28,7 +29,7 @@ export type Models = {
   use(id: string, request: UseModel): Promise<string>;
   origin(definition: string): Promise<ModelOrigin['model']>;
   /** The infographic follows this version from now on, or leaves it aside. */
-  follow(definition: string, version: number): Promise<void>;
+  follow(definition: string, request: FollowModel): Promise<void>;
 };
 
 /** `request`: that of `createRequest`. Rejects with an `ApiFailure` only. */
@@ -63,6 +64,6 @@ export function createModels(request: SignedRequest): Models {
     use: async (id, body) => (await ask(copyResponseSchema, 'POST', `${root}/${id}/use`, body)).id,
     origin: async (definition) =>
       (await ask(modelOriginSchema, 'GET', `/api/definitions/${definition}/model`)).model,
-    follow: (definition, version) => tell('PUT', `/api/definitions/${definition}/model`, { version }),
+    follow: (definition, body) => tell('PUT', `/api/definitions/${definition}/model`, body),
   };
 }

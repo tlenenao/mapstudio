@@ -1,9 +1,11 @@
-import { type Block, type Definition, newDefinition, pageOf } from '@mapstudio/core';
+import { type Block, type BlockOf, type Definition, newDefinition, pageOf } from '@mapstudio/core';
 import { LOCATED } from '@mapstudio/data/testing';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Page, Route } from '@playwright/test';
 import { dataBlock } from '../src/blocks/data-blocks.ts';
+import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
+import type { FakeModels } from './models.ts';
 import { signIn } from './portal.ts';
 import { openWorkshop, WORKSHOP } from './workshop.ts';
 
@@ -354,4 +356,199 @@ test('an infographic of an older version: taken, or left aside', async ({
   await expect.poll(() => models.origins.get(ID)?.version).toBe(3);
   await expect(button(tab, 'Ignorer')).toHaveCount(0);
   expect(service.find(ID).revision).toBe(revision);
+});
+const focused = (tab: Page) => tab.evaluate(() => document.activeElement?.textContent ?? '');
+const ANSWERS = { entity: null, period: { kind: 'last-complete', unit: 'month' }, layers: {} } as const;
+/** The page of a person, who moved a figure and added three blocks, and the next version of its model. */
+function older(service: FakeService, models: FakeModels): Definition {
+  const id = models.seed(page(words('how', 'Première façon', 80)));
+  const mine = page(
+    words('how', 'Première façon', 80),
+    words('own', 'Mon paragraphe', 120),
+    {
+      ...{ id: 'code', type: 'qr', mode: 'locked', alt: null },
+      placement: at(240),
+      url: 'https://x.example/',
+    },
+    { ...dataBlock('kpi', 'mine', LOCATED), mode: 'locked', placement: at(160, 40) } as Block,
+  );
+  Object.assign(pageOf(mine).blocks[0] as Block, { placement: at(200, 40) });
+  service.seed(ID, mine);
+  models.origins.set(ID, { model: id, version: 1, answers: ANSWERS });
+  models.publish(id, { definition: page(words('how', 'Deuxième façon', 80)) });
+  return mine;
+}
+const follows = 'La page suit maintenant la dernière version du modèle';
+const undo = (tab: Page) => tab.getByRole('button', { name: /^Annuler/ });
+
+test('the new version of a model keeps what the person did, and is offered again once undone', async ({
+  page: tab,
+  portal,
+  models,
+  service,
+}) => {
+  openWorkshop(portal);
+  const mine = older(service, models);
+  await openEditor(tab);
+  await button(tab, 'Mettre à jour').click();
+  await expect(tab.getByText(follows)).toBeVisible();
+  // The buttons are gone: the keyboard goes on from what is said.
+  await expect.poll(() => focused(tab)).toContain(follows);
+  const now = pageOf(service.find(ID).definition).blocks;
+  expect(now.map(({ id }) => id)).toEqual(['total', 'how', 'own', 'code', 'mine']);
+  for (const id of ['own', 'code', 'mine'])
+    expect(now.find((one) => one.id === id)).toEqual(pageOf(mine).blocks.find((one) => one.id === id));
+  expect(now[0]?.placement).toEqual(at(200, 40));
+  await expect(sheet(tab)).toContainText('Deuxième façon');
+
+  await undo(tab).click();
+  await expect(button(tab, 'Mettre à jour')).toBeVisible();
+  await expect(sheet(tab)).toContainText('Première façon');
+  await expect.poll(() => models.origins.get(ID)?.version).toBe(1);
+  expect(pageOf(service.find(ID).definition)).toEqual(pageOf(mine));
+  await tab.reload();
+  await button(tab, 'Mettre à jour').click();
+  await expect(sheet(tab)).toContainText('Deuxième façon');
+  await expect.poll(() => models.origins.get(ID)?.version).toBe(2);
+});
+test('the service did not hear that the model is followed: undone, then asked again, the page changes', async ({
+  page: tab,
+  portal,
+  models,
+  service,
+}) => {
+  openWorkshop(portal);
+  older(service, models);
+  await openEditor(tab);
+  models.failing.push(/^PUT .*model$/);
+  await button(tab, 'Mettre à jour').click();
+  await expect(tab.getByText('La page n’a pas pu suivre le modèle')).toBeVisible();
+  await undo(tab).click();
+  await expect(sheet(tab)).toContainText('Première façon');
+  await button(tab, 'Mettre à jour').click();
+  await expect(tab.getByText(follows)).toBeVisible();
+  await expect(sheet(tab)).toContainText('Deuxième façon');
+  await expect.poll(() => models.origins.get(ID)?.version).toBe(2);
+});
+test('a version left aside: the keyboard goes on from the top of the editor', async ({
+  page: tab,
+  portal,
+  models,
+  service,
+}) => {
+  openWorkshop(portal);
+  older(service, models);
+  await openEditor(tab);
+  await button(tab, 'Ignorer').focus();
+  await tab.keyboard.press('Enter');
+  await expect(button(tab, 'Ignorer')).toHaveCount(0);
+  await expect(title(tab)).toBeFocused();
+  expect(models.origins.get(ID)).toMatchObject({ version: 2, taken: 1 });
+});
+test('the model changes meanwhile: the place and the period that were chosen stay', async ({
+  page: tab,
+  portal,
+  models,
+  service,
+}) => {
+  openWorkshop(portal);
+  const id = models.seed(page());
+  await tab.goto(`/new?model=${id}`);
+  await signIn(tab);
+  await box(tab, 'Découpage').selectOption('zone');
+  await box(tab, 'Zone').fill('Cob');
+  await tab.getByRole('option', { name: 'Cobalt' }).click();
+  await box(tab, 'Période').selectOption({ label: 'Dernière année complète' });
+  models.publish(id, { name: 'Fiche 2' });
+  await button(tab, 'Créer').click();
+  await expect(tab.getByText('Ce modèle vient de changer')).toBeVisible();
+  await expect(box(tab, 'Zone')).toHaveValue('Cobalt');
+  await expect(box(tab, 'Période').locator('option:checked')).toHaveText('Dernière année complète');
+  await button(tab, 'Créer').click();
+  await expect(tab).toHaveURL(/\/e\/[^/]+$/);
+  const [made] = [...service.definitions.values()];
+  expect(made?.definition.parameters).toMatchObject({
+    ...{ entity: { level: 'zone' }, period: { kind: 'last-complete', unit: 'year' } },
+  });
+});
+test('a deleted model comes back: pressed twice, or without an answer', async ({
+  page: tab,
+  portal,
+  models,
+}) => {
+  openWorkshop(portal);
+  const id = models.seed(page());
+  await tab.goto('/new');
+  await signIn(tab);
+  const back = tab.getByText('Le modèle « Fiche » est de retour.');
+  await button(tab, 'Supprimer « Fiche »').click();
+  await button(tab, 'Annuler').dblclick();
+  await expect(back).toBeVisible();
+  // Nothing comes after it.
+  await tab.waitForLoadState('networkidle');
+  await expect(back).toBeVisible();
+  expect(models.calls.filter(({ path }) => path.endsWith('/restore'))).toHaveLength(1);
+
+  await button(tab, 'Supprimer « Fiche »').click();
+  const losing = async (route: Route) => {
+    await route.fetch();
+    await route.abort();
+  };
+  await tab.route('**/restore', losing, { times: 1 });
+  await button(tab, 'Annuler').click();
+  await expect(back).toBeVisible();
+  await expect(tab.getByRole('link', { name: /Fiche/ })).toHaveCount(1);
+  expect(models.kept.get(id)?.isDeleted).toBe(false);
+});
+test('what a model leaves out is said before it is saved', async ({
+  page: tab,
+  context,
+  portal,
+  service,
+}) => {
+  openWorkshop(portal);
+  await inGroup(context);
+  const definition = page(words('how', 'Comment lire', 80));
+  definition.title.text = 'Bilan 2025 des vélos';
+  service.seed(ID, definition);
+  await openEditor(tab);
+  await openPanel(tab);
+  await expect(panel(tab).getByText('Textes retirés')).toBeVisible();
+  await expect(panel(tab).getByRole('list', { name: 'Textes retirés' })).toHaveText(
+    '« Bilan 2025 des vélos »',
+  );
+  await expect(panel(tab).getByRole('list', { name: 'Textes gardés' })).not.toContainText('Bilan');
+  await expectAccessible(tab);
+});
+test('the thresholds and the check are those of every page', async ({
+  page: tab,
+  context,
+  portal,
+  models,
+  service,
+}) => {
+  openWorkshop(portal);
+  await inGroup(context);
+  const { settings } = portal;
+  portal.settings = () => ({
+    ...{ ...settings(), rights: ['settings'] },
+    thresholds: [{ layer: LOCATED.source.layerUrl, threshold: 5 }],
+  });
+  const year = { ...dataBlock('kpi', 'year', LOCATED), placement: at(80, 40) } as BlockOf<'kpi'>;
+  if (year.data.from === 'catalogue') year.data.request.period = { kind: 'last-complete', unit: 'year' };
+  const two = page();
+  two.pages.push({ id: 'page-2', blocks: [year] });
+  const id = models.seed(two, { asks: ['period'] });
+  await tab.goto(`/new?model=${id}`);
+  await signIn(tab);
+  await expect(tab.getByText('un seuil de protection empêche')).toBeVisible();
+
+  const long = page();
+  long.pages.push({ id: 'page-2', blocks: [words('long', LONG, 80, 5)] });
+  service.seed(ID, long);
+  await tab.goto(`/e/${ID}`);
+  await openPanel(tab);
+  await box(tab, 'Qui peut s’en servir').selectOption({ label: 'Toute l’organisation' });
+  await expect(panel(tab).getByRole('alert')).toContainText('texte trop long pour sa place');
+  await expect(button(tab, 'Enregistrer')).toBeDisabled();
 });
