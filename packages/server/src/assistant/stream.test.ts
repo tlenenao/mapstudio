@@ -66,6 +66,7 @@ const SAYS: [say: string, shown: string][] = [
   ['Note } et', 'Note '],
   ['Voir https://piege.example/x ici', 'Voir https'],
   ['Avec token=abc ici', 'Avec token'],
+  ['Avec token{f1.change}=abc ici', 'Avec token{f1.change}'],
   ['Écrire à camille@atelier.example', 'Écrire à camille@'],
   ['Voici \u202Eelbat al', 'Voici '],
   ['Voici \u0007 la suite', 'Voici '],

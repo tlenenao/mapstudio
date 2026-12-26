@@ -44,7 +44,11 @@ test('an answer says a fact of the page, or that there is none', () => {
     expect(answered(text, known)).toEqual({ text: say.noFact, isProven: true });
 });
 test('before the data of the page, an answer does not say that they lack something', () => {
-  expect(answered('C’est un record absolu.', new Map(), true)).toEqual({ text: say.early, isProven: true });
+  expect(answered('C’est un record absolu.', new Map(), 'early')).toEqual({
+    text: say.early,
+    isProven: true,
+  });
+  expect(answered('C’est un record absolu.', facts, 'failed')).toEqual({ text: say.failed, isProven: true });
 });
 test('the facts that are told are those of the sentences of ours', () => {
   const shape = '{f1.subject} : {f1.direction} de {f1.change} {f1.compared}';

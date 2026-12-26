@@ -128,6 +128,22 @@ test('a number is refused, even one of the request: nobody would have checked it
     { code: 'figure', path: '/result/choices/1' },
   ]);
 });
+test('a question or a proposal may repeat a number of the request, a text of the page may not', () => {
+  const ask = (question: string, choices: string[], request: string) =>
+    problems(JSON.stringify({ say: 'Un détail.', result: { kind: 'ask', question, choices } }), request);
+  const zones = ['Les 5 premières zones', 'Les 5 premiers secteurs'];
+  expect(ask('Les 5 premières zones, ou les 5 premiers secteurs ?', zones, 'les 5 premières')).toEqual([]);
+  const both = ['2023 et 2024', 'Seulement 2024'];
+  expect(ask('Comparer 2023 et 2024 sur toute la page ?', both, 'compare 2023 et 2024')).toEqual([]);
+  expect(ask('Les 6 premières ?', ['Oui', 'Non'], 'les 5 premières')).toEqual([
+    { code: 'figure', path: '/result/question' },
+  ]);
+  const act = (say: string, ...actions: unknown[]) =>
+    problems(JSON.stringify({ say, result: { kind: 'act', actions, again: false } }), 'les cinq premières');
+  expect(act('Je garde les cinq premières.', top(5))).toEqual([]);
+  const text = { do: 'write-text', block: 'title-1', text: 'Les cinq premières' };
+  expect(act('Voici.', text)).toEqual([{ code: 'figure', path: '/result/actions/0/text' }]);
+});
 test('a hole is one of its fact', () => {
   expect(problems(says('{f1.subject} : {f1.direction} de {f1.change}.'))).toEqual([]);
   const unknown = [{ code: 'unknown-hole', path: '/say' }];
@@ -403,6 +419,14 @@ test('two sentences of ours follow each other, and nothing else passes with them
     '{f1.change}pwd=abc',
     '{f1.change} token=abc',
     'Voir srv . example {f1.change}',
+    // The hole may be read as a space.
+    'token {f1.change}=abc',
+    'token{f1.change}=abc',
+    'token{f1.change}: abc',
+    'mot de passe {f1.change} : abc',
+    'jeton{f1.change}=abc',
+    'authorization {f1.change}: abc',
+    'bearer{f1.change}abc',
     '{f1.change}@a',
   ])
     expect(problems(says(text)), text).toEqual(SCHEMA);

@@ -35,15 +35,15 @@ export const citedIn = (text: string, facts: ReadonlyMap<string, Fact>): readonl
 
 /**
  * The words of an answer. Without a fact of the page they would only be the opinion of a model: ours take their place.
- * `isEarly`: the model answered before the data of the page were there.
+ * `lack`: the model answered before the data of the page were there, or without some that failed.
  */
 export function answered(
   text: string,
   facts: ReadonlyMap<string, Fact>,
-  isEarly = false,
+  lack: 'early' | 'failed' | null = null,
 ): ReturnType<typeof spoken> {
   if (provenIn(text, facts).length > 0) return spoken(text, facts);
-  return { text: isEarly ? say.early : say.noFact, isProven: true };
+  return { text: lack ? say[lack] : say.noFact, isProven: true };
 }
 
 const MAX_ENTITIES = 20;

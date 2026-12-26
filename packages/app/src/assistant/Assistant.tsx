@@ -29,7 +29,7 @@ import styles from './assistant.module.css';
 import { createAsk } from './client.ts';
 import type { OpenedMaps } from './map-pictures.ts';
 import { Proposal, type Ready } from './Proposal.tsx';
-import { createLook, hasChanged, isLoading, NOT_YET, type Shown, stepsOf } from './preview.ts';
+import { createLook, hasChanged, hasFailed, isLoading, NOT_YET, type Shown, stepsOf } from './preview.ts';
 import { suggestionsFor } from './suggest.ts';
 import { createConversation, type Keys, type Talk } from './turns.ts';
 import { useFacts } from './useFacts.ts';
@@ -51,15 +51,15 @@ type Asked = {
   idOf: ListTools['idOf'];
   names: Map<string, string>;
   styles: Map<string, MapStyle>;
-  // The last look came before the data of the page. Written before the answer to it, which draws the panel again.
-  isEarly: boolean;
+  // Of the last look: it came before the data of the page, or some had failed. Written before the answer to it, which draws the panel again.
+  lack: 'early' | 'failed' | null;
 };
 const newAsked = (): Asked => ({
   id: crypto.randomUUID(),
   idOf: stableIds(() => crypto.randomUUID()),
   names: new Map(),
   styles: new Map(),
-  isEarly: false,
+  lack: null,
 });
 const keyOf = ({ level, code }: Entity) => JSON.stringify([level, code]);
 /** The page after the first actions, which the next turn looks at. */
@@ -160,6 +160,10 @@ export function Assistant({
     const shown = pageOf(definition).blocks.filter(isData);
     return autoTexts(definition, shown, results, { versions, subjects: settings.subjects }).facts;
   };
+  const lookAt = async (ready: Ready): Promise<Shown> => ({
+    ...{ definition: ready.definition, facts: await factsOf(ready) },
+    hasFailed: hasFailed(ready.definition, ready.results),
+  });
   const findEntities = async (request: string) => {
     const late = tooLate();
     const lists = settings.zonings.map(async (zoning) => {
@@ -193,7 +197,7 @@ export function Assistant({
       [entities, styles] = await Promise.all([findEntities(request), asksStyles(), loadForms()]);
       for (const { style } of styles) if (mapKit) mine.styles.set(mapKit.refOf(style), style);
       for (const one of entities) mine.names.set(keyOf(one), one.name);
-      return { definition, facts: await factsOf({ definition, results, versions }) };
+      return lookAt({ definition, results, versions });
     };
     const look = createLook({
       change: (actions, keys) => {
@@ -210,11 +214,11 @@ export function Assistant({
         const shown = new Promise<Ready>((onReady) => setBegun({ actions, keys, onReady }));
         return {
           definition: made.definition,
-          shown: shown.then(async (ready) => ({ ...ready, facts: await factsOf(ready) })),
+          shown: shown.then(lookAt),
         };
       },
-      contextOf: ({ definition, facts }) => {
-        mine.isEarly = facts === NOT_YET;
+      contextOf: ({ definition, facts, hasFailed }) => {
+        mine.lack = facts === NOT_YET ? 'early' : hasFailed ? 'failed' : null;
         return contextOf({
           ...{ definition, facts, request, settings, entities },
           selection: store.getState().selection,
@@ -294,7 +298,7 @@ export function Assistant({
   const written = (talk && 'say' in talk && talk.say) || '';
   const asks = (talk && 'question' in talk && talk.question) || '';
   const read = talk?.status === 'answered' ? answered : spoken;
-  const said = written ? read(written, facts, asked.isEarly) : null;
+  const said = written ? read(written, facts, asked.lack) : null;
   const question = asks ? spoken(asks, facts) : null;
   // A figure stays that of the page when it was told: beside another one, it says so.
   const cited = useMemo(() => citedIn(`${written}\n${asks}`, facts), [written, asks, facts]);

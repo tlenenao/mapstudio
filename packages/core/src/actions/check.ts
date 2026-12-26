@@ -4,14 +4,14 @@ import { fillHoles } from '../phrases/index.ts';
 import { bounded } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { plainText } from '../text/index.ts';
-import { holdsAddress, withoutHoles, withoutInvisible } from './address.ts';
+import { holdsAddressAround, withoutHoles, withoutInvisible } from './address.ts';
 import { type Action, type AssistContext, type Reply, replySchemaFor } from './catalogue.ts';
 import { mapProblems, numbersOfMap } from './map.ts';
 
 export const replyProblemSchema = z.enum([
   'not-json',
   'schema',
-  // A number in a sentence, even one of the request.
+  // A number in a sentence. One of the request too, in an answer or a text of the page.
   'figure',
   // {f9.change}, or a hole that this fact does not have.
   'unknown-hole',
@@ -69,12 +69,12 @@ const AFTER = '(?![\\p{L}\\p{N}\u2044]|[\\s.,]\\p{N}|\\s*(?:[%‰€$£°]|pour 
 const YEAR =
   '(?:19\\d\\d|2[01]\\d\\d|2200)(?=\\s*(?:$|[.,;:!?)»"…–—-]|/\\p{N}|(?:et|ou|a|puis|avec|seulement|uniquement|comme|plutot|contre|mais|est)(?!\\p{L})))';
 /**
- * The numbers that a sentence of the conversation may not hold: all but a year alone and `numbers`, those of the
- * actions beside it. Never for a text of the page, nor for an answer about the data.
+ * The numbers that a sentence of the conversation may not hold: all but a year alone, those of the request, and
+ * `numbers`, those of the actions beside it. Never for a text of the page, nor for an answer about the data.
  */
-export function figuresInTalk(text: string, numbers: readonly string[] = []): string[] {
+export function figuresInTalk(text: string, request: string, numbers: readonly string[] = []): string[] {
   const allowed = new RegExp(`${BEFORE}(?:${[YEAR, ...numbers].join('|')})${AFTER}`, 'gu');
-  return figuresIn(fold(withoutInvisible(text)).replace(allowed, '|'));
+  return figuresIn(fold(withoutInvisible(text)).replace(allowed, '|'), request);
 }
 
 // The model writes no number itself: it names one with a hole, {f1.change}. One of the request, « 45 % ? », repeated
@@ -89,9 +89,8 @@ function problemOf(
     facts.some((fact) => fact.id === id && fact.holes.includes(name)) ? '' : hole,
   );
   if (/[{}]/.test(others)) return 'unknown-hole';
-  const rest = withoutHoles(text);
-  if (holdsAddress(rest)) return 'schema';
-  return figures(rest).length > 0 ? 'figure' : null;
+  if (holdsAddressAround(text)) return 'schema';
+  return figures(withoutHoles(text)).length > 0 ? 'figure' : null;
 }
 // `facts`: with them, the text is judged as it will be read.
 function problemOfText(
@@ -108,7 +107,7 @@ function problemOfText(
   const read = filled ? plainText(filled.written.text) : text.replace(/\{[^{}]*\}/g, '');
   return read.length > room ? 'too-long' : null;
 }
-function inSentences({ say, result }: Reply, context: AssistContext): Problem[] {
+function inSentences({ say, result }: Reply, context: AssistContext, request: string): Problem[] {
   const sentences: [string, string, AssistContext['facts']][] = [['/say', say, context.facts]];
   if (result.kind === 'ask') {
     sentences.push(['/result/question', result.question, context.facts]);
@@ -119,7 +118,7 @@ function inSentences({ say, result }: Reply, context: AssistContext): Problem[] 
   }
   const numbers = result.kind === 'act' ? numbersOf(result.actions) : [];
   const figures = (text: string) =>
-    result.kind === 'answer' ? figuresIn(text) : figuresInTalk(text, numbers);
+    result.kind === 'answer' ? figuresIn(text) : figuresInTalk(text, request, numbers);
   return sentences.flatMap(([path, text, facts]) => {
     const code = problemOf(text, facts, figures);
     return code ? [{ code, path }] : [];
@@ -201,6 +200,6 @@ export function parseReply(
     const paths = new Set(error.issues.map(({ path }) => path.map((step) => `/${String(step)}`).join('')));
     return { problems: [...paths].slice(0, MAX_PROBLEMS).map((path) => ({ code: 'schema', path })) };
   }
-  const problems = [...inSentences(data, context), ...inActions(data, context, request, facts)];
+  const problems = [...inSentences(data, context, request), ...inActions(data, context, request, facts)];
   return problems.length > 0 ? { problems } : { reply: data };
 }

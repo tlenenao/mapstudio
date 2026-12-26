@@ -79,6 +79,8 @@ export const panel = {
   unproven: 'Phrase de l’assistant, non vérifiée.',
   noFact: 'Les données de la page ne le disent pas.',
   early: 'Les données de la page n’étaient pas encore arrivées. Redemandez dans un instant.',
+  failed:
+    'Des données de la page ne sont pas arrivées. Rechargez l’application, puis redemandez. Si cela recommence, prévenez la personne qui gère MapStudio.',
   changed: 'Les données ont changé depuis : cette phrase ne parle pas de la page affichée.',
   arriving: 'Les données de la page arrivent : cette phrase parle de celles d’avant.',
   choices: 'Réponses proposées',

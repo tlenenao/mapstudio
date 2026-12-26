@@ -172,6 +172,16 @@ test('while the data are on their way, the answer says so', async ({ page, porta
   await expect(words(page)).toHaveText(say.noFact);
 });
 
+test('when the data failed, the answer says so, and what to do', async ({ page, portal, assistant }) => {
+  portal.down.layers = true;
+  await open(page);
+  await openPanel(page);
+  await expect(page.locator('[data-block="kpi-1"]').first()).toContainText('ne répond pas');
+  assistant.answers = [answer('Les réparations sont là.')];
+  await tell(page, 'que retenir ?');
+  await expect(words(page)).toHaveText(say.failed);
+});
+
 test('protected data: no fact leaves, and no sentence comes back', async ({ page, portal, assistant }) => {
   portal.indicators = [{ ...LOCATED, disclosureThreshold: 1000 }];
   await open(page);

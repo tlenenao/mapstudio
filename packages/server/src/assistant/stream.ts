@@ -1,4 +1,4 @@
-import { type AssistContext, figuresIn, holdsAddress, withoutHoles } from '@mapstudio/core';
+import { type AssistContext, figuresIn, holdsAddressAround } from '@mapstudio/core';
 
 // The longest explanation that `replySchemaFor` accepts.
 const MAX_SAY = 600;
@@ -84,7 +84,9 @@ function refusedFrom(text: string, facts: AssistContext['facts']): number {
 /** Where a text begins to hold an address or a token. */
 function addressFrom(text: string): number {
   let end = 1;
-  while (end < text.length && !holdsAddress(text.slice(0, end))) end++;
+  // Half a hole says nothing yet.
+  const isHeld = (part: string) => !/\{[^{}]*$/.test(part) && holdsAddressAround(part);
+  while (end < text.length && !isHeld(text.slice(0, end))) end++;
   return end - 1;
 }
 
@@ -138,9 +140,8 @@ export function createSayReader(facts: AssistContext['facts'] = []): (piece: str
       text = text.slice(0, figureFrom(text, atomsOf(text)));
       isOver = true;
     }
-    const read = withoutHoles(text);
-    if (holdsAddress(read)) {
-      text = text.slice(0, addressFrom(read));
+    if (holdsAddressAround(text)) {
+      text = text.slice(0, addressFrom(text));
       isOver = true;
     }
     const more = text.slice(shown);

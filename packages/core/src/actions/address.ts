@@ -27,6 +27,7 @@ const SECRETS = [
   // of the language is not a secret. A digit, a sign, or a capital in the middle may be one.
   String.raw`(?<!\p{L})(?:key|cl[ée]|sig|signature|user)(?=["']?(?:\s*=|:))(?!:\s*(?-i:\p{L}\p{Ll}{0,14})[.,;!?]?(?!\S))${VALUE}`,
 ];
+const SECRET = new RegExp(SECRETS.join('|'), 'iu');
 // Addresses with spaces inside, or with too few slashes.
 const SPACED = [
   String.raw`(?<!\p{L})(?:https?|ftps?|wss?|ldaps?|smb|file)(?:\s*:\s*[\\/][\\/\s]*\S*|:\S*)`,
@@ -73,3 +74,7 @@ export function withoutAddress(value: string): string {
   return safe === read ? value : safe;
 }
 export const holdsAddress = (value: string): boolean => withoutAddress(value) !== value;
+/** Whether the text around the holes is an address or a secret. For a secret, a hole may also be only a space. */
+export const holdsAddressAround = (text: string): boolean =>
+  holdsAddress(withoutHoles(text)) ||
+  SECRET.test(withoutInvisible(text.replace(/\{[^{}]*\}/g, ' ')).normalize('NFKC'));

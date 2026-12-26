@@ -130,12 +130,14 @@ export const isLoading = (definition: Definition, results: Results): boolean =>
   pageOf(definition).blocks.some(
     (block) => isData(block) && (results.get(block.id)?.status ?? 'loading') === 'loading',
   );
+const isMissing = (data: BlockData | undefined) =>
+  data?.status === 'error' || (data?.status === 'ready' && !!data.failed);
+export const hasFailed = (definition: Definition, results: Results): boolean =>
+  pageOf(definition).blocks.some(({ id }) => isMissing(results.get(id)));
 /** What the page says in the place of the data, or beside them. */
 export const missingOf = (definition: Definition, results: Results, names: Names): readonly string[] =>
   pageOf(definition).blocks.flatMap((block) => {
-    const data = results.get(block.id);
-    const isMissing = data?.status === 'error' || (data?.status === 'ready' && data.failed);
-    return isMissing ? [named(block, names)] : [];
+    return isMissing(results.get(block.id)) ? [named(block, names)] : [];
   });
 /** The forms of a new page, once each of its data has come or failed. */
 export const settledOf = (variant: Variant, results: Results): Definition =>
@@ -152,7 +154,7 @@ export const settledOf = (variant: Variant, results: Results): Definition =>
 export const LOOK_MS = 10_000;
 /** The facts of a page whose data are not there: not the same as a page that has none. */
 export const NOT_YET: readonly Fact[] = [];
-export type Shown = { definition: Definition; facts: readonly Fact[] };
+export type Shown = { definition: Definition; facts: readonly Fact[]; hasFailed?: boolean };
 /**
  * The context of the page for the next turn. `change`: the page with these actions, and the same once its data are
  * there. After ten seconds, or if they fail, the model goes on without them.
