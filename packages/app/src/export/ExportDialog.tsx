@@ -323,8 +323,10 @@ export default function ExportDialog({
       const isRaised = await renew?.().catch(({ code }) => (code === 'session-lost' ? code : 'unread'));
       if (stop.signal.aborted) return;
       if (isRaised === 'session-lost') {
-        const view = saving.getView();
-        return end(stop, { failed: isSaved(view) ? FAILURES.unauthenticated : whyNotSaved(view) });
+        const { unauthenticated } = FAILURES;
+        return end(stop, {
+          failed: isSaved(saving.getView()) ? unauthenticated : say.notSaved(unauthenticated),
+        });
       }
       if (isRaised === 'unread') return end(stop, { failed: say.thresholdsUnread });
       if (isRaised) return end(stop, { failed: say.raised });
