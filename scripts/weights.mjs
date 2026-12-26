@@ -134,6 +134,13 @@ const budgets = [
     modules: ['src/page/maps.ts'],
     with: [...editor, basicCharts, choices, 'src/map/open.ts'],
   },
+  // Once a map is selected.
+  {
+    screen: 'map panel',
+    limit: 45,
+    modules: ['src/map/MapPanel.tsx'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts'],
+  },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 const maps = '../map/src/index.ts';

@@ -65,6 +65,7 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/blocks/ObjectPanel.tsx': { imports: ['index.html'] },
     'src/map/open.ts': { imports: ['index.html'] },
     'src/page/maps.ts': {},
+    'src/map/MapPanel.tsx': { imports: ['index.html'] },
     'src/icons/data.json': {},
     ...changes,
   };

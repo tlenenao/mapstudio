@@ -30,6 +30,7 @@ export async function mapsOf(
   return maps;
 }
 
+export type OpenMaps = ReturnType<typeof openPageMaps>;
 /** The maps of one page, until `close`. */
 export function openPageMaps(session: MapSession) {
   let started: Promise<Maps> | null = null;
@@ -55,6 +56,9 @@ export function openPageMaps(session: MapSession) {
   });
   return {
     live,
+    calm,
+    /** The SDK, once it has started. */
+    start,
     close(): void {
       stopListening();
       live.close();
