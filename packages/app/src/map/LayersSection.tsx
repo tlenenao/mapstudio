@@ -4,6 +4,7 @@ import {
   isOn,
   isShown,
   type LayerFacts,
+  type MapExtent,
   neutralLayer,
 } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
@@ -27,6 +28,8 @@ const listOf = (facts: readonly LayerFacts[], group?: string): LayerFacts[] =>
   siblingsOf(facts, group)
     .toReversed()
     .flatMap((layer) => [layer, ...(layer.key === '' ? [] : listOf(facts, layer.key))]);
+
+const firstAdded = ({ layers }: BlockOf<'map'>) => layers.find(({ added }) => added)?.key;
 
 const Eye = ({ isOn }: { isOn: boolean }) => (
   <svg
@@ -52,6 +55,7 @@ export function LayersSection({
   edit,
   announce,
   onAdd,
+  placeOf,
 }: {
   session: MapSession;
   block: BlockOf<'map'>;
@@ -62,6 +66,8 @@ export function LayersSection({
   edit: Edit;
   announce: (text: string) => void;
   onAdd: (key: string) => void;
+  /** Where the map is by itself. Null: something else frames it. */
+  placeOf: () => MapExtent | null;
 }): ReactNode {
   const [isEditing, setEditing] = useState(false);
   const [isAdding, setAdding] = useState(false);
@@ -71,8 +77,17 @@ export function LayersSection({
   const adder = useRef<HTMLButtonElement>(null);
   const nameOf = ({ title, key }: LayerFacts) => title || key;
   const settingIn = (layer: LayerFacts) => settingOf(block, layer);
-  const change = (label: string, recipe: Parameters<Edit>[1]): boolean => {
+  const change = (label: string, wanted: Parameters<Edit>[1]): boolean => {
     setError('');
+    const place = placeOf();
+    const recipe: typeof wanted = (block) => {
+      const first = firstAdded(block);
+      wanted(block);
+      const next = firstAdded(block);
+      // A blank map is framed on its first added layer: with another one, it stays where the person sees it.
+      if (place && block.extent === 'auto' && block.webmap === null && first && next && first !== next)
+        block.extent = place;
+    };
     const after = structuredClone(block);
     recipe(after);
     const refused = refusedIn(block, after, facts, session);

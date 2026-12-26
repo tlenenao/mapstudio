@@ -2,6 +2,7 @@
 import { type BlockOf, type LayerSetting, neutralLayer, newDefinition, newMapBlock } from '@mapstudio/core';
 import { REPAIRS } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
+import { layerAt } from './arcgis/layers.ts';
 import { ADDRESSES, BASEMAPS, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
@@ -297,6 +298,31 @@ test('a layer that became protected once it was shown can still be hidden', asyn
   await button(page, 'Afficher « Repairs »').click();
   await expect(settings(page).getByRole('alert')).toContainText('les petits nombres de « Repairs »');
   await poll(page, () => mapOf(service)?.layers).toEqual([{ ...shown, visible: false }]);
+});
+
+test('on a blank map, the order of the layers and a removal do not move the view', async ({
+  page,
+  service,
+  maps,
+}) => {
+  const zones = layerAt(ADDRESSES.zones);
+  const small = maps.addLayer({ ...zones, name: 'Small', features: zones.features.slice(0, 2) });
+  const basemap = { source: { from: 'none' }, opacity: 1, grey: false } as const;
+  const layers = [added('big', ADDRESSES.zones), added('small', small)];
+  service.seed(ID, pageOf(block({ basemap, layers }, null)));
+  await open(page);
+  await box(page, 'Modifier la liste des couches').check();
+  await button(page, 'Descendre « Atlas - Small »').click();
+  await poll(page, () => mapOf(service)?.layers.map(({ key }) => key)).toEqual(['small', 'big']);
+  // Where it was: around the whole of the first layer, and no longer around the first one of now.
+  const xs = zones.features.flatMap(({ geometry }) => ('rings' in geometry ? geometry.rings.flat() : []));
+  const middle = (at: 0 | 1) => (Math.min(...xs.map((p) => p[at])) + Math.max(...xs.map((p) => p[at]))) / 2;
+  const place = mapOf(service)?.extent;
+  expect(place).toMatchObject({ x: expect.closeTo(middle(0), 0), y: expect.closeTo(middle(1), 0) });
+  await button(page, 'Retirer « Atlas - Zones »').click();
+  await poll(page, () => mapOf(service)?.layers.map(({ key }) => key)).toEqual(['small']);
+  expect(mapOf(service)?.extent).toEqual(place);
+  await expect(page.locator('[data-map="live"]')).toHaveCount(1);
 });
 
 test('a layer is added from the Portal, filtered on the period of the page, and taken away', async ({
