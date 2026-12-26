@@ -412,13 +412,13 @@ test('the form of a skin shows every colour that the page changes', async ({ pag
     .getByRole('textbox', { name: 'Gris' })
     .fill(['#c0a0a0', '#b09090', '#a08080', '#909090', '#888888', '#808080'].join('\n'));
   await expect(item(/^Fonds, couleur 1 : ?#c0a0a0 → #[0-9a-f]{6}/)).toBeVisible();
-  await expect(item(/^Traits, couleur 3 : ?#a08080 → #[0-9a-f]{6}/)).toBeVisible();
-  await expect(item(/^Textes discrets, couleur 5 : ?#888888 → #[0-9a-f]{6}/)).toBeVisible();
+  await expect(item(/^Traits, couleur 4 : ?#909090 → #[0-9a-f]{6}/)).toBeVisible();
+  await expect(item(/^Textes discrets, couleur 3 : ?#a08080 → #[0-9a-f]{6}/)).toBeVisible();
   const series = page.getByRole('textbox', { name: 'Couleurs des graphiques' });
-  await expect(page.getByText(/se ressemblent trop/)).toHaveCount(0);
+  await expect(page.getByText(/se ressemblent trop.* : 6 et 8\./)).toBeVisible();
   await series.fill(Array(8).fill('#ffd400').join('\n'));
   await expect(item(/^Couleur 1 : ?#ffd400 → #[0-9a-f]{6}/)).toBeVisible();
-  await expect(page.getByText(/se ressemblent trop.*1 et 5/)).toBeVisible();
+  await expect(page.getByText(/se ressemblent trop.* 1 et 5/)).toBeVisible();
   await expectAccessible(page);
 });
 

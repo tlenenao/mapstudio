@@ -357,7 +357,12 @@ function Control(props: ControlProps): ReactNode {
     case 'list': {
       if (field.item.type === 'object') return <List {...all} item={field.item} />;
       const [, ofItem] = Object.entries(words.errors).find(([path]) => path.startsWith(`${at}/`)) ?? [];
-      return <Typed {...all} error={error ?? ofItem} />;
+      return (
+        <>
+          <Typed {...all} error={error ?? ofItem} />
+          {words.notes?.[field.path]}
+        </>
+      );
     }
     case 'record': {
       const rows = new Map(choices?.map((choice) => [choice.value, choice.label]));

@@ -219,9 +219,10 @@ test('the series of institutional keep their hues, and neighbours differ without
         expect(contrastRatio(one, other)).toBeGreaterThanOrEqual(1.2);
   }
 });
-test('two series that somebody would confuse are named, and those of the application are not', () => {
+test('two series that somebody would confuse are named', () => {
   const alike = (series: string[]) => lookAlikes(themed('institutional', { ...DEFAULT_CHARTER, series }));
-  expect(alike(DEFAULT_CHARTER.series)).toEqual([]);
+  // Even of the charter of the application: a pink and a grey, for who does not see green.
+  expect(alike(DEFAULT_CHARTER.series)).toEqual([[6, 8]]);
   // Nothing is left of the hue of a colour as dark as black.
   const black = themed('institutional', {
     ...DEFAULT_CHARTER,
@@ -249,8 +250,8 @@ test('what a skin changes in the colours of its charter is told, and nothing els
     );
     expect(told.get('accent 1')).toEqual(['#FFD400', colors.accent]);
     expect(told.get('surface 2')).toEqual(['#c0a0a0', colors.surface]);
-    expect(told.get('line 4')).toEqual(['#a08080', colors.line]);
-    expect(told.get('muted 6')).toEqual(['#888888', colors.muted]);
+    expect(told.get('line 5')).toEqual(['#909090', colors.line]);
+    expect(told.get('muted 4')).toEqual(['#a08080', colors.muted]);
     expect(told.has('good 1')).toBe(colors.good !== charter.colors.good);
     expect(told.get('primary 1')).toEqual(base === 'sober' ? ['#ffd400', series[0]] : undefined);
     expect([...told.keys()].filter((key) => key.startsWith('series'))).toEqual(

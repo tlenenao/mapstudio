@@ -11,7 +11,7 @@ import {
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { EntryForm, type FormProps } from '../admin/EntryForm.tsx';
-import type { Draft } from '../admin/fields.ts';
+import { check, type Draft } from '../admin/fields.ts';
 import { imageRefusalOf, readImage } from '../blocks/image-file.ts';
 import { FileEntry } from '../FileEntry.tsx';
 import { Drawing } from '../page/Drawing.tsx';
@@ -27,10 +27,12 @@ const say = themeTexts.form;
 
 /** Under each question: the page in small, and the colours that the page corrects, beside those that were asked for. */
 function notesOf(draft: Draft): Record<string, ReactNode> {
-  const read = skinSchema.safeParse({ ...draft, version: 1, id: 'preview', name: 'Aperçu', logo: undefined });
-  const theme = read.success ? themeOf('preview@1', [read.data]) : null;
-  if (!read.success || !theme) return { base: <p>{say.incomplete}</p> };
-  const corrections = correctionsOf(read.data);
+  const { logo: _, ...answers } = draft;
+  // As it would be published: a list that is being typed is still a text.
+  const { content: skin } = check(skinSchema, { ...answers, version: 1, id: 'preview', name: 'Aperçu' }, {});
+  const theme = skin && themeOf('preview@1', [skin]);
+  if (!skin || !theme) return { base: <p>{say.incomplete}</p> };
+  const corrections = correctionsOf(skin);
   const listOf = (tokens: readonly string[], label: (correction: Correction) => string) => {
     const shown = corrections.filter(({ token }) => tokens.includes(token));
     return (
@@ -74,10 +76,10 @@ function notesOf(draft: Draft): Record<string, ReactNode> {
     ),
     'charter.series': (
       <>
-        {read.data.base !== 'institutional' && <p>{say.noSeries}</p>}
+        {skin.base !== 'institutional' && <p>{say.noSeries}</p>}
         {list && <p>{say.series}</p>}
         {list}
-        {alike.length > 0 && <p className={styles.error}>{say.alike(alike)}</p>}
+        {alike.length > 0 && <p>{say.alike(alike)}</p>}
       </>
     ),
   };

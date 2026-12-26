@@ -102,7 +102,8 @@ export async function simulatePortal(context: BrowserContext): Promise<Portal> {
     answering(() => new Response(null, { status: 204 })),
   );
   await context.route(
-    '**/api/catalogue/indicator/*/*',
+    // No skin but those of the settings: the tests that need one answer before.
+    '**/api/catalogue/{indicator,skin}/*/*',
     answering((url, _params, route) => {
       if (down.service) return json({ error: 'unavailable' }, 503);
       const token = (route.request().headers()['x-esri-authorization'] ?? '').replace(/^Bearer /, '');

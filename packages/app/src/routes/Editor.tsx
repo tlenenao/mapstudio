@@ -20,7 +20,7 @@ import type { Session } from '../session.ts';
 import { BrowserNotice } from '../shell/BrowserNotice.tsx';
 import { texts } from '../texts.ts';
 import { learnSkins } from '../theme.ts';
-import { useSkin } from '../useSkin.ts';
+import { useSkin } from '../useSkin.tsx';
 
 // Only for who may not write.
 const Reader = lazy(() => import('../reader/Reader.tsx'));

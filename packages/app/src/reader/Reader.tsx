@@ -24,7 +24,7 @@ import { copyFailure, makeOnce } from '../save/making.ts';
 import { readerTexts as say } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
 import { skinTheme } from '../theme.ts';
-import { useSkin } from '../useSkin.ts';
+import { useSkin } from '../useSkin.tsx';
 import styles from './reader.module.css';
 
 const PX_PER_MM = convert(1, 'mm', 'px');
