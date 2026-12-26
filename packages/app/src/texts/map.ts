@@ -46,6 +46,8 @@ export const mapTexts = {
       'Le cadre d’une carte en encart manque : les deux cartes n’ont pas la même projection. Déplacez-les toutes les deux ; si cela ne suffit pas, choisissez deux cartes de même projection.',
     noRoom:
       'Le cadre est trop petit : une partie de la légende, l’échelle, le nord ou la carte de localisation manque. Agrandissez le bloc.',
+    linkCuts:
+      'Le territoire dépasse du cadre de cette carte liée. Agrandissez le bloc, reprenez la rotation de l’autre carte, ou retirez le lien.',
     placeFailed: 'La carte n’a pas pu être cadrée sur le territoire de la page : il n’a pas été lu.',
     noLocator: 'La carte de localisation manque : les contours des territoires n’ont pas été lus.',
     noPlace:
