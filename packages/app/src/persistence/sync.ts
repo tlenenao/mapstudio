@@ -234,6 +234,8 @@ export function createSync(
   let opened = false;
   let closed = false;
   let writes: Promise<void> = Promise.resolve();
+  // The local writes that have not ended.
+  let writing = 0;
   let running: Promise<void> | null = null;
   let retryOpening: (() => Promise<void>) | null = null;
   let delay = RETRY_MS;
@@ -297,14 +299,20 @@ export function createSync(
       return known !== undefined && draft.tab === known.tab && draft.savedAt === known.savedAt;
     };
   }
+  const draftOf = (base: DefinitionRecord): Draft => ({
+    ...{ base, username, tab, pending: [...pending], batch, layout, savedAt: now() },
+  });
   /** Writes the whole draft: IndexedDB keeps the order of the calls, and the next one makes up for a failure. */
   function persist(): Promise<void> {
     if (!base || hold === 'kept') return Promise.resolve();
     const [turn, upTo] = [opening, added];
     layout = composed();
-    const draft = { base, username, tab, pending: [...pending], batch, layout, savedAt: now() };
-    const write = hold === 'claimed' ? drafts.write(draft) : Promise.reject(new Error('not claimed'));
-    writes = write.then(
+    const write = hold === 'claimed' ? drafts.write(draftOf(base)) : Promise.reject(new Error('not claimed'));
+    writing++;
+    const ended = write.finally(() => {
+      writing--;
+    });
+    writes = ended.then(
       (mine) => {
         if (turn !== opening) return;
         if (mine) {
@@ -764,6 +772,9 @@ export function createSync(
             ),
           );
       }
+      // The page may be gone before IndexedDB ends: the next one would not know what has just left.
+      if (base && hold === 'claimed' && !readOnly && (writing > 0 || warnings.has('storage')))
+        drafts.leave(draftOf(base));
       calls.push(api.unlock(id).catch(() => {}));
       // Its answer writes the draft again: whoever empties the drafts next must come after.
       if (running) calls.push(running);
