@@ -10,6 +10,8 @@ import { PageView } from '../page/PageView.tsx';
 import { printerSheet } from '../page/printer-sheet.tsx';
 import { printTexts } from '../texts/print.ts';
 import { texts } from '../texts.ts';
+import { adviceOf } from './advice.ts';
+import { preflight } from './preflight.ts';
 import styles from './print-preview.module.css';
 
 const say = printTexts.preview;
@@ -113,7 +115,22 @@ export default function PrintPreview({
     const block = blockOf(definition, id);
     return one && 'failure' in one && block ? [texts.editor.problem(nameOf(block), one.failure)] : [];
   });
-  const isWaiting = ids.some((id) => !received?.has(id));
+  // The same judge as the export, so that a page told ready is never refused there.
+  const { blocking } = preflight(
+    composition,
+    isPrinter ? 'pdf-printer' : 'pdf',
+    undefined,
+    maps?.prints.problemsOf(composition) ?? [],
+  );
+  const refused = blocking.flatMap((problem) => {
+    if (problem.kind === 'loading') return [];
+    const block = blockOf(definition, problem.block);
+    const advice = adviceOf(problem);
+    return [block ? texts.editor.problem(nameOf(block), advice) : advice];
+  });
+  // Some are told by both: the map that cannot be printed, and its print.
+  const told = [...new Set([...refused, ...failures])];
+  const isWaiting = blocking.some(({ kind }) => kind === 'loading') || ids.some((id) => !received?.has(id));
   return (
     <Dialog
       title={say.title}
@@ -138,7 +155,10 @@ export default function PrintPreview({
       </div>
       {/* Always there: a region added with its text may not be announced. */}
       <p role="status">
-        {[...failures, ...(isWaiting ? [say.waiting] : failures.length > 0 ? [] : [say.ready])].join(' ')}
+        {[
+          ...(told.length > 0 ? [say.refused, ...told] : []),
+          ...(isWaiting ? [say.waiting] : told.length > 0 ? [] : [say.ready]),
+        ].join(' ')}
       </p>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, also from the keyboard. */}
       <section className={styles.page} aria-label={say.page} tabIndex={0}>
@@ -149,7 +169,6 @@ export default function PrintPreview({
               document={document}
               edges="trim"
               {...(isPrinter && printerSheet(page, document, MARKS))}
-              printing={isPrinter}
               renderMap={(block) =>
                 maps && ids.includes(block.id) ? (
                   <PrintedMap
