@@ -32,6 +32,7 @@ import {
   type Failures,
   MAX_MISSING,
   reportOf,
+  SILENT,
   type Stop,
 } from './report.ts';
 import { STYLES } from './styles.ts';
@@ -185,12 +186,16 @@ function openCampaign(path: string, campaign: string) {
     return 'Commande refusée : les demandes ont changé depuis les réponses gardées. Recommencer avec --new.';
   const answers: Answers = { first: new Map(), repaired: new Map() };
   const failures: Failures = new Map();
+  // Failed at the first turn at least once.
+  const retried = new Set<string>();
   let [requests, cost] = [0, 0];
   const read = (line: Line) => {
     cost += costIn(line);
     if ('sent' in line) requests++;
-    else if ('failed' in line) failures.set(line.id, line.failed);
-    else if ('id' in line) {
+    else if ('failed' in line) {
+      failures.set(line.id, line.failed);
+      if (!line.repaired) retried.add(line.id);
+    } else if ('id' in line) {
       answers[line.repaired ? 'repaired' : 'first'].set(line.id, line);
       failures.delete(line.id);
     }
@@ -204,7 +209,7 @@ function openCampaign(path: string, campaign: string) {
     appendFileSync(path, `${JSON.stringify(line)}\n`);
     read(line);
   };
-  return { answers, failures, add, spent: () => ({ requests, cost }) };
+  return { answers, failures, retried, add, spent: () => ({ requests, cost }) };
 }
 
 /** False: another command is at work on this campaign. */
@@ -255,10 +260,11 @@ async function ask(
   // Of the turn under way.
   let leftAt: number | null = null;
   let reserved = 0;
+  let isHeard = false;
   const provider = createChat({
     ...{ name: 'mistral-free', url: FREE_URL, key: key || null, model, gap: clock.gap, now: clock.now },
     // Every request goes by here, also those that the provider asks to send again.
-    fetch: (url, init) => {
+    fetch: async (url, init) => {
       const body = String(init?.body);
       // The most it can cost: a token is at least one byte.
       reserved = Buffer.byteLength(body) * price.input + JSON.parse(body).max_tokens * price.output;
@@ -266,7 +272,17 @@ async function ask(
       if (spent().cost + reserved > maxCost) throw new ApiFailure('quota', { reason: 'MAX_COST' });
       add({ sent: reserved });
       leftAt ??= clock.now().getTime();
-      return clock.fetch(url, init);
+      isHeard = false;
+      const response = await clock.fetch(url, init);
+      if (!response.ok || !response.body) return response;
+      // Bytes, not words: what the model says may hold nothing that is shown.
+      const heard = new TransformStream<Uint8Array, Uint8Array>({
+        transform(bytes, controller) {
+          isHeard = true;
+          controller.enqueue(bytes);
+        },
+      });
+      return new Response(response.body.pipeThrough(heard), response);
     },
   });
   // Null once the answer is there, or is known to be wrong. A ceiling is not a failure of the provider.
@@ -287,7 +303,8 @@ async function ask(
       add({ id, repaired, text: safe, firstMs, wholeMs: elapsed(), back });
       return null;
     } catch (error) {
-      const reason = reasonOf(error);
+      // Silent up to the limit: a provider that is down, not a slow model.
+      const reason = reasonOf(error) === 'timeout' && !isHeard ? SILENT : reasonOf(error);
       if (reason === 'MAX_REQUESTS' || reason === 'MAX_COST') return reason;
       if (Object.hasOwn(FAULTS, reason)) {
         add({ id, repaired, text: '', fault: reason, firstMs, wholeMs: elapsed(), back: 0 });
@@ -421,9 +438,9 @@ export async function run(
           print,
         )
       : 'NO_KEY';
-    const { answers, failures, spent } = campaign;
+    const { answers, failures, retried, spent } = campaign;
     const { text, code } = reportOf({
-      ...{ cases, total: ALL.length, answers, failures, stopped, simulated, model },
+      ...{ cases, total: ALL.length, answers, failures, retried, stopped, simulated, model },
       ...{ spent: spent(), date: clock.now() },
     });
     writeFileSync(`${place}.md`, text);

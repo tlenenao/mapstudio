@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -354,16 +362,68 @@ test('--record keeps the answers that are valid and right, in the form of the re
 });
 
 const cutShort = () => new Response(piece('{"say":"a') + piece('', 'length') + DONE);
+/** It says this, or not even that, then nothing more until the limit of 20 s. For fake timers. */
+const stalled = (said?: string) => {
+  const pass = () => setImmediate(() => vi.advanceTimersByTime(20_000));
+  if (said === undefined) {
+    pass();
+    return new Promise<Response>(() => {});
+  }
+  let isSaid = false;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (isSaid) return pass() && new Promise(() => {});
+      isSaid = true;
+      controller.enqueue(new TextEncoder().encode(said));
+      return undefined;
+    },
+  });
+  return Promise.resolve(new Response(body));
+};
+const headersOnly = () => {
+  setImmediate(() => vi.advanceTimersByTime(20_000));
+  return Promise.resolve(new Response(new ReadableStream()));
+};
+test.each([
+  ['nothing', () => stalled()],
+  ['its headers only', headersOnly],
+])('a provider that is silent, then comes back: %s', async (_, silence) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const silentFrom = (from: number) => {
+      const fetch = vi.fn<Fetch>(
+        async (url, init): Promise<Response> =>
+          fetch.mock.calls.length >= from ? silence() : right(url, init),
+      );
+      return fetch;
+    };
+    // At the first request, then at the ninth failure: never 162 times 20 s.
+    const first = silentFrom(1);
+    expect(await launch(first)).toBe(1);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(file('.md')).toContain('Cause : Mistral n’a rien répondu en 20 s.');
+    const later = silentFrom(11);
+    expect(await launch(later)).toBe(1);
+    expect(later).toHaveBeenCalledTimes(19);
+  } finally {
+    vi.useRealTimers();
+  }
+  const back = but(() => null);
+  expect(await launch(back)).toBe(0);
+  expect(back).toHaveBeenCalledTimes(152);
+  expect(file('.md')).toContain('100,0 % (150 sur 150)');
+  expect(file('.md')).toContain('10 demandes redemandées après une panne, dont 10 justes');
+});
+
 test('an answer without an end, too long or too slow is wrong, and never asked again', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
-    const fetch = vi.fn<Fetch>(async (url, init) => {
-      const nth = fetch.mock.calls.length;
+    const fetch = vi.fn<Fetch>(async (url, init): Promise<Response> => {
+      const nth: number = fetch.mock.calls.length;
       if (nth <= 8) return cutShort();
       if (nth <= 16) return says('x'.repeat(17_000));
       if (nth > 23) return right(url, init);
-      queueMicrotask(() => vi.advanceTimersByTime(20_000));
-      return new Promise(() => {});
+      return stalled(nth === 23 ? piece('nothing to show') : ': a comment\n\n');
     });
     expect(await launch(fetch)).toBe(2);
     // No repair either: the person would have had nothing.
@@ -376,6 +436,13 @@ test('an answer without an end, too long or too slow is wrong, and never asked a
   expect(file('.md')).toContain('84,6 % (127 sur 150)');
   expect(file('.md')).toContain('réponse sans fin : 8, réponse trop longue : 8, délai de 20 s dépassé : 7');
   expect(file('.md')).toContain('repairs-1 : réponse sans fin');
+});
+
+test('the report says how many cases were asked again after a failure, and how many are right', async () => {
+  await launch(but((nth) => (nth === 2 || nth === 3 ? failing(500) : null)));
+  expect(file('.md')).not.toContain('redemandées après une panne');
+  await launch(but((nth) => (nth === 1 ? says(ASKS) : null)));
+  expect(file('.md')).toContain('2 demandes redemandées après une panne, dont 1 juste');
 });
 
 test('the rate must hold with every missing answer counted as wrong', async () => {
@@ -502,6 +569,20 @@ test('a Node that is too old is told so, before it reads a file that it does not
   expect(stdout).toMatch(
     /^Commande refusée : elle demande Node \d+\.\d+\.\d+, et celui-ci est 22\.22\.1\.\n$/,
   );
+  expect([status, stderr]).toEqual([3, '']);
+});
+
+test('without the dependencies, it says how to install them', () => {
+  const at = (path: string) => join(dir, path);
+  const root = fileURLToPath(new URL('../../../../../', import.meta.url));
+  mkdirSync(at('scripts'));
+  mkdirSync(at('packages/server/src/assistant/testing'), { recursive: true });
+  for (const path of ['.nvmrc', 'scripts/evaluate.mjs', 'packages/server/src/assistant/testing/run.ts'])
+    writeFileSync(at(path), readFileSync(join(root, path)));
+  const { status, stdout, stderr } = spawnSync(process.execPath, [at('scripts/evaluate.mjs')], {
+    encoding: 'utf8',
+  });
+  expect(stdout).toContain('pnpm install --frozen-lockfile');
   expect([status, stderr]).toEqual([3, '']);
 });
 

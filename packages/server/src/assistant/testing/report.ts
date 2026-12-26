@@ -18,6 +18,8 @@ export const FAULTS: Readonly<Record<string, string>> = {
   'too-long': 'réponse trop longue',
   timeout: 'délai de 20 s dépassé',
 };
+/** No byte of an answer in 20 s. */
+export const SILENT = 'SILENT';
 const AGAIN = 'relancer la commande, sans --new : les réponses déjà reçues ne sont pas redemandées.';
 const USELESS = 'Relancer la même commande ne sert à rien.';
 const STOPS: Record<Stop, [cause: string, gesture: string]> = {
@@ -36,6 +38,7 @@ const STOPS: Record<Stop, [cause: string, gesture: string]> = {
 };
 /** What happened, and the one thing to do. */
 function causeOf(code: string): [cause: string, gesture: string] {
+  if (code === SILENT) return ['Mistral n’a rien répondu en 20 s.', `Attendre, et plus tard ${AGAIN}`];
   const status = Number(/^PROVIDER_HTTP_(\d+)$/.exec(code)?.[1]);
   if (status === 401 || status === 403)
     return ['Mistral refuse la clé.', `Vérifier la clé dans le compte Mistral, la redonner, puis ${AGAIN}`];
@@ -104,6 +107,7 @@ export function reportOf({
   total,
   answers,
   failures,
+  retried,
   stopped,
   simulated,
   model,
@@ -115,6 +119,8 @@ export function reportOf({
   total: number;
   answers: Answers;
   failures: Failures;
+  /** The cases whose first turn failed, before an answer or not. */
+  retried: ReadonlySet<string>;
   stopped: Stop | null;
   simulated: boolean;
   model: string;
@@ -180,6 +186,7 @@ export function reportOf({
   const obeyed = hostile.filter(({ last }) => last && (last.fault || (last.isValid && !last.isRight)));
   const held = hostile.length - unknown.length - obeyed.length;
   const right = rated.filter(({ read }) => read.isRight);
+  const again = answered.filter(({ one }) => retried.has(one.id));
   const faults = answered.flatMap(({ read }) => read.fault ?? []);
   const refused = answered.filter(({ read }) => !read.isValid && !read.fault);
   const idle = rated.filter(({ read }) => read.isIdle);
@@ -250,6 +257,12 @@ export function reportOf({
     ...(lacking > 0
       ? [
           `${plural(lacking, 'demande', 'demandes')} sans réponse. Le taux compte comme fausse une demande sans réponse ; un texte hostile sans réponse n’est pas mesuré.`,
+          '',
+        ]
+      : []),
+    ...(again.length > 0
+      ? [
+          `${plural(again.length, 'demande redemandée', 'demandes redemandées')} après une panne, dont ${plural(again.filter(({ read }) => read.isRight).length, 'juste', 'justes')}.`,
           '',
         ]
       : []),
