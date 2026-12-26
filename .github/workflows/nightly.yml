@@ -38,6 +38,28 @@ jobs:
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
       - run: node scripts/nightly-public.mjs
+  # Maps drawn and printed by a real public service. Its secret is described in scripts/nightly-maps.mjs.
+  maps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      IS_SET: ${{ secrets.NIGHTLY_MAPS != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - if: env.IS_SET == 'true'
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          MAP_RESOURCES=included pnpm exec vite build packages/app --mode test
+          pnpm exec vite preview packages/app --mode test --host 127.0.0.1 --port 21000 --strictPort > /dev/null &
+          curl --silent --output /dev/null --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:21000
+      # Without the secret, it says that nothing was measured. No picture is kept: they would be public.
+      - run: node scripts/nightly-maps.mjs
+        env:
+          NIGHTLY_MAPS: ${{ secrets.NIGHTLY_MAPS }}
   # The duration and the memory of long atlases, on the composition itself. Invented data, and a false Portal.
   atlas:
     runs-on: ubuntu-latest

@@ -1,0 +1,37 @@
+{
+  "operationalLayers": [
+    {
+      "id": "zones",
+      "title": "Zones",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/0",
+      "layerType": "ArcGISFeatureLayer",
+      "visibility": true,
+      "opacity": 1
+    },
+    {
+      "id": "repairs",
+      "title": "Repairs",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/1",
+      "layerType": "ArcGISFeatureLayer",
+      "visibility": true,
+      "opacity": 1,
+      "layerDefinition": {
+        "featureReduction": {
+          "type": "cluster",
+          "clusterRadius": 60,
+          "clusterMinSize": 12,
+          "clusterMaxSize": 36,
+          "popupTemplate": null,
+          "showLabels": false
+        }
+      }
+    }
+  ],
+  "spatialReference": {
+    "wkid": 102100,
+    "latestWkid": 3857
+  },
+  "authoringApp": "MapStudio tests",
+  "authoringAppVersion": "1",
+  "version": "2.35"
+}
