@@ -24,6 +24,7 @@ import {
 } from '@mapstudio/core';
 import type { ZoneExtent } from '@mapstudio/data';
 import type { MapHome } from '@mapstudio/map';
+import { fittingScale } from '@mapstudio/map/state';
 import type { FilterContext } from '@mapstudio/map/where';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { mapTexts } from '../texts/map.ts';
@@ -66,8 +67,8 @@ type Size = { width: number; height: number };
 const MARGIN = 1.05;
 // Denominator: an entity that is a point would have none.
 const CLOSEST = 500;
-function around({ xmin, ymin, xmax, ymax, wkid }: Area, frame: Size): MapExtent {
-  const scale = Math.max((xmax - xmin) / frame.width, (ymax - ymin) / frame.height) * 1000 * MARGIN;
+function around({ xmin, ymin, xmax, ymax, wkid }: Area, frame: Size, rotation: number): MapExtent {
+  const scale = fittingScale({ width: xmax - xmin, height: ymax - ymin }, frame, rotation) * MARGIN;
   const step = 10 ** (Math.floor(Math.log10(scale)) - 1);
   // Two digits, never closer than what holds the entity.
   const rounded = scale > CLOSEST ? Math.ceil(scale / step) * step : CLOSEST;
@@ -144,12 +145,11 @@ export async function composeMap(
   if (chosen === 'auto' && ready && !ready.area) warn(say.noPlace);
   const extentIn = (frame: Size): MapExtent | null => {
     if (chosen !== 'auto') return chosen;
-    if (ready?.area) return around(ready.area, frame);
+    if (ready?.area) return around(ready.area, frame, rotation);
     if (!seen?.home) return null;
-    const { x, y, wkid, scale, width, height } = seen.home;
+    const { x, y, wkid, scale, ...size } = seen.home;
     // As the map itself does.
-    const fitting = Math.max(width / frame.width, height / frame.height) * 1000;
-    return { x, y, wkid, scale: scale ?? fitting };
+    return { x, y, wkid, scale: scale ?? fittingScale(size, frame, rotation) };
   };
   const isLate = chosen === 'auto' && isWaiting;
   const extentFor = (frame: Size) =>
