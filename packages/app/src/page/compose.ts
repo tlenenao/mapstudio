@@ -184,7 +184,7 @@ const needsObjects = (block: Block): block is ObjectBlock =>
 export const slotAfterSlot = (page: Page): Block[] => inOrder(page, slotIdSchema.options);
 /** For whoever reads the page or goes through it: as the blocks are on it, then the free ones from the lowest to the highest. */
 export const readingOrder = (definition: Definition): Block[] => {
-  const page = pageOf(definition);
+  const page = pageOf(definition, 0);
   return inOrder(page, slotOrderOf(page, templateIn(definition), definition.parameters.format));
 };
 function inOrder(page: Page, slots: readonly SlotId[]): Block[] {
@@ -428,7 +428,7 @@ export async function compose(
   const { pages } = input.definition;
   const isAlone =
     pages.length === 1 &&
-    !pageOf(input.definition).blocks.some(
+    !pageOf(input.definition, 0).blocks.some(
       (block) => block.type === 'text' && (block.role === 'summary' || block.role === 'method'),
     );
   if (isAlone) return composePage(input, measurer, previous);
@@ -446,7 +446,7 @@ export async function composePage(
   // A block of data without an entry has not been asked for yet.
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
-  const written = pageOf(definition);
+  const written = pageOf(definition, 0);
   const { maps, place = null } = input;
   const mapped = maps ? written.blocks.filter(({ type }) => type === 'map') : [];
   // Without its file, each map says so.
