@@ -3,6 +3,7 @@ import {
   type DefinitionRecord,
   type EditionRecord,
   type EditionResults,
+  type EditionSummary,
   EXPORT_WARNINGS_HEADER,
   type ExportOutput,
   editionFileRequestSchema,
@@ -22,7 +23,7 @@ import type { createStore } from '../definitions/store.ts';
 import { memberOf, outline, piecesOf } from '../exports/body.ts';
 import { type Place, summaryOf } from '../exports/routes.ts';
 import { ApiFailure, parse } from '../failure.ts';
-import { createReaders } from '../files/readers.ts';
+import { createReaders, requireRead } from '../files/readers.ts';
 import type { createFiles } from '../files/store.ts';
 import { createDue } from './due.ts';
 import { createEditions } from './store.ts';
@@ -110,22 +111,25 @@ export function editionRoutes(
         });
       if (content) indicators.push(content as Indicator);
     }
-    return sourcesOf(definition, indicators);
+    return sourcesOf(definition, indicators, dependencies.config.deployment.zonings);
   }
 
   const due = createDue(dependencies);
   app.get('/refreshes', async ({ user, log }) => ({ items: await due(user, log) }));
   app.get('/definitions/:id/editions', async (request) => {
     const id = idOf(request);
-    const opens = await readers(request, id);
+    const readingOf = await readers(request, id);
     // Without files: the person may know of the edition, not open it.
-    const items = (await editions.list(id)).map((one) => (opens(one.id) ? one : { ...one, files: [] }));
+    const items = (await editions.list(id)).map((one): EditionSummary => {
+      const reading = readingOf(one.id);
+      return reading === 'read' ? one : { ...one, files: [], closed: reading };
+    });
     return { items };
   });
   app.get('/editions/:id', async (request): Promise<EditionRecord> => {
     const { definitionId, summary } = await editions.find(request.user, idOf(request), 'read');
-    const opens = await readers(request, definitionId, summary.id);
-    if (!opens(summary.id)) throw new ApiFailure('no-source-access');
+    const readingOf = await readers(request, definitionId, summary.id);
+    requireRead(readingOf(summary.id));
     return { ...summary, definitionId, ...(await editions.content(summary.id)) };
   });
 

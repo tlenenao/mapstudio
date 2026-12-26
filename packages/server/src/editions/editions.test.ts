@@ -205,6 +205,20 @@ describeWithDatabase('the frozen editions', () => {
     expect(response.json().name).toBe('"document": 1 }');
     expect(asked[0]?.body).toBe(`{"output":"pdf-accessible","document":${tricky}}`);
   });
+  test('keeps the layers of the zonings too, up to the widest', async () => {
+    const { parameters } = WITH_FIGURE;
+    const located = { ...WITH_FIGURE, parameters: { ...parameters, entity: { level: 'zone', code: 'Z1' } } };
+    const { body } = await freeze(await person(located));
+    const { sources } = await database
+      .selectFrom('editions')
+      .select('sources')
+      .where('id', '=', body.id)
+      .executeTakeFirstOrThrow();
+    expect(sources).toEqual([
+      LAYER,
+      ...config.deployment.zonings.map(({ source }: { source: { layerUrl: string } }) => source.layerUrl),
+    ]);
+  });
   test('does not change when the infographic does', async () => {
     const someone = await person();
     const { body } = await freeze(someone);

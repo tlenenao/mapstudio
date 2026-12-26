@@ -7,7 +7,9 @@ const TOKEN = 'token-secret';
 const TRUSTED = 'https://server.example:6443/arcgis';
 const OPEN = 'https://open.example/arcgis';
 const layer = (n: number, base = TRUSTED) => `${base}/rest/services/repairs/MapServer/${n}`;
-const description = (n: number) => ({ id: n, name: 'Réparations', type: 'Feature Layer' });
+const description = (n: number) => ({
+  ...{ id: n, name: 'Réparations', type: 'Feature Layer', capabilities: 'Map,Query,Data' },
+});
 
 const servers: Server[] = [];
 afterEach(() => {
@@ -56,9 +58,11 @@ function readerOf(origins: Record<string, string>) {
   return {
     clock,
     lines,
-    read: async (sources: string[], username = 'amber', token = TOKEN) => [
-      ...(await read({ username }, token, sources, log)),
-    ],
+    /** Those that are read, or those of another answer. */
+    read: async (sources: string[], username = 'amber', token = TOKEN, wanted = 'read') =>
+      [...(await read({ username }, token, sources, log))].flatMap(([url, one]) =>
+        one === wanted ? [url] : [],
+      ),
   };
 }
 
@@ -90,7 +94,8 @@ test.each([
     ...{ portalUrl: 'https://portal.example/portal', trustedUrls: [TRUSTED], publicUrls: [OPEN] },
     ...{ now: () => new Date(0), fetch: ask },
   });
-  expect((await read({ username: 'amber' }, TOKEN, [source], { info: () => {} })).size).toBe(0);
+  const found = await read({ username: 'amber' }, TOKEN, [source], { info: () => {} });
+  expect([...found.values()]).toEqual(['refused']);
   expect(ask).not.toHaveBeenCalled();
 });
 
@@ -105,19 +110,55 @@ test.each<[string, RequestListener]>([
   ['499 in an answer of status 200', says({ error: { code: 499, message: 'Token Required' } })],
   ['an error beside a description', says({ ...description(0), error: { code: 400 } })],
   ['401', says(description(0), 401)],
-  ['500', says(description(0), 500)],
   ['a page to sign in', says('<html>camille</html>')],
   ['nothing', says('')],
   ['null', says('null')],
   ['another layer', says(description(1))],
   ['what is not a layer', says({ currentVersion: 11.5 })],
+  ['that it cannot be queried', says({ ...description(0), capabilities: 'Map,Data' })],
+  ['nothing of what it can do', says({ ...description(0), capabilities: undefined })],
+  ['a word that only looks like it', says({ ...description(0), capabilities: 'QueryTop' })],
+  [
+    'that each person sees their own rows',
+    says({ ...description(0), ownershipBasedAccessControlForFeatures: { allowOthersToQuery: false } }),
+  ],
   ['far too much', says({ ...description(0), more: 'a'.repeat(3 * 1024 * 1024) })],
 ])('refuses a layer that answers %s, and says nothing of it in the log', async (_, answer) => {
   const { origin } = await serve(answer);
   const { read, lines } = readerOf({ 'https://server.example:6443': origin });
-  expect(await read([layer(0)])).toEqual([]);
+  expect(await read([layer(0)], 'amber', TOKEN, 'refused')).toEqual([layer(0)]);
   expect(lines).toEqual([[{ reason: expect.any(String), ms: expect.any(Number) }, 'layer not read']]);
   expect(JSON.stringify(lines)).not.toMatch(/camille|repairs|server\.example|amber|secret/);
+});
+test.each<[string, RequestListener]>([
+  ['500', says(description(0), 500)],
+  ['429', says(description(0), 429)],
+  ['504 in an answer of status 200', says({ error: { code: 504, message: 'camille@atelier.example' } })],
+  ['nothing, and hangs up', (_, response) => void response.destroy()],
+])('a layer that answers %s is not said to be refused', async (_, answer) => {
+  const { origin } = await serve(answer);
+  const { read, lines } = readerOf({ 'https://server.example:6443': origin });
+  expect(await read([layer(0)], 'amber', TOKEN, 'unknown')).toEqual([layer(0)]);
+  expect(JSON.stringify(lines)).not.toMatch(/camille|repairs|server\.example|amber|secret/);
+});
+test('fifty slow layers are read together, and do not close those of the next person', async () => {
+  let [now, most] = [0, 0];
+  const { origin } = await serve((request, response) => {
+    now += 1;
+    most = Math.max(most, now);
+    setTimeout(() => {
+      now -= 1;
+      describing(request, response);
+    }, 50);
+  });
+  const { read } = readerOf({ 'https://server.example:6443': origin });
+  const sources = Array.from({ length: 50 }, (_, i) => layer(i));
+  const people = Array.from({ length: 8 }, (_, i) => `person-${i}`);
+  const found = await Promise.all(people.map((one) => read(sources, one)));
+  expect(found.map((one) => one.length)).toEqual(Array(8).fill(50));
+  // Ten for each request, and no more.
+  expect(most).toBeGreaterThan(50);
+  expect(most).toBeLessThanOrEqual(80);
 });
 test('a redirection is not followed: the token reaches no other server', async () => {
   const other = await serve(describing);
@@ -131,7 +172,7 @@ test('a redirection is not followed: the token reaches no other server', async (
   expect(other.heard).toEqual([]);
   expect(JSON.stringify(lines)).not.toContain('secret');
 });
-test('a layer that is too slow is refused, the others are not', async () => {
+test('a layer that is too slow is not known, the others are read', async () => {
   // The five seconds, at once.
   vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
     const stop = new AbortController();
@@ -143,7 +184,8 @@ test('a layer that is too slow is refused, the others are not', async () => {
   });
   const { read, lines } = readerOf({ 'https://server.example:6443': origin });
   expect(await read([layer(0), layer(1)])).toEqual([layer(0)]);
-  expect(lines).toEqual([[{ reason: 'TimeoutError', ms: expect.any(Number) }, 'layer not read']]);
+  expect(await read([layer(1)], 'amber', TOKEN, 'unknown')).toEqual([layer(1)]);
+  expect(lines.slice(0, 1)).toEqual([[{ reason: 'TimeoutError', ms: expect.any(Number) }, 'layer not read']]);
 });
 test('a yes lasts 5 minutes, for this person alone; a no is asked again', async () => {
   let isOpen = false;
