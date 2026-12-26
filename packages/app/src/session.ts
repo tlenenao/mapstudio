@@ -24,6 +24,23 @@ const RETURN = '/auth/callback';
 export const CALLBACK = /^\/auth\/callback\/?$/i;
 const TIMEOUT_MS = 10_000;
 
+// Beside the tokens, and never one of them: a person asked not to see the notice about the browser again.
+const NOTICE = 'mapstudio.browser-notice';
+export function isNoticeHidden(): boolean {
+  try {
+    return window.sessionStorage.getItem(NOTICE) !== null;
+  } catch {
+    return false;
+  }
+}
+export function hideNotice(): void {
+  try {
+    window.sessionStorage.setItem(NOTICE, '1');
+  } catch {
+    // Refused by the browser: back at the next page.
+  }
+}
+
 const ask = (path: string, headers: Record<string, string> = {}) =>
   fetch(path, { headers, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
 async function read<T>(response: Response, schema: { parse(input: unknown): T }): Promise<T> {

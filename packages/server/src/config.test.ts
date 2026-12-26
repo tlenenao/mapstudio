@@ -53,7 +53,9 @@ test('reads the variables', () => {
       maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
     },
     jobsKey: null,
+    publicUrl: null,
     appDir: env.APP_DIR,
+    assistant: null,
   });
   const more = {
     ...env,
@@ -104,17 +106,49 @@ test('an empty variable counts as a missing one', () => {
   expect(loadConfig({ ...env, TRUSTED_URLS: '', INDICATORS_FILE: '', PORT: '' }).port).toBe(21000);
   expect(() => loadConfig({ ...env, TIME_ZONE: '' })).toThrow('TIME_ZONE');
 });
+const JOBS_KEY = Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString('base64');
 test('the key of the jobs never shows, even when it is refused', () => {
-  const text = Buffer.alloc(32, 7).toString('base64');
-  const { jobsKey } = loadConfig({ ...env, JOBS_KEY: text });
-  expect(jobsKey?.export()).toEqual(Buffer.alloc(32, 7));
+  const text = Buffer.alloc(32, '\x07\x08').toString('base64');
+  const { jobsKey } = loadConfig({ ...env, JOBS_KEY: text, PUBLIC_URL: 'https://studio.example' });
+  expect(jobsKey?.export()).toEqual(Buffer.alloc(32, '\x07\x08'));
   expect(`${inspect(jobsKey, { depth: 9, showHidden: true })}${JSON.stringify(jobsKey)}`).not.toMatch(
-    /BwcH|0707|07 07|7, 7/,
+    /BwgH|0708|07 08|7, 8/,
   );
   for (const wrong of [text.slice(4), `${text}AAAA`, `${text.slice(0, -2)}!=`, 'x'.repeat(44)]) {
     const start = () => loadConfig({ ...env, JOBS_KEY: wrong });
     expect(start).toThrow('JOBS_KEY: must be 32 bytes in base64');
     expect(start).not.toThrow(wrong);
+  }
+});
+test.each([0, 7, 255])('refuses a key made of the byte %i alone', (byte) => {
+  const wrong = Buffer.alloc(32, byte).toString('base64');
+  const start = () => loadConfig({ ...env, JOBS_KEY: wrong, PUBLIC_URL: 'https://studio.example' });
+  expect(start).toThrow('JOBS_KEY: must be 32 bytes at random');
+  expect(start).not.toThrow(wrong);
+});
+test('the long jobs need their key and the address of the application, or neither', () => {
+  expect(() => loadConfig({ ...env, JOBS_KEY })).toThrow('PUBLIC_URL: missing');
+  expect(() => loadConfig({ ...env, PUBLIC_URL: 'https://studio.example' })).toThrow('JOBS_KEY: missing');
+  for (const url of ['https://studio.example', 'https://studio.example:8443', 'http://localhost:21000'])
+    expect(loadConfig({ ...env, JOBS_KEY, PUBLIC_URL: url }).publicUrl).toBe(url);
+  // The cookie would not travel, or the routes would not be there.
+  for (const wrong of [
+    'http://studio.example',
+    'http://localhost.example',
+    'https://studio.example/maps',
+    'studio',
+    // Other spellings: the Portal compares the address of return letter by letter.
+    'https://studio.example/',
+    'https://studio.example/maps/..',
+    'https://studio.example:443',
+    'https://STUDIO.example',
+    'https://studio.example\\maps',
+    ' https://studio.example',
+    'https://amber:secret@studio.example',
+  ]) {
+    const start = () => loadConfig({ ...env, JOBS_KEY, PUBLIC_URL: wrong });
+    expect(start, wrong).toThrow(/PUBLIC_URL: must be .* such as https:\/\/studio\.example or/);
+    expect(start).not.toThrow('secret');
   }
 });
 test('names every variable at fault at once', () => {
@@ -187,4 +221,44 @@ test('says what is wrong with an address', () => {
   expect(() => loadIndicators({ ...env, INDICATORS_FILE: indicators })).toThrow(
     'INDICATORS_FILE: invalid at 1.version',
   );
+});
+
+const free = { ASSISTANT: 'on', ASSISTANT_PROVIDER: 'mistral-free' };
+test('the assistant: off without its variable, and then nothing else of it is read', () => {
+  expect(
+    loadConfig({ ...env, ASSISTANT: '', ASSISTANT_KEY: 'k', ASSISTANT_PER_DAY: 'x' }).assistant,
+  ).toBeNull();
+});
+test('the assistant: simulated when it is only on', () => {
+  expect(loadConfig({ ...env, ASSISTANT: 'on' }).assistant).toEqual({
+    ...{ provider: 'simulated', url: null, key: null, model: '', openPortals: [], agreement: false },
+    perDay: 200,
+  });
+});
+test('the assistant: every variable', () => {
+  const values = {
+    ...{ ASSISTANT: 'on', ASSISTANT_PROVIDER: 'production', ASSISTANT_URL: 'https://model.example/v1' },
+    ...{
+      ASSISTANT_MODEL: 'large',
+      ASSISTANT_KEY: 'k',
+      ASSISTANT_AGREEMENT: 'signed',
+      ASSISTANT_PER_DAY: '50',
+    },
+    ASSISTANT_OPEN_PORTALS: ' https://a.example , https://b.example ',
+  };
+  expect(loadConfig({ ...env, ...values }).assistant).toEqual({
+    ...{ provider: 'production', url: 'https://model.example/v1', model: 'large', key: 'k', agreement: true },
+    ...{ openPortals: ['https://a.example', 'https://b.example'], perDay: 50 },
+  });
+});
+test.each([
+  ['ASSISTANT', { ASSISTANT: 'hidden' }],
+  ['ASSISTANT_PROVIDER', { ...free, ASSISTANT_PROVIDER: 'hidden' }],
+  ['ASSISTANT_AGREEMENT', { ...free, ASSISTANT_AGREEMENT: 'hidden' }],
+  ['ASSISTANT_PER_DAY', { ...free, ASSISTANT_PER_DAY: 'hidden' }],
+  ['ASSISTANT_PER_DAY', { ...free, ASSISTANT_PER_DAY: '0' }],
+])('the assistant: %s refused, without its value', (name, values) => {
+  const load = () => loadConfig({ ...env, ...values });
+  expect(load).toThrow(`${name}: `);
+  expect(load).not.toThrow('hidden');
 });

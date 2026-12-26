@@ -15,7 +15,7 @@ import type { KeptPrints, Prints } from '../map/prints.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
 import { ApiFailure, type FailureCode } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
-import { causeOf } from '../save/cause.ts';
+import { causeOf } from '../save/cause.tsx';
 import { isGone } from '../save/status.ts';
 import { printTexts } from '../texts/print.ts';
 import { texts } from '../texts.ts';
@@ -40,8 +40,8 @@ const OUTPUTS = (['pdf', 'pdf-accessible', 'pdf-printer', 'png', 'svg'] satisfie
 // For the causes that another reading does not solve.
 const ADVICE: Partial<Record<string, string>> = {
   [texts.data.unknownIndicator]: say.problems.unknownIndicator,
-  [texts.data.typedTable]: say.problems.typedTable,
   [texts.data.errors.token]: say.problems.token,
+  [texts.data.errors.denied]: say.problems.denied,
   [texts.data.refusals['unknown-entity']]: say.problems.unknownEntity,
 };
 
@@ -81,8 +81,6 @@ function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
       return say.problems.remotePicture;
     case 'map-overlap':
       return detail || say.problems.mapOverlap;
-    case 'not-drawn':
-      return say.problems.notDrawn;
     case 'no-data':
       return say.problems.noData;
     case 'no-bleed':
@@ -195,7 +193,8 @@ export default function ExportDialog({
   composition,
   settled,
   saving,
-  prints,
+  block,
+  prints: ofPage,
   opener,
   onFocus,
   onSelect,
@@ -208,6 +207,8 @@ export default function ExportDialog({
   settled: () => Promise<Composition>;
   /** The page is saved first: the service refuses a revision that it does not have. */
   saving: Pick<Saving, 'getView' | 'subscribe' | 'flush' | 'exportFile'>;
+  /** This one alone, in SVG and at its size. */
+  block?: string | undefined;
   /** The files of the maps. Without them, a page with a map cannot be exported. */
   prints?: Pick<Prints, 'print' | 'problemsOf'> | undefined;
   /** The button that opens it. Without it, the closing gives the focus back to what had it. */
@@ -222,7 +223,7 @@ export default function ExportDialog({
 }): ReactNode {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [output, setOutput] = useState<ExportOutput>('pdf');
+  const [output, setOutput] = useState<ExportOutput>(block === undefined ? 'pdf' : 'svg');
   // The export on its way. Read before the next render too: a second press must not start another.
   const running = useRef<AbortController>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -300,11 +301,18 @@ export default function ExportDialog({
   // Otherwise they cannot be sent: the export says why.
   const waits = !state.readOnly && state.pending > 0 && ['saving', 'offline'].includes(state.status);
   const { definition } = composition;
+  // The block may be removed while the dialog is open: nothing is left to export.
+  const isLost = block !== undefined && !blockOf(definition, block);
+  useLayoutEffect(() => {
+    if (isLost) onClose();
+  }, [isLost, onClose]);
   const shown = useRef(definition);
   useLayoutEffect(() => {
     shown.current = definition;
   }, [definition]);
-  const judge = (page: Composition) => preflight(page, output, prints?.problemsOf(page));
+  // Alone, a block leaves behind what is around it: a map would lose its legend and its credits, and is refused.
+  const prints = block === undefined ? ofPage : undefined;
+  const judge = (page: Composition) => preflight(page, output, block, prints?.problemsOf(page));
   const { blocking, warnings } = judge(composition);
   const isBlocked = blocking.length > 0;
   useEffect(() => {
@@ -353,6 +361,7 @@ export default function ExportDialog({
         page = await settled();
         const hasMaps = pageOf(page.definition).blocks.some(({ type }) => type === 'map');
         if (stop.signal.aborted) return;
+        if (block !== undefined && !blockOf(page.definition, block)) return onClose();
         if (judge(page).blocking.length > 0) return end(stop, { said: say.refused });
         const view = saving.getView();
         if (isSaved(view)) {
@@ -380,7 +389,7 @@ export default function ExportDialog({
           if ((await settled()) !== page || !isSaved(saving.getView())) continue;
           ({ document } = printed);
           // Now that the files are there: a map without its own stops here.
-          const [problem] = preflight({ ...page, document }, output).blocking;
+          const [problem] = preflight({ ...page, document }, output, block).blocking;
           if (problem) return end(stop, { failed: adviceOf(problem), block: problem.block || null });
           break;
         }
@@ -396,10 +405,10 @@ export default function ExportDialog({
       setMessage(document.files.length > 0 ? `${printTexts.steps.file} ${say.running}` : say.running);
       const { revision } = saving.getView().state;
       const metadata = { ...document.metadata, date: new Date().toISOString(), revision };
-      const request = { output, document: { ...document, metadata } };
+      const request = { output, document: { ...document, metadata }, ...(block !== undefined && { block }) };
       const { file, warnings } = await saving.exportFile(request, stop.signal);
       if (stop.signal.aborted) return;
-      const name = fileNameOf(document.title, output);
+      const name = fileNameOf(block === undefined ? document.title : nameIn(page.definition, block), output);
       download(file, name);
       const said = [say.done(name), ...warnings.map((warning) => say.printer.warnings[warning])];
       if (shown.current !== page.definition) said.push(say.changed);
@@ -434,9 +443,13 @@ export default function ExportDialog({
       }}
     >
       <h2 id={title} ref={heading} tabIndex={-1}>
-        {say.title}
+        {block === undefined ? say.title : say.blockTitle}
       </h2>
-      <Select label={say.output} value={output} options={OUTPUTS} onChange={setOutput} />
+      {block === undefined ? (
+        <Select label={say.output} value={output} options={OUTPUTS} onChange={setOutput} />
+      ) : (
+        <p>{say.ofBlock(nameIn(definition, block))}</p>
+      )}
       {output === 'pdf-accessible' && <p>{say.accessible}</p>}
       {output === 'pdf-printer' && <p>{say.printer.note}</p>}
       <Problems

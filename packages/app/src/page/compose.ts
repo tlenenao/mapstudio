@@ -43,13 +43,25 @@ import {
 } from '@mapstudio/core';
 import { isAutoSources, isAutoText } from '../blocks/data-blocks.ts';
 import { sourcesText } from '../blocks/sources.ts';
-import { inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
+import { type DataBlock, inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
 import type { About, AutoTexts } from './auto-text.ts';
-import { altOf, type BlockData, contentOf, needOf, paler, spaceOf, titleTop } from './content.ts';
+import {
+  altOf,
+  type BlockData,
+  blank,
+  type ContentContext,
+  contentOf,
+  isPlain,
+  needOf,
+  paler,
+  spaceOf,
+  titleTop,
+} from './content.ts';
 import { layersOf } from './layers.ts';
 import type { ComposedMap, EntityPlace, SeenMap } from './maps.ts';
+import type { ObjectBlock, ObjectSource } from './objects.ts';
 
 export type { BlockData } from './content.ts';
 export type ComposeInput = {
@@ -57,11 +69,14 @@ export type ComposeInput = {
   theme: PageTheme;
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
-  metadata: ComputedDocument['metadata'];
+  // The rest of it comes from the data.
+  metadata: Omit<ComputedDocument['metadata'], 'sources' | 'dataDate'>;
   // Configured, never that of the browser: for the dates of the sources.
   timeZone: string;
   // For the texts that the page writes by itself.
   about?: About & Pick<AppSettings, 'licences' | 'defaultLicence'>;
+  // For the images. Without it, they are only a frame.
+  objects?: ObjectSource | undefined;
   // By identifier of block, what the open maps say. Absent: the maps are only frames.
   maps?: ReadonlyMap<string, SeenMap> | undefined;
   // Null: not asked yet.
@@ -107,8 +122,6 @@ export type BlockProblem = {
     | 'map-print'
     // A part of a map is an image in the file.
     | 'map-image'
-    // A type that MapStudio cannot draw yet: remove the block.
-    | 'not-drawn'
     // Only for the PDF for a printer, from `preflight`: it touches the edge of the page and cannot go on in the bleed.
     | 'no-bleed'
     // Only for the accessible PDF, from `preflight`. The first two are of the page: their block is ''.
@@ -150,6 +163,11 @@ export type Composition = {
   maps?: ReadonlyMap<string, SeenMap> | undefined;
 };
 
+// A plain rectangle or line needs no drawing.
+const needsObjects = (block: Block): block is ObjectBlock =>
+  ['pictogram', 'image', 'qr'].includes(block.type) ||
+  (block.type === 'shape' && !(block.paint.kind === 'solid' && isPlain(block.shape)));
+
 // Of the slots, whatever the template and the format: the colours and the sources do not depend on them.
 export const slotAfterSlot = (page: Page): Block[] => inOrder(page, slotIdSchema.options);
 /** For whoever reads the page or goes through it: as the blocks are on it, then the free ones from the lowest to the highest. */
@@ -165,6 +183,13 @@ function inOrder(page: Page, slots: readonly SlotId[]): Block[] {
   ];
 }
 
+// The simplest text there is. When even this one cannot be measured, no block is to blame.
+const PROBE = {
+  text: [{ kind: 'body', align: 'left', runs: [{ text: 'a' }] }] satisfies RichText,
+  ...{ role: 'body' as const, width: 100, body: 10 },
+};
+// Of a text that cannot be measured: enough to select it, in millimetres.
+const LOST_HEIGHT = 10;
 // `layoutPage` is synchronous, the texts are not. It runs until every height it asks for is known: once more
 // per density tried, and the texts of a density that is not tried are never measured.
 async function layOut(
@@ -221,7 +246,9 @@ async function layOut(
     }
     for (const { key, asked } of unknown) {
       const { more, ...text } = asked;
-      heights.set(key, heightOf(await measurer.freeze({ ...text, theme })) + more);
+      // It fails again once drawn, and says so there: only its frame counts here.
+      const height = await measurer.freeze({ ...text, theme }).then(heightOf, () => LOST_HEIGHT);
+      heights.set(key, height + more);
     }
   }
 }
@@ -273,6 +300,8 @@ function isCut(content: ComputedBlock['content'], name: string): boolean {
   return all.some((text) => text.endsWith('…')) && !letters(all.join('')).includes(letters(name));
 }
 
+// A table typed on the page gives no fact.
+const isAsked = (block: Block): block is DataBlock => isData(block) && block.data.from === 'catalogue';
 /** Of all that a block shows: its other indicators and its reference may come from elsewhere. */
 function resultsOf(data: BlockData | null): DataResult[] {
   const { result, others = [], reference } = shownIn(data) ?? {};
@@ -334,6 +363,25 @@ function dataProblem(
   return result.total === null && !result.totalMasked ? { kind: 'no-data', detail: '' } : null;
 }
 
+// As long as the schema allows, without half a character.
+const cutTo = (text: string, length: number) =>
+  text
+    .slice(0, length)
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trim();
+
+/** For the archive: the page is no fresher than its oldest source. */
+function originOf(
+  results: readonly DataResult[],
+): Pick<ComputedDocument['metadata'], 'sources' | 'dataDate'> {
+  const names = results.map(({ source }) => cutTo(source.label, 300)).filter(Boolean);
+  const dates = results.flatMap(({ source }) => (source.updatedAt ? [Date.parse(source.updatedAt)] : []));
+  return {
+    sources: [...new Set(names)].slice(0, 50),
+    dataDate: dates.length > 0 ? new Date(Math.min(...dates)).toISOString() : null,
+  };
+}
+
 // Of the file. Automatic, that of the page: its first main title.
 function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): string {
   if (title.mode !== 'auto') return title.text;
@@ -342,13 +390,7 @@ function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): strin
     .filter(({ tag }) => tag === 'h1')
     .map((paragraph) => readableText(paragraph).replace(/\s+/g, ' ').trim())
     .find(Boolean);
-  // As long as the schema allows, without half a character.
-  return (
-    main
-      ?.slice(0, 200)
-      .replace(/[\uD800-\uDBFF]$/, '')
-      .trim() ?? title.text
-  );
+  return main ? cutTo(main, 200) : title.text;
 }
 
 export async function compose(
@@ -373,14 +415,18 @@ export async function compose(
   const { licence, note } = definition.mentions;
   const licenceId = licence === 'default' ? about?.defaultLicence : licence;
   const inTurn = slotAfterSlot(written);
+  const shownData = inTurn.flatMap((block) => resultsOf(dataOf(block)));
   const sources = sourcesText(
-    inTurn.flatMap((block) => resultsOf(dataOf(block))),
+    shownData,
     timeZone,
     [about?.licences.find(({ id }) => id === licenceId)?.name, note].flatMap((one) => one || []),
   );
   const template = templateIn(definition);
   // Without its file, the page is there without these texts.
   const auto = written.blocks.some(isAutoText) ? await import('./auto-text.ts').catch(() => null) : null;
+  // Without its file, their frames are there, and another try may bring it.
+  const objects = written.blocks.some(needsObjects) ? await import('./objects.ts').catch(() => null) : null;
+  const drawer = objects?.drawer(input.objects, definition.parameters.format);
   const layOutWith = async (texts: AutoTexts['texts']) => {
     // The definition does not hold these texts: they come with the data.
     const textOf = (block: BlockOf<'text'>) =>
@@ -396,9 +442,13 @@ export async function compose(
     return { page, layout: await layOut(page, template, input, measurer) };
   };
   const last = previous?.written ?? new Map();
-  const { now, isWaiting, page, layout } = auto
-    ? await auto.fitted(input, previous, inTurn.filter(isData), dataOf, dataProblem, layOutWith)
-    : { now: { texts: last, facts: [], said: new Map() }, isWaiting: false, ...(await layOutWith(last)) };
+  const { now, isWaiting, page, layout } = (await auto
+    // A block that fails has nothing to say. It says so in its frame.
+    ?.fitted(input, previous, inTurn.filter(isAsked), dataOf, dataProblem, layOutWith)
+    .catch(() => null)) ?? {
+    ...{ now: { texts: last, facts: [], said: new Map() }, isWaiting: false },
+    ...(await layOutWith(last)),
+  };
   const isCredited = credited !== undefined && Object.hasOwn(layout.rects, credited.id);
   const texted = new Map(page.blocks.map((block) => [block.id, block]));
   const placed = readingOrder(definition).flatMap(({ id }) =>
@@ -408,10 +458,10 @@ export async function compose(
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
   const contextOf = (content: ComputedBlock['content']) =>
     content.kind === 'drawing' ? spaceOf(content.drawing)?.context : undefined;
-  const computed: { block: Block; shown: ComputedBlock }[] = [];
-  const add = (block: Block, next: ComputedBlock) => {
+  const computed: { block: Block; shown: ComputedBlock; problem: Omit<BlockProblem, 'block'> | null }[] = [];
+  const add = (block: Block, next: ComputedBlock, problem: Omit<BlockProblem, 'block'> | null) => {
     const old = before.get(next.id);
-    computed.push({ block, shown: old && same(old, next) ? old : next });
+    computed.push({ block, shown: old && same(old, next) ? old : next, problem });
   };
   const extents = new Map<string, MapExtent | null>();
   const wheres = new Map<string, Record<string, string>>();
@@ -457,7 +507,7 @@ export async function compose(
     const rect = map ? map.rect : whole;
     const data = dataOf(block);
     const { placement } = block;
-    const content = await contentOf(block, {
+    const context: ContentContext = {
       ...{ rect, data, measurer },
       theme: isWaiting && isAutoText(block) ? paler(theme) : theme,
       grid: { ...layout.grid, body },
@@ -468,19 +518,45 @@ export async function compose(
         least: MIN_BODY[FORMATS[definition.parameters.format].medium],
       }),
       ...(block.type === 'text' && { role: roleOf(definition, block.role) }),
+    };
+    const draw = async () => {
+      const object = needsObjects(block) ? await drawer?.draw(block, context) : undefined;
+      const content = object?.content ?? (await contentOf(block, context));
+      const problem = !needsObjects(block)
+        ? data && dataProblem(block, data, contextOf(content))
+        : drawer
+          ? (object?.problem ?? null)
+          : { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded };
+      const alt =
+        (needsObjects(block) && objects?.altOfObject(block)) || altOf(block, data, contextOf(content));
+      return { content, problem, alt };
+    };
+    // A block that fails leaves the page, and can still be changed or removed.
+    const { content, problem, alt } = await draw().catch(async () => {
+      // Without any measure, the whole page fails: the last one is better than one of empty frames.
+      await measurer.freeze({ ...PROBE, theme });
+      return {
+        content: blank(rect, theme),
+        problem: { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded, isLasting: true as const },
+        alt: block.alt,
+      };
     });
     const rotation = placement.mode === 'free' ? placement.rotation : 0;
-    const own = map?.alt || altOf(block, data, contextOf(content));
+    const own = map?.alt || alt;
     const more = now.said.get(block.id);
     // One written by the author says all there is to say.
-    const alt = own && more && !block.alt ? `${own} ${more}` : own;
-    add(block, { id: block.id, rect: { ...rect }, rotation, alt, content });
+    const full = own && more && !block.alt ? `${own} ${more}` : own;
+    add(block, { id: block.id, rect: { ...rect }, rotation, alt: full, content }, problem);
     // Told by the alternative of the map.
     if (map?.decor)
-      add(block, {
-        ...{ id: decorIdOf(block.id), rect: { ...whole }, rotation, alt: null },
-        content: map.decor,
-      });
+      add(
+        block,
+        {
+          ...{ id: decorIdOf(block.id), rect: { ...whole }, rotation, alt: null },
+          content: map.decor,
+        },
+        null,
+      );
   }
 
   // ponytail: a label found inside a longer one counts as cited. Compare whole entries if that hides a source.
@@ -494,28 +570,39 @@ export async function compose(
     ...layout.overflowing.map((block) => ({ block, kind: 'too-long' as const, detail: '' })),
     ...ofMaps,
   ];
-  for (const { block, shown } of computed) {
+  for (const { block, shown, problem } of computed) {
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
     // Neither saved nor exported so.
     if (isWaiting && isAutoText(block)) add('loading');
     const data = dataOf(block);
-    const problem = data && dataProblem(block, data, contextOf(shown.content));
     if (problem) problems.push({ block: block.id, ...problem });
     // Told as the marks that find no room.
     else if (block.type === 'kpi' && isCut(shown.content, block.label || (shownIn(data)?.result.name ?? '')))
       add('annotation', texts.blocks.cutName);
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);
-    const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';
-    // A block of data describes itself, once they are there.
-    if (pictured && shown.alt === null && !data && shown.id === block.id) add('missing-alt');
+    const pictured = shown.content.kind !== 'text' && shown.content.kind !== 'shape';
+    // A block of data describes itself, once they are there. `auto` is the choice of the author for an ornament.
+    const isOrnament =
+      block.type === 'shape' || (['pictogram', 'image'].includes(block.type) && block.mode === 'auto');
+    if (
+      pictured &&
+      shown.alt === null &&
+      !data &&
+      !isOrnament &&
+      shown.id === block.id &&
+      problem?.kind !== 'error'
+    )
+      add('missing-alt');
     if (!data) continue;
     // Without data yet: a source that nobody can name.
     const labels = new Set(resultsOf(data).map(({ source }) => source.label));
     for (const label of labels.size > 0 ? labels : [''])
       if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
   }
-  const drawn = { format: definition.parameters.format, blocks: computed.map(({ shown }) => shown) };
+  const blocks = computed.map(({ shown }) => shown);
+  const title = titleOf(definition, blocks);
+  const drawn = { title, format: definition.parameters.format, blocks };
   const { conflicts } = layersOf(drawn);
   for (const { block, shown } of computed)
     if (conflicts.includes(shown.id)) problems.push({ block: block.id, kind: 'map-overlap', detail: '' });
@@ -523,14 +610,14 @@ export async function compose(
   return {
     definition,
     document: {
-      version: 1,
-      title: titleOf(definition, drawn.blocks),
+      version: 2,
+      title,
       language: 'fr',
       bleed: definition.export.bleed,
       theme,
       pages: [drawn],
-      files: [],
-      metadata,
+      files: drawer?.files() ?? [],
+      metadata: { ...metadata, ...originOf(shownData) },
     },
     layout,
     problems,

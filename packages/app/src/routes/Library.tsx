@@ -1,54 +1,60 @@
 import { type DefinitionSummary, type FormatId, formatIdSchema, newDefinition } from '@mapstudio/core';
-import { Banner, Button, Dialog } from '@mapstudio/ui';
+import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'wouter';
+import { Link, useLocation, useSearch } from 'wouter';
 import { keepFocus } from '../focus.ts';
+import { Item, linkOf, nameOf } from '../library/Item.tsx';
+import { addressOf, placeOf, Tabs } from '../library/Tabs.tsx';
 import { codeOf, createApiClient, mayBeCreated } from '../persistence/api.ts';
-import { causeOf } from '../save/cause.ts';
-import { momentOf, useNow } from '../save/moment.ts';
+import { problemOf as failureOf } from '../save/cause.tsx';
+import { makeOnce } from '../save/making.ts';
+import { useNow } from '../save/moment.ts';
 import type { Session } from '../session.ts';
+import type ShareDialogComponent from '../share/ShareDialog.tsx';
+import { libraryTexts as say } from '../texts/library.ts';
 import { texts } from '../texts.ts';
 import styles from './library.module.css';
 
-const say = texts.library;
 // That of the service, which gives more when several have the date of the last one.
 const PAGE = 50;
 // In words: the skins themselves would weigh here.
 const FIRST_SKIN = 'editorial@1';
+const TYPING_MS = 250;
 
 type Message = { text: string; tone: 'info' | 'error'; action?: ReactNode };
+type Shown = { scope: string; search: string; items: readonly DefinitionSummary[]; hasMore: boolean };
 
-const nameOf = ({ title }: DefinitionSummary) => title.trim() || say.untitled;
+/** With what only a copy may meet: no room for its images. */
 function problemOf(error: unknown, textOf: (cause: string) => string, action?: ReactNode) {
   const code = codeOf(error);
-  if (code !== 'unauthenticated') return { text: textOf(causeOf(code)), action };
-  // Nothing to lose here: loading the page again leads to the sign-in.
-  const signIn = <Button onPress={() => location.reload()}>{texts.session.signIn}</Button>;
-  return { text: texts.session.failures['session-lost'], action: signIn };
+  const isFull = code === 'asset-quota' || code === 'asset-count';
+  return isFull ? { text: textOf(say.noRoom), action } : failureOf(error, textOf, action);
 }
 
 /** Read from the service each time, and kept nowhere else. */
 export default function Library({
-  session: { auth, rights },
+  session,
 }: {
-  session: Pick<Session, 'auth' | 'rights'>;
+  session: Pick<Session, 'auth' | 'rights' | 'openData'>;
 }): ReactNode {
+  const { auth, rights } = session;
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [, navigate] = useLocation();
-  const [items, setItems] = useState<readonly DefinitionSummary[] | null>(null);
-  const [hasMore, setHasMore] = useState(false);
+  const { scope, search } = placeOf(useSearch());
+  const [shown, setShown] = useState<Shown | null>(null);
+  // For what ends after another reading.
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
+  // Those of the bin, out of the list at once. They keep their place in it, for who changes their mind.
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [message, setMessage] = useState<Message & { count: number }>({ text: '', tone: 'info', count: 0 });
   // Apart from `message`: a reading says nothing about the actions, nor they about it.
   const [unread, setUnread] = useState<(Omit<Message, 'tone'> & { turn: number }) | null>(null);
   const [format, setFormat] = useState<FormatId>('a4-portrait');
-  const [removing, setRemoving] = useState<DefinitionSummary | null>(null);
-  const [isRemoving, setIsRemoving] = useState(false);
   const now = useNow();
   const title = useRef<HTMLHeadingElement>(null);
   // Before the next render as well: a second press would create a second infographic.
   const busy = useRef(false);
-  // Apart: a creation that takes a minute does not hold the dialog.
-  const removal = useRef(false);
   const isShown = useRef(true);
   useEffect(() => {
     isShown.current = true;
@@ -59,22 +65,33 @@ export default function Library({
   const tell = (text: string, tone: Message['tone'] = 'info', action?: ReactNode) =>
     setMessage(({ count }) => ({ text, tone, action, count: count + 1 }));
 
+  // The line that takes the focus once it is there.
+  const next = useRef<string | null>(null);
+  useEffect(() => {
+    const link = next.current && document.getElementById(linkOf(next.current));
+    if (!link) return;
+    next.current = null;
+    link.focus();
+  });
+
   const reads = useRef(0);
-  // A list asked for before a removal still has it.
-  const removed = useRef(new Set<string>());
+  const reading = useRef<AbortController | null>(null);
   const read = useCallback(
     async (before?: string) => {
       const turn = ++reads.current;
+      reading.current?.abort();
+      reading.current = new AbortController();
       try {
-        const next = await api.list(before);
+        const query = { scope, search: search.trim(), ...(before ? { before } : {}) };
+        const items = await api.list(query, reading.current.signal);
         // Only the last one asked for counts, in whatever order they come.
         if (turn !== reads.current) return;
-        setHasMore(next.length >= PAGE);
-        setItems((shown) => {
-          const known = new Set([...next.map(({ id }) => id), ...removed.current]);
-          const added = next.filter(({ id }) => !removed.current.has(id));
-          return before && shown ? [...shown.filter(({ id }) => !known.has(id)), ...added] : added;
-        });
+        const known = new Set(items.map(({ id }) => id));
+        if (before) next.current = items[0]?.id ?? null;
+        setShown((old) => ({
+          ...{ scope, search, hasMore: items.length >= PAGE },
+          items: before && old ? [...old.items.filter(({ id }) => !known.has(id)), ...items] : items,
+        }));
         setUnread(null);
       } catch (error) {
         if (turn !== reads.current) return;
@@ -84,87 +101,128 @@ export default function Library({
         setUnread({ ...problemOf(error, say.notLoaded, retry), turn });
       }
     },
-    [api],
+    [api, scope, search],
   );
-  useEffect(() => void read(), [read]);
+  useEffect(() => {
+    void read();
+    return () => reading.current?.abort();
+  }, [read]);
 
-  /** One at a time. */
-  const act = async (action: () => Promise<void>, lock = busy) => {
-    if (lock.current) return;
-    lock.current = true;
-    await action().finally(() => {
-      lock.current = false;
-    });
-  };
-  const fail = (error: unknown, textOf: (cause: string) => string) => {
-    const { text, action } = problemOf(error, textOf);
-    tell(text, 'error', action);
-  };
-  const create = () =>
-    act(async () => {
-      tell(say.creating);
-      const definition = newDefinition('page-1', format);
-      definition.parameters.theme = FIRST_SKIN;
-      try {
-        const { id } = await api.create(definition, null);
-        if (isShown.current) navigate(`/e/${id}`);
-      } catch (error) {
-        if (!mayBeCreated(error)) return fail(error, say.notCreated);
+  const [typed, setTyped] = useState(search);
+  const asked = useRef(search);
+  // Another address than the one asked for here: the person went back.
+  useEffect(() => {
+    if (search === asked.current) return;
+    asked.current = search;
+    setTyped(search);
+  }, [search]);
+  useEffect(() => {
+    if (typed === asked.current) return;
+    const timer = setTimeout(() => {
+      asked.current = typed;
+      navigate(addressOf({ scope, search: typed }), { replace: true });
+    }, TYPING_MS);
+    return () => clearTimeout(timer);
+  }, [typed, scope, navigate]);
+
+  /** One at a time. `make` gives the identifier of the new infographic, which is opened. */
+  const open = (working: string, make: () => Promise<string>, notMade: (cause: string) => string) =>
+    makeOnce(
+      busy,
+      () => {
+        tell(working);
+        return make();
+      },
+      (id) => isShown.current && navigate(`/e/${id}`),
+      async (error) => {
+        if (!mayBeCreated(error)) {
+          const { text, action } = problemOf(error, notMade);
+          return tell(text, 'error', action);
+        }
         tell(say.perhapsCreated, 'error');
         // What the person is asked to look at.
         await read();
-      }
-    });
-  const remove = (item: DefinitionSummary) =>
-    act(async () => {
-      const { id } = item;
-      setIsRemoving(true);
-      try {
-        await api.remove(id).catch((error) => {
-          // Removed elsewhere, or by a first try whose answer was lost.
-          if (codeOf(error) !== 'not-found') throw error;
-        });
-        removed.current.add(id);
-        setItems((shown) => shown?.filter((item) => item.id !== id) ?? null);
-        tell(say.removed(nameOf(item)));
-      } catch (error) {
-        fail(error, say.notRemoved);
-      }
-      setIsRemoving(false);
-      setRemoving(null);
-      // Its button is gone with it.
-      keepFocus(title);
-    }, removal);
+      },
+    );
+  const create = () =>
+    open(
+      say.creating,
+      async () => {
+        const definition = newDefinition('page-1', format);
+        definition.parameters.theme = FIRST_SKIN;
+        return (await api.create(definition, null)).id;
+      },
+      say.notCreated,
+    );
 
-  const cancel = () => {
-    if (!removal.current) setRemoving(null);
+  const mark = (id: string, isRemoved: boolean) =>
+    setRemoved((old) => new Set([...[...old].filter((other) => other !== id), ...(isRemoved ? [id] : [])]));
+  const restore = async (item: DefinitionSummary) => {
+    const { id } = item;
+    try {
+      await api.restore(id);
+    } catch (error) {
+      const again = <Button onPress={() => void restore(item)}>{say.retry}</Button>;
+      const { text, action } = problemOf(error, (cause) => say.notRestored(nameOf(item), cause), again);
+      return tell(text, 'error', action);
+    }
+    tell(say.restored(nameOf(item)));
+    next.current = id;
+    mark(id, false);
+    // Read meanwhile without it.
+    if (!shownNow.current?.items.some((other) => other.id === id)) await read();
   };
+  const remove = async (item: DefinitionSummary) => {
+    const { id } = item;
+    mark(id, true);
+    // Its button is gone with it.
+    keepFocus(title);
+    try {
+      await api.remove(id).catch((error) => {
+        // Removed elsewhere, or by a first try whose answer was lost.
+        if (codeOf(error) !== 'not-found') throw error;
+      });
+      tell(say.removed(nameOf(item)), 'info', <Button onPress={() => void restore(item)}>{say.undo}</Button>);
+    } catch (error) {
+      mark(id, false);
+      const again = <Button onPress={() => void remove(item)}>{say.retry}</Button>;
+      const { text, action } = problemOf(error, (cause) => say.notRemoved(nameOf(item), cause), again);
+      tell(text, 'error', action);
+    }
+  };
+  // On demand, with the client of the Portal.
+  const [sharing, setSharing] = useState<{ Dialog: typeof ShareDialogComponent; item: DefinitionSummary }>();
+  const share = async (item: DefinitionSummary) => {
+    if (busy.current) return;
+    busy.current = true;
+    tell(say.opening);
+    try {
+      const { default: Dialog } = await import('../share/ShareDialog.tsx');
+      if (!isShown.current) return;
+      tell('');
+      setSharing({ Dialog, item });
+    } catch {
+      tell(say.notShared, 'error');
+    } finally {
+      busy.current = false;
+    }
+  };
+  const mention = (id: string, shared: boolean) =>
+    setShown(
+      (old) => old && { ...old, items: old.items.map((one) => (one.id === id ? { ...one, shared } : one)) },
+    );
+  // Of the other tab: neither its lines nor its silence belong here.
+  const current = shown?.scope === scope ? shown : null;
+  const items = current?.items.filter(({ id }) => !removed.has(id));
   const { text, tone, action, count } = message;
   return (
     <main className={styles.library}>
       <h1 ref={title} tabIndex={-1} className={styles.title}>
         {say.title}
       </h1>
-      <div className={styles.create}>
-        {/* Native: the one of `ui` weighs a third of what this screen may load. */}
-        <label className={styles.format}>
-          {say.format}
-          <select value={format} onChange={(event) => setFormat(event.target.value as FormatId)}>
-            {formatIdSchema.options.map((value) => (
-              <option key={value} value={value}>
-                {say.formats[value]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button variant="primary" onPress={() => void create()}>
-          {say.create}
-        </Button>
-        {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
-      </div>
       {/* Always mounted: a region added with its text may not be announced. */}
       <div className={text && tone === 'info' ? '' : styles.hidden}>
-        <Banner tone="info">
+        <Banner tone="info" action={tone === 'info' && action}>
           <span key={count}>{tone === 'info' && text}</span>
         </Banner>
       </div>
@@ -173,53 +231,74 @@ export default function Library({
           {text}
         </Banner>
       )}
+      <div className={styles.create}>
+        <Button variant="primary" onPress={() => navigate('/new')}>
+          {say.create}
+        </Button>
+        {/* Native: the one of `ui` weighs a third of what this screen may load. */}
+        <label className={styles.field}>
+          {say.format}
+          <select value={format} onChange={(event) => setFormat(event.target.value as FormatId)}>
+            {formatIdSchema.options.map((value) => (
+              <option key={value} value={value}>
+                {texts.formats[value]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button onPress={() => void create()}>{say.blank}</Button>
+        {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
+      </div>
+      <Tabs scope={scope} search={search} />
+      <label className={styles.field}>
+        {say.search}
+        <input
+          type="search"
+          value={typed}
+          maxLength={200}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+      </label>
       {unread && (
         <Banner key={`read-${unread.turn}`} tone="error" action={unread.action}>
           {unread.text}
         </Banner>
       )}
-      {items === null && !unread && <p>{texts.loading}</p>}
-      {items?.length === 0 && !hasMore && <p>{say.empty}</p>}
+      <p role="status" className={styles.found}>
+        {items && current?.search.trim() && say.found(items.length, current.hasMore)}
+      </p>
+      {!items && !unread && <p>{texts.loading}</p>}
+      {items?.length === 0 && !current?.hasMore && !current?.search.trim() && (
+        <p>{scope === 'mine' ? say.empty : say.emptyShared}</p>
+      )}
       {items && items.length > 0 && (
-        <ul aria-label={say.list} className={styles.list}>
+        <ul aria-label={say[scope]} className={styles.list}>
           {items.map((item) => (
-            <li key={item.id} className={styles.item}>
-              <div>
-                <Link href={`/e/${item.id}`} className={styles.link}>
-                  {nameOf(item)}
-                </Link>
-                <p className={styles.details}>
-                  {say.formats[item.format]}, {say.changed(momentOf(item.updatedAt, now))}
-                </p>
-              </div>
-              <Button aria-label={say.removeOne(nameOf(item))} onPress={() => setRemoving(item)}>
-                {say.remove}
-              </Button>
-            </li>
+            <Item
+              key={item.id}
+              item={item}
+              now={now}
+              onShare={() => void share(item)}
+              onCopy={() => void open(say.copying, () => api.copy(item.id), say.notCopied)}
+              onRemove={() => void remove(item)}
+            />
           ))}
         </ul>
       )}
-      {hasMore && (
+      {current?.hasMore && (
         <div>
-          <Button onPress={() => void act(() => read(items?.at(-1)?.updatedAt))}>{say.more}</Button>
+          <Button onPress={() => void read(current.items.at(-1)?.updatedAt)}>{say.more}</Button>
         </div>
       )}
-      <Dialog
-        title={say.removeTitle}
-        isOpen={removing !== null}
-        onClose={cancel}
-        actions={
-          <>
-            <Button onPress={cancel}>{say.cancel}</Button>
-            <Button variant="danger" onPress={() => removing && void remove(removing)}>
-              {say.remove}
-            </Button>
-          </>
-        }
-      >
-        {removing && say.removeText(nameOf(removing))}
-        <p role="status">{isRemoving ? say.removing : ''}</p>
-      </Dialog>
+      {sharing && (
+        <sharing.Dialog
+          session={session}
+          id={sharing.item.id}
+          name={nameOf(sharing.item)}
+          onChanged={(isShared) => mention(sharing.item.id, isShared)}
+          onClose={() => setSharing(undefined)}
+        />
+      )}
     </main>
   );
 }

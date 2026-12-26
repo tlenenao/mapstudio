@@ -19,6 +19,10 @@
 }
 
 .wide {
+  width: min(100%, 60rem);
+}
+
+.full {
   width: 100%;
 }
 

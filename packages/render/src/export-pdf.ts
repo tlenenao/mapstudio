@@ -31,7 +31,7 @@ declare global {
 type Layer = 'below' | 'above';
 export type PdfProfile = 'standard' | 'accessible';
 
-// Exactly one page: see the schema.
+// Exactly one page: see `drawnDocumentSchema`.
 export const formatOf = (document: ComputedDocument): Format =>
   FORMATS[(document.pages[0] as ComputedDocument['pages'][0]).format];
 
@@ -45,7 +45,7 @@ export type PrintOptions = {
   layer?: Layer | undefined;
   // In place of the size of the format.
   sheet?: Sheet | undefined;
-  // Those that the page draws. Playwright copies them several times on their way to Chromium.
+  // Those of the maps that the page draws, beside its images. Playwright copies them several times on their way to Chromium.
   files?: ComputedDocument['files'] | undefined;
   // Millimetres: the band of the crop marks, for a printer. The bleed goes with it.
   marks?: number;
@@ -76,7 +76,10 @@ export async function printPage(
       return damaged;
     },
     {
-      document: { ...document, files },
+      document: {
+        ...document,
+        files: [...files, ...document.files.filter(({ type }) => /^image\/(?:png|jpeg)$/.test(type))],
+      },
       layer,
       marks,
       // The band of the marks stays white.
@@ -122,7 +125,7 @@ export async function exportPdf(
     return accessible(await pdf.save(), { ...document, files: files ?? [] }, making.signal);
   }
   const { below, above, maps } = await printLayers(making, document, { sheet });
-  // Given as it is: the files of the maps are read in the thread of `overlay` only.
+  // Given as it is: the files of the maps are read in the process of `overlay` only.
   return above ? overlay({ below, above, maps, offset: 0 }, making.signal) : below;
 }
 

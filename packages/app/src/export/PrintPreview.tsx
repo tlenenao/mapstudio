@@ -118,7 +118,7 @@ export default function PrintPreview({
     <Dialog
       title={say.title}
       isOpen
-      isWide
+      isWide="full"
       onClose={onClose}
       actions={<Button onPress={onClose}>{say.close}</Button>}
     >

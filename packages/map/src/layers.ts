@@ -11,6 +11,7 @@ import {
   type AnyLayer,
   addressOf,
   factsOf,
+  fingerprint,
   isEmptyDrawing,
   nameLayers,
   type Original,
@@ -65,12 +66,6 @@ type WrittenMap = {
 /** A web map as its portal gives it: the SDK leaves out what it cannot read, and says it in its log only. */
 export const writtenOf = (map: SdkMap): WrittenMap =>
   (map as { resourceInfo?: WrittenMap }).resourceInfo ?? {};
-// ponytail: 32 bits, so one change out of four billion is missed. A digest of the browser if that is too many.
-const fingerprint = (text: string): string => {
-  let sum = 0;
-  for (let i = 0; i < text.length; i++) sum = (Math.imul(sum, 31) + text.charCodeAt(i)) | 0;
-  return `${text.length} ${sum}`;
-};
 // What a view asks for to draw. Its other requests are optional, or a layer fails with them.
 const DRAWING = /\/(query|export|exportImage|tile\/.+)$/i;
 const hasFields = (layer: AnyLayer, renderer: unknown) =>
@@ -111,7 +106,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const { operationalLayers } = writtenOf(map);
   // Not itself: some hold their drawings.
   const written = fingerprint(JSON.stringify(writtenOf(map)));
-  nameLayers(own, writtenIn(operationalLayers));
+  const twins = nameLayers(own, writtenIn(operationalLayers));
   const lost = writtenIn(operationalLayers).filter(
     ({ id }) => id != null && !own.some((layer) => layer.id === String(id)),
   );
@@ -159,7 +154,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   function layerOf({ key, url, added: isAdded }: LayerSetting): AnyLayer | null {
     if (isAdded) return added.get(key) ?? null;
     const layer = own.find(({ id }) => id === key);
-    if (!layer) return null;
+    // Nothing tells which one of its twins it was.
+    if (!layer || twins.has(layer)) return null;
     const address = layer.type === 'feature' ? addressOf(layer) : null;
     // A layer whose address could not be written in a setting is as those that have none.
     if (address === null || !isLayerAddress(address)) return url === null ? layer : null;

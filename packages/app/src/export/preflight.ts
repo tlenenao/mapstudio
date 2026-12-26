@@ -1,5 +1,4 @@
 import {
-  type BlockType,
   type ComputedBlock,
   type ComputedPage,
   convert,
@@ -25,18 +24,6 @@ const WARNINGS: readonly BlockProblem['kind'][] = [
   'missing-alt',
   'no-bleed',
 ];
-// The page only shows a frame with their name: `contentOf`. The task that draws one changes its line.
-const NOT_DRAWN: Record<BlockType, boolean> = {
-  text: false,
-  kpi: false,
-  chart: false,
-  map: false,
-  table: false,
-  pictogram: true,
-  image: true,
-  shape: false,
-  qr: true,
-};
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.
 const WITH_SVG: readonly ExportOutput[] = ['svg', 'pdf-accessible'];
 export const fileOf = (output: ExportOutput) => (WITH_SVG.includes(output) ? 'svg' : 'pdf');
@@ -140,6 +127,8 @@ function unheard({ format, blocks }: ComputedPage, needsTitle: boolean): BlockPr
 export function preflight(
   { definition, document, problems: found }: Composition,
   output: ExportOutput,
+  // This one alone.
+  only?: string,
   ofMaps?: readonly BlockProblem[],
 ): { blocking: BlockProblem[]; warnings: BlockProblem[] } {
   const file = fileOf(output);
@@ -148,14 +137,11 @@ export function preflight(
     ({ kind }) => file === 'pdf' || kind !== 'map-overlap',
   );
   const drawn = new Map(document.pages[0]?.blocks.map(({ id, content }) => [id, content]));
-  const told = new Set(problems.filter(({ kind }) => !WARNINGS.includes(kind)).map(({ block }) => block));
+  const reported = new Set(problems.filter(({ kind }) => !WARNINGS.includes(kind)).map(({ block }) => block));
   const undrawn = pageOf(definition).blocks.flatMap((block): BlockProblem[] => {
     const { id, type } = block;
     const content = drawn.get(id);
-    if (!content || told.has(id)) return [];
-    const isTyped = block.type === 'table' && block.data.from === 'table';
-    if (NOT_DRAWN[type] || isTyped || (type === 'shape' && content.kind === 'drawing'))
-      return [{ block: id, kind: 'not-drawn', detail: '' }];
+    if (!content || reported.has(id)) return [];
     if (type !== 'map' || ofMaps) return [];
     return content.kind === 'map' && content.files[file] !== null
       ? []
@@ -172,10 +158,7 @@ export function preflight(
   // Otherwise, the file is called by its main title.
   const needsTitle = definition.title.mode === 'auto';
   const isTold = ({ block, kind }: BlockProblem) =>
-    // A block that is not drawn yet is to be removed: nothing else to say.
-    [...problems, ...undrawn].some(
-      (other) => other.block === block && [kind, 'not-drawn'].includes(other.kind),
-    );
+    [...problems, ...undrawn].some((other) => other.block === block && other.kind === kind);
   // What is around a map belongs to it, and is told once with it.
   const owners = new Map(pageOf(definition).blocks.map(({ id }) => [decorIdOf(id), id]));
   const ofSheet = [
@@ -193,5 +176,6 @@ export function preflight(
   ];
   const isWarning = ({ kind }: BlockProblem) =>
     WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
-  return { blocking: all.filter((problem) => !isWarning(problem)), warnings: all.filter(isWarning) };
+  const told = only === undefined ? all : all.filter(({ block }) => block === only);
+  return { blocking: told.filter((problem) => !isWarning(problem)), warnings: told.filter(isWarning) };
 }

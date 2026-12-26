@@ -1,0 +1,14 @@
+{
+  "name": "mapstudio-entry",
+  "label": "Créer une infographie",
+  "type": "widget",
+  "version": "1.0.0",
+  "exbVersion": "1.17.0",
+  "author": "MapStudio",
+  "description": "Un bouton qui ouvre MapStudio sur la couche, l’entité et le filtre de l’application.",
+  "copyright": "",
+  "license": "",
+  "properties": { "hasSettingPage": true },
+  "translatedLocales": ["fr"],
+  "defaultSize": { "width": 220, "height": 50 }
+}

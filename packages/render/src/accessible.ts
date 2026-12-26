@@ -2,7 +2,6 @@
 // Passing the automatic checks does not make a page accessible: only a person with a screen reader can tell.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { deflateSync, inflateSync } from 'node:zlib';
 import {
   type ComputedDocument,
@@ -26,12 +25,10 @@ import {
   PDFString,
 } from 'pdf-lib';
 import { failure } from './failure.ts';
-import { type Archived, type ArchiveFacts, element, setPdfMetadata, sourcesText } from './metadata.ts';
+import { element, setPdfMetadata, sourcesText } from './metadata.ts';
 import { OPERATORS } from './overlay.ts';
 import { loadPdf } from './pdf.ts';
 import { runThread } from './thread.ts';
-
-export type { ArchiveFacts };
 
 const name = PDFName.of;
 // All that the pages are made of, together. Read at about 10 MB per second.
@@ -317,7 +314,7 @@ const NAMESPACES = {
   'xmlns:pdfaProperty': 'http://www.aiim.org/pdfa/ns/property#',
 };
 type Child = Parameters<typeof element>[2];
-function xmpOf({ title, language, metadata }: ComputedDocument & Archived): string {
+function xmpOf({ title, language, metadata }: ComputedDocument): string {
   const list = (kind: 'Alt' | 'Bag' | 'Seq', attributes: object, content: Child) => [
     element(`rdf:${kind}`, {}, [element('rdf:li', attributes, content)]),
   ];
@@ -365,14 +362,8 @@ function xmpOf({ title, language, metadata }: ComputedDocument & Archived): stri
 /**
  * `pdf`: the pages of `document`, printed by Chromium with its tags. The same two give the same bytes.
  * Refuses what it does not expect, rather than give a file that would not pass the checks.
- * `facts`: until the document holds them.
  */
-export async function makeAccessible(
-  pdf: Uint8Array,
-  document: ComputedDocument,
-  facts?: ArchiveFacts,
-): Promise<Uint8Array> {
-  const described = { ...document, metadata: { ...document.metadata, ...facts } };
+export async function makeAccessible(pdf: Uint8Array, document: ComputedDocument): Promise<Uint8Array> {
   const file = await loadPdf(pdf, { throwOnInvalidObject: true });
   const { catalog, context } = file;
   const pages = file.getPages();
@@ -400,8 +391,8 @@ export async function makeAccessible(
   }
   root.set(name('RoleMap'), context.obj({ Strong: 'Span', Em: 'Span' }));
 
-  setPdfMetadata(file, described);
-  const xmp = context.stream(Buffer.from(xmpOf(described)), { Type: 'Metadata', Subtype: 'XML' });
+  setPdfMetadata(file, document);
+  const xmp = context.stream(Buffer.from(xmpOf(document)), { Type: 'Metadata', Subtype: 'XML' });
   catalog.set(name('Metadata'), context.register(xmp));
   catalog.set(name('Lang'), PDFHexString.fromText(document.language));
   catalog.set(name('ViewerPreferences'), context.obj({ DisplayDocTitle: true }));
@@ -411,21 +402,21 @@ export async function makeAccessible(
     DestOutputProfile: context.register(context.flateStream(await readFile(PROFILE), { N: 3 })),
   });
   catalog.set(name('OutputIntents'), context.obj([intent]));
-  const id = createHash('sha256').update(JSON.stringify(described)).digest('hex').slice(0, 32);
+  const id = createHash('sha256').update(JSON.stringify(document)).digest('hex').slice(0, 32);
   context.trailerInfo.ID = context.obj([PDFHexString.of(id), PDFHexString.of(id)]);
   return file.save();
 }
 
 /**
- * `makeAccessible` in a thread of its own: a heavy map would hold the service for seconds. `signal` is the only limit on
- * its time: rejects with its reason, once the thread has ended. Too heavy, names the heaviest map.
+ * `makeAccessible` in a process of its own: a heavy map would hold the service for seconds. `signal` is the only limit on
+ * its time: rejects with its reason, once the process has ended. Too heavy, names the heaviest map.
  */
 export async function accessible(
   pdf: Uint8Array,
   document: ComputedDocument,
   signal: AbortSignal,
 ): Promise<Uint8Array> {
-  return runThread(import.meta.url, { accessible: { pdf, document } }, signal, {
+  return runThread(import.meta.url, { pdf, document }, signal, {
     label: 'the accessible PDF',
     refuse: (code) =>
       TOO_HEAVY.has(code)
@@ -433,7 +424,6 @@ export async function accessible(
         : undefined,
   });
 }
-if (!isMainThread && workerData?.accessible) {
-  const { pdf, document } = workerData.accessible;
-  parentPort?.postMessage(await makeAccessible(pdf, document));
-}
+// For `runThread`.
+export const apart = ({ pdf, document }: { pdf: Uint8Array; document: ComputedDocument }) =>
+  makeAccessible(pdf, document);

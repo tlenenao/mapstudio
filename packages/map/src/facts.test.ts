@@ -1,13 +1,43 @@
 import { expect, test } from 'vitest';
 import { type AnyLayer, nameLayers } from './facts.ts';
 
-test('a layer that the web map does not name has the same name at each opening', () => {
-  // As the SDK names them: the hour, then a count.
-  const open = (hour: string) => {
-    const layers = ['roads', `${hour}-layer-4`, '19b-layer-2', 7, 'roads_0'].map((id) => ({ id }));
-    nameLayers(layers as unknown as AnyLayer[], [{ id: 'roads' }, {}, { id: '19b-layer-2' }, { id: 7 }]);
-    return layers.map(({ id }) => id);
-  };
-  expect(open('19b5e0a1')).toEqual(['roads', 'layer-1', '19b-layer-2', '7', 'roads_0']);
-  expect(open('19b5e0ff')).toEqual(open('19b5e0a1'));
+type Written = { id?: string; type?: string; title?: string; url?: string };
+let openings = 0;
+/** As the SDK opens a web map: it names a layer without a name by the hour, then a count. */
+function open(written: Written[]) {
+  const hour = (0x19b5e0a1 + openings++).toString(16);
+  const layers = written.map((one, i) => ({ type: 'feature', ...one, id: one.id ?? `${hour}-layer-${i}` }));
+  const twins = nameLayers(layers as unknown as AnyLayer[], written);
+  const ids = layers.map(({ id }) => id);
+  expect(new Set(ids).size).toBe(ids.length);
+  return { ids, twins: layers.map((layer) => twins.has(layer as unknown as AnyLayer)) };
+}
+const roads = { title: 'Roads', url: 'https://maps.example/rest/services/Roads/MapServer' };
+const zones = { title: 'Zones', url: 'https://maps.example/rest/services/Zones/MapServer' };
+const group = { type: 'group', title: 'Works' };
+
+test('a layer that the web map does not name keeps its name, wherever it is in the map', () => {
+  const [ofRoads, ofZones, ofGroup] = open([roads, zones, group]).ids;
+  expect(open([group, { ...zones, title: 'Zones 2026' }, { title: 'New' }, roads]).ids).toEqual([
+    ...[ofGroup, ofZones, expect.any(String), ofRoads],
+  ]);
+  expect(
+    open([
+      { ...group, title: 'Other' },
+      { ...group, type: 'media' },
+    ]).ids,
+  ).not.toContain(ofGroup);
+  // As long as the name of a setting may be.
+  expect(open([{ url: `${roads.url}/${'a'.repeat(1900)}` }]).ids[0]?.length).toBeLessThan(100);
+});
+test('the names of the web map are kept, and nothing else ever has one of them', () => {
+  const [name = ''] = open([roads]).ids;
+  const written = ['roads', '19b-layer-2', 'layer-1', name].map((id) => ({ ...zones, id }));
+  expect(open([...written, roads]).ids.slice(0, 4)).toEqual(['roads', '19b-layer-2', 'layer-1', name]);
+});
+test('two layers that nothing tells apart are never taken for the one that was alone, nor for each other', () => {
+  const [name] = open([roads]).ids;
+  const { ids, twins } = open([roads, zones, roads]);
+  expect(twins).toEqual([true, false, true]);
+  expect(ids).not.toContain(name);
 });

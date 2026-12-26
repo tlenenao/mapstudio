@@ -39,8 +39,26 @@ function shapeStyle(rect: Rect, shape: 'rectangle' | 'line'): CSSProperties {
   return boxOf({ x: (rect.width - width) / 2, y: (rect.height - height) / 2, width, height });
 }
 
-type Shown = { block: ComputedBlock; printing: boolean; drawing?: string | undefined; map?: ReactNode };
-function Content({ block, printing, drawing }: Shown): ReactNode {
+type File = ComputedDocument['files'][number];
+// The same text at each render: it may be of a megabyte.
+const addresses = new WeakMap<File, string>();
+function addressOf({ content }: ComputedBlock, files: readonly File[]): string | undefined {
+  const file = content.kind === 'image' && files.find(({ id }) => id === content.file);
+  if (!file) return undefined;
+  const address = addresses.get(file) ?? `data:${file.type};base64,${file.base64}`;
+  addresses.set(file, address);
+  return address;
+}
+
+type Shown = {
+  block: ComputedBlock;
+  printing: boolean;
+  drawing?: string | undefined;
+  map?: ReactNode;
+  // The address of its image.
+  picture?: string | undefined;
+};
+function Content({ block, printing, drawing, picture }: Shown): ReactNode {
   const { content, alt, rect } = block;
   const named = alt === null ? { 'aria-hidden': true } : { role: 'img', 'aria-label': alt };
   switch (content.kind) {
@@ -72,6 +90,16 @@ function Content({ block, printing, drawing }: Shown): ReactNode {
       ) : (
         <div className={styles.fill} style={{ inset: 0, background: content.background }} {...named} />
       );
+    // A pixel of the screen moves nothing here: no label is laid over it to the tenth of a millimetre.
+    case 'image':
+      return (
+        <img
+          className={styles.fill}
+          style={{ inset: 0, width: '100%', height: '100%', objectFit: 'contain' }}
+          src={picture}
+          alt={alt ?? ''}
+        />
+      );
     case 'shape':
       return (
         <div
@@ -89,6 +117,7 @@ const BlockView = memo(function BlockView({
   printing,
   drawing,
   map,
+  picture,
   isEmpty,
 }: Shown & { isEmpty: boolean }) {
   return (
@@ -98,7 +127,7 @@ const BlockView = memo(function BlockView({
       className={styles.block}
       style={drawing ? drawingPlace(block) : placeStyle(block)}
     >
-      {!isEmpty && (map ?? <Content block={block} printing={printing} drawing={drawing} />)}
+      {!isEmpty && (map ?? <Content {...{ block, printing, drawing, picture }} />)}
     </div>
   );
 });
@@ -180,6 +209,7 @@ export function PageView({
                 printing={printing}
                 drawing={drawings?.get(block.id)}
                 map={renderMap?.(block)}
+                picture={addressOf(block, document.files)}
                 isEmpty={block.id === typed}
               />
             </Fragment>

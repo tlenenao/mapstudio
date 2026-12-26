@@ -515,3 +515,15 @@ test('a second, direct method finds the same facts', () => {
   for (const kind of ['change', 'trend', 'rank', 'share', 'gap', 'record', 'concentration'] as const)
     expect(seen.get(kind), kind).toBeGreaterThan(9);
 });
+
+test('the last months are not a trend against that of the year', () => {
+  // The low season of a year that rises: the figure and the curve are two blocks.
+  const trend = months([48, 56, 70, 84, 92, 98, 95, 86, 75, 63, 52, 50]);
+  const kindsWith = (previousTotal: number) => {
+    const figure = inputOf({ total: 869, previousTotal, compare: 'previous-year' });
+    return kindsOf(factsOf([inputOf({ trend }), figure], 'change'));
+  };
+  expect(kindsWith(769)).toContain('change');
+  expect(kindsWith(769)).not.toContain('trend');
+  expect(kindsWith(969)).toContain('trend');
+});

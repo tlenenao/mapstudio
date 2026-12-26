@@ -13,8 +13,10 @@ import { type Kysely, type Selectable, sql } from 'kysely';
 import type { Dependencies } from '../app.ts';
 import { audit } from '../audit.ts';
 import type { Database, Json } from '../database.ts';
+import { reachable } from '../definitions/access.ts';
 import { ApiFailure } from '../failure.ts';
 import type { OpenFile } from '../files/store.ts';
+import type { User } from '../identity.ts';
 
 export type EditionTables = {
   /** A row never changes: the database refuses it. */
@@ -129,18 +131,20 @@ export function createEditions({ database, now, newId }: Pick<Dependencies, 'dat
       return rows.map((row) => summaryOf(row, files.get(row.id) ?? []));
     },
 
-    /** Without its content: enough to check the person. */
-    async find(id: string): Promise<{ definitionId: string; summary: EditionSummary }> {
+    /** Without its content. Reached through its infographic, by its owner alone. */
+    async find(user: User, id: string): Promise<{ definitionId: string; summary: EditionSummary }> {
       const row = await database
         .selectFrom('editions')
         .select(COLUMNS)
         .where('id', '=', id)
+        .where(({ exists }) => exists(reachable(database, user, sql.ref('editions.definition_id'), 'own')))
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
       const files = await filesOf(database, [id]);
       return { definitionId: row.definition_id, summary: summaryOf(row, files.get(id) ?? []) };
     },
 
+    /** After `find`, which checks the person. */
     async content(id: string): Promise<Pick<EditionRecord, 'definition' | 'results'>> {
       const row = await database
         .selectFrom('editions')

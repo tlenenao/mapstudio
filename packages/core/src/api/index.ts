@@ -3,6 +3,7 @@ import { z } from '../schema/zod.ts';
 import { refusalKindSchema } from '../style/policy.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
 import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
+import { accessSchema } from './sharing.ts';
 
 export * from './assets.ts';
 export * from './bin.ts';
@@ -15,6 +16,7 @@ export * from './notices.ts';
 export * from './ops.ts';
 export * from './quotas.ts';
 export * from './requests.ts';
+export * from './sharing.ts';
 export * from './styles.ts';
 
 const momentSchema = z.iso.datetime();
@@ -41,6 +43,8 @@ export const appSettingsSchema = z.strictObject({
   ...deploymentFields,
   // Those of the person who asks.
   rights: z.array(rightSchema),
+  // Null: off, and nothing on the screen speaks of it. `simulated`: no model answers.
+  assistant: z.strictObject({ provider: z.enum(['simulated', 'model']) }).nullable(),
   // Whether this service takes long jobs.
   jobs: z.boolean(),
 });
@@ -52,6 +56,11 @@ export const definitionSummarySchema = z.strictObject({
   format: formatIdSchema,
   revision: revisionSchema,
   updatedAt: momentSchema,
+  // Of the person who asks.
+  access: accessSchema,
+  owner: z.string(),
+  /** With a group, at least. */
+  shared: z.boolean(),
 });
 export type DefinitionSummary = z.infer<typeof definitionSummarySchema>;
 
@@ -62,6 +71,11 @@ export const definitionRecordSchema = z.strictObject({
   updatedAt: momentSchema,
   definition: storedDefinitionSchema,
   layout: frozenLayoutSchema.nullable(),
+  access: accessSchema,
+  owner: z.string(),
+  // Who else changes it now. Null: nobody, or the person who asks.
+  editor: z.string().nullable(),
+  editingSince: momentSchema.nullable(),
 });
 export type DefinitionRecord = z.infer<typeof definitionRecordSchema>;
 
@@ -72,6 +86,8 @@ export const versionSummarySchema = z.strictObject({
   id: uuidSchema,
   name: z.string(),
   revision: revisionSchema,
+  // The username of who named it.
+  author: z.string(),
   createdAt: momentSchema,
 });
 export type VersionSummary = z.infer<typeof versionSummarySchema>;
@@ -99,12 +115,14 @@ export const apiErrorCodeSchema = z.enum([
   'unreadable',
   // The exports of the day are spent.
   'export-quota',
+  // The calls of the assistant of the day are spent.
+  'assistant-quota',
   // No room for one more image of the person: too many megabytes, which a quota sets, or too many images.
   'asset-quota',
   'asset-count',
   // No room for one more file of the person.
   'storage-quota',
-  // Too many exports at this moment: try again soon.
+  // Too many exports, or calls of the assistant, at this moment: try again soon.
   'busy',
   // The page took too long to make: it would again.
   'export-timeout',

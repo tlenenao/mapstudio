@@ -108,10 +108,10 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
   const compose = (): Composition => ({
     definition: definitionOf(...blocks),
     document: {
-      ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+      ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
       pages: [
         {
-          format: 'a4-portrait',
+          ...{ title: 'Titre', format: 'a4-portrait' },
           blocks: blocks.map(({ id }) => ({
             ...{ id, rect, rotation: 0, alt: null },
             // As the page writes it: the frame of a map that is not printed yet.
@@ -119,7 +119,10 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
           })),
         },
       ],
-      metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+      metadata: {
+        ...{ author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+        ...{ sources: [], dataDate: null },
+      },
     },
     ...{ layout: {} as Composition['layout'], problems: [], facts: [], written: new Map(), isWaiting: false },
     ...{ extents: new Map(blocks.map(({ id }) => [id, null])), wheres: new Map(wheres), maps: live.seen() },

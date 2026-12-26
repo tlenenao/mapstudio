@@ -203,7 +203,7 @@ test('2 creates an A4 infographic', async ({ page, service }) => {
   await openLibrary(page);
   await measure(page, '2 Create an A4 infographic', 2000, () =>
     untilShown(page, 'main:has(section[aria-label="Page"]):has([role="toolbar"][aria-label="Insérer"])', () =>
-      button(page, 'Nouvelle infographie').click(),
+      button(page, 'Page vide').click(),
     ),
   );
   await expect(button(page, 'Chiffre clé')).toBeVisible();

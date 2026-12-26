@@ -1,0 +1,304 @@
+.screen {
+  display: grid;
+  gap: var(--ms-space-5);
+  box-sizing: border-box;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: var(--ms-space-5) var(--ms-space-4) var(--ms-space-6);
+
+  & h1,
+  & h2,
+  & p {
+    margin: 0;
+  }
+  & h1 {
+    font-size: 1.75rem;
+    line-height: 1.2;
+    outline: none;
+  }
+  & h2 {
+    font-size: var(--ms-text-body);
+    outline: none;
+  }
+  & a:not([class]) {
+    color: var(--ms-color-primary);
+  }
+}
+.hint {
+  padding-top: var(--ms-space-1);
+  color: var(--ms-color-muted);
+}
+.note {
+  color: var(--ms-color-muted);
+  font-size: var(--ms-text-small);
+}
+.name {
+  font-weight: 700;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-3) var(--ms-space-5);
+  font-size: var(--ms-text-small);
+}
+.way {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-2) var(--ms-space-5);
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: var(--ms-space-2);
+    color: var(--ms-color-muted);
+    counter-increment: step;
+
+    &::before {
+      display: grid;
+      place-items: center;
+      width: 1.5rem;
+      height: 1.5rem;
+      border: 1px solid var(--ms-color-control);
+      border-radius: 50%;
+      content: counter(step);
+    }
+    &[aria-current] {
+      color: var(--ms-color-text);
+      font-weight: 700;
+
+      &::before {
+        border-color: var(--ms-color-primary);
+        background: var(--ms-color-primary);
+        color: var(--ms-color-on-primary);
+      }
+    }
+  }
+}
+
+.subjects,
+.formats,
+.variants {
+  display: grid;
+  gap: var(--ms-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: grid;
+  }
+}
+.subjects {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+}
+.formats {
+  /* Eight of them: two rows, or four. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 56rem;
+
+  @media (width < 40rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.card {
+  position: relative;
+  box-sizing: border-box;
+  border: 1px solid var(--ms-color-line);
+  border-radius: calc(2 * var(--ms-radius));
+  background: var(--ms-color-surface);
+  color: var(--ms-color-text);
+  text-decoration: none;
+  outline: none;
+
+  &:hover {
+    border-color: var(--ms-color-primary);
+    box-shadow: 0 2px 10px rgb(27 35 43 / 12%);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: 2px;
+  }
+  /* A frame, and not only a colour. */
+  &[aria-current] {
+    border-color: var(--ms-color-primary);
+    background: var(--ms-color-selected);
+    box-shadow: inset 0 0 0 1px var(--ms-color-primary);
+  }
+}
+.subject {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  column-gap: var(--ms-space-4);
+  min-height: 6rem;
+  padding: var(--ms-space-4);
+
+  & .name:last-child {
+    grid-row: 1 / span 2;
+  }
+  & .note {
+    grid-column: 2;
+  }
+}
+.badge {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: calc(2 * var(--ms-radius));
+  background: var(--ms-color-info);
+  color: var(--ms-color-primary);
+  font-size: var(--ms-text-title);
+  font-weight: 700;
+
+  & svg {
+    width: 1.75rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.75;
+  }
+}
+.format {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  padding: var(--ms-space-4);
+  text-align: center;
+
+  & svg {
+    width: 100%;
+    max-width: 7rem;
+    margin-bottom: var(--ms-space-3);
+  }
+  & rect {
+    fill: var(--ms-color-info);
+    stroke: var(--ms-color-primary);
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+  }
+}
+/* A link that looks like the main button: it only goes to an address. */
+.next {
+  justify-self: start;
+  padding: calc(var(--ms-space-1) + 1px) var(--ms-space-3);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-primary);
+  color: var(--ms-color-on-primary);
+  font-size: var(--ms-text-small);
+  font-weight: 700;
+  text-decoration: none;
+
+  &:hover {
+    background: var(--ms-color-primary-hover);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: 2px;
+  }
+}
+
+.place {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--ms-space-4);
+  max-width: 48rem;
+}
+.panel {
+  display: grid;
+  align-content: start;
+  gap: var(--ms-space-3);
+  padding: var(--ms-space-4);
+  border: 1px solid var(--ms-color-line);
+  border-radius: calc(2 * var(--ms-radius));
+  background: var(--ms-color-surface);
+}
+
+.variants {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+
+  &[data-shape="wide"] {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  }
+  &[data-shape="band"] {
+    grid-template-columns: minmax(0, 60rem);
+  }
+}
+.variant {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: var(--ms-space-3);
+  padding: var(--ms-space-3);
+
+  &:has(:focus-visible) {
+    border-color: var(--ms-color-primary);
+  }
+}
+.frame {
+  container-type: inline-size;
+  overflow: hidden;
+  align-self: start;
+  justify-self: center;
+  display: grid;
+  width: min(100%, 36rem * var(--ratio));
+  aspect-ratio: var(--ratio);
+  outline: 1px solid var(--ms-color-line);
+  background: var(--ms-color-background);
+  color: var(--ms-color-muted);
+
+  & > p {
+    place-self: center;
+  }
+}
+.variants[data-shape="band"] .frame {
+  width: 100%;
+}
+/* The real page, as wide as its frame. */
+.page {
+  width: var(--width);
+  transform: scale(tan(atan2(100cqw, var(--width))));
+  transform-origin: 0 0;
+}
+.about {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-3);
+}
+/* The whole card answers to the button. */
+.choose button::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.choose button[data-disabled]::after {
+  content: none;
+}
+.problem {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: start;
+  gap: var(--ms-space-2);
+  padding: var(--ms-space-2) var(--ms-space-3);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-warning);
+  color: var(--ms-color-on-warning);
+  font-size: var(--ms-text-small);
+}
+/* To measure the texts: at their real size, and out of sight. */
+.host {
+  position: absolute;
+  visibility: hidden;
+  contain: strict;
+}

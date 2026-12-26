@@ -11,15 +11,38 @@ import styles from '../page/frozen-text.module.css';
 
 const FAMILIES: readonly FontFamily[] = ['Source Sans 3', 'Source Serif 4'];
 const FONTS_TIMEOUT = 10_000;
-const nameOf = ({ family, weight, style }: FontFace) =>
+const nameOf = ({ family, weight, style }: Pick<FontFace, 'family' | 'weight' | 'style'>) =>
   `${family.replaceAll(/["']/g, '')} ${weight} ${style}`;
+
+// The browser refuses to read a sheet whose own file did not come.
+function rulesOf(sheet: CSSStyleSheet): CSSRule[] {
+  try {
+    return [...sheet.cssRules];
+  } catch {
+    return [];
+  }
+}
+// A face that failed gives its first failure for ever: only a new one, from the same rule, asks for its file again.
+function renew(missing: ReadonlySet<string>): void {
+  for (const sheet of document.styleSheets)
+    rulesOf(sheet).forEach((rule, i) => {
+      if (!(rule instanceof CSSFontFaceRule)) return;
+      const read = (name: string) => rule.style.getPropertyValue(name);
+      const face = { family: read('font-family'), weight: read('font-weight'), style: read('font-style') };
+      if (!missing.has(nameOf(face))) return;
+      sheet.deleteRule(i);
+      sheet.insertRule(rule.cssText, i);
+    });
+}
 
 // Every file of both families, and not only those of the letters met so far: a width measured before its file has
 // come would be the width of another font, without any error.
 export async function loadFonts(): Promise<void> {
-  const faces = [...document.fonts].filter((face) =>
-    FAMILIES.some((family) => nameOf(face).startsWith(family)),
-  );
+  const facesNow = () =>
+    [...document.fonts].filter((face) => FAMILIES.some((family) => nameOf(face).startsWith(family)));
+  // The page itself may have asked for them since, and failed.
+  renew(new Set(facesNow().flatMap((face) => (face.status === 'error' ? nameOf(face) : []))));
+  const faces = facesNow();
   if (faces.length === 0) throw new Error(`Fonts not loaded: ${FAMILIES.join(', ')}`);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise((resolve) => {
@@ -28,7 +51,9 @@ export async function loadFonts(): Promise<void> {
   await Promise.race([Promise.allSettled(faces.map((face) => face.load())), late]);
   clearTimeout(timer);
   const missing = new Set(faces.filter(({ status }) => status !== 'loaded').map(nameOf));
-  if (missing.size > 0) throw new Error(`Fonts not loaded: ${[...missing].join(', ')}`);
+  if (missing.size === 0) return;
+  renew(missing);
+  throw new Error(`Fonts not loaded: ${[...missing].join(', ')}`);
 }
 
 export function createMeasureText(): MeasureText {

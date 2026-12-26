@@ -51,8 +51,14 @@ const clampZoom = (zoom: number) => Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM)
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent' });
 // A field where one writes keeps its own keys, and so does a dialog, with the lists that it opens elsewhere.
 // What is only ticked has no use for the shortcuts with Ctrl; its arrows and its space are not commands beside the page.
-const KEEPS_KEYS =
-  'input:not([type="radio"], [type="checkbox"], [type="range"]), textarea, select, [contenteditable=""], [contenteditable="true"], dialog, [role="dialog"], [role="alertdialog"], [role="listbox"]';
+// A browser without `:open` refuses the whole selector: there, a list keeps its keys closed too.
+const KEEPS_KEYS = [
+  'input:not([type="radio"], [type="checkbox"], [type="range"])',
+  'textarea',
+  CSS.supports('selector(:open)') ? 'select:open' : 'select',
+  '[contenteditable=""], [contenteditable="true"]',
+  'dialog, [role="dialog"], [role="alertdialog"], [role="listbox"]',
+].join();
 
 // What a gesture shows at one position of the pointer, and what its release writes. Null: nothing would change.
 type Step = {
@@ -509,24 +515,30 @@ export function Canvas({
     },
     [onExportLost],
   );
-  const openExport = useCallback(() => {
-    exporting.current = true;
-    onExportLost?.(false);
-    // Its toolbar would cover the dialog.
-    store.getState().edit(null);
-    if (ExportDialog) return document.querySelector('dialog')?.focus();
-    announce(texts.loading);
-    loadExportDialog().then(
-      (loaded) => {
-        setExportDialog(() => loaded.default);
-        announce('');
-      },
-      () => {
-        exporting.current = false;
-        announce(texts.export.notLoaded);
-      },
-    );
-  }, [store, announce, onExportLost, ExportDialog]);
+  // A block alone, or the page.
+  const [exported, setExported] = useState<string>();
+  const openExport = useCallback(
+    (block?: string) => {
+      exporting.current = true;
+      setExported(block);
+      onExportLost?.(false);
+      // Its toolbar would cover the dialog.
+      store.getState().edit(null);
+      if (ExportDialog) return document.querySelector('dialog')?.focus();
+      announce(texts.loading);
+      loadExportDialog().then(
+        (loaded) => {
+          setExportDialog(() => loaded.default);
+          announce('');
+        },
+        () => {
+          exporting.current = false;
+          announce(texts.export.notLoaded);
+        },
+      );
+    },
+    [store, announce, onExportLost, ExportDialog],
+  );
 
   const [PrintPreview, setPrintPreview] = useState<typeof PrintPreviewComponent | null>(null);
   const openPreview = useCallback(() => {
@@ -637,6 +649,7 @@ export function Canvas({
       );
     });
   // Slow to render, and the same at each press of a key on the page.
+  const alone = selection.length === 1 ? selection[0] : undefined;
   const toolbar = useMemo(() => {
     const { zoom: labels, tools } = texts.editor;
     // Never disabled: a button that goes out under the focus loses it.
@@ -667,15 +680,19 @@ export function Canvas({
         {zoomButton('fit', 'Ctrl+0', '⤢')}
         <div className={styles.end}>
           <Button onPress={openPreview}>{texts.export.preview}</Button>
+          {/* Of the block selected: the bar of the page is the one it has. */}
+          {saving && alone !== undefined && (
+            <Button onPress={() => openExport(alone)}>{texts.export.openBlock}</Button>
+          )}
           {saving && (
-            <Button ref={opener} onPress={openExport}>
+            <Button ref={opener} onPress={() => openExport()}>
               {texts.export.open}
             </Button>
           )}
         </div>
       </Toolbar>
     );
-  }, [run, zoomBy, zoom, saving, openExport, openPreview]);
+  }, [run, zoomBy, zoom, saving, openExport, openPreview, alone]);
   return (
     <>
       {toolbar}
@@ -684,6 +701,9 @@ export function Canvas({
       )}
       {ExportDialog && saving && (
         <ExportDialog
+          // Another choice starts again.
+          key={exported}
+          block={exported}
           composition={composition}
           settled={settled}
           saving={saving}
@@ -693,7 +713,7 @@ export function Canvas({
               ? (id, layer) => maps.hideLayer(store, id, layer, composition.maps?.get(id))
               : undefined
           }
-          opener={opener}
+          {...(exported === undefined && { opener })}
           // The bar of an open text would cover it.
           onFocus={() => store.getState().edit(null)}
           onSelect={(id) => {

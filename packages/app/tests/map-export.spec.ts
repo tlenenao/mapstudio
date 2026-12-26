@@ -2,6 +2,7 @@
 import { type Block, type ExportRequest, neutralLayer, newDefinition, newMapBlock } from '@mapstudio/core';
 import { ZONES } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
+import { type AnyLayer, nameLayers } from '../../map/src/facts.ts';
 import { IMAGE_TILES } from './arcgis/basemaps.ts';
 import { ADDRESSES, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
@@ -226,7 +227,10 @@ test('a web map that does not name its layers is printed, with their settings', 
   const baseMap = { title: 'Plain', baseMapLayers: [ground] };
   const webmap = maps.addWebMap('No names', { baseMap, operationalLayers: [zones] });
   const extent = { x: CENTER[0], y: CENTER[1], wkid: 3857, scale: 400_000 };
-  const layers = [{ ...neutralLayer('layer-0', ADDRESSES.zones), opacity: 0.4 }];
+  // As the application names it.
+  const known = { id: '19b-layer-0', type: 'feature', url: ADDRESSES.zones };
+  nameLayers([known as unknown as AnyLayer], []);
+  const layers = [{ ...neutralLayer(known.id, ADDRESSES.zones), opacity: 0.4 }];
   const one = {
     ...pageOf(webmap),
     pages: [{ id: 'page-1', blocks: [{ ...map(webmap, 0), extent, layers }] }],
@@ -238,7 +242,38 @@ test('a web map that does not name its layers is printed, with their settings', 
   expect(bodies).toHaveLength(1);
   const { operationalLayers } = maps.prints[0]?.webMap ?? {};
   // Over its background.
-  expect(operationalLayers?.at(-1)).toMatchObject({ id: 'layer-0', url: ADDRESSES.zones, opacity: 0.4 });
+  expect(operationalLayers?.at(-1)).toMatchObject({ id: known.id, url: ADDRESSES.zones, opacity: 0.4 });
+});
+
+test('who only reads a shared page exports it with its maps, linked and filtered', async ({
+  page,
+  service,
+  maps,
+}) => {
+  const during = (year: number) => ({
+    ...neutralLayer('zones', ADDRESSES.zones),
+    filters: [
+      { field: 'surveyed_on', test: { is: 'period' as const, period: { kind: 'year' as const, year } } },
+    ],
+  });
+  const [before, after] = [map(WEBMAPS.simple, 0), map(WEBMAPS.simple, 1)];
+  const extent = { x: CENTER[0], y: CENTER[1], wkid: 3857, scale: 300_000 };
+  const blocks = [
+    { ...before, extent, layers: [during(2024)] },
+    { ...after, link: { block: before.id, as: 'same' }, layers: [during(2025)] },
+  ] as Block[];
+  service.seed(ID, { ...pageOf(), pages: [{ id: 'page-1', blocks }] });
+  Object.assign(service.find(ID), { owner: 'amber', access: 'read', shared: true });
+  const bodies = await bodiesOf(page);
+  await open(page, 2);
+  await expect(page.getByText('Lecture seule : infographie de amber.')).toBeVisible();
+  await exportAs(page);
+  expect(bodies[0]?.document.files).toHaveLength(2);
+  expect(maps.prints.map(centerOf)).toEqual([Math.round(CENTER[0]), Math.round(CENTER[0])]);
+  const filters = maps.prints.map(({ webMap }) => JSON.stringify(webMap.operationalLayers));
+  expect(filters[0]).toContain("surveyed_on >= TIMESTAMP '2024");
+  expect(filters[1]).toContain("surveyed_on >= TIMESTAMP '2025");
+  expect(service.find(ID)).toMatchObject({ revision: 1, lock: null });
 });
 
 test('cancelled during a print, nothing more is asked and the dialog is ready', async ({

@@ -98,6 +98,13 @@ test('the files stay out of Chromium: the page draws none, and two of 40 MB woul
   expect(prints).toMatchObject([{ drawn: { ...document, files: [] } }]);
   expect(document.files).toEqual(files);
 });
+test('the images of the page go to Chromium, which draws them', async () => {
+  const { page, prints } = pageOf();
+  const photo = { id: 'photo', type: 'image/png' as const, base64: 'AAAA' };
+  const document = documentOf([], { files: [{ id: 'map', type: 'application/pdf', base64: 'AAAA' }, photo] });
+  await printPage(page, document);
+  expect(prints).toMatchObject([{ drawn: { ...document, files: [photo] } }]);
+});
 test('the same page is printed again, above the maps: without its background', async () => {
   const { page, prints } = pageOf();
   const [below, above] = [documentOf([], { title: 'below' }), documentOf([], { title: 'above' })];
@@ -211,7 +218,7 @@ test('lays the maps between two prints of the page, made in one browser', async 
     { ...frame, id: 'one', pdf: Buffer.from(second) },
     { ...frame, id: 'two', rotation: 30, pdf: Buffer.from(first) },
   ]);
-  // As they come out of the thread: nothing reads the maps again.
+  // As they come out of the process: nothing reads the maps again.
   expect(file).toBe(await vi.mocked(overlay).mock.results[0]?.value);
   expect(await textIn(file)).toBe(LABEL.repeat(2));
   const read = await PDFDocument.load(file, { updateMetadata: false });
@@ -252,7 +259,7 @@ test('an accessible PDF is one print, with the drawings of its maps and no other
   expect(overlay).not.toHaveBeenCalled();
   expect(accessible).toHaveBeenCalledExactlyOnceWith(
     expect.anything(),
-    // The other files would only fill the memory of its thread.
+    // The other files would only fill the memory of its process.
     { ...document, files: [svgOf('b')] },
     making.signal,
   );

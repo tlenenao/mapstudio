@@ -12,7 +12,7 @@ import type { Page } from '@playwright/test';
 import { dataBlock } from '../src/blocks/data-blocks.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -71,15 +71,15 @@ async function open(page: Page) {
 }
 /** In the settings of the page, which are there when no block is selected. */
 async function territory(page: Page, name: string) {
-  const list = (end: string) => settings(page).getByRole('button', { name: new RegExp(`${end}$`) });
+  const list = (end: string) => settings(page).getByRole('combobox', { name: new RegExp(`${end}$`) });
   const choose = async (of: string, option: string) => {
     await list(of).click();
-    await page.getByRole('option', { name: option, exact: true }).click();
+    await listbox(page).getByRole('option', { name: option, exact: true }).click();
   };
   await choose('Territoire', 'Un territoire choisi');
   await choose('Découpage', 'Zone');
   await page.getByRole('combobox', { name: 'Zone' }).fill(name);
-  await page.getByRole('option', { name, exact: true }).click();
+  await listbox(page).getByRole('option', { name, exact: true }).click();
 }
 
 test.beforeEach(({ portal }) => {

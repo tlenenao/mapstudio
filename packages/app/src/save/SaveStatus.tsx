@@ -4,10 +4,13 @@ import { Link } from 'wouter';
 import { keepFocus } from '../focus.ts';
 import type { FailureCode } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
+import { useHolder } from '../reader/holder.ts';
+import { readerTexts } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
 import type { Choice, ChoiceDialog } from './ChoiceDialog.tsx';
-import { causeOf } from './cause.ts';
-import { useNow } from './moment.ts';
+import { causeOf } from './cause.tsx';
+import { copyFailure, makeOnce } from './making.ts';
+import { momentOf, useNow } from './moment.ts';
 import styles from './save.module.css';
 import { announcementOf, isAtRisk, isGone, stateText } from './status.ts';
 
@@ -64,6 +67,18 @@ export function SaveStatus({
       shown.current = null;
     };
   }, [saving]);
+  const holder = useHolder(saving, view);
+  const [readAnyway, setReadAnyway] = useState(0);
+  const isCopying = useRef(false);
+  const [notCopied, setNotCopied] = useState({ text: '', count: 0 });
+  const duplicate = (saving: Saving, isWhole: boolean) =>
+    makeOnce(
+      isCopying,
+      // With what only this page has.
+      () => (isWhole ? saving.duplicate() : saving.copy()),
+      (id) => shown.current === saving && onCopied(id),
+      (error) => setNotCopied(({ count }) => ({ text: copyFailure(error), count: count + 1 })),
+    );
   const [isChoosing, setIsChoosing] = useState(false);
   const [loading, setLoading] = useState<'waiting' | 'failed' | null>(null);
   const [Choosing, setChoosing] = useState<typeof ChoiceDialog | null>(null);
@@ -133,7 +148,36 @@ export function SaveStatus({
       );
     }
     if (phase === 'open') {
-      if (status === 'locked')
+      const takeOver = (label: string) =>
+        choice ? (
+          <Button onPress={choose}>{label}</Button>
+        ) : (
+          button(label, () => saving.open({ takeOver: true }))
+        );
+      // Undefined: the next render says which.
+      if (status === 'locked' && holder && content && readAnyway !== content.key) {
+        const { name, since, isTaken, mayTakeOver } = holder;
+        const from = momentOf(since, now).replace(/^à /, '');
+        const kept = pending - unwritten;
+        warnings.push({
+          key: 'held',
+          text: [
+            (isTaken ? readerTexts.taken : readerTexts.editing)(name, from),
+            kept > 0 && readerTexts.kept(kept),
+            choice && say.lockedUnwritten,
+          ]
+            .filter(Boolean)
+            .join(' '),
+          action: (
+            <>
+              {button(readerTexts.read, () => setReadAnyway(content.key))}
+              <Button onPress={() => void duplicate(saving, pending === 0)}>{readerTexts.copy}</Button>
+              {mayTakeOver && takeOver(readerTexts.takeOver)}
+            </>
+          ),
+        });
+      }
+      if (status === 'locked' && holder === null)
         warnings.push({
           key: 'locked',
           text: [
@@ -143,11 +187,7 @@ export function SaveStatus({
           ]
             .filter(Boolean)
             .join(' '),
-          action: choice ? (
-            <Button onPress={choose}>{say.takeOver}</Button>
-          ) : (
-            button(say.takeOver, () => saving.open({ takeOver: true }))
-          ),
+          action: takeOver(say.takeOver),
         });
       if (status === 'outdated') warnings.push({ key: 'outdated', text: say.outdatedText, action: reload });
       for (const warning of state.warnings)
@@ -177,7 +217,7 @@ export function SaveStatus({
     <div className={styles.save}>
       {/* Not a live region: it changes at each save. */}
       <p ref={line} tabIndex={-1} className={styles.line}>
-        {stateText(view, now)}
+        {holder && view?.state.pending === 0 ? readerTexts.line(holder.name) : stateText(view, now)}
       </p>
       {/* These three stay mounted: a region added with its text may not be announced. */}
       <p role="status" className={styles.hidden}>
@@ -209,6 +249,11 @@ export function SaveStatus({
         </Banner>
       </div>
       {alerts}
+      {notCopied.text && (
+        <Banner key={notCopied.count} tone="error">
+          {notCopied.text}
+        </Banner>
+      )}
       <p role="status" className={loading === 'waiting' ? '' : styles.hidden}>
         {loading === 'waiting' && texts.loading}
       </p>

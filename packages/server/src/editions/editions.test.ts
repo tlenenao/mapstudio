@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { type DataResult, DEFAULT_THEME, type Definition } from '@mapstudio/core';
+import { type DataResult, DEFAULT_THEME, type Definition, exportRequestSchema } from '@mapstudio/core';
 import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
 import { indicatorOf } from '../../../core/src/create/testing/index.ts';
+import { COMPUTED_1 } from '../../../core/src/schema/testing/computed-1.ts';
 import { createFiles } from '../files/store.ts';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { fakePortal, open, retitle, startService, titled } from '../testing/service.ts';
@@ -13,9 +14,12 @@ const LAYER = 'https://server.example:6443/arcgis/rest/services/repairs/MapServe
 const INDICATOR = indicatorOf('repairs', { source: { layerUrl: LAYER, label: 'Atelier' } });
 
 const documentOf = (revision = 1, changes: object = {}) => ({
-  ...{ version: 1, title: 'Titre secret', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
-  ...{ pages: [{ format: 'square', blocks: [] }], files: [] },
-  metadata: { author: 'Zoé Exemple', date: '2026-01-15T10:00:00.000Z', revision },
+  ...{ version: 2, title: 'Titre secret', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
+  ...{ pages: [{ title: 'Page 1', format: 'square', blocks: [] }], files: [] },
+  metadata: {
+    ...{ author: 'Zoé Exemple', date: '2026-01-15T10:00:00.000Z', revision },
+    ...{ sources: [], dataDate: null },
+  },
   ...changes,
 });
 const RESULT: DataResult = {
@@ -374,6 +378,21 @@ describeWithDatabase('the frozen editions', () => {
       { action: 'edition', target: someone.id, detail: { revision: 1 } },
       { action: 'export', target: someone.id, detail: { output: 'png', revision: 1 } },
     ]);
+  });
+  test('makes another file from a document that version 1 of the application kept', async () => {
+    const someone = await person();
+    const { body } = await freeze(someone, { document: COMPUTED_1 });
+    const url = `/api/editions/${body.id}/files`;
+    expect(await someone.call('POST', url, { output: 'png' })).toMatchObject({ status: 201 });
+    // Kept as it was written, and read by the renderer.
+    const sent = JSON.parse(asked[1]?.body as string);
+    expect(sent).toEqual({ output: 'png', document: COMPUTED_1 });
+    expect(exportRequestSchema.parse(sent).document).toMatchObject({ version: 2, title: 'Sans titre' });
+  });
+  test('keeps the figures of every page of the infographic', async () => {
+    const [page] = WITH_FIGURE.pages;
+    const pages = [{ id: 'page-0', blocks: [] }, page] as Definition['pages'];
+    expect((await freeze(await person({ ...WITH_FIGURE, pages }))).status).toBe(201);
   });
   test('its files do not expire', async () => {
     const someone = await person();

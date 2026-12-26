@@ -75,6 +75,9 @@ export const test = base.extend<{ problems: string[]; fixedClock: boolean }>({
   ],
 });
 
+/** The open list: that of a field, or that of a choice. The options of the closed ones are in the page too. */
+export const listbox = (page: Page) => page.locator('select:open, [role=listbox]');
+
 /** `except`: a rule that a test replaces by a check of its own, with the reason there. */
 export async function expectAccessible(page: Page, except: readonly string[] = []): Promise<void> {
   const { violations } = await new AxeBuilder({ page })

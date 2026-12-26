@@ -315,6 +315,7 @@ describe('places are limited', () => {
       assetRoutes({
         add: async () => added,
         find: async () => ({ type: 'image/png', size: SIZE }),
+        findIn: async () => ({ type: 'image/png', size: SIZE }),
         async *pieces() {
           for (let at = 0; at < SIZE; at += MB) yield Buffer.alloc(MB);
         },

@@ -14,6 +14,8 @@ const ROLES = {
   takeaways: { size: 1.05, lineHeight: 1.4 },
   quote: { size: 1.3, lineHeight: 1.35 },
   note: { size: 0.8, lineHeight: 1.35 },
+  summary: { size: 1, lineHeight: 1.4 },
+  method: { size: 0.8, lineHeight: 1.35 },
 } satisfies Record<TextRole, { size: number; lineHeight: number }>;
 const MUTED = new Set<TextRole>(['subtitle', 'sources', 'overline', 'note']);
 const HEADING = { size: 1.3, lineHeight: 1.25 };

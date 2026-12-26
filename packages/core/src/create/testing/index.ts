@@ -50,7 +50,7 @@ const ratio = (field: string): Partial<Indicator> => ({
 const stock = (id: string, changes: Partial<Indicator> = {}) =>
   indicatorOf(id, { subject: 'stock', dimensions: [dimensionOf('shelf')], ...changes });
 export const INDICATORS: Indicator[] = [
-  repairs('repairs', { icon: 'wrench', disclosureThreshold: 5 }),
+  repairs('repairs', { icon: 'wrench' }),
   repairs('delay', { ...ratio('delay'), unit: 'j' }),
   repairs('success', { ...ratio('done'), unit: '%', direction: 'up-is-good' }),
   repairs('parts', { measure: { kind: 'sum', field: 'parts' } }),
