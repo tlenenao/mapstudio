@@ -2,6 +2,7 @@ import type { ChartInput, Question } from '../charts/index.ts';
 import { marksOf, valuesOf } from '../charts/points.ts';
 import { adviseCharts, availableCharts, shapeOf } from '../charts/registry.ts';
 import type { LayerThreshold } from '../disclosure/index.ts';
+import { SUMMARY_HEADING } from '../document/summary.ts';
 import type { Angle } from '../facts/index.ts';
 import type { Template, Want } from '../layout/index.ts';
 import {
@@ -110,9 +111,10 @@ function plainBlock({ block, optional }: Want, hero: Indicator, subject: Subject
     case 'subtitle':
     case 'takeaways':
     case 'sources':
-    case 'summary':
     case 'method':
       return textBlock(block);
+    case 'summary':
+      return textBlock(block, SUMMARY_HEADING);
     case 'standfirst':
       return subject.description.trim() ? textBlock(block, paragraph(subject.description)) : null;
     case 'note': {

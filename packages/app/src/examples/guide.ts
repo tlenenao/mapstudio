@@ -10,7 +10,7 @@ export const PARTS: readonly Part[] = [
     steps: [
       [
         ...(['plus', 'Un signe plus', 'Commencez'] as const),
-        'Dans la bibliothèque, appuyez sur « Nouvelle infographie ».',
+        'Dans la bibliothèque, l’écran d’accueil, appuyez sur « Nouvelle infographie ». Vous composez une page avec des blocs (textes, chiffres, graphiques, cartes). Leurs données et leurs cartes viennent du Portal, le site où votre organisation les range.',
       ],
       [
         ...(['lightbulb', 'Une ampoule', 'Choisissez un sujet'] as const),
@@ -174,7 +174,14 @@ export const guide = (): unknown => ({
           ...([['heading', heading], ...lines.map((line) => ['body', line])] as [string, string][]),
         ),
         // Written by the application, from the titles of the pages.
-        ...(page === 0 ? [{ ...text('summary', 'summary', slot('main', 11, 6, 3)), mode: 'auto' }] : []),
+        ...(page === 0
+          ? [
+              {
+                ...text('summary', 'summary', slot('main', 11, 6, 3), ['heading', 'Dans ce document']),
+                mode: 'auto',
+              },
+            ]
+          : []),
       ],
     };
   }),

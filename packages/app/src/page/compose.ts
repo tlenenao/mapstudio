@@ -611,9 +611,11 @@ export async function composePage(
       );
   }
 
-  // Those of one slot, side by side.
+  // Those of one slot, side by side. Not in the grid of the first pages, where nothing moves.
   const rows = Map.groupBy(
-    computed.filter(({ block: { type, placement } }) => type === 'kpi' && placement.mode === 'grid'),
+    computed.filter(
+      ({ block: { type, placement } }) => template.even && type === 'kpi' && placement.mode === 'grid',
+    ),
     ({ block: { placement }, shown: { rect } }) =>
       `${placement.mode === 'grid' && placement.slot} ${rect.y.toFixed(2)} ${rect.height.toFixed(2)}`,
   );

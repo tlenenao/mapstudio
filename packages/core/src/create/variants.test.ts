@@ -73,6 +73,14 @@ test('three pages: what matters, the detail, then the values and the method', ()
     expect(second?.slice(0, 3)).toEqual(['title', 'subtitle', 'chart']);
     expect(second?.length).toBeGreaterThan(3);
     expect(third).toEqual(['title', 'subtitle', 'table', 'table', 'method', 'sources']);
+    // Its heading is in the definition: the lists made before have none.
+    const list = definition.pages[0]?.blocks.find(
+      (block) => block.type === 'text' && block.role === 'summary',
+    );
+    expect(list).toMatchObject({
+      mode: 'auto',
+      text: [{ kind: 'heading', runs: [{ text: 'Dans ce document' }] }],
+    });
   }
 });
 test('one indicator: still three pages, and a chart on the second one', () => {

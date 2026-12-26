@@ -13,6 +13,7 @@ import {
   newMapBlock,
   SKINS,
   type SlotId,
+  SUMMARY_HEADING,
   type SvgNode,
   themeOf,
 } from '@mapstudio/core';
@@ -71,6 +72,10 @@ const wordsOf = ({ document }: Composition, page: number, id: string) => {
       )
     : null;
 };
+const using = (definition: Definition, ref: string): Definition => ({
+  ...definition,
+  template: { ...definition.template, ref },
+});
 const report = (last = 'Délais') =>
   documentOf(
     [written('t1', 'title', 'Accueil'), auto('list', 'summary', 'side')],
@@ -88,7 +93,7 @@ it('composes every page, with its number, and lists them on the first one', asyn
     ['b2', 'folio-2'],
     ['t3', 'folio-3'],
   ]);
-  expect(wordsOf(composition, 0, 'list')).toEqual(['Dans ce document', '2 · Page 2', '3 · Délais']);
+  expect(wordsOf(composition, 0, 'list')).toEqual(['1 · Accueil', '2 · Page 2', '3 · Délais']);
   expect(wordsOf(composition, 1, 'folio-2')).toEqual(['Page\u00a02\u00a0sur\u00a03']);
   expect(composition.layouts).toHaveLength(3);
   expect(composition.layout).toBe(composition.layouts[0]);
@@ -106,7 +111,7 @@ it('composes again only the pages that changed', async () => {
   const after = await composed({ ...input, definition }, before);
   expect(after.document.pages[1]).toBe(before.document.pages[1]);
   expect(after.layouts[1]).toBe(before.layouts[1]);
-  expect(wordsOf(after, 0, 'list')).toEqual(['Dans ce document', '2 · Page 2', '3 · Coûts']);
+  expect(wordsOf(after, 0, 'list')).toEqual(['1 · Accueil', '2 · Page 2', '3 · Coûts']);
   // Of the first page too, what did not change.
   expect(after.document.pages[0]?.blocks[0]).toBe(before.document.pages[0]?.blocks[0]);
   const same = await composed({ ...input, definition }, after);
@@ -116,7 +121,8 @@ it('gives the same margins and the same size of text to every page: those of the
   const long = 'Un texte bien trop long pour une page aérée. '.repeat(150);
   const alone = await composed(inputOf(documentOf([written('a', 'body', 'Un texte')])));
   expect(alone.layout.density).toBe('airy');
-  const input = inputOf(documentOf([written('a', 'body', 'Un texte')], [written('b', 'body', long)]));
+  const pages = documentOf([written('a', 'body', 'Un texte')], [written('b', 'body', long)]);
+  const input = inputOf(using(pages, 'grid@2'));
   const both = await composed(input);
   const [first, second] = both.layouts;
   expect(second?.density).not.toBe('airy');
@@ -126,6 +132,34 @@ it('gives the same margins and the same size of text to every page: those of the
     true,
     true,
   ]);
+  // The pages made before keep their own.
+  for (const ref of ['grid@1', 'overview@1']) {
+    const [one, two] = (await composed(inputOf(using(pages, ref)))).layouts;
+    expect(one?.density, ref).toBe('airy');
+    expect(two?.density, ref).not.toBe('airy');
+  }
+});
+it('writes the heading of the list that its block holds, then the other pages only', async () => {
+  const start = report();
+  const [first] = start.pages as [Definition['pages'][number]];
+  first.blocks = first.blocks.map(
+    (block) => (block.id === 'list' ? { ...block, text: SUMMARY_HEADING } : block) as Block,
+  );
+  const composition = await composed(inputOf(start));
+  expect(wordsOf(composition, 0, 'list')).toEqual(['Dans ce document', '2 · Page 2', '3 · Délais']);
+  // Alone, there is nothing under it.
+  const alone = await composed(inputOf({ ...start, pages: [first] }));
+  expect(wordsOf(alone, 0, 'list')).toEqual(['']);
+});
+it('moves the number of a page away from the edge on the new grid only', async () => {
+  const folioIn = async (ref: string) => {
+    const { document, layout } = await composed(inputOf(using(report(), ref)));
+    const { rect } = document.pages[1]?.blocks.find(({ id }) => id === 'folio-2') ?? {};
+    const under = FORMATS['a4-portrait'].height - (rect?.y ?? 0);
+    return under - (layout.grid.margin + (rect?.height ?? 0)) / 2;
+  };
+  for (const ref of ['grid@1', 'overview@1']) expect(await folioIn(ref), ref).toBeCloseTo(0);
+  for (const ref of ['grid@2', 'dossier@1']) expect(await folioIn(ref), ref).toBeGreaterThan(1);
 });
 it('composes a page again with its data, its entity or its theme', async () => {
   const input = inputOf(documentOf([kpi('a')], [kpi('b')]), { a: from('A'), b: from('B') });
@@ -168,7 +202,7 @@ it('follows a page that changes its place, and says so in its number', async () 
   const after = await composed({ ...input, definition: moved }, before);
   expect(after.layouts.slice(1)).toEqual([before.layouts[2], before.layouts[1]]);
   expect(after.layouts[2]).toBe(before.layouts[1]);
-  expect(wordsOf(after, 0, 'list')).toEqual(['Dans ce document', '2 · Délais', '3 · Page 3']);
+  expect(wordsOf(after, 0, 'list')).toEqual(['1 · Accueil', '2 · Délais', '3 · Page 3']);
   expect(wordsOf(after, 2, 'folio-3')).toEqual(['Page\u00a03\u00a0sur\u00a03']);
 });
 it('keeps the blocks of a page when another one is added, then removed', async () => {
@@ -257,7 +291,7 @@ it('the number of a page leaves its name to a block of the author, on any page',
 it('writes the list of a page alone', async () => {
   const definition = definitionOf(written('t', 'title', 'Accueil'), auto('list', 'summary', 'side'));
   const composition = await composed(inputOf(definition));
-  expect(wordsOf(composition, 0, 'list')).toEqual(['']);
+  expect(wordsOf(composition, 0, 'list')).toEqual(['1 · Accueil']);
   expect(composition.document.pages[0]?.blocks.map(({ id }) => id)).toEqual(['t', 'list']);
 });
 it('tells a free block over the number of the page, as over any other text', async () => {
@@ -346,8 +380,7 @@ it('writes the key figures of one row on one line, even one that is smaller to f
     measureText: (text: string, font: { size: number }) => 0.2 * text.length * font.size,
   };
   const baselines = async (ref: string) => {
-    const start = documentOf(figures);
-    const definition = { ...start, template: { ...start.template, ref } } as Definition;
+    const definition = using(documentOf(figures), ref);
     const input = { ...inputOf(definition, { a: of(50), b: of(21.1, 'minutes'), c: of(72) }), theme };
     const { document } = await compose(input, real, null);
     return (document.pages[0]?.blocks ?? []).flatMap(({ rect, content }) => {
@@ -359,7 +392,8 @@ it('writes the key figures of one row on one line, even one that is smaller to f
           found.push({ y: own + Number(attributes.y), size: Number(attributes['font-size']) });
         for (const child of children) if (typeof child !== 'string') walk(child, own);
         // What is moved is still in its frame.
-        if (attributes.y !== undefined) expect(own + Number(attributes.y)).toBeLessThanOrEqual(rect.height);
+        if (attributes.y !== undefined)
+          expect(own + Number(attributes.y)).toBeLessThanOrEqual(rect.y + rect.height);
       };
       walk(content.drawing, rect.y);
       return found.slice(0, 1);
@@ -371,12 +405,15 @@ it('writes the key figures of one row on one line, even one that is smaller to f
     expect(two?.y, ref).toBeCloseTo(one?.y as number, 3);
     expect(three?.y, ref).toBeCloseTo(one?.y as number, 3);
   }
+  // Nothing moves on the first grid, whatever its theme.
+  const [first, smaller] = await baselines('grid@1');
+  expect(smaller?.y).toBeLessThan((first?.y as number) - 1);
 });
 it('begins the list of the pages on the same line as what to remember, beside it', async () => {
   const take = { ...written('take', 'takeaways', 'Un fait'), placement: place('side') } as Block;
   const list = { ...auto('list', 'summary', 'side'), placement: place('side', 1) } as Block;
   const start = documentOf([take, list], [written('b', 'body', 'Un texte')]);
-  const definition = { ...start, template: { ...start.template, ref: 'dossier@1' } } as Definition;
+  const definition = using(start, 'dossier@1');
   const blocks = (await composed(inputOf(definition))).document.pages[0]?.blocks ?? [];
   const [one, two] = ['take', 'list'].map((id) => blocks.find((block) => block.id === id)?.rect);
   expect(two?.x).not.toBe(one?.x);

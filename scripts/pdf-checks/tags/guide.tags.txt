@@ -2,7 +2,7 @@ H1 Guide de MapStudio
 P D’abord, créer une infographie
 Figure Un signe plus
 H2 1. Commencez
-P Dans la bibliothèque, appuyez sur « Nouvelle infographie ».
+P Dans la bibliothèque, l’écran d’accueil, appuyez sur « Nouvelle infographie ». Vous composez une page avec des blocs (textes, chiffres, graphiques, cartes). Leurs données et leurs cartes viennent du Portal, le site où votre organisation les range.
 Figure Une ampoule
 H2 2. Choisissez un sujet
 P Un sujet rassemble des chiffres qui vont ensemble. Un clic sur son nom suffit.
