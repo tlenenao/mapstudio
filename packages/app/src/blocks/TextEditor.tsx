@@ -359,6 +359,7 @@ export default function TextEditor({
     editor.options.autofocus = false;
     editor.mount(host.current as HTMLDivElement);
     editor.view.focus();
+    editor.commands.scrollIntoView();
     return () => {
       // Not when the person already went elsewhere.
       const here = document.activeElement;

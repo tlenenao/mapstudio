@@ -76,6 +76,18 @@ test('the focus is taken once: whoever leaves at once is not brought back', asyn
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 250)));
   await expect(box(page)).not.toBeFocused();
 });
+test('on a page zoomed in, a long text opens where its cursor is', async ({ page }) => {
+  const text = Array.from({ length: 30 }, (_, i) => one(`Ligne ${i}`));
+  await start(page, text, 'body', 3);
+  await open(page);
+  const cursor = await page.evaluate(() =>
+    getSelection()?.focusNode?.parentElement?.getBoundingClientRect().toJSON(),
+  );
+  expect(cursor.top).toBeGreaterThanOrEqual(0);
+  expect(cursor.bottom).toBeLessThanOrEqual(page.viewportSize()?.height ?? 0);
+  await leave(page);
+  expect(await changesOf(page)).toEqual([]);
+});
 test('opened then left without a change, emits nothing and gives the focus back', async ({ page }) => {
   // Runs that the editor would write otherwise.
   const text = [one('', { runs: [{ text: 'a', bold: false }, { text: 'b' }] }), one('c', { kind: 'bullet' })];
