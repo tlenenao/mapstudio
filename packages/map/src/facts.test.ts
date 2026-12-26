@@ -44,8 +44,13 @@ test('two layers that nothing tells apart are never taken for the one that was a
 
 test('a group draws nothing but its layers, which are judged one by one', () => {
   const sublayersOf = (layer: object) =>
-    factsOf({ visible: true, opacity: 1, title: '', ...layer } as unknown as AnyLayer, 'g', undefined, [], null)
-      .sublayers;
+    factsOf(
+      { visible: true, opacity: 1, title: '', ...layer } as unknown as AnyLayer,
+      'g',
+      undefined,
+      [],
+      null,
+    ).sublayers;
   expect(sublayersOf({ type: 'group', layers: [zones] })).toEqual([]);
   // Nobody can say what it draws.
   expect(sublayersOf({ type: 'group', layers: [] })).toBeNull();
