@@ -540,7 +540,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       }
       return known;
     },
-    backgroundFacts: () => basesOf().map((layer, i) => factsOf(layer, String(i), undefined, [], null)),
+    backgroundFacts: () =>
+      childrenOf(basesOf()).map((layer, i) => factsOf(layer, String(i), undefined, [], null)),
     printFacts() {
       const bases = basesOf();
       return {
