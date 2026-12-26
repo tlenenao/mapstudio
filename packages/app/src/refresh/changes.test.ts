@@ -172,7 +172,7 @@ test('another indicator in the same block is not a change of figure: it is told'
 const page = (text: string, mode: 'auto' | 'locked') => {
   const definition = newDefinition('page-1');
   definition.pages[0]?.blocks.push({
-    ...{ id: 't', mode, alt: null, type: 'text', role: 'body' },
+    ...{ id: 't', mode, alt: null, group: null, type: 'text', role: 'body' },
     placement: { mode: 'grid', slot: 'main', order: 0, span: { cols: 4, rows: 1 } },
     text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
   });

@@ -196,8 +196,8 @@ test('a map that comes late to another page does not have the first one printed 
   service.seed(ID, {
     ...pageOf(),
     pages: [
-      { id: 'page-1', blocks: [map(WEBMAPS.simple)] },
-      { id: 'page-2', blocks: [{ ...map(WEBMAPS.blend), id: 'sud', alt: 'Carte du sud' }] },
+      { id: 'page-1', grid: null, blocks: [map(WEBMAPS.simple)] },
+      { id: 'page-2', grid: null, blocks: [{ ...map(WEBMAPS.blend), id: 'sud', alt: 'Carte du sud' }] },
     ],
   });
   const [asked, late, slow] = [0, 1, 2].map(() => Promise.withResolvers<void>());
