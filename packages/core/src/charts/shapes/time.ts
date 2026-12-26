@@ -12,7 +12,6 @@ import {
   cross,
   crosses,
   element,
-  hatch,
   type LegendItem,
   legend,
   MIDDLE,
@@ -24,7 +23,7 @@ import {
   wrap,
 } from '../draw.ts';
 import { formatNumber, formatPeriodKey } from '../numbers.ts';
-import { type Mark, marksOf, NONE, OTHERS, type Part, PROTECTED, partsOf, valuesOf } from '../points.ts';
+import { labelIn, type Mark, marksOf, NONE, OTHERS, type Part, partsOf, valuesOf } from '../points.ts';
 import { axisOf, domainOf, drawAxis, drawLabels, labelRows } from '../scales.ts';
 import type { ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
 import { notesOf, readingOf } from './reading.ts';
@@ -103,7 +102,6 @@ export function spread(wanted: readonly number[], gap: number, low: number, high
 // Far below what a sum can hold. Such a value, which `renderChart` only checks in `points`, is not a figure.
 const finite = (value: number | null) => (value !== null && Math.abs(value) < 1e299 ? value : null);
 const nameOf = ({ key, label }: { key: string; label: string }) => clean(label) || clean(key) || '—';
-const isMasked = (point: DataPoint) => point.masked === true;
 const write = ({ result }: ChartInput) => {
   const { decimals, unit } = result;
   return (value: number) => formatNumber(value, { decimals, unit: clean(unit, 60) });
@@ -148,8 +146,6 @@ function stackProblems(input: ChartInput): ChartProblem[] {
   if (series.length < 2) return ['needs-series'];
   if (series.length > 6) return ['too-many-slices'];
   const cells = [points, ...series.map((one) => one.points)].flat();
-  // A gap would read as a value, and the others would give it away.
-  if (cells.some(isMasked)) return ['masked-values'];
   if (cells.some(({ value }) => value !== null && value < 0)) return ['negative-values'];
   if (points.length < 2) return ['not-enough-points'];
   return stackOf(layersOf(input)).some(Boolean) ? [] : ['no-data'];
@@ -278,7 +274,7 @@ function describeStack(input: ChartInput): string {
   const [layers, say] = [layersOf(input), write(input)];
   const stack = stackOf(layers);
   const [first, last] = [stack.findIndex(Boolean), stack.findLastIndex(Boolean)];
-  const period = (index: number) => formatPeriodKey(input.result.points[index]?.key ?? '');
+  const period = (index: number) => labelIn(input.result, input.result.points[index] as DataPoint);
   const gaps = stack.filter((sums) => !sums).length;
   const change = (values: readonly (number | null)[]) =>
     `${say(values[first] ?? 0)}, puis ${say(values[last] ?? 0)}`;
@@ -293,26 +289,14 @@ function describeStack(input: ChartInput): string {
 
 // --- Slopes
 
-type End = { value: number | null; masked: boolean };
+type End = { value: number | null };
 type Pair = { key: string; label: string; ends: [End, End] };
 const MAX_PAIRS = 12;
-const endOf = (point: DataPoint): End => ({
-  value: isMasked(point) ? null : finite(point.value),
-  masked: isMasked(point),
-});
-const isHidden = ({ ends }: Pair) => ends.some(({ masked }) => masked);
+const endOf = (point: DataPoint): End => ({ value: finite(point.value) });
 // Null: there are not two periods.
-function pairsOf(input: ChartInput): { heads: [string, string]; pairs: Pair[] } | null {
-  const found = pairsIn(input);
-  if (!found) return null;
-  // The place of a protected group, which its colour or the gap in those of the others would tell, says its size.
-  const hidden = found.pairs.filter(isHidden).sort((a, b) => (a.key < b.key ? -1 : 1));
-  return { ...found, pairs: [...found.pairs.filter((pair) => !isHidden(pair)), ...hidden] };
-}
-function pairsIn({ result }: ChartInput): { heads: [string, string]; pairs: Pair[] } | null {
+function pairsOf({ result }: ChartInput): { heads: [string, string]; pairs: Pair[] } | null {
   const { grouping, split, series, points, compare } = result;
-  const labelOf = ({ key, label }: { key: string; label: string }) =>
-    grouping.kind === 'time' ? formatPeriodKey(key) : nameOf({ key, label });
+  const labelOf = (point: DataPoint) => (grouping.kind === 'time' ? labelIn(result, point) : nameOf(point));
   if (series && split?.kind === 'time' && series.length === 2) {
     const [from, to] = series.toSorted((a, b) => (a.key < b.key ? -1 : 1)) as [
       (typeof series)[0],
@@ -328,7 +312,7 @@ function pairsIn({ result }: ChartInput): { heads: [string, string]; pairs: Pair
   }
   if (series && split?.kind === 'dimension' && grouping.kind === 'time' && points.length === 2) {
     return {
-      heads: points.map(({ key }) => formatPeriodKey(key)) as [string, string],
+      heads: points.map(labelOf) as [string, string],
       pairs: series.map((one) => ({
         ...{ key: one.key, label: nameOf(one) },
         ends: one.points.map(endOf) as [End, End],
@@ -338,28 +322,23 @@ function pairsIn({ result }: ChartInput): { heads: [string, string]; pairs: Pair
   if (compare === 'none' || grouping.kind !== 'dimension') return null;
   return {
     heads: [readingOf(result).compared, 'Période affichée'],
-    pairs: points.map((point) => {
-      const masked = isMasked(point) || point.previousMasked === true;
-      return {
-        ...{ key: point.key, label: labelOf(point) },
-        ends: [{ value: masked ? null : finite(point.previous ?? null), masked }, endOf(point)],
-      };
-    }),
+    pairs: points.map((point) => ({
+      ...{ key: point.key, label: labelOf(point) },
+      ends: [{ value: finite(point.previous ?? null) }, endOf(point)],
+    })),
   };
 }
 const isWhole = ({ ends }: Pair) => ends.every(({ value }) => value !== null);
 
 function slopeProblems(input: ChartInput): ChartProblem[] {
-  const { grouping, split, series, seriesMasked } = input.result;
-  // The two periods were asked, but all that they hold is protected, or they hold nothing.
-  if (series?.length === 0 && (split?.kind === 'time' || grouping.kind === 'time'))
-    return [seriesMasked ? 'all-masked' : 'no-data'];
+  const { grouping, split, series } = input.result;
+  // The two periods were asked, but they hold nothing.
+  if (series?.length === 0 && (split?.kind === 'time' || grouping.kind === 'time')) return ['no-data'];
   const found = pairsOf(input);
   if (!found) return ['not-two-periods'];
   const { pairs } = found;
   if (pairs.length > MAX_PAIRS) return ['too-many-points'];
-  if (pairs.some(isWhole)) return [];
-  return [pairs.some(isHidden) ? 'masked-values' : 'no-comparison'];
+  return pairs.some(isWhole) ? [] : ['no-comparison'];
 }
 
 function drawSlopes(input: ChartInput) {
@@ -381,10 +360,7 @@ function drawSlopes(input: ChartInput) {
   const lowest = Math.min(...values);
   const isCropped = lowest > 0 && max(values) - lowest >= 2 * reading.unit;
   const { low, high } = isCropped ? { low: lowest, high: max(values) } : domainOf(values, reading.unit);
-  const lacking = (masked: boolean) =>
-    pairs
-      .filter(({ ends }) => ends.some((end) => end.value === null && end.masked === masked))
-      .map(({ label }) => label);
+  const lacking = pairs.filter((pair) => !isWhole(pair)).map(({ label }) => label);
 
   return (pen: Pen): Drawn | null => {
     const { em, line, width, height, theme } = pen;
@@ -393,16 +369,9 @@ function drawSlopes(input: ChartInput) {
       ...notesOf([], reading, false),
       ...(isCropped ? [{ mark: 'none', label: 'Axe ne partant pas de zéro' } as const] : []),
     ]);
-    const feet = (
-      [
-        [MISSING, lacking(false)],
-        [PROTECTED, lacking(true)],
-      ] as const
-    ).flatMap(([title, names]) => {
-      const all = `${title} : ${names.join(', ')}`;
-      if (names.length === 0 || pen.measure(all) <= width) return names.length === 0 ? [] : [all];
-      return [`${title} : ${names.length} ${names.length > 1 ? 'groupes' : 'groupe'}`];
-    });
+    const all = `${MISSING} : ${lacking.join(', ')}`;
+    const counted = `${MISSING} : ${lacking.length} ${lacking.length > 1 ? 'groupes' : 'groupe'}`;
+    const feet = lacking.length === 0 ? [] : [pen.measure(all) <= width ? all : counted];
     if (!notes) return null;
 
     const paints = paintsOf(pen, pairs.length, chosen, main);
@@ -549,14 +518,10 @@ type Title = { head: string; half: number; center: number };
 function describeSlopes(input: ChartInput): string {
   const { heads, pairs } = pairsOf(input) as NonNullable<ReturnType<typeof pairsOf>>;
   const say = write(input);
-  const end = ({ value, masked }: End) =>
-    value !== null ? say(value) : (masked ? PROTECTED : MISSING).toLowerCase();
+  const end = ({ value }: End) => (value !== null ? say(value) : MISSING.toLowerCase());
   return sentences([
     `${heads[0]}, puis ${heads[1].replace(/^P/, 'p')}${input.result.provisional ? ' (provisoire)' : ''}.`,
-    ...pairs.map(
-      ({ label, ends: [from, to] }) =>
-        `${short(label)} : ${from.masked && to.masked ? end(from) : `${end(from)}, puis ${end(to)}`}.`,
-    ),
+    ...pairs.map(({ label, ends: [from, to] }) => `${short(label)} : ${end(from)}, puis ${end(to)}.`),
   ]);
 }
 
@@ -636,11 +601,8 @@ function drawTimeline(input: ChartInput) {
       if (isStart && !points[i + 1]) solid += 'h0';
     });
     const [before, end] = [points[last - 1], points[last]];
-    const bands = marks.flatMap(({ masked }, i) =>
-      masked ? [{ x: left + i * step, y: from, width: step, height: bottom - from }] : [],
-    );
-    const missing = marks.flatMap(({ value, masked }, i) =>
-      value === null && !masked ? [cross(x(i), bottom - 0.5 * em, Math.min(em, 2 * step))] : [],
+    const missing = marks.flatMap(({ value }, i) =>
+      value === null ? [cross(x(i), bottom - 0.5 * em, Math.min(em, 2 * step))] : [],
     );
     const bead = beads.map(({ x, row }) => ({ x, y: top - 0.3 * em - r - row * 2.2 * r }));
     // Down to the curve, or to the axis where nothing can be read.
@@ -656,7 +618,6 @@ function drawTimeline(input: ChartInput) {
     const nodes = [
       ...notes.nodes,
       ...drawAxis(pen, axis, y, axis.width, width),
-      ...(bands.length ? [hatch(bands, muted)] : []),
       stroke(stems.join(''), muted, theme.strokes.line),
       ...(solid ? [stroke(solid, color, theme.strokes.accent)] : []),
       ...(provisional && before && end
@@ -731,9 +692,7 @@ function describeTimeline(input: ChartInput): string {
   const marks = marksOf(result);
   const shown = marks.filter(({ value }) => value !== null);
   const [first, last] = [shown[0], shown.at(-1)] as [Mark, Mark];
-  const [masked, missing] = [true, false].map(
-    (hidden) => marks.filter((mark) => mark.value === null && mark.masked === hidden).length,
-  ) as [number, number];
+  const missing = marks.length - shown.length;
   const events = eventsOf(input);
   const inside = events.filter(({ index }) => index >= 0);
   const eventText = ({ key, label }: Event) => `${formatPeriodKey(clean(key, 40))}, ${label}`;
@@ -744,7 +703,6 @@ function describeTimeline(input: ChartInput): string {
   return sentences([
     `${capital(first.label)} : ${say(first.value ?? 0)}.`,
     last !== first && `${capital(last.label)} : ${say(last.value ?? 0)}.`,
-    masked > 0 && `${masked} ${masked > 1 ? 'valeurs protégées' : 'valeur protégée'}.`,
     missing > 0 && `${missing} ${missing > 1 ? 'valeurs non disponibles' : 'valeur non disponible'}.`,
     result.provisional === true && marks.at(-1) === last && `${PROVISIONAL}.`,
     `Repères : ${inside.map((one, i) => `${i + 1}, ${eventText(one)}`).join(' ; ')}.`,
@@ -771,9 +729,7 @@ function waffleProblems({ result }: ChartInput): ChartProblem[] {
   if (result.additivity !== 'sum') return ['not-additive'];
   const marks = marksOf(result);
   if (valuesOf(marks).some((value) => value < 0)) return ['negative-values'];
-  const parts = partsOf(marks, result.total);
-  if (!parts) return ['all-masked'];
-  return parts.length > 5 ? ['too-many-slices'] : [];
+  return marks.length > 5 ? ['too-many-slices'] : [];
 }
 // A hundred cells, at least one for each part that exists.
 function cellsOf(parts: readonly Part[]): number[] {
@@ -791,12 +747,10 @@ function cellsOf(parts: readonly Part[]): number[] {
 }
 function drawWaffle({ result, options }: ChartInput) {
   const marks = marksOf(result);
-  const parts = partsOf(marks, result.total) as Part[];
+  const parts = partsOf(marks);
   const cells = cellsOf(parts);
-  // In the order of the parts, where the masked ones come last.
-  const shown = marks.filter(({ masked }) => !masked);
-  const chosen = shown.findIndex(({ key }) => key === options.highlight);
-  const main = largest(shown.map(({ key, value }) => (key === NONE || key === OTHERS ? 0 : (value ?? 0))));
+  const chosen = marks.findIndex(({ key }) => key === options.highlight);
+  const main = largest(marks.map(({ key, value }) => (key === NONE || key === OTHERS ? 0 : (value ?? 0))));
 
   return (pen: Pen): Drawn | null => {
     const { em, line, width, height, theme } = pen;
@@ -811,12 +765,12 @@ function drawWaffle({ result, options }: ChartInput) {
 
     // The number of a part is in its first cell and beside its name: its colour is not alone.
     const swatch = 1.25 * em;
-    const figures = max(parts.map((part) => (part.kind === 'masked' ? 0 : pen.measure(shareOf(part), 700))));
+    const figures = max(parts.map((part) => pen.measure(shareOf(part), 700)));
     const start = left + swatch + 0.5 * em;
     const bold = { ...pen, measure: (name: string) => pen.measure(name, 700) };
     const named = room - (start - left) - figures - 0.7 * em;
-    const list = parts.filter(({ kind }) => kind !== 'masked').map(({ label }) => label);
-    if (named < 3 * em || pen.measure(PROTECTED) > room - (start - left)) return null;
+    const list = parts.map(({ label }) => label);
+    if (named < 3 * em) return null;
     const names = [1, 2]
       .map((lines) => namesOf(list, named, lines, bold))
       .find((names, i) => names && (i === 1 || names.every(([name], n) => name === list[n])));
@@ -845,8 +799,6 @@ function drawWaffle({ result, options }: ChartInput) {
       top += heights[i] as number;
       const key = { x: left, y: middle - swatch / 2, width: swatch, height: swatch };
       const baseline = middle + MIDDLE * em;
-      if (part.kind === 'masked')
-        return [hatch([...boxes, key], theme.colors.muted), pen.write(start, baseline, PROTECTED)];
       const paint = paints[i] as string;
       const s = round(side);
       const d = boxes.map((box) => `M${at(box)}h${s}v${s}h${-s}Z`).join('');
@@ -880,12 +832,10 @@ function drawWaffle({ result, options }: ChartInput) {
   };
 }
 function describeWaffle({ result }: ChartInput): string {
-  const parts = partsOf(marksOf(result), result.total) as Part[];
+  const parts = partsOf(marksOf(result));
   return sentences([
-    ...parts.map((part) =>
-      part.kind === 'masked'
-        ? `${PROTECTED}.`
-        : `${short(part.label)}, ${part.kind === 'empty' ? MISSING.toLowerCase() : shareOf(part)}.`,
+    ...parts.map(
+      (part) => `${short(part.label)}, ${part.kind === 'empty' ? MISSING.toLowerCase() : shareOf(part)}.`,
     ),
     isPartial(parts) && `${KNOWN}.`,
   ]);
@@ -901,14 +851,14 @@ function shareIn({ result, options }: ChartInput): { value: number; name: string
   if (result.additivity === 'sum') {
     if (marks.length < 2) return 'not-a-share';
     if (valuesOf(marks).some((value) => value < 0)) return 'negative-values';
-    const parts = partsOf(marks, result.total);
-    if (!parts || mark.value === null) return mark.masked || !parts ? 'all-masked' : 'no-data';
+    const parts = partsOf(marks);
+    if (mark.value === null) return 'no-data';
     if (isPartial(parts)) return 'not-a-share';
     // Not `tenths`, which are moved to make a hundred.
     const whole = parts.reduce((sum, { weight }) => sum + weight, 0);
     return { value: whole > 0 ? (mark.value / whole) * 100 : 0, name };
   }
-  if (mark.value === null) return mark.masked ? 'all-masked' : 'no-data';
+  if (mark.value === null) return 'no-data';
   return clean(result.unit) !== '%' || mark.value < 0 || mark.value > 100
     ? 'not-a-share'
     : { value: mark.value, name };

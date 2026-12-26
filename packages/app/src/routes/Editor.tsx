@@ -1,5 +1,5 @@
 import { frozenLayoutOf, pageOf, prepareBlocks } from '@mapstudio/core';
-import { lazy, memo, type ReactNode, Suspense, useLayoutEffect, useMemo, useState } from 'react';
+import { lazy, memo, type ReactNode, Suspense, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { useStore } from 'zustand';
 import { mayWork } from '../blocks/SidePanel.tsx';
@@ -88,7 +88,8 @@ const Page = memo(function Page({
   );
 });
 
-function Opened({ id, session, data }: { id: string; session: Session; data: DataSession }) {
+/** `data`: null until the thresholds are read. The definition is read meanwhile. */
+function Opened({ id, session, data }: { id: string; session: Session; data: DataSession | null }) {
   const { auth } = session;
   const [, navigate] = useLocation();
   const { saving, view } = useSync(id, auth);
@@ -103,7 +104,11 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
   if (view && isRefused && view.state.pending === 0 && unread !== id)
     return (
       <Suspense fallback={<p role="status">{texts.loading}</p>}>
-        <Reader key={id} id={id} data={data} account={account} onGone={() => setUnread(id)} />
+        {data ? (
+          <Reader key={id} id={id} data={data} account={account} onGone={() => setUnread(id)} />
+        ) : (
+          <p role="status">{texts.loading}</p>
+        )}
       </Suspense>
     );
   return (
@@ -120,7 +125,7 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
         {/* Not in the page: a restoration opens it again, and its panel must stay to undo it. */}
         {saving && view?.content && <ActionsButton key={id} id={id} session={session} saving={saving} />}
       </div>
-      {saving && view?.content ? (
+      {saving && view?.content && data ? (
         <Page
           key={view.content.key}
           id={id}
@@ -148,14 +153,10 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
 
 export default function Editor({ session }: { session: Session }) {
   const { id = '' } = useParams<{ id: string }>();
-  const data = useAnswer(session.openData);
-  if (data !== 'waiting') {
-    if (data.failed) return <Unavailable error={data.error} />;
-    return <Opened id={id} session={session} data={data.value} />;
-  }
-  return (
-    <main>
-      <p role="status">{texts.loading}</p>
-    </main>
-  );
+  // At each infographic: a threshold may have been published since the one before.
+  const open = useCallback(async () => ({ id, data: await session.openData() }), [id, session]);
+  const answer = useAnswer(open);
+  const last = answer === 'waiting' ? null : answer;
+  if (last?.failed) return <Unavailable error={last.error} />;
+  return <Opened id={id} session={session} data={last?.value.id === id ? last.value.data : null} />;
 }

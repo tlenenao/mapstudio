@@ -176,6 +176,7 @@ export default function ExportDialog({
   composition,
   settled,
   saving,
+  renew,
   block,
   opener,
   onFocus,
@@ -188,6 +189,8 @@ export default function ExportDialog({
   settled: () => Promise<Composition>;
   /** The page is saved first: the service refuses a revision that it does not have. */
   saving: Pick<Saving, 'getView' | 'subscribe' | 'flush' | 'exportFile'>;
+  /** Reads the thresholds again. True: one went up, and the page is no longer the one that was looked at. */
+  renew: (() => Promise<boolean>) | undefined;
   /** This one alone, in SVG and at its size. */
   block?: string | undefined;
   /** The button that opens it. Without it, the closing gives the focus back to what had it. */
@@ -317,6 +320,16 @@ export default function ExportDialog({
     setMessage('');
     setFailure('');
     try {
+      const isRaised = await renew?.().catch(({ code }) => (code === 'session-lost' ? code : 'unread'));
+      if (stop.signal.aborted) return;
+      if (isRaised === 'session-lost') {
+        const { unauthenticated } = FAILURES;
+        return end(stop, {
+          failed: isSaved(saving.getView()) ? unauthenticated : say.notSaved(unauthenticated),
+        });
+      }
+      if (isRaised === 'unread') return end(stop, { failed: say.thresholdsUnread });
+      if (isRaised) return end(stop, { failed: say.raised });
       let page: Composition;
       // Again when it has changed meanwhile: the file and its revision are those of one page.
       for (;;) {

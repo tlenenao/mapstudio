@@ -183,7 +183,8 @@ test('a raised threshold hides a small number once the page is loaded again', as
   const before = JSON.stringify(service.find(ID).definition);
   await test.info().attach('before', { body: await page.screenshot(), contentType: 'image/png' });
 
-  portal.versions = [{ content: { ...old, disclosureThreshold: 11 }, retired: false, raisedThreshold: true }];
+  const thresholds = [{ layer: REPAIRS.source.layerUrl, threshold: 11 }];
+  portal.settings = () => ({ thresholds });
   await page.reload();
   await expect(page.getByText(WARNING)).toBeVisible();
   await expect(sheet(page).getByRole('img', { name: /^Réparations/ })).toBeVisible();

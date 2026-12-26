@@ -14,7 +14,6 @@ import {
   byMonth,
   contextOf,
   faults,
-  masked,
   nodesOf,
   pathPoints,
   read,
@@ -84,32 +83,11 @@ test('groups are named once on the left, in the same order, with a value beside 
   expect(widths).toHaveLength(3 * ZONES.length);
   expect(widths[ZONES.length] as number).toBeCloseTo((widths[0] as number) / 2, 1);
 });
-test('a protected series says so in its panel, and its place tells nothing', () => {
-  const hide = (at: number) =>
-    splitOf(MONTHS, [3, 2, 1], (i, points) =>
-      i === at ? points.map(({ key }) => ({ ...masked(key), label: key })) : points,
-    );
-  for (const kind of ['line', 'bar'] as const) {
-    const drawing = draw(kind, hide(0));
-    expect(textsOf(drawing).filter((text) => text === 'Donnée protégée')).toHaveLength(1);
-    const names = read(drawing).texts.filter(({ text }) => NAMES.includes(text));
-    expect(names.at(-1)?.text).toBe('Amber');
-    expect(faults(drawing, 180, 90)).toEqual([]);
-  }
-});
-test('a protected value is hatched, a missing one has a cross', () => {
+test('a missing value has a cross, that the legend names', () => {
   const result = splitOf(MONTHS, [1, 1], (i, points) =>
-    points.map((point, j) =>
-      i === 0 && j < 2
-        ? { ...masked(point.key), label: point.key }
-        : i === 1 && j === 3
-          ? { ...point, value: null }
-          : point,
-    ),
+    points.map((point, j) => (i === 1 && j === 3 ? { ...point, value: null } : point)),
   );
-  expect(textsOf(draw('line', result))).toEqual(
-    expect.arrayContaining(['Donnée protégée', 'Non disponible']),
-  );
+  expect(textsOf(draw('line', result))).toContain('Non disponible');
 });
 test('a series or a group is highlighted', () => {
   const { accent } = DEFAULT_THEME.colors;
@@ -124,9 +102,7 @@ test('a series or a group is highlighted', () => {
 test('without series, says what is missing; another form ignores the option', () => {
   expect(chartProblems('bar', inputWith(resultOf()))).toEqual(['needs-series']);
   expect(textsOf(draw('bar', resultOf())).join(' ')).toBe('Il faut un second regroupement');
-  // Every column is protected: none is given.
   const none = { ...splitOf(resultOf(), [1, 1]), series: [] };
-  expect(chartProblems('bar', inputWith({ ...none, seriesMasked: true }))).toEqual(['all-masked']);
   expect(chartProblems('bar', inputWith(none))).toEqual(['no-data']);
   expect(chartProblems('stacked-bar-100', inputWith(resultOf()))).toEqual([]);
   expect(chartProblems('line', inputWith(splitOf(resultOf(), [1, 1])))).toEqual(['not-ordered']);
@@ -173,21 +149,13 @@ test('no fault in any frame, whatever the series', () => {
   expect(drawn).toBeGreaterThan(80);
 });
 
-test('the text alternative names the panels, and counts what is protected in them', () => {
+test('the text alternative names the panels, and counts what is missing in them', () => {
   const result = splitOf(MONTHS, [3, 1, 2], (i, points) =>
-    points.map((point, j) =>
-      i === 0 && j < 2
-        ? { ...masked(point.key), label: point.key }
-        : i === 1 && j === 3
-          ? { ...point, value: null }
-          : point,
-    ),
+    points.map((point, j) => (i === 1 && j === 3 ? { ...point, value: null } : point)),
   );
   for (const kind of ['line', 'bar'] as const) {
     const text = describeChart(kind, inputWith(result));
-    // The one that hides something comes last, as in the drawing: its rank tells nothing.
-    expect(text).toContain('3 vignettes à la même échelle : Cobalt, Émeraude, Amber.');
-    expect(text).toContain('2 valeurs protégées.');
+    expect(text).toContain('3 vignettes à la même échelle : Amber, Cobalt, Émeraude.');
     expect(text).toContain('1 valeur non disponible.');
     // The highest of those drawn, not of their sums.
     expect(text).toContain('Maximum affiché : Amber, mai 2020, 27.');

@@ -1,10 +1,4 @@
-import {
-  catalogueContentSchemas,
-  isLayerAddress,
-  type LayerPolicy,
-  protectedLayers,
-  sameLayer,
-} from '@mapstudio/core';
+import { catalogueContentSchemas, isLayerAddress, type LayerPolicy, sameLayer } from '@mapstudio/core';
 import type { PortalItem } from '@mapstudio/data';
 import { Button, TextField } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -91,12 +85,15 @@ export function PolicyForm({ data, ...props }: FormProps & { data: DataSession }
   const [layer, retry] = useLayer(data, address, '/layer');
   const fields: readonly Choice[] | null = layer.status === 'ready' ? choicesOf(layer.fields) : null;
   const url = typeof address === 'string' && isLayerAddress(address.trim()) ? address.trim() : null;
-  const { indicators } = data.settings;
+  // Of old versions and of retired indicators too: they close the layer as the others do.
+  const { protectedLayers } = data.settings;
   const hiding = useMemo(() => {
-    const read = url === null ? [] : protectedLayers(indicators).filter((one) => sameLayer(one.url, url));
+    const read = url === null ? [] : protectedLayers.filter((one) => sameLayer(one.url, url));
+    // Two addresses of one layer: the last one stays, and it is the one that hides the most.
+    read.sort((a, b) => a.threshold - b.threshold);
     const names = new Map(read.map((one) => [one.indicator, say.protected(one.name, one.threshold)]));
     return [...names].map(([value, label]) => ({ value, label }));
-  }, [url, indicators]);
+  }, [url, protectedLayers]);
   const take = (service: string, title: string) => {
     // Its number is still to be written, unless the item is one layer.
     const layer = service.replace(/\/+$/, '');

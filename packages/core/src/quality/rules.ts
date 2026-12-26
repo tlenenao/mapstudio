@@ -233,16 +233,10 @@ const offPalette: Rule = ({ items, theme }) => {
   });
 };
 
-const pointsOf = ({ points, series = [] }: DataResult) => [...points, ...series.flatMap((one) => one.points)];
 const masked: Rule = ({ items, input }) =>
-  items.flatMap((item) => {
-    const result = input.results.get(item.block.id);
-    if (!result) return [];
-    const count =
-      pointsOf(result).filter((point) => point.masked || point.previousMasked).length +
-      Number(result.totalMasked || result.previousTotalMasked || result.seriesMasked);
-    return count > 0 ? [inform('masked', item, { count })] : [];
-  });
+  items.flatMap((item) =>
+    input.results.get(item.block.id)?.totalMasked ? [inform('masked', item, { count: 1 })] : [],
+  );
 const provisional: Rule = ({ items, input }) =>
   items.flatMap((item) =>
     input.results.get(item.block.id)?.provisional ? [inform('provisional', item)] : [],

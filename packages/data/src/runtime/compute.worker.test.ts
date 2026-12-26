@@ -31,7 +31,7 @@ test('the Worker and all it imports have no way to reach the network', async () 
   };
   await read(new URL('./compute.worker.ts', import.meta.url));
   expect([...seen].map((href) => href.split('/').at(-1))).toEqual(
-    expect.arrayContaining(['compute.ts', 'disclosure.ts', 'plan.ts', 'data.ts']),
+    expect.arrayContaining(['compute.ts', 'groups.ts', 'plan.ts', 'data.ts']),
   );
   expect([...seen].filter((href) => /request|token|client/.test(href.split('/').at(-1) ?? ''))).toEqual([]);
   expect([...packages].filter((name) => /esri|^node:/.test(name))).toEqual([]);

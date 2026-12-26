@@ -15,7 +15,10 @@ export type Session = {
   rights: readonly Right[];
   /** The zonings have contours, and nothing says in which projection to draw them. */
   lacksProjection: boolean;
-  /** Loads the data client and its cache, once. Rejects after a sign-out, even one that came meanwhile. */
+  /**
+   * To call at each opening. Loads the data client and its cache, once, and reads the settings each time: a threshold
+   * may have been published. Rejects if they cannot be read, and after a sign-out, even one that came meanwhile.
+   */
   openData: () => Promise<DataSession>;
 };
 
@@ -95,20 +98,33 @@ export function startAuth(): Promise<Started> {
 export async function openSession({ auth, config }: Pick<Started, 'auth' | 'config'>): Promise<Session> {
   const askWith = ({ token }: { token: string }) =>
     ask('/api/settings', { 'X-Esri-Authorization': `Bearer ${token}` });
-  const fresh = await auth.freshToken();
-  let response = await askWith(fresh);
-  if (response.status === 401) response = await askWith(await auth.refresh(fresh.token));
-  const settings = await read(response, appSettingsSchema);
-  const load = async () => {
-    const { openData } = await import('./data/open.ts');
+  const readSettings = async () => {
+    const fresh = await auth.freshToken();
+    let response = await askWith(fresh);
+    if (response.status === 401) response = await askWith(await auth.refresh(fresh.token));
+    return read(response, appSettingsSchema);
+  };
+  const settings = await readSettings();
+  const refuseSignedOut = () => {
     if (auth.getState().status === 'signed-out') throw new Error('The person signed out');
-    return openData(auth, config, settings);
+  };
+  let opened: DataSession | null = null;
+  const load = async () => {
+    refuseSignedOut();
+    if (opened) {
+      await opened.renew();
+      refuseSignedOut();
+      return opened;
+    }
+    const [{ openData }, now] = await Promise.all([import('./data/open.ts'), readSettings()]);
+    refuseSignedOut();
+    opened = openData(auth, config, now, readSettings);
+    return opened;
   };
   let opening: Promise<DataSession> | null = null;
   const openData = () => {
-    opening ??= load().catch((error) => {
+    opening ??= load().finally(() => {
       opening = null;
-      throw error;
     });
     return opening;
   };

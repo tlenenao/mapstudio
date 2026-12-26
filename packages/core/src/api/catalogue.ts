@@ -29,8 +29,6 @@ export const catalogueEntrySchema = <T extends z.ZodType>(content: T) =>
     version: versionSchema,
     retired: z.boolean(),
     createdAt: z.iso.datetime(),
-    // A later version hides more: `content` has the threshold of that one.
-    raisedThreshold: z.boolean(),
     // Null in a list: this version cannot be read. The next one repairs it.
     content: content.nullable(),
   });
@@ -40,12 +38,8 @@ export type CatalogueEntry<T> = {
   version: number;
   retired: boolean;
   createdAt: string;
-  raisedThreshold: boolean;
   content: T | null;
 };
-/** The threshold of a version that a page reads: a raised one applies at once, a lowered one does not. */
-export const effectiveThreshold = (asked: number | null, latest: number | null): number | null =>
-  Math.max(asked ?? 0, latest ?? 0) || null;
 // `base`: the entry that the person edits, and its last version when they read it. Null: a new entry.
 export const publishRequestSchema = <T extends z.ZodType>(content: T) =>
   z.strictObject({ base: z.strictObject({ id: idSchema, version: versionSchema }).nullable(), content });

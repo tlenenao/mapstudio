@@ -389,6 +389,29 @@ test('what a policy refuses is not there, and a protected layer cannot be styled
   await expect(select(page, 'Champ à montrer')).toHaveCount(0);
 });
 
+test('a layer that only an old version protects: neither its limits, its labels nor its numbers', async ({
+  page,
+  portal,
+  service,
+  maps,
+}) => {
+  const source = { layerUrl: ADDRESSES.zones, label: 'Zones' };
+  portal.versions = [{ content: { ...REPAIRS, id: 'old', source, disclosureThreshold: 5 }, retired: true }];
+  // Styled before the threshold: the panel would count what each class holds.
+  service.seed(ID, pageOf(styled(CLASSES, drawn('ratio'))));
+  await open(page);
+  await expect(settings(page)).toContainText('masque les petits nombres de cette couche');
+  await expect(settings(page).getByRole('slider')).toHaveCount(0);
+  await expect(select(page, 'Champ à montrer')).toHaveCount(0);
+  await expect(settings(page).getByText('Étiquettes')).toHaveCount(0);
+  // Another layer of the map can be read, once the panel has had the time to ask.
+  await pick(page, 'Couche', 'Repairs');
+  await expect(select(page, 'Champ à montrer')).toBeVisible();
+  const isCount = ({ url, params }: (typeof maps.requests)[number]) =>
+    url.endsWith('/generateRenderer') || !!params.outStatistics;
+  expect(maps.requests.filter(isCount)).toEqual([]);
+});
+
 test('a filter, the legend and the labels of a layer', async ({ page, service }) => {
   service.seed(ID, pageOf(block()));
   await open(page);

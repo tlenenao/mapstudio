@@ -3,11 +3,12 @@ import {
   type CatalogueEntry,
   type CatalogueKind,
   catalogueContentSchemas,
-  effectiveThreshold,
   type Indicator,
-  indicatorSchema,
   type LayerPolicy,
+  protectedLayers,
+  readersOf,
   sameExactAddress,
+  thresholdsOf,
 } from '@mapstudio/core';
 import type { FastifyBaseLogger } from 'fastify';
 import { type Kysely, type Selectable, sql, type Transaction } from 'kysely';
@@ -19,26 +20,6 @@ import type { User } from '../identity.ts';
 
 type Row = Omit<Selectable<Database['catalogue_entries']>, 'owner' | 'created_by'>;
 const COLUMNS = ['kind', 'id', 'version', 'content', 'retired', 'created_at'] as const;
-/** What the last version of the entry says, whether the rest of it can be read or not. */
-const LATEST_THRESHOLD = sql<unknown>`(
-  select last.content -> 'disclosureThreshold' from catalogue_entries as last
-  where last.kind = catalogue_entries.kind and last.id = catalogue_entries.id
-  order by last.version desc limit 1)`.as('latest_threshold');
-const thresholdSchema = indicatorSchema.shape.disclosureThreshold;
-
-/** The only thing of a published version that changes: the secret of small numbers comes first. */
-function withThreshold<K extends CatalogueKind>(
-  entry: CatalogueEntry<CatalogueContent[K]>,
-  latest: unknown,
-): CatalogueEntry<CatalogueContent[K]> {
-  if (entry.kind !== 'indicator' || !entry.content) return entry;
-  const content = entry.content as Indicator;
-  const asked = content.disclosureThreshold;
-  const disclosureThreshold = effectiveThreshold(asked, thresholdSchema.safeParse(latest).data ?? null);
-  if (disclosureThreshold === asked) return entry;
-  const raised = { ...content, disclosureThreshold } as CatalogueContent[K];
-  return { ...entry, raisedThreshold: true, content: raised };
-}
 
 export function createCatalogue({ database, now }: { database: Kysely<Database>; now: () => Date }) {
   // Named in the log once, not at each request.
@@ -49,7 +30,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
     { id, version, retired, created_at, content }: Row,
     log: FastifyBaseLogger,
   ): CatalogueEntry<CatalogueContent[K]> {
-    const entry = { kind, id, version, retired, createdAt: created_at.toISOString(), raisedThreshold: false };
+    const entry = { kind, id, version, retired, createdAt: created_at.toISOString() };
     // TypeScript does not relate a schema chosen by a generic kind to the content of that kind.
     const schema = catalogueContentSchemas[kind] as unknown as z.ZodType<CatalogueContent[K]>;
     const { data } = schema.safeParse(content);
@@ -74,6 +55,23 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       .orderBy('version', 'desc')
       .execute();
     return rows.reverse();
+  }
+  /** Of every version of every indicator, only what `readersOf` reads: a history may be long. */
+  async function published(): Promise<unknown[]> {
+    const rows = await database
+      .selectFrom('catalogue_entries')
+      .select(
+        sql<unknown>`jsonb_build_object('id', id, 'name', content->'name', 'source', content->'source', 'references',
+          coalesce(content->'references', '[]')) || case when content ? 'disclosureThreshold'
+          then jsonb_build_object('disclosureThreshold', content->'disclosureThreshold') else '{}' end`.as(
+          'content',
+        ),
+      )
+      .distinct()
+      .where('kind', '=', 'indicator')
+      .where('owner', 'is', null)
+      .execute();
+    return rows.map(({ content }) => content);
   }
   // One writer at a time for the whole catalogue: publications are rare, and readers do not wait.
   const writing = <T>(write: (trx: Transaction<Database>) => Promise<T>) =>
@@ -113,7 +111,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
 
     /** What the settings offer: neither retired nor unreadable. */
     async offered(log: FastifyBaseLogger) {
-      const rows = await latest();
+      const [rows, versions] = await Promise.all([latest(), published()]);
       const of = <K extends CatalogueKind>(kind: K): CatalogueContent[K][] =>
         rows.flatMap((row) => {
           if (row.kind !== kind || row.retired) return [];
@@ -125,20 +123,16 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
         indicators: of('indicator'),
         skins: of('skin'),
         policies: of('layer-policy'),
+        thresholds: thresholdsOf(versions),
+        protectedLayers: protectedLayers(readersOf(versions)),
       };
     },
 
-    /** With the threshold that applies. `asPublished`: with its own, for who publishes the next one. */
-    async read(
-      kind: CatalogueKind,
-      id: string,
-      version: number,
-      log: FastifyBaseLogger,
-      asPublished = false,
-    ) {
+    /** As it was published: `thresholds` says what applies since. */
+    async read(kind: CatalogueKind, id: string, version: number, log: FastifyBaseLogger) {
       const row = await database
         .selectFrom('catalogue_entries')
-        .select([...COLUMNS, LATEST_THRESHOLD])
+        .select(COLUMNS)
         .where('kind', '=', kind)
         .where('id', '=', id)
         .where('version', '=', version)
@@ -146,20 +140,20 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       if (!row) throw new ApiFailure('not-found');
       const entry = entryOf(kind, row, log);
       if (!entry.content) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
-      const applied = withThreshold(entry, row.latest_threshold);
-      return asPublished ? { ...applied, content: entry.content } : applied;
+      return entry;
     },
 
     /**
-     * What decides the layers that a map may draw. `indicators`: the last version of each, and these exact versions,
-     * `repairs@3`, retired or not: retiring one says nothing of its small numbers. `isWhole`: false when one of them
-     * is missing or cannot be read, for nobody can say what it protects. An unreadable policy signs nothing: its
-     * layer is closed.
+     * What decides the layers that a map may draw. `indicators`: every version, retired or not, as for the figures:
+     * neither retiring one nor publishing another says anything of its small numbers. `isWhole`: false when the last
+     * version of one, or one of `refs` (`repairs@3`), is missing or cannot be read: nobody can say what it protects.
+     * An unreadable policy signs nothing: its layer is closed.
      */
     async protection(refs: ReadonlySet<string>, log: FastifyBaseLogger) {
       const pairs = [...refs].map((ref) => ref.split('@'));
-      const [rows, used] = await Promise.all([
+      const [rows, versions, used] = await Promise.all([
         latest(),
+        published(),
         database
           .selectFrom('catalogue_entries')
           .select(COLUMNS)
@@ -170,12 +164,12 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
           )
           .execute(),
       ]);
-      const all = [...rows.filter(({ kind }) => kind === 'indicator'), ...used];
-      const indicators = all.flatMap((row) => entryOf('indicator', row, log).content ?? []);
+      const read = [...rows.filter(({ kind }) => kind === 'indicator'), ...used];
+      const isRead = read.every((row) => entryOf('indicator', row, log).content);
       const policies = rows
         .filter(({ kind, retired }) => kind === 'layer-policy' && !retired)
         .flatMap((row) => entryOf('layer-policy', row, log).content ?? []);
-      return { indicators, policies, isWhole: used.length === refs.size && indicators.length === all.length };
+      return { indicators: readersOf(versions), policies, isWhole: used.length === refs.size && isRead };
     },
 
     /** Whether the entry is retired: publishing does not bring it back. */

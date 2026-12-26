@@ -137,6 +137,7 @@ export function EditorScreen({
       {composer && composition ? (
         <Canvas
           {...{ store, composition, saving, onExportLost, maps, announce }}
+          renew={session?.renew}
           settled={composer.settled}
         />
       ) : (
