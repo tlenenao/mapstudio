@@ -21,5 +21,7 @@ export const freeBlock = (id: string, x: number, y: number, z = 0): Block => ({
 });
 export const definitionOf = (...blocks: Block[]): Definition => ({
   ...newDefinition('page-1'),
+  // The cells of the first grid are written in these tests.
+  template: { ref: 'grid@1', density: 'auto' },
   pages: [{ id: 'page-1', blocks }],
 });

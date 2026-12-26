@@ -383,7 +383,7 @@ export function newDefinition(
       format,
     },
     mentions: { licence: 'default', note: null },
-    template: { ref: 'grid@1', density: 'auto' },
+    template: { ref: 'grid@2', density: 'auto' },
     tables: [],
     pages: [{ id: pageId, blocks: [] }],
     refresh: { every: null },

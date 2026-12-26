@@ -12,6 +12,7 @@ import {
   neutralRequest,
   newDefinition,
   pageOf,
+  type SlotId,
   type TextRole,
   templateOf,
   type Want,
@@ -36,6 +37,35 @@ export type Shown = {
   density: Density | 'auto';
   skin: string;
   content: Content;
+  // On a grid, which expects nothing: the first blocks that a person adds, one after the other.
+  added?: { order: keyof typeof ORDERS; count: number };
+};
+type Added = [Want['block'] | 'webmap', Want['question']?];
+export const ORDERS = {
+  map: [
+    ['title'],
+    ['figure'],
+    ['sources'],
+    ['webmap'],
+    ['chart', 'who-leads'],
+    ['table'],
+    ['takeaways'],
+    ['figure'],
+  ],
+  charts: [
+    ['title'],
+    ['chart', 'who-leads'],
+    ['sources'],
+    ['figure'],
+    ['figure'],
+    ['figure'],
+    ['chart', 'over-time'],
+    ['chart', 'what-share'],
+  ],
+} satisfies Record<string, Added[]>;
+// Where the editor adds them.
+const OWN_SLOT: Partial<Record<Added[0], SlotId>> = {
+  ...{ title: 'banner', subtitle: 'banner', figure: 'hero', takeaways: 'side', sources: 'footer' },
 };
 
 const zones = (values: (number | null)[], masked = false): DataPoint[] =>
@@ -99,18 +129,22 @@ const text = (id: string, role: TextRole, isLong: boolean): Block => {
   };
 };
 
-function contentOf({ template, content }: Shown): { blocks: Block[]; results: Map<string, BlockData> } {
+function contentOf({ template, content, added }: Shown): {
+  blocks: Block[];
+  results: Map<string, BlockData>;
+} {
   const wants = templateOf(template)?.wants ?? [];
   const isLong = content === 'long';
   const results = new Map<string, BlockData>();
   const blocks: Block[] = [];
   const counts = new Map<string, number>();
-  const add = (kind: Want['block'], question: Want['question']) => {
+  const add = (kind: Added[0], question: Want['question'] = null) => {
     const rank = counts.get(kind) ?? 0;
     counts.set(kind, rank + 1);
     const id = `${kind}-${rank + 1}`;
     const base = { id, mode: 'auto', alt: null } as const;
-    const placement = { mode: 'grid', slot: 'main', order: blocks.length, span: null } as const;
+    const slot = (added && OWN_SLOT[kind]) ?? 'main';
+    const placement = { mode: 'grid', slot, order: blocks.length, span: null } as const;
     const data = (indicator: string) =>
       ({
         from: 'catalogue',
@@ -189,9 +223,20 @@ function contentOf({ template, content }: Shown): { blocks: Block[]; results: Ma
       );
       const decor = { bars: true, arrows: false, heat: false, sparkline: false };
       blocks.push({ ...base, placement, type: 'table', title: null, data: data('i0'), decor });
-    } else if (kind !== 'image' && kind !== 'pictogram') blocks.push(text(id, kind, isLong));
+    } else if (kind === 'webmap')
+      blocks.push({
+        ...base,
+        alt: 'La carte',
+        placement,
+        type: 'map',
+        webmap: null,
+        style: null,
+        extent: 'auto',
+      });
+    else if (kind !== 'image' && kind !== 'pictogram') blocks.push({ ...text(id, kind, isLong), placement });
   };
-  if (content === 'sparse')
+  if (added) for (const one of ORDERS[added.order].slice(0, added.count)) add(...(one as Added));
+  else if (content === 'sparse')
     for (const kind of ['title', 'figure', 'chart', 'sources'] as const) add(kind, 'who-leads');
   else for (const { block, question, count } of wants) for (let i = 0; i < count; i++) add(block, question);
   return { blocks, results };
@@ -206,7 +251,8 @@ async function show(shown: Shown) {
   definition.parameters.theme = shown.skin;
   definition.template.density = shown.density;
   pageOf(definition).blocks = blocks;
-  changeTemplate(definition, shown.template);
+  if (shown.added) definition.template.ref = shown.template;
+  else changeTemplate(definition, shown.template);
   const { theme } = pageThemeOf(definition);
   const { document, layout, problems } = await compose(
     { definition, theme, results: ranked(definition, results), metadata, timeZone: 'Europe/Berlin' },

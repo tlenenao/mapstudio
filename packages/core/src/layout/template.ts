@@ -47,7 +47,7 @@ export type Template = {
   wants: readonly Want[];
 };
 
-// The only template of phase 1: its pages must never move.
+// The one of the first pages, which must never move. The new ones have `EVEN_GRID`.
 export const GRID_TEMPLATE: Template = {
   ref: 'grid@1',
   name: 'Grille',
