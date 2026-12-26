@@ -35,6 +35,8 @@ const isTimeZone = (timeZone: string) => {
 // Once signed in: addresses of layers, filters and thresholds need not be public.
 export const appSettingsSchema = z.strictObject({
   trustedUrls: z.array(z.string()),
+  // Never sent a token: only the maps need to know them.
+  publicUrls: z.array(z.string()),
   // An unknown one throws at each use.
   timeZone: z.string().refine(isTimeZone),
   ...catalogueFields,

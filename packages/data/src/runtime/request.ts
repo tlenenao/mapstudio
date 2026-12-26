@@ -71,7 +71,8 @@ function createQueue(size: number) {
 
 const failureOf = (code: number) => {
   if (code === 498 || code === 499) return new DataError('token');
-  return new DataError(code === 401 || code === 403 ? 'denied' : 'query');
+  if (code === 401) return new DataError('sign-in-needed');
+  return new DataError(code === 403 ? 'denied' : 'query');
 };
 /** From what the library throws. It quotes the server and holds the parameters: nothing of it is kept. */
 function readFailure(error: unknown): DataError {
@@ -175,14 +176,17 @@ async function withToken<T>(
   signal: AbortSignal,
   send: (params: Json) => Promise<T>,
 ): Promise<T> {
-  const sendWith = (token: string) => send(token ? { ...params, token } : params);
+  const sendWith = (token: string) =>
+    send(token ? { ...params, token } : params).catch((error: DataError) => {
+      // A server that is not trusted wants a token: it gets none, and none is renewed for it.
+      if (!token && error.code === 'token') throw new DataError('sign-in-needed');
+      throw token && error.code === 'sign-in-needed' ? new DataError('denied') : error;
+    });
   const token = await abortable(signal, () => gate.getToken(url));
   try {
     return await sendWith(token);
   } catch (error) {
     if ((error as DataError).code !== 'token') throw error;
-    // A server that is not trusted wants a token: it gets none, and none is renewed for it.
-    if (!token) throw new DataError('denied');
   }
   return sendWith(await abortable(signal, () => gate.refresh(token)));
 }

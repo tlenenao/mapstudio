@@ -125,13 +125,14 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const catalogue = createCatalogue(dependencies);
       const { grants, jobKinds: kinds = {} } = dependencies;
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
-        const { trustedUrls, timeZone, deployment } = config;
+        const { trustedUrls, publicUrls, timeZone, deployment } = config;
         const assistant = config.assistant && {
           provider: config.assistant.provider === 'simulated' ? ('simulated' as const) : ('model' as const),
         };
         const offered = await catalogue.offered(log);
         return {
           trustedUrls,
+          publicUrls,
           timeZone,
           ...offered,
           ...deployment,

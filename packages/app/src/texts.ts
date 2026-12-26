@@ -426,6 +426,10 @@ export const texts = {
     goneZoning: 'Ce découpage n’est plus disponible.',
     goneEntity: (code: string) => `Le territoire « ${code} » n’est plus dans cette liste.`,
     empty: 'Ce découpage ne contient aucun territoire.',
+    withoutCode: (count: number) =>
+      count === 1
+        ? '1 zone sans code n’est pas affichée.'
+        : `${count} zones sans code ne sont pas affichées.`,
     list: {
       none: 'Aucun territoire ne correspond.',
       more: (shown: number, count: number) =>
@@ -672,6 +676,8 @@ export const texts = {
       timeout: 'Le serveur de données met trop de temps à répondre.',
       token: 'Votre session ne permet plus de lire ces données.',
       denied: 'Vous n’avez pas accès à cette source.',
+      'sign-in-needed':
+        'Le serveur de ces données demande une connexion, et MapStudio ne lui envoie pas la vôtre. Demandez à la personne qui gère MapStudio de vérifier ses réglages.',
       query: 'Le serveur de données a refusé la demande.',
       unexpected: 'La réponse du serveur de données est inattendue.',
       changed: 'Les données ont changé pendant la lecture.',

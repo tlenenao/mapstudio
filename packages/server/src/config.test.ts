@@ -44,6 +44,7 @@ test('reads the variables', () => {
     portalUrl: 'https://portal.example/portal',
     clientId: 'mapstudio',
     trustedUrls: [],
+    publicUrls: [],
     timeZone: 'Etc/UTC',
     adminGroupId: null,
     dataGroupId: null,
@@ -60,6 +61,7 @@ test('reads the variables', () => {
     ...env,
     PORT: '21031',
     TRUSTED_URLS: ' https://a.example/arcgis , http://b.example:6080 ',
+    PUBLIC_URLS: 'https://open.example,https://a.example/other',
     ADMIN_GROUP_ID: 'a'.repeat(32),
     DATA_GROUP_ID: 'd'.repeat(32),
     DEPLOYMENT_FILE: fileOf('deployment.json', '{"projection":3857}'),
@@ -67,6 +69,7 @@ test('reads the variables', () => {
   expect(loadConfig(more)).toMatchObject({
     port: 21031,
     trustedUrls: ['https://a.example/arcgis', 'http://b.example:6080'],
+    publicUrls: ['https://open.example', 'https://a.example/other'],
     adminGroupId: 'a'.repeat(32),
     dataGroupId: 'd'.repeat(32),
     deployment: { zonings: [], projection: 3857 },
@@ -169,6 +172,7 @@ test.each([
   ['TRUSTED_URLS', `https://a.example,HTTPS://b.example/${secret}`],
   ['TRUSTED_URLS', `https://a.example,,https://b.example/${secret}`],
   ['TRUSTED_URLS', `https://a.example https://b.example/${secret}`],
+  ['PUBLIC_URLS', `https://a.example,https://[::1]/${secret}`],
   ['PORT', secret],
   ['PORT', '70000'],
   ['TIME_ZONE', secret],
@@ -192,6 +196,18 @@ test.each([
   expect(error?.message).toContain(name);
   expect(error?.message.match(/[A-Z]+_[A-Z_]+|PORT\b/g)).toEqual([name]);
   expect(`${error?.stack}${JSON.stringify(error)}${error?.cause}`).not.toContain(secret);
+});
+// A server that may receive the token, or never: not both.
+test.each([
+  ['TRUSTED_URLS', 'https://server.example/arcgis', 'https://server.example/arcgis/'],
+  ['TRUSTED_URLS', 'https://a.example,https://server.example/arcgis', 'https://server.example'],
+  ['TRUSTED_URLS', 'https://server.example', 'https://open.example,https://server.example/open'],
+  ['TRUSTED_URLS', 'https://server.example/arcgis', 'https://server.example:443/ArcGIS'],
+  ['PORTAL_URL', 'https://portal.example/portal', 'https://portal.example/portal/sharing'],
+])('an address under %s and PUBLIC_URLS stops the start (%#)', (name, value, open) => {
+  const start = () => loadConfig({ ...env, [name]: value, PUBLIC_URLS: open });
+  expect(start).toThrow(new RegExp(`PUBLIC_URLS.*${name}`));
+  expect(start).not.toThrow(/example/);
 });
 test('says what is wrong with an address', () => {
   expect(() => loadConfig({ ...env, PORTAL_URL: 'https://[::1]' })).toThrow(

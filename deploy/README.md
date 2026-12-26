@@ -14,7 +14,14 @@ Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TL
 
 ## Réglages
 
-`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL` et `TRUSTED_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6. Écrire l'adresse finale de chaque serveur : l'application ne suit aucune redirection, qui emporterait le jeton de la personne vers une adresse non prévue.
+`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL`, `TRUSTED_URLS` et `PUBLIC_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6. Écrire l'adresse finale de chaque serveur : l'application ne suit aucune redirection, qui emporterait le jeton de la personne vers une adresse non prévue.
+
+Deux listes disent quels serveurs, en plus du Portal, les cartes et les données peuvent lire :
+
+- `TRUSTED_URLS` : vos serveurs fédérés. Ils reçoivent le jeton de la personne. N'y mettre que des serveurs que vous gérez.
+- `PUBLIC_URLS` : les serveurs publics, fonds de carte d'Esri ou données ouvertes. Ils ne reçoivent ni jeton ni cookie. Beaucoup refusent d'ailleurs une requête qui porte un jeton : leurs couches ne s'affichent que depuis cette liste. Une couche qui demande une connexion y est refusée, avec un message.
+
+Une adresse ne peut pas être sous les deux listes, ni une liste contenir un dossier de l'autre : le service refuse alors de démarrer et nomme les deux variables. `.env.example` propose les serveurs des fonds de carte publics d'Esri. Une carte dont un serveur n'est dans aucune liste s'ouvre sans la couche de ce serveur, et le dit.
 
 `INDICATORS_FILE` et `DEPLOYMENT_FILE` sont des chemins **dans** le conteneur. Monter ces fichiers par un second fichier de composition, passé après le premier avec `-f` :
 

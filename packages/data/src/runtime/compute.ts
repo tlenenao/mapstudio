@@ -53,6 +53,9 @@ export function columnsOf({ shape, measure, groupFields, spread }: PlannedQuery)
   return [...new Set([...fields, ...names])];
 }
 
+/** The rows without a code, and those with an empty or a blank one, are one group. */
+export const isBlank = (code: Cell): boolean => String(code ?? '').trim() === '';
+
 export function cellOf(row: Table[number], column: string): Cell {
   const cell = Object.hasOwn(row, column) ? row[column] : undefined;
   if (typeof cell === 'string' || cell === null) return cell;
@@ -337,11 +340,11 @@ export function compute({
     if (dimension === undefined) return null;
     const code = cellOf(row, dimension);
     if (code === NONE || code === OTHERS) throw unexpected();
-    const key = code === null ? NONE : String(code);
+    const key = isBlank(code) ? NONE : String(code);
     const labelField = field(roles[1]);
     const label = labelField === undefined ? null : cellOf(row, labelField);
     const named = (cell: Cell, name = '') => domains?.get(name)?.get(String(cell)) ?? cell;
-    const names = code === null ? [] : [named(label, labelField), named(code, dimension), code];
+    const names = key === NONE ? [] : [named(label, labelField), named(code, dimension), code];
     const text = names.map((name) => String(name ?? '')).find((name) => name.trim()) ?? 'Non renseigné';
     const known = labels.get(key) ?? new Map<string, number>();
     labels.set(key, known.set(text, (known.get(text) ?? 0) + n));
