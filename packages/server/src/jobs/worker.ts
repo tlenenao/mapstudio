@@ -100,16 +100,22 @@ export function createWorker({ jobs, lease, log, tickMs = 1000, kinds }: WorkerD
     let failure: JobFailure | null = null;
     let reason: string | undefined;
     let result: JobResult = {};
+    // Of a failure: nothing but the entity where it happened.
+    let at: { result?: JobResult } = {};
     try {
       result = jobResultSchema.parse(await Promise.race([work(), stopped]));
     } catch (error) {
       // The job is no longer that of this run: cancelled, over, taken again, or the service stops.
       if (signal.aborted) return;
-      failure = error instanceof JobFailed ? error.failure : (refused ?? 'render');
+      // The end of the session first: whatever failed then, failed for want of a token.
+      failure = refused ?? (error instanceof JobFailed ? error.failure : 'render');
+      if (error instanceof JobFailed && error.entity !== undefined) at = { result: { entity: error.entity } };
       // Never the message: it may hold a title or an address.
       reason = reasonOf(error);
     }
-    const outcome = failure ? { state: 'failed' as const, failure } : { state: 'done' as const, result };
+    const outcome = failure
+      ? { state: 'failed' as const, failure, ...at }
+      : { state: 'done' as const, result };
     const written = await insist(() => jobs.end(id, outcome, { run }), signal);
     // No token after the end, for a kind that goes on by itself.
     stop.abort();

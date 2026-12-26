@@ -5,6 +5,7 @@ import type { Kysely } from 'kysely';
 import { assetRoutes } from './assets/routes.ts';
 import { createAssets } from './assets/store.ts';
 import { assistantRoutes } from './assistant/routes.ts';
+import { atlasKind } from './atlas/job.ts';
 import { auditRoutes } from './audit.ts';
 import { binRoutes } from './bin/routes.ts';
 import { createBin } from './bin/store.ts';
@@ -65,7 +66,7 @@ export type Dependencies = {
   fetch: typeof fetch;
   now: () => Date;
   newId: () => string;
-  /** What the long jobs make. None yet. */
+  /** What the long jobs make, in place of ours. */
   jobKinds?: JobKinds;
   /** The vault of their tokens. Without it, no long job. */
   grants?: Grants;
@@ -123,7 +124,13 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
         return { portalUrl: config.portalUrl, clientId: config.clientId };
       });
       const catalogue = createCatalogue(dependencies);
-      const { grants, jobKinds: kinds = {} } = dependencies;
+      const { grants } = dependencies;
+      const quotas = createQuotas(dependencies.database);
+      const {
+        jobKinds: kinds = grants
+          ? { atlas: atlasKind({ ...dependencies, catalogue, quotas, log: app.log }) }
+          : {},
+      } = dependencies;
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
         const { trustedUrls, publicUrls, timeZone, deployment } = config;
         const assistant = config.assistant && {
@@ -143,7 +150,6 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       });
       catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);
-      const quotas = createQuotas(dependencies.database);
       const judge = createJudge(catalogue, config.deployment);
       definitionRoutes(api, store, judge);
       styleRoutes(api, createStyles(dependencies));

@@ -29,9 +29,12 @@ export type JobsTable = {
 export class JobFailed extends Error {
   override name = 'JobFailed';
   readonly failure: JobFailure;
-  constructor(failure: JobFailure) {
+  /** The code of the entity whose page failed. */
+  readonly entity: string | undefined;
+  constructor(failure: JobFailure, entity?: string) {
     super(`job: ${failure}`);
     this.failure = failure;
+    this.entity = entity;
   }
 }
 
@@ -64,7 +67,9 @@ export type Grants = {
 
 export type TakenJob = { id: string; run: string; author: string; plan: unknown; done: number };
 type Outcome =
-  { state: 'done'; result: JobResult } | { state: 'failed'; failure: JobFailure } | { state: 'cancelled' };
+  | { state: 'done'; result: JobResult }
+  | { state: 'failed'; failure: JobFailure; result?: JobResult }
+  | { state: 'cancelled' };
 
 const MINUTE = 60_000;
 export const PREPARED_MS = 10 * MINUTE;
@@ -84,6 +89,9 @@ const viewOf = ({ created_at, ended_at, ...row }: Row): JobView => ({
   createdAt: created_at.toISOString(),
   endedAt: ended_at?.toISOString() ?? null,
 });
+
+const totalOf = (plan: JobPlan) =>
+  plan.kind === 'series' ? plan.entities.length : plan.kind === 'atlas' ? plan.codes.length : 1;
 
 export type Jobs = ReturnType<typeof createJobs>;
 export function createJobs({
@@ -118,7 +126,7 @@ export function createJobs({
         .set({
           state: outcome.state,
           failure: outcome.state === 'failed' ? outcome.failure : null,
-          result: outcome.state === 'done' ? JSON.stringify(outcome.result) : null,
+          result: 'result' in outcome ? JSON.stringify(outcome.result) : null,
           ...{ step: null, run: null, beat_at: null, ended_at: now() },
         })
         .where('id', '=', id)
@@ -203,7 +211,7 @@ export function createJobs({
             .insertInto('jobs')
             .values({
               ...{ id, author, title, kind: plan.kind, state: 'prepared', plan: JSON.stringify(plan) },
-              ...{ total: plan.kind === 'series' ? plan.entities.length : 1, created_at: now() },
+              ...{ total: totalOf(plan), created_at: now() },
             })
             .execute();
           return { id, ...(await prepare(trx, id)) };

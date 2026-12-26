@@ -17,6 +17,14 @@ const failures: Record<JobFailure, string> = {
   'switched-off':
     'Les travaux longs viennent d’être désactivés dans MapStudio : ce travail s’est arrêté et ne reprendra pas. Prévenez la personne qui gère MapStudio.',
   'too-many-rows': 'Une couche a trop de lignes. Créez une vue agrégée ou limitez la période.',
+  protected:
+    'Ces données ont un seuil de protection : elles ne peuvent pas être réunies dans un atlas. Aucun fichier n’a été fait.',
+  changed:
+    'L’infographie a été modifiée ou supprimée après votre demande : le travail s’est arrêté. Relancez-le.',
+  page: 'Une page est incomplète : le travail s’est arrêté. Vérifiez la page modèle, puis relancez-le.',
+  'too-large': 'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités.',
+  'export-quota': 'Vous avez atteint votre nombre d’exports du jour. Relancez ce travail demain.',
+  'storage-quota': 'Vos fichiers gardés prennent toute la place permise. Exportez moins de pages à la fois.',
 };
 const steps: Record<JobStep, string> = {
   data: 'Lecture des données',
@@ -55,6 +63,10 @@ export const jobTexts = {
     close: 'Fermer',
     silent: 'MapStudio ne répond pas. Le travail peut continuer : son avancement reviendra ici.',
     untitled: 'Sans titre',
+    entity: (code: string) => `Arrêté à l’entité de code ${code}.`,
+    download: 'Télécharger le PDF',
+    downloading: 'Téléchargement…',
+    notDownloaded: 'Le fichier n’a pas pu être téléchargé. Réessayez.',
   },
   leaving: {
     title: 'Un travail est en cours.',

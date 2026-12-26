@@ -9,6 +9,7 @@ import {
   type Definition,
   type FrozenLayout,
   type Indicator,
+  type JobFailure,
   type PageTheme,
   SKINS,
   themeOf,
@@ -43,28 +44,59 @@ const TRIES = 150;
 // As the editor does for a skin that is gone.
 const FALLBACK = 'editorial@1';
 
-async function composed(request: ComposeRequest, signal: AbortSignal, deps: MakeDeps) {
-  const { config, waitMs = 2000 } = deps;
-  const body = JSON.stringify(request);
+/**
+ * An accepted answer of the renderer, waited for while it has no place. `init`: made again for each try, as a stream is
+ * read only once. `told`: the failure that a status stands for.
+ */
+export async function askRenderer(
+  path: string,
+  init: () => RequestInit,
+  signal: AbortSignal,
+  {
+    fetch,
+    config,
+    waitMs = 2000,
+  }: Pick<MakeDeps, 'fetch' | 'waitMs'> & { config: Pick<Config, 'renderUrl'> },
+  told: Partial<Record<number, JobFailure>> = {},
+): Promise<Response> {
   for (let left = TRIES; left > 0; left--) {
-    const response = await deps
-      .fetch(new URL('/compose', config.renderUrl), {
-        ...{ method: 'POST', headers: { 'content-type': 'application/json' }, body, redirect: 'error' },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
-      })
-      .catch(() => null);
+    const response = await fetch(new URL(path, config.renderUrl), {
+      ...{ method: 'POST', redirect: 'error', ...init() },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+    }).catch(() => null);
     signal.throwIfAborted();
-    if (response?.ok) {
-      const { success, data } = composeResponseSchema.safeParse(await response.json().catch(() => null));
-      signal.throwIfAborted();
-      if (success) return data;
-      break;
-    }
+    if (response?.ok) return response;
     await response?.body?.cancel();
-    if (response?.status !== 503) break;
+    if (response?.status !== 503) throw new JobFailed(told[response?.status ?? 0] ?? 'render');
     await sleep(waitMs, undefined, { signal });
   }
   throw new JobFailed('render');
+}
+async function composed(request: ComposeRequest, signal: AbortSignal, deps: MakeDeps) {
+  const body = JSON.stringify(request);
+  const init = () => ({ headers: { 'content-type': 'application/json' }, body });
+  const response = await askRenderer('/compose', init, signal, deps);
+  const { success, data } = composeResponseSchema.safeParse(await response.json().catch(() => null));
+  signal.throwIfAborted();
+  if (!success) throw new JobFailed('render');
+  return data;
+}
+
+/** By reference, those that the blocks name. One that is missing is left out: its block will fail. */
+export async function indicatorsOf(
+  definition: Definition,
+  { catalogue, log }: Pick<MakeDeps, 'catalogue' | 'log'>,
+): Promise<Map<string, Indicator>> {
+  const indicators = new Map<string, Indicator>();
+  for (const ref of refsOf(definition)) {
+    const [id = '', version] = ref.split('@');
+    const entry = await catalogue.read('indicator', id, Number(version), log).catch((error) => {
+      if (error instanceof ApiFailure) return null;
+      throw error;
+    });
+    if (entry?.content) indicators.set(ref, entry.content as Indicator);
+  }
+  return indicators;
 }
 
 /**
@@ -100,16 +132,7 @@ export async function makePage(
     const settings: Pick<AppSettings, 'zonings' | 'projection' | 'thresholds' | 'timeZone'> = {
       ...{ zonings, projection, thresholds, timeZone: config.timeZone },
     };
-    const indicators = new Map<string, Indicator>();
-    for (const ref of refsOf(definition)) {
-      const [id = '', version] = ref.split('@');
-      const entry = await catalogue.read('indicator', id, Number(version), log).catch((error) => {
-        // The block that names it will fail.
-        if (error instanceof ApiFailure) return null;
-        throw error;
-      });
-      if (entry?.content) indicators.set(ref, entry.content as Indicator);
-    }
+    const indicators = await indicatorsOf(definition, deps);
     signal.throwIfAborted();
     const trustedUrls = [config.portalUrl, ...config.trustedUrls];
     const { results, entityName } = await readFigures(definition, {
