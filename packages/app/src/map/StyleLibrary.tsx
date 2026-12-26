@@ -64,7 +64,7 @@ function SaveForm({
   const [isSaving, setIsSaving] = useState(false);
   const form = useRef<HTMLDivElement>(null);
   // The button that opened it is gone.
-  useEffect(() => form.current?.querySelector<HTMLElement>('button, input')?.focus(), []);
+  useEffect(() => form.current?.querySelector<HTMLElement>('select, input')?.focus(), []);
   useEffect(() => {
     const stop = new AbortController();
     contentsOf(session)

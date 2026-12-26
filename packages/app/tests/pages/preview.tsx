@@ -39,7 +39,7 @@ const PROPOSALS: Record<string, readonly Action[]> = {
       ...{ do: 'create', subject: 'workshop', entity: null, format: 'square', angle: 'ranking' },
       period: { kind: 'year', year: 2024 },
     },
-    { do: 'remove', blocks: ['new-0-4'] },
+    { do: 'remove', blocks: ['new-0-3'] },
   ],
 };
 
