@@ -107,7 +107,13 @@ jobs:
       # The screen when a test failed. Invented data only: anyone can download it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
-        with: { name: "browser-${{ matrix.part }}", path: test-results, retention-days: 7, if-no-files-found: ignore }
+        with:
+          {
+            name: "browser-${{ matrix.part }}",
+            path: test-results,
+            retention-days: 7,
+            if-no-files-found: ignore,
+          }
   # Required check. Without its condition, it would be skipped after a failure, and GitHub counts a skipped job as passing.
   browser:
     needs: browser-tests
