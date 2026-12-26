@@ -6,6 +6,7 @@ import type { AssetType, Database } from '../database.ts';
 import { reachable } from '../definitions/access.ts';
 import { ApiFailure } from '../failure.ts';
 import type { User } from '../identity.ts';
+import { readable } from '../models/access.ts';
 import type { QuotaStore } from '../quotas/store.ts';
 
 const MAX_ASSETS = 200;
@@ -13,6 +14,13 @@ const MB = 1024 * 1024;
 // The driver receives bytes as a text twice as long: a page of 20 images, each in one piece, would not fit in the
 // memory of the service. Nor would 20 pieces of 512 KB beside two exports: scripts/pdf-checks/run.mjs measures it.
 const PIECE = 64 * 1024;
+
+/** What names images: whoever reaches it sees those that their own owner put in it. */
+export type Place = { in: 'definition' | 'model'; id: string };
+const PLACES = {
+  definition: { table: 'definition_assets', key: 'definition_id' },
+  model: { table: 'model_assets', key: 'model_id' },
+} as const;
 
 /** Already clean: see `routes.ts`. */
 export type NewAsset = { type: AssetType; width: number; height: number; bytes: Buffer };
@@ -58,28 +66,36 @@ export function createAssets({
 
   /**
    * Those of this person, and those that their own owner put in the infographic. Without this, naming the image of
-   * someone else in an infographic would open it.
+   * someone else in an infographic would open it. The same for a model.
    */
-  const imagesFor = (db: Kysely<Database>, user: User, definition: string) =>
-    reachable(db, user, definition, 'read')
-      .innerJoin('assets', (join) => join.onTrue())
+  const imagesFor = (db: Kysely<Database>, user: User, { in: kind, id }: Place) => {
+    const reached =
+      kind === 'definition'
+        ? reachable(db, user, id, 'read').select('definitions.id')
+        : readable(db, user, id).select('models.id');
+    const { table, key } = PLACES[kind];
+    return db
+      .selectFrom('assets')
+      .where(sql<boolean>`exists (${reached})`)
       .where(
-        sql<boolean>`(assets.owner = ${user.username} or exists (select from definition_assets
-          where definition_id = definitions.id and asset_id = assets.id))`,
+        sql<boolean>`(assets.owner = ${user.username} or exists (select from ${sql.table(table)}
+          where ${sql.ref(key)} = ${id}::uuid and asset_id = assets.id))`,
       );
+  };
 
   return {
-    /** This person puts these images in the infographic: whoever reads it may see those that are theirs. */
+    /** This person puts these images there: whoever reads it may see those that are theirs. */
     async give(
       db: Kysely<Database>,
       user: User,
-      definition: string,
+      { in: kind, id: place }: Place,
       named: readonly string[],
     ): Promise<void> {
       const ids = named.filter((id) => z.uuid().safeParse(id).success);
       if (ids.length === 0) return;
-      await sql`insert into definition_assets (definition_id, asset_id)
-        select ${definition}::uuid, id from assets where owner = ${user.username} and id = any(${ids}::uuid[])
+      const { table, key } = PLACES[kind];
+      await sql`insert into ${sql.table(table)} (${sql.ref(key)}, asset_id)
+        select ${place}::uuid, id from assets where owner = ${user.username} and id = any(${ids}::uuid[])
         on conflict do nothing`.execute(db);
     },
 
@@ -117,11 +133,11 @@ export function createAssets({
 
     /** One that an infographic names, or a version of it, for whoever reads them. */
     async findIn(user: User, definition: string, id: string): Promise<{ type: AssetType; size: number }> {
-      const row = await imagesFor(database, user, definition)
+      const row = await imagesFor(database, user, { in: 'definition', id: definition })
         .where('assets.id', '=', id)
         .where(
-          sql<boolean>`exists (select from (select definitions.definition union all
-              select definition from definition_versions where definition_id = definitions.id) as named
+          sql<boolean>`exists (select from (select definition from definitions where id = ${definition}::uuid union all
+              select definition from definition_versions where definition_id = ${definition}::uuid) as named
             where jsonb_path_exists(named.definition,
               '$.pages[*].blocks[*] ? (@.type == "image" && @.asset == $id)', jsonb_build_object('id', ${id}::text)))`,
         )
@@ -131,20 +147,33 @@ export function createAssets({
       return row;
     },
 
+    /** One that was put in a model, for whoever reads it: also that of an older version. */
+    async findInModel(user: User, model: string, id: string): Promise<{ type: AssetType; size: number }> {
+      const row = await imagesFor(database, user, { in: 'model', id: model })
+        .where('assets.id', '=', id)
+        .where(
+          sql<boolean>`exists (select from model_assets where model_id = ${model}::uuid and asset_id = assets.id)`,
+        )
+        .select(['assets.type', sql<number>`octet_length(bytes)`.as('size')])
+        .executeTakeFirst();
+      if (!row) throw new ApiFailure('not-found');
+      return row;
+    },
+
     /**
-     * Gives this person their own copy of the images of an infographic, and tells the new identifier of each. Those
-     * that are theirs, or that the infographic may not show, are left out.
+     * Gives this person their own copy of the images of an infographic or a model, and tells the new identifier of each. Those
+     * that are theirs, or that it may not show, are left out.
      */
     async copyTo(
       trx: Transaction<Database>,
       user: User,
-      definition: string,
+      place: Place,
       named: readonly string[],
     ): Promise<Map<string, string>> {
       const copies = new Map<string, string>();
       const ids = named.filter((id) => z.uuid().safeParse(id).success);
       if (ids.length === 0) return copies;
-      const images = await imagesFor(trx, user, definition)
+      const images = await imagesFor(trx, user, place)
         .where('assets.id', 'in', ids)
         .where('assets.owner', '<>', user.username)
         .select(['assets.id', 'assets.sha256', sql<number>`octet_length(bytes)`.as('size')])

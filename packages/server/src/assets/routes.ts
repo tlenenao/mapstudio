@@ -179,4 +179,8 @@ export const assetRoutes =
       const { id, asset } = parse(placeSchema, request.params, 'not-found');
       return give(request, reply, asset, () => assets.findIn(request.user, id, asset));
     });
+    app.get('/models/:id/assets/:asset', async (request, reply) => {
+      const { id, asset } = parse(placeSchema, request.params, 'not-found');
+      return give(request, reply, asset, () => assets.findInModel(request.user, id, asset));
+    });
   };

@@ -14,6 +14,7 @@ export * from './editions.ts';
 export * from './export.ts';
 export * from './jobs.ts';
 export * from './measures.ts';
+export * from './models.ts';
 export * from './notices.ts';
 export * from './ops.ts';
 export * from './quotas.ts';

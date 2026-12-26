@@ -18,7 +18,7 @@ import {
   type VersionSummary,
 } from '@mapstudio/core';
 import { type Kysely, sql, type Transaction } from 'kysely';
-import { createAssets } from '../assets/store.ts';
+import { createAssets, type Place } from '../assets/store.ts';
 import type { Database } from '../database.ts';
 import { ApiFailure } from '../failure.ts';
 import type { User } from '../identity.ts';
@@ -53,7 +53,7 @@ export type ListQuery = {
 
 // A failure here is that of the service, never `invalid`: the person sent nothing wrong. The log names the row, and
 // nothing that it holds. A more recent definition is not lost: another instance of the service reads it.
-function readStored(id: string, definition: unknown): Definition {
+export function readStored(id: string, definition: unknown): Definition {
   try {
     return parseDefinition(definition);
   } catch (error) {
@@ -90,7 +90,7 @@ const imagesOf = ({ pages }: Definition): string[] =>
 const folded = (text: unknown) =>
   sql`replace(replace(lower(translate(regexp_replace(normalize(${text}, NFKD), '[\\u0300-\\u036f]', '', 'g'),
     '’ŒÆ', '''œæ')), 'œ', 'oe'), 'æ', 'ae')`;
-function contentOf(definition: Definition) {
+export function contentOf(definition: Definition) {
   const text = JSON.stringify(definition);
   // Without this, small changes add up to a definition that no longer fits in the memory of the service.
   if (Buffer.byteLength(text) > MAX_BYTES) throw new ApiFailure('too-large');
@@ -154,8 +154,22 @@ export function createStore({
         updated_at: at,
       })
       .execute();
-    await assets.give(db, user, id, imagesOf(definition));
+    await assets.give(db, user, { in: 'definition', id }, imagesOf(definition));
     return { id, at, layout };
+  }
+
+  /** The images of what is about to be written are now those of this person. `from`: where it was read. */
+  async function takeImages(
+    trx: Transaction<Database>,
+    user: User,
+    from: Place,
+    definition: Definition,
+  ): Promise<void> {
+    const copies = await assets.copyTo(trx, user, from, imagesOf(definition));
+    for (const { blocks } of definition.pages)
+      for (const block of blocks)
+        if (block.type === 'image' && block.asset !== null)
+          block.asset = copies.get(block.asset) ?? block.asset;
   }
 
   // Expired but taken by nobody, the lock is still that of its tab: a long pause does not stop the work.
@@ -252,7 +266,7 @@ export function createStore({
       await assets.give(
         trx,
         user,
-        id,
+        { in: 'definition', id },
         imagesOf(next).filter((image) => !before.has(image)),
       );
       return revision + 1;
@@ -260,6 +274,11 @@ export function createStore({
 
   return {
     requireAccess,
+    // For a model, in its own transaction.
+    insert,
+    takeImages,
+    giveToModel: (trx: Transaction<Database>, user: User, id: string, definition: Definition) =>
+      assets.give(trx, user, { in: 'model', id }, imagesOf(definition)),
 
     async list(user: User, { limit, before, scope, search }: ListQuery): Promise<DefinitionSummary[]> {
       let query = database
@@ -300,11 +319,7 @@ export function createStore({
         if (!row) throw new ApiFailure('not-found');
         const definition = readStored(id, row.definition);
         definition.title.text = copyTitle(definition.title.text);
-        const copies = await assets.copyTo(trx, user, id, imagesOf(definition));
-        for (const { blocks } of definition.pages)
-          for (const block of blocks)
-            if (block.type === 'image' && block.asset !== null)
-              block.asset = copies.get(block.asset) ?? block.asset;
+        await takeImages(trx, user, { in: 'definition', id }, definition);
         const copy = await insert(trx, user, { definition, layout: row.layout });
         return { id: copy.id };
       }),

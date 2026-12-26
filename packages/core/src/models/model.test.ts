@@ -1,0 +1,318 @@
+import { expect, test } from 'vitest';
+import { requestsIn, settle, variantsOf } from '../create/index.ts';
+import { CATALOGUE, CHOICE, indicatorOf } from '../create/testing/index.ts';
+import {
+  type Block,
+  type BlockOf,
+  type Definition,
+  neutralOptions,
+  neutralRequest,
+  pageOf,
+  parseDefinition,
+  type RichText,
+} from '../schema/index.ts';
+import { neutralLayer, neutralSpec, newMapBlock } from '../style/index.ts';
+import { type Answers, fromModel, type ModelAsk, missingIn, modelOf, updatedFrom } from './model.ts';
+
+const ALL: ModelAsk[] = ['entity', 'period', 'layers'];
+const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
+const words = (text: string): RichText => [{ kind: 'body', align: 'left', runs: [{ text }] }];
+const base = (id: string) => ({ id, mode: 'locked', alt: 'Baisse à 86421', placement }) as const;
+const ask = (indicator: string, changes = {}) => ({
+  from: 'catalogue' as const,
+  request: {
+    ...{ indicator, groupBy: { kind: 'none' as const }, compare: 'none' as const },
+    ...neutralRequest(),
+    ...changes,
+  },
+});
+const symbol = {
+  ...{ type: 'esriSFS' as const, style: 'esriSFSSolid' as const },
+  color: [1, 2, 3, 255] as [number, number, number, number],
+};
+const label = (expression: string) => ({
+  text: { from: 'arcade' as const, expression },
+  ...{ font: 'Noto Sans', bold: false, size: 9, color: '#112233', halo: null, placement: 'auto' as const },
+  ...{ scales: { min: null, max: null }, once: true },
+});
+const layerUrl = 'https://portal.example/server/rest/services/repairs/FeatureServer/0';
+const styled = (key: string, spec: object | null) => ({
+  ...neutralLayer(key, layerUrl),
+  style: {
+    ...{ from: null, edited: true },
+    spec: spec && { ...neutralSpec('classes'), field: 'delay', ...spec },
+    renderer: {
+      type: 'classBreaks' as const,
+      field: 'delay',
+      minValue: 86421,
+      classBreakInfos: [{ classMaxValue: 97531, label: 'De 86421 à 97531', symbol }],
+    },
+  },
+});
+
+/** Every place where a page may hold a value of the data. */
+function full(): Definition {
+  const text = (id: string, role: 'title' | 'body' | 'sources', said: string): Block => ({
+    ...{ ...base(id), type: 'text', role, text: words(said) },
+  });
+  const map: BlockOf<'map'> = {
+    ...newMapBlock('map', placement),
+    alt: '86421 réparations',
+    layers: [
+      styled('spec', { method: 'manual', classes: 2, limits: [86421], breaks: 'fixed', title: 'Délai' }),
+      { ...styled('expert', null), labels: label('IIf($feature.delay > 86421, "Retard", "")') },
+      {
+        ...neutralLayer('filters', layerUrl),
+        labels: label('$feature.name'),
+        filters: [
+          { field: 'kind', test: { is: 'one-of', values: ['secret-86421'] } },
+          { field: 'delay', test: { is: 'between', from: 86421, to: null } },
+          { field: 'zone', test: { is: 'entity' } },
+          { field: 'day', test: { is: 'period', period: { kind: 'year', year: 2024 } } },
+        ],
+      },
+    ],
+  };
+  const [variant] = variantsOf(CHOICE, CATALOGUE);
+  const start = variant?.definition as Definition;
+  return parseDefinition({
+    ...start,
+    title: { mode: 'auto', text: '86421 réparations en Zone A' },
+    parameters: {
+      ...start.parameters,
+      entity: { level: 'zone', code: 'Z-86421' },
+      period: { kind: 'year', year: 2024 },
+    },
+    tables: [
+      {
+        ...{ id: 'typed', name: 'Stock', source: 'Relevé 86421', date: '2024-06-30' },
+        columns: [
+          { name: 'Rayon', kind: 'text' },
+          { name: 'Pièces', kind: 'number' },
+        ],
+        rows: [
+          ['Freins 13579', 24680],
+          ['Pneus', 86421],
+        ],
+      },
+    ],
+    pages: [
+      {
+        id: 'page-1',
+        blocks: [
+          text('title', 'title', 'Déjà 86421 réparations'),
+          text('sources', 'sources', 'Relevé 86421'),
+          text('body', 'body', 'Comment lire la page'),
+          {
+            ...{ ...base('kpi'), type: 'kpi', kind: 'gauge', label: 'Sur 86421', data: ask('repairs@2') },
+            target: { value: 97531, label: 'Objectif' },
+          },
+          {
+            ...{ ...base('peers'), type: 'chart', kind: 'bar', title: 'Par zone' },
+            data: ask('repairs@2', {
+              ...{ groupBy: { kind: 'dimension', dimension: 'sector', limit: 10 }, entity: null },
+              with: ['delay@2'],
+            }),
+            options: {
+              ...neutralOptions(),
+              highlight: 'Z-86421',
+              target: { value: 97531, label: 'Objectif' },
+              annotations: [
+                { kind: 'line', at: 'mean', label: 'Moyenne : 86421' },
+                { kind: 'line', at: 86421, label: 'Seuil' },
+                { kind: 'band', at: 'previous', label: 'Avant' },
+                { kind: 'band', at: { from: 86421, to: 97531 }, label: 'Norme' },
+                { kind: 'event', key: '2024', label: 'Ouverture' },
+                { kind: 'callout', key: 'Z-86421', label: 'Le plus haut' },
+              ],
+            },
+          },
+          {
+            ...{ ...base('curve'), type: 'chart', kind: 'line', title: null, options: neutralOptions() },
+            data: ask('repairs@2', {
+              groupBy: { kind: 'time', unit: 'year' },
+              period: { kind: 'between', from: '2020-01-01', to: '2024-12-31' },
+            }),
+          },
+          {
+            ...{ ...base('rows'), type: 'table', title: '86421 pièces' },
+            data: { from: 'table', table: 'typed', columns: [0, 1] },
+            decor: { bars: false, arrows: false, heat: false, sparkline: false },
+          },
+          map,
+        ],
+      },
+    ],
+  });
+}
+const blockOf = <T extends Block['type']>(definition: Definition, id: string) =>
+  pageOf(definition).blocks.find((block) => block.id === id) as BlockOf<T>;
+const answers = (changes: Partial<Answers> = {}): Answers => ({
+  ...{ entity: { level: 'zone', code: 'Z-86421' }, period: { kind: 'year', year: 2024 }, layers: {} },
+  ...changes,
+});
+
+test('no value of the page is left in its model, which is still a valid page', () => {
+  const definition = full();
+  const model = modelOf(definition, ALL);
+  expect(parseDefinition(model)).toEqual(model);
+  expect(JSON.stringify(model)).not.toMatch(/86421|97531|13579|24680|2024|Freins|Pneus|Relevé|Retard/);
+  expect(model.parameters).toMatchObject({ entity: null, period: { kind: 'last-complete', unit: 'year' } });
+  expect(model.tables).toMatchObject([
+    { id: 'typed', columns: definition.tables[0]?.columns, rows: [], source: 'À compléter' },
+  ]);
+  // The page itself has not moved.
+  expect(definition).toEqual(full());
+});
+test('what the author wrote stays, but for the texts that the data write', () => {
+  const model = modelOf(full(), ALL);
+  expect(blockOf<'text'>(model, 'title')).toMatchObject({ mode: 'auto', text: [], alt: null });
+  expect(blockOf<'text'>(model, 'sources')).toMatchObject({ mode: 'auto', text: [] });
+  expect(blockOf<'text'>(model, 'body')).toMatchObject({
+    mode: 'locked',
+    text: words('Comment lire la page'),
+  });
+  expect(blockOf<'chart'>(model, 'peers')).toMatchObject({
+    title: 'Par zone',
+    options: {
+      annotations: [
+        { kind: 'line', at: 'mean', label: '' },
+        { kind: 'band', at: 'previous', label: 'Avant' },
+      ],
+    },
+  });
+  expect(blockOf<'kpi'>(model, 'kpi')).toMatchObject({ label: null, target: null });
+});
+test('a title written by hand stays, unless it has a figure', () => {
+  const titled = (text: string) => modelOf({ ...full(), title: { mode: 'locked', text } }, ALL).title;
+  expect(titled('Fiche de zone')).toEqual({ mode: 'locked', text: 'Fiche de zone' });
+  expect(titled('86421 réparations')).toEqual({ mode: 'auto', text: 'Sans titre' });
+});
+test('a style keeps what its author chose, never the limits read in the data', () => {
+  const [spec, expert, filters] = blockOf<'map'>(modelOf(full(), ALL), 'map').layers;
+  expect(spec?.style).toMatchObject({
+    spec: { type: 'classes', field: 'delay', method: 'natural-breaks', limits: null, breaks: 'recompute' },
+    renderer: { type: 'simple', symbol },
+  });
+  expect(spec?.style?.spec?.title).toBe('Délai');
+  expect(expert).toMatchObject({ style: null, labels: null });
+  expect(filters?.labels).toEqual(label('$feature.name'));
+  // A filter by a value would name one; those of the page follow it.
+  expect(filters?.filters).toEqual([
+    { field: 'zone', test: { is: 'entity' } },
+    { field: 'day', test: { is: 'period', period: null } },
+  ]);
+});
+test('what is not asked stays as the author chose it', () => {
+  const definition = full();
+  const { entity, period } = modelOf(definition, []).parameters;
+  expect({ entity, period }).toEqual({
+    entity: definition.parameters.entity,
+    period: definition.parameters.period,
+  });
+  expect(requestsIn(modelOf(definition, []))).toEqual(requestsIn(definition));
+});
+
+test('with the first answers, the same layout and the same requests', () => {
+  const definition = full();
+  const made = fromModel(modelOf(definition, ALL), answers());
+  expect(parseDefinition(made)).toEqual(made);
+  expect(requestsIn(made)).toEqual(requestsIn(definition));
+  expect(made.parameters).toEqual(definition.parameters);
+  expect(made.template).toEqual(definition.template);
+  expect(pageOf(made).blocks.map(({ id, placement }) => [id, placement])).toEqual(
+    pageOf(definition).blocks.map(({ id, placement }) => [id, placement]),
+  );
+  // Among its peers, the entity stands out again.
+  expect(blockOf<'chart'>(made, 'peers').options.highlight).toBe('Z-86421');
+  expect(blockOf<'chart'>(made, 'curve').options.highlight).toBeNull();
+});
+test('the pages that the application makes give the same requests too', () => {
+  for (const period of [
+    { kind: 'last-complete', unit: 'month' },
+    { kind: 'last-complete', unit: 'year' },
+    { kind: 'year', year: 2024 },
+    { kind: 'last-months', count: 12 },
+  ] as const)
+    for (const entity of [null, { level: 'zone', code: 'a' }])
+      for (const variant of variantsOf({ ...CHOICE, period, entity }, CATALOGUE)) {
+        const definition = settle(variant, new Map());
+        const made = fromModel(modelOf(definition, ALL), answers({ entity, period }));
+        expect(requestsIn(made)).toEqual(requestsIn(definition));
+      }
+});
+test('a curve follows another year', () => {
+  const made = fromModel(modelOf(full(), ALL), answers({ period: { kind: 'year', year: 2026 } }));
+  expect(blockOf<'chart'>(made, 'curve').data).toMatchObject({
+    request: { period: { kind: 'between', from: '2022-01-01', to: '2026-12-31' } },
+  });
+});
+test('another indicator takes the place of one, and its blocks go when nothing does', () => {
+  const model = modelOf(full(), ALL);
+  const other = fromModel(model, answers({ layers: { 'repairs@2': 'visits@2' } }));
+  expect(new Set(requestsIn(other).map(({ indicator }) => indicator))).toEqual(new Set(['visits@2']));
+  expect(blockOf<'chart'>(other, 'peers').data).toMatchObject({ request: { with: ['delay@2'] } });
+  const less = fromModel(model, answers({ layers: { 'delay@2': null } }));
+  expect(blockOf<'chart'>(less, 'peers').data).toMatchObject({ request: { with: [] } });
+  const none = fromModel(model, answers({ layers: { 'repairs@2': null } }));
+  expect(pageOf(none).blocks.map(({ id }) => id)).toEqual(['title', 'sources', 'body', 'rows', 'map']);
+  // A name of every object is no answer.
+  expect(requestsIn(fromModel(model, answers()))[0]?.indicator).toBe('repairs@2');
+});
+
+test('an indicator that is gone is named, with those that can answer the same', () => {
+  const [kept, unit] = [indicatorOf('kept'), indicatorOf('unit', { unit: '%' })];
+  const gone = indicatorOf('repairs');
+  const definition = modelOf(full(), ALL);
+  const sector = { id: 'sector', name: 'sector', field: 'sector', zoning: 'sector' };
+  const date = { field: 'day', precision: 'day', finest: 'month' } as const;
+  const twin = indicatorOf('twin', { dimensions: [sector], date });
+  const elsewhere = indicatorOf('elsewhere', { dimensions: [sector], date, subject: 'stock' });
+  const delay = CATALOGUE.indicators.filter(({ id }) => id === 'delay');
+  const catalogue = { ...CATALOGUE, indicators: [kept, unit, twin, elsewhere, ...delay] };
+  const known = new Map([['repairs@2', gone]]);
+  // Neither grouped nor dated as the blocks ask, in another unit, or of another subject.
+  expect(missingIn(definition, catalogue, { known })).toEqual([
+    { ref: 'repairs@2', blocks: ['kpi', 'peers', 'curve'], candidates: ['twin@2'] },
+  ]);
+  // Without a word on it, its unit is not known.
+  expect(missingIn(definition, catalogue)[0]?.candidates).toEqual(['twin@2', 'delay@2']);
+  expect(missingIn(definition, CATALOGUE)).toEqual([]);
+  // Offered, but on a layer that this person cannot read; a candidate must not be either.
+  const refused = new Set(['repairs@2', 'visits@2']);
+  const [missing] = missingIn(definition, CATALOGUE, { refused });
+  expect(missing?.ref).toBe('repairs@2');
+  expect(missing?.candidates).toEqual(['parts@2', 'returns@2']);
+});
+test('an older version of an indicator is still there', () => {
+  const newer = CATALOGUE.indicators.map((one) => ({ ...one, version: 3 }));
+  expect(missingIn(modelOf(full(), ALL), { ...CATALOGUE, indicators: newer })).toEqual([]);
+});
+
+test('a new version keeps what was locked, if it still has it, and the rows that were typed', () => {
+  const mine = full();
+  const model = modelOf(mine, ALL);
+  const page = pageOf(model);
+  const next = fromModel(
+    { ...model, pages: [{ ...page, blocks: page.blocks.filter(({ id }) => id !== 'body') }] },
+    answers(),
+  );
+  const updated = updatedFrom(mine, next);
+  expect(parseDefinition(updated)).toEqual(updated);
+  expect(blockOf<'kpi'>(updated, 'kpi')).toEqual(blockOf<'kpi'>(mine, 'kpi'));
+  expect(blockOf(updated, 'body')).toBeUndefined();
+  expect(updated.tables).toEqual(mine.tables);
+  // What nobody locked is that of the model.
+  const free = structuredClone(mine);
+  Object.assign(blockOf<'kpi'>(free, 'kpi'), { mode: 'auto' });
+  expect(blockOf<'kpi'>(updatedFrom(free, next), 'kpi').target).toBeNull();
+});
+test('a locked block keeps its table when the new version has it no more, or another one', () => {
+  const mine = full();
+  const next = fromModel(modelOf(mine, ALL), answers());
+  expect(updatedFrom(mine, { ...next, tables: [] }).tables).toEqual(mine.tables);
+  const [table] = next.tables;
+  const other = { ...next, tables: [{ ...table, columns: [{ name: 'Seule', kind: 'text' }] }] } as Definition;
+  const updated = updatedFrom(mine, other);
+  expect(parseDefinition(updated).tables).toEqual(mine.tables);
+});
