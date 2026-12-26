@@ -1,4 +1,6 @@
 // Records, without a graphics card: how smooth a gesture is beside live maps, and how long the first map takes.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type Block, newDefinition, newMapBlock } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
 import { simulateMaps, WEBMAPS } from './arcgis.ts';
@@ -98,4 +100,20 @@ test('a gesture beside 0, 1 and 2 live maps, and the first map', async ({
   await page.locator('[data-map="picture"]').first().waitFor({ timeout: 60_000 });
   record(`first map, processor 4 times slower: ${Date.now() - slow} ms`);
   console.log(info.annotations.map(({ description }) => description).join('\n'));
+});
+
+// The application that is delivered takes 10. One `await` at the top of a page of the tests, and Rolldown no longer puts
+// the files of this build together: 389 of them, and a first map that nobody waits for.
+test('the SDK comes in a few files here too, as in the application', () => {
+  const manifest = JSON.parse(
+    readFileSync(join(import.meta.dirname, '../dist-test/.vite/manifest.json'), 'utf8'),
+  );
+  const files = new Set<string>();
+  const add = (name: string) => {
+    if (files.has(name)) return;
+    files.add(name);
+    for (const one of manifest[name].imports ?? []) add(one);
+  };
+  add('../map/src/index.ts');
+  expect(files.size).toBeLessThan(100);
 });
