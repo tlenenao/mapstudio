@@ -305,7 +305,10 @@ function isAsWritten({ kind, layer }: Printed, labels: LayerSetting['labels']): 
   return [labelingInfo ?? []].flat().every((one) => {
     const { labelExpressionInfo, labelExpression } = objectIn(one);
     const { expression, value } = objectIn(labelExpressionInfo);
-    return wanted !== undefined && expression === wanted && !labelExpression && !value;
+    if (wanted === undefined || expression !== wanted || value) return false;
+    // The SDK writes the old way too, when it can.
+    const fields = fieldsOfScript(textOf(wanted)) ?? [];
+    return !labelExpression || fields.some((field) => labelExpression === `[${field}]`);
   });
 }
 function isLabelled({ kind, layer }: Printed, address: string, policies: Rules['policies']): boolean {

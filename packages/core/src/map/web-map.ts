@@ -273,7 +273,8 @@ export function serviceOf(address: string, kind: string): string {
       kind.endsWith('MapServiceLayer') ? address.replace(/(\/MapServer)\/\d+$/i, '$1') : address,
     );
   const path = plain(upTo(address, address.indexOf('{'))).toLowerCase();
-  return /^.*?\/services\/.+?\/[a-z]+server(?=\/|$)/.exec(path)?.[0] ?? path;
+  // Or the item of the Portal that holds the file.
+  return /^.*?\/(?:services\/.+?\/[a-z]+server|content\/items\/[\da-f]{32})(?=\/|$)/.exec(path)?.[0] ?? path;
 }
 const partsOf = (value: unknown) => (Array.isArray(value) ? value.filter(isObject) : []);
 const definitionOf = ({ layerDefinition }: Record<string, unknown>) =>
@@ -308,7 +309,8 @@ function filtersOf(layer: Record<string, unknown>, kind: string): [string, strin
 /** A layer whose content is in an item. `own`: the addresses that the map gives beside it. */
 type InItem = { drawn: DrawnLayer; source: Source; item: string; kind: string; own: string[] };
 /** Whether nothing else can stand for it. A WMS draws from other addresses than its own. */
-export const isExact = (service: string) => !/^https:/.test(service) || /\/[a-z]+server$/.test(service);
+export const isExact = (service: string) =>
+  !/^https:/.test(service) || /\/(?:[a-z]+server|items\/[\da-f]{32})$/.test(service);
 const marksOf = (addresses: string[], kind: string, mark: Mark): string[] => {
   const all = addresses.map((address) => serviceOf(address, kind));
   return [...new Set([...all, ...all.filter((one) => !isExact(one)).map(hostOnly)])].map(mark);
@@ -369,8 +371,11 @@ function* readLayers(
     const found = yield* addressesOf(layer, kind, budget, isInItem);
     if (isInItem || isObject(layer.featureCollection)) source.hasRows = true;
     if (found?.pictures.length) source.pictures = found.pictures.map(mark);
-    if (found && !isInItem && (found.addresses.length > 0 || source.hasRows))
-      source.from = marksOf(found.addresses, kind, mark);
+    // The style of prepared tiles is said beside their item, and that is what is printed.
+    const isStyled = kind === 'VectorTileLayer' && !found;
+    const told = isStyled ? yield* addressesOf({ ...layer, itemId: null }, kind, budget) : found;
+    if (told && !isInItem && (told.addresses.length > 0 || source.hasRows))
+      source.from = marksOf(told.addresses, kind, mark);
     // Prepared tiles, not the rows of a layer.
     if (kind === 'VectorTileLayer' && !found?.addresses.some(canReadAddress)) return void draw([]);
     if (!found) return void draw(null);

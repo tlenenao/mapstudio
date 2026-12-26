@@ -412,6 +412,18 @@ test('a blank map has the usual background of the Portal, that the service reads
   expect(await judged([{ ...tiles, url: `${HOST}/Else/MapServer` }], given)).toBe('other-layer');
   expect(await judged([tiles], { ...given, source: { from: 'none' } })).toBe('other-layer');
 });
+test('vector tiles whose web map says the item and the style', async () => {
+  const [itemId, layerType] = ['e'.repeat(32), 'VectorTileLayer'];
+  const style = STYLE.replace('abc', itemId);
+  const tiles = { id: 'v', type: layerType, styleUrl: style };
+  const mapped = (more: object) => ({
+    webMap: { operationalLayers: [], baseMap: { baseMapLayers: [{ id: 'v', layerType, itemId, ...more }] } },
+  });
+  expect(await judged([tiles], mapped({ styleUrl: style }))).toBe('passes');
+  const other = { ...tiles, styleUrl: STYLE.replace('abc', 'f'.repeat(32)) };
+  expect(await judged([other], mapped({ styleUrl: style }))).toBe('other-layer');
+  expect(await judged([tiles], mapped({}))).toBe('unknown-source');
+});
 test('a picture of a map passes beside a protected layer, and its layer does not', async () => {
   const hidden = [REPAIRS];
   const webMap = { operationalLayers: [plain] };
@@ -464,6 +476,12 @@ test('the labels that the page writes are printed as it writes them', async () =
   expect(await judged([labelled(...(labelingInfoOf(arcade, 'point') as object[]))], setting(arcade))).toBe(
     'passes',
   );
+  // The SDK writes the old way too, beside it.
+  const name: Label = { ...LABEL, text: { from: 'field', field: 'name' } };
+  const both = (labelExpression: string) =>
+    labelled({ ...(labelingInfoOf(name, 'point')[0] as object), labelExpression });
+  expect(await judged([both('[name]')], setting(name))).toBe('passes');
+  expect(await judged([both('[secret]')], setting(name))).toBe('label');
   // None at all.
   expect(await judged([{ ...labelled(...written), showLabels: false }], setting('none'))).toBe('passes');
   expect(await judged([labelled(...written)], setting('none'))).toBe('label');
@@ -563,4 +581,16 @@ test('labels are read at once, however long', async () => {
     expect(await judged([labelled(label)], NAMES)).toBe('label');
   // Never several seconds: the service would answer to nobody.
   expect(performance.now() - start).toBeLessThan(2000);
+});
+test('the layers of a group are judged one by one', async () => {
+  const group = (...layers: object[]) => ({ id: 'group', layerType: 'GroupLayer', layers });
+  const more = { ...plain, id: 'more', url: `${HOST}/More/FeatureServer/0` };
+  const webMap = { operationalLayers: [group(plain, group(more))] };
+  for (const isAtlas of [false, true]) {
+    // Another layer is protected, on the same server.
+    expect(await judged([plain, more], { webMap, isAtlas, hidden: [REPAIRS] })).toBe('passes');
+    expect(await judged([plain, more], { webMap, isAtlas, hidden: [more.url] })).toBe('protected');
+    // Even when the template says nothing of it.
+    expect(await judged([plain], { webMap, isAtlas, hidden: [more.url] })).toBe('protected');
+  }
 });
