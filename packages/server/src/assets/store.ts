@@ -115,13 +115,15 @@ export function createAssets({
       return asset;
     },
 
-    /** One that an infographic names, for whoever reads it. */
+    /** One that an infographic names, or a version of it, for whoever reads them. */
     async findIn(user: User, definition: string, id: string): Promise<{ type: AssetType; size: number }> {
       const row = await imagesFor(database, user, definition)
         .where('assets.id', '=', id)
         .where(
-          sql<boolean>`jsonb_path_exists(definitions.definition,
-            '$.pages[*].blocks[*] ? (@.type == "image" && @.asset == $id)', jsonb_build_object('id', ${id}::text))`,
+          sql<boolean>`exists (select from (select definitions.definition union all
+              select definition from definition_versions where definition_id = definitions.id) as named
+            where jsonb_path_exists(named.definition,
+              '$.pages[*].blocks[*] ? (@.type == "image" && @.asset == $id)', jsonb_build_object('id', ${id}::text)))`,
         )
         .select(['assets.type', sql<number>`octet_length(bytes)`.as('size')])
         .executeTakeFirst();
