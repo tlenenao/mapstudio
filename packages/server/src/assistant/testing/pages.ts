@@ -1,4 +1,4 @@
-import { ACTION_NAMES, type AssistContext } from '@mapstudio/core';
+import { ACTION_NAMES, type AssistContext, MAP_ACTION_NAMES } from '@mapstudio/core';
 import { HOSTILE } from '@mapstudio/core/testing';
 
 // Five pages of an imaginary repair workshop, written by hand. They all offer the same catalogue.
@@ -97,7 +97,8 @@ const page = (
   blocks: Block[] = [],
   facts: AssistContext['facts'] = [],
 ): AssistContext => ({
-  can: [...ACTION_NAMES],
+  // None of them has a map.
+  can: ACTION_NAMES.filter((name) => !MAP_ACTION_NAMES.some((one) => one === name)),
   page: {
     ...{ format: 'a4-portrait', template: 'grid@1', density: 'auto', theme: 'default@1' },
     ...{ subject: null, entity: null, period: { kind: 'last-complete', unit: 'year' } },

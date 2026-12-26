@@ -25,7 +25,7 @@ export function shapeOf(renderer: Renderer): Shape {
   return symbol?.type === 'esriSMS' ? 'point' : symbol?.type === 'esriSLS' ? 'line' : 'polygon';
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** Exactly these classes: a limit by hand may have been left out, and a centre may be out of the values. */
 function asDrawn(spec: StyleSpec, limits: number[]): [StyleSpec, Statistics] | null {
   let [min, max] = [-OPEN, OPEN];

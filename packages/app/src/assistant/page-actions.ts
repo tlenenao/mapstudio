@@ -87,8 +87,9 @@ export const PAGE_APPLIERS: { [N in OfPage]: Applier<Named<N>> } = {
       recipe: (draft) => {
         const { parameters, template, title, pages } = structuredClone(made);
         const { theme } = draft.parameters;
-        if (isOne) Object.assign(draft, { parameters: { ...parameters, theme }, template, title, pages });
-        else pageOf(draft, page).blocks = pageOf({ ...made, pages }, 0).blocks;
+        if (isOne) Object.assign(draft, { parameters: { ...parameters, theme }, template, title });
+        // The page keeps its name: the request that is in progress knows it by that.
+        pageOf(draft, page).blocks = pageOf({ ...made, pages }, 0).blocks;
       },
     };
   },

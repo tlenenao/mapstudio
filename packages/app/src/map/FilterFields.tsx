@@ -8,7 +8,7 @@ import styles from './map-panel.module.css';
 import type { MapSection } from './section.ts';
 
 const say = panelTexts.filter;
-const MOST = 5;
+export const MOST = 5;
 const MOST_VALUES = 50;
 type Test = LayerFilter['test'];
 type Kind = LayerFacts['fields'][number]['kind'];
@@ -44,7 +44,7 @@ export function testOf(
   if (known.length === 0 || known.length > MOST_VALUES) return say.wrongValues;
   return known.includes(null) ? say.wrongNumber : { is, values: known as Value[] };
 }
-function wordsOf({ field, test }: LayerFilter, fields: LayerFacts['fields']): string {
+export function wordsOf({ field, test }: LayerFilter, fields: LayerFacts['fields']): string {
   const name = fields.find((one) => one.name === field)?.alias || field;
   const written = (value: number | null) => (value === null ? null : decimal(value));
   const what =

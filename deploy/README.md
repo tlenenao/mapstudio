@@ -276,6 +276,13 @@ Ce peut être encore plus court : si aucun nettoyage n'a eu lieu pendant un reta
 
 PostgreSQL réutilise la place rendue, mais le volume ne rétrécit pas. **Ce qui est effacé reste dans les sauvegardes déjà faites, jusqu'à ce qu'elles soient elles-mêmes supprimées.**
 
+## Départ d'une personne et journal
+
+Dans « Gestion du catalogue », la personne qui a le droit de changer les réglages trouve deux onglets :
+
+- **Transfert.** Tout ce que possède un compte passe à un autre, ou rien : infographies, corbeille comprise, styles de carte, images et fichiers gardés. L'écran compte avant, puis demande une confirmation qui nomme les deux comptes. Si les nombres ont changé entre-temps, rien n'est transféré et l'écran demande de nouveau. Il ne montre aucun contenu. Le compte qui reçoit doit avoir ouvert MapStudio au moins une fois, et les majuscules comptent. Un travail long du compte qui donne s'arrête. Un export ou une édition en cours s'achève, et son fichier va au compte qui reçoit. Une infographie partagée avec un groupe du compte qui donne lui reste accessible par ce groupe. Les quotas ne bloquent pas un transfert : au-dessus de sa limite, la personne qui reçoit ne peut simplement plus rien ajouter.
+- **Journal.** Qui a fait quoi, et quand : exports, partages, éditions, transferts, suppressions définitives. Ni titre, ni donnée. Aucun écran ne permet de le modifier.
+
 ## Fichiers gardés et éditions
 
 La base garde aussi des fichiers, en morceaux de 64 Ko :

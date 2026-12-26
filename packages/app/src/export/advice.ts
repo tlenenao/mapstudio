@@ -1,8 +1,9 @@
 import type { ChartProblem } from '@mapstudio/core';
 import type { BlockProblem } from '../page/compose.ts';
+import { exportTexts } from '../texts/export.ts';
 import { texts } from '../texts.ts';
 
-const say = texts.export;
+const say = exportTexts;
 // For the causes that another reading does not solve.
 const ADVICE: Partial<Record<string, string>> = {
   [texts.data.unknownIndicator]: say.problems.unknownIndicator,

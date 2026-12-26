@@ -31,3 +31,9 @@ export function find(trees: readonly unknown[], paths: readonly string[], hops =
     }
   return undefined;
 }
+
+/** The name in `themes/<name>/`, or null: the address of the theme is built with it. */
+export function themeNameOf(item: unknown): string | null {
+  const theme = own(item, 'theme');
+  return typeof theme === 'string' ? (/^themes\/([a-z0-9][\w-]{0,63})\/$/i.exec(theme)?.[1] ?? null) : null;
+}

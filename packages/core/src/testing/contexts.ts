@@ -84,3 +84,40 @@ export const sampleContext = (changes: Partial<AssistContext> = {}): AssistConte
   ],
   ...changes,
 });
+
+/** The same page, with a map of two layers: the zones, drawn in classes, and the workshops, as in the web map. */
+export const sampleMapContext = (changes: Partial<AssistContext> = {}): AssistContext => {
+  const { blocks } = sampleContext();
+  return sampleContext({
+    blocks: [...blocks, block('map-1', { type: 'map', room: 0 })],
+    layers: [
+      {
+        ...{ key: 'l1', block: 'map-1', name: 'Zones', geometry: 'polygon' },
+        fields: [
+          { key: 'rate', name: 'Taux de réparation', kind: 'number' },
+          { key: 'people', name: 'Habitants', kind: 'number' },
+          { key: 'kind', name: 'Type d’atelier', kind: 'text' },
+        ],
+        types: ['single', 'categories', 'classes', 'gradient'],
+        palettes: ['sequential', 'diverging', 'series', 'blue', 'green'],
+        ...{ labels: ['kind'], filters: ['rate', 'kind'] },
+        style: {
+          ...{ type: 'classes', field: 'rate', normalise: null, method: 'natural-breaks', classes: 4 },
+          ...{ palette: 'sequential', reversed: false, opacity: 1 },
+        },
+        styles: [{ key: 'zones@1', name: 'Zones en bleu' }],
+        values: [{ key: 'v1', name: 'Vélos', field: 'kind' }],
+      },
+      {
+        ...{ key: 'l2', block: 'map-1', name: 'Ateliers', geometry: 'point' },
+        fields: [
+          { key: 'opened', name: 'Ouverture', kind: 'date' },
+          { key: 'repairs', name: 'Réparations', kind: 'number' },
+        ],
+        ...{ types: ['single', 'size'], palettes: ['sequential'], labels: [], filters: ['opened'] },
+        ...{ style: null, styles: [], values: [] },
+      },
+    ],
+    ...changes,
+  });
+};

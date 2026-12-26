@@ -4,6 +4,7 @@ import {
   type JobView,
   jobCreatedSchema,
   jobViewSchema,
+  type NoticeList,
   noticeListSchema,
 } from '@mapstudio/core';
 import { ApiFailure, type RequestOptions, type SignedRequest } from './api.ts';
@@ -24,6 +25,10 @@ export type JobsClient = {
   file(id: string): Promise<Blob>;
   /** The person has read how it ended: on every device. */
   close(id: string): Promise<void>;
+  /** What happened, the last first. Also when the long jobs are off. */
+  notices(): Promise<NoticeList['items']>;
+  /** The person has seen them. */
+  see(ids: readonly string[]): Promise<void>;
 };
 
 const listSchema = {
@@ -48,8 +53,12 @@ export function createJobsClient(request: SignedRequest): JobsClient {
   }
   const optional = (signal?: AbortSignal) => (signal ? { signal } : {});
   const read = (id: string) => ask(jobViewSchema, 'GET', `/api/jobs/${id}`);
+  const notices = async () => (await ask(noticeListSchema, 'GET', '/api/notifications')).items;
+  const see = async (ids: readonly string[]) => {
+    if (ids.length > 0) await request('POST', '/api/notifications/read', { body: { ids } });
+  };
   const unread = async () => {
-    const { items } = await ask(noticeListSchema, 'GET', '/api/notifications');
+    const items = await notices();
     return items.filter((notice) => !notice.read && /^job-(done|failed)$/.test(notice.kind));
   };
   return {
@@ -80,8 +89,9 @@ export function createJobsClient(request: SignedRequest): JobsClient {
       });
     },
     close: async (id) => {
-      const ids = (await unread()).filter(({ target }) => target === id).map((notice) => notice.id);
-      if (ids.length > 0) await request('POST', '/api/notifications/read', { body: { ids } });
+      await see((await unread()).filter(({ target }) => target === id).map((notice) => notice.id));
     },
+    notices,
+    see,
   };
 }

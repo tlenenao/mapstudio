@@ -7,7 +7,9 @@ export function Button({
   ...props
 }: {
   children: ReactNode;
-  onPress: () => void;
+  /** Without one, `type` sends the form around. */
+  onPress?: () => void;
+  type?: 'submit';
   variant?: 'primary' | 'plain' | 'danger';
   isDisabled?: boolean;
   'aria-label'?: string;

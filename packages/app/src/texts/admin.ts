@@ -45,6 +45,9 @@ export const texts = {
     tab: 'Exploitation',
     notLoaded: 'Cet onglet n’a pas pu être chargé. Rechargez la page si l’erreur persiste.',
   },
+  // Beside the catalogue: each one is loaded when it is opened.
+  screens: { transfer: 'Transfert', audit: 'Journal' },
+  noScreen: 'Cet écran n’a pas pu s’ouvrir. Rechargez la page.',
   retry: 'Réessayer',
   cancel: 'Annuler',
   list: {

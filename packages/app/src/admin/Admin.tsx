@@ -2,7 +2,9 @@ import { type CatalogueKind, CHARTER_SKIN, DEFAULT_CHARTER, type Right } from '@
 import { Banner, Button } from '@mapstudio/ui';
 import {
   type KeyboardEvent,
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useState,
@@ -29,13 +31,27 @@ const loadForms = () => import('./forms.tsx');
 const loadOperations = () => import('./operations/Operations.tsx');
 type Forms = Awaited<ReturnType<typeof loadForms>>;
 
-/** Each part of the catalogue that a person can manage: and the right it asks for. */
-type Listed = CatalogueKind & keyof typeof texts.sorts;
-export const TABS: readonly { kind: Listed | 'operations'; right: Right }[] = [
+const failed = () => ({ default: () => <Banner tone="error">{texts.noScreen}</Banner> });
+// On demand too: beside the catalogue.
+const SCREENS = {
+  transfer: lazy(() => import('./Transfer.tsx').catch(failed)),
+  audit: lazy(() => import('./Audit.tsx').catch(failed)),
+};
+type Sort = CatalogueKind & keyof typeof texts.sorts;
+type Tab = Sort | keyof typeof SCREENS | 'operations';
+const isScreen = (kind: Tab): kind is keyof typeof SCREENS => Object.hasOwn(SCREENS, kind);
+const isListed = (kind: Tab): kind is Sort => Object.hasOwn(texts.sorts, kind);
+const nameOf = (kind: Tab) =>
+  isListed(kind) ? texts.sorts[kind].tab : isScreen(kind) ? texts.screens[kind] : texts.operations.tab;
+
+/** Each part of the catalogue that a person can manage, then the other screens, and the right that each asks for. */
+export const TABS: readonly { kind: Tab; right: Right }[] = [
   { kind: 'subject', right: 'indicators' },
   { kind: 'indicator', right: 'indicators' },
   { kind: 'skin', right: 'settings' },
   { kind: 'layer-policy', right: 'settings' },
+  { kind: 'transfer', right: 'settings' },
+  { kind: 'audit', right: 'settings' },
   { kind: 'operations', right: 'settings' },
 ];
 
@@ -102,7 +118,7 @@ function Manager({
     ),
   );
   // Never empty: without a right, this screen is not shown.
-  const current = tabs[rank] as { kind: Listed };
+  const current = tabs[rank] as { kind: Tab };
   // Neither a list nor a form of the catalogue.
   const isOperations = tabs[rank]?.kind === 'operations';
   const [message, setMessage] = useState<Message | null>(null);
@@ -189,11 +205,11 @@ function Manager({
     const draft = (content as Draft | null) ?? { id };
     open({ key, kind, base: { id, version }, draft, ...UNTOUCHED });
   };
-  const create = () => {
-    const key = `${current.kind}:new:${crypto.randomUUID()}`;
+  const create = (kind: Sort) => {
+    const key = `${kind}:new:${crypto.randomUUID()}`;
     // Colours to change, rather than twenty to write.
-    const draft = current.kind === 'skin' ? NEW_SKIN : {};
-    open({ key, kind: current.kind, base: null, draft, ...UNTOUCHED });
+    const draft = kind === 'skin' ? NEW_SKIN : {};
+    open({ key, kind, base: null, draft, ...UNTOUCHED });
   };
   const createCharter = async () => {
     const key = `skin:${CHARTER_SKIN}`;
@@ -211,7 +227,9 @@ function Manager({
     keeper.keep(next);
     setEdited(next);
   };
-  const Form = isLoaded ? forms.FORMS[current.kind] : undefined;
+  const { kind } = current;
+  const Screen = isScreen(kind) ? SCREENS[kind] : null;
+  const Form = isLoaded && isListed(kind) ? forms.FORMS[kind] : undefined;
   return (
     <>
       <header className={styles.actions}>
@@ -249,7 +267,7 @@ function Manager({
               onClick={() => choose(i)}
               onKeyDown={move}
             >
-              {(tab.kind === 'operations' ? texts.operations : texts.sorts[tab.kind]).tab}
+              {nameOf(tab.kind)}
             </button>
           ))}
         </div>
@@ -282,6 +300,11 @@ function Manager({
               onClose={() => leave(() => close(null))}
             />
           )}
+          {Screen && (
+            <Suspense fallback={<p>{common.loading}</p>}>
+              <Screen auth={auth} />
+            </Suspense>
+          )}
           {isOperations && (
             <OnDemand load={loadOperations} notLoaded={texts.operations.notLoaded}>
               {({ Operations }) => (
@@ -294,14 +317,14 @@ function Manager({
               )}
             </OnDemand>
           )}
-          {!edited && !isOperations && (
+          {!edited && isListed(kind) && (
             <EntryList
-              key={current.kind}
-              kind={current.kind}
+              key={kind}
+              kind={kind}
               api={api}
               message={message}
               takesFocus={isBack}
-              onCreate={create}
+              onCreate={() => create(kind)}
               onCreateCharter={() => void createCharter()}
               onEdit={(entry) => void edit(entry)}
             />
