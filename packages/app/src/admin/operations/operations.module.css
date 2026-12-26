@@ -1,7 +1,6 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  overflow-wrap: anywhere;
 
   & caption {
     padding-bottom: var(--ms-space-2);
@@ -16,7 +15,14 @@
     vertical-align: baseline;
   }
   & th[scope="row"] {
+    /* A name has no space. A number is never cut. */
+    overflow-wrap: anywhere;
     font-weight: 400;
+  }
+}
+@media (max-width: 30rem) {
+  .table :is(th, td) {
+    padding-inline: var(--ms-space-1);
   }
 }
 .beyond {
