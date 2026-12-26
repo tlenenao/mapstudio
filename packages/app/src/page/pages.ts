@@ -2,6 +2,9 @@ import {
   type ComputedBlock,
   type ComputedPage,
   type Definition,
+  type Density,
+  densitySchema,
+  EVEN_GRID,
   FORMATS,
   folioBlock,
   methodText,
@@ -11,6 +14,7 @@ import {
   type RichText,
   summaryText,
   type TextRole,
+  templateIn,
 } from '@mapstudio/core';
 import { isAutoSources, isAutoText } from '../blocks/automatic.ts';
 import { dataBlocksOf } from '../data/bindings.ts';
@@ -31,9 +35,10 @@ import {
 } from './compose.ts';
 
 type Part = { input: ComposeInput; composition: Composition };
-// By identifier of page, what the pages of a composition were made of.
+// By identifier of page and density, what the pages of a composition were made of.
 const partsOf = new WeakMap<Composition, ReadonlyMap<string, Part>>();
 
+const keyOf = ({ id }: Page, density: Density | null) => `${id} ${density}`;
 const holds = (page: Page, role: TextRole) =>
   page.blocks.some((block) => block.type === 'text' && block.role === role);
 
@@ -79,7 +84,14 @@ const isToRetry = ({ definition, problems, written }: Composition) =>
   }) ||
   definition.pages.some(({ blocks }) => blocks.some((block) => isAutoText(block) && !written.has(block.id)));
 
-/** In the middle of the margin, under the grid. */
+/** Made for several pages, or on the grid of the new ones: nothing moves on the others, which are older. */
+const isNew = (definition: Definition) => {
+  const { pages, ref } = templateIn(definition);
+  return !!pages || ref === EVEN_GRID.ref;
+};
+// Millimetres at the edge of a sheet, that a printer may cut.
+const EDGE = 5;
+/** In the middle of the margin, under the grid, or a little higher on a new page. */
 async function folioOn(
   { layout: { grid } }: Composition,
   // Whole: no block of any page has the name of this one.
@@ -94,9 +106,10 @@ async function folioOn(
   const width = sheet - 2 * grid.margin;
   const paragraphs = await measurer.freeze({ text, role, width, theme, body: grid.body });
   const height = Math.min(heightOf(paragraphs), grid.margin);
+  const fromEdge = isNew(definition) ? Math.min(EDGE + height, grid.margin) : 0;
   return {
     ...{ id, rotation: 0, alt: null },
-    rect: { x: grid.margin, y: bottom - (grid.margin + height) / 2, width, height },
+    rect: { x: grid.margin, y: bottom - Math.max((grid.margin + height) / 2, fromEdge), width, height },
     content: { kind: 'text', paragraphs: [...paragraphs] },
   };
 }
@@ -121,10 +134,12 @@ export async function composePages(
     .flatMap(blocksOf)
     .flatMap(({ id }) => resultsOf(results.get(id)));
 
-  const composed = async (page: Page, summary?: RichText): Promise<Composition> => {
+  // `density`: that of the whole document, once the pages have not chosen the same.
+  const composed = async (page: Page, density: Density | null, summary?: RichText): Promise<Composition> => {
+    const template = density ? { ...definition.template, density } : definition.template;
     const own: ComposeInput = {
       ...input,
-      definition: { ...definition, pages: [page] },
+      definition: { ...definition, template, pages: [page] },
       results: new Map(
         blocksOf(page).flatMap(({ id }) => {
           const data = results.get(id);
@@ -138,7 +153,8 @@ export async function composePages(
         cited: page === citing ? uncited : [],
       },
     };
-    const old = parts.get(page.id) ?? before?.get(page.id);
+    const key = keyOf(page, density);
+    const old = parts.get(key) ?? before?.get(key);
     // The page alone of before is the first one of now, or another.
     const last =
       old?.composition ?? (previous && pageOf(previous.definition, 0).id === page.id ? previous : null);
@@ -146,28 +162,50 @@ export async function composePages(
       old && same(old.input, own) && !isToRetry(old.composition)
         ? old.composition
         : await composePage(own, measurer, last);
-    parts.set(page.id, { input: own, composition });
+    parts.set(key, { input: own, composition });
     return composition;
   };
 
-  const titles = pages.map((_, i) => texts.page.numbered(i + 1));
-  for (const [i, page] of pages.entries())
-    if (!holds(page, 'summary')) titles[i] = titleIn(await composed(page), i + 1);
-  // The last one: it needs the titles of the others, and its own, which is known once it is composed.
-  const at = pages.findIndex((page) => holds(page, 'summary'));
-  const listing = pages[at];
-  if (listing) {
-    const last = before?.get(listing.id)?.composition;
-    if (last) titles[at] = titleIn(last, at + 1);
-    for (let turn = 0; turn < 3; turn++) {
-      const list = summaryText(titles.map((title, i) => ({ title, page: i + 1 })));
-      const title = titleIn(await composed(listing, list), at + 1);
-      if (title === titles[at]) break;
-      titles[at] = title;
+  const composeAll = async (density: Density | null) => {
+    const titles = pages.map((_, i) => texts.page.numbered(i + 1));
+    const all: Composition[] = [];
+    // The one that lists the others needs their titles.
+    const last = pages.findIndex((page) => holds(page, 'summary'));
+    const order = [...pages.keys()].sort((a, b) => Number(a === last) - Number(b === last));
+    for (const i of order) {
+      const page = pages[i] as Page;
+      const compose = async (summary?: RichText) => {
+        const one = await composed(page, density, summary);
+        all[i] = one;
+        return titleIn(one, i + 1);
+      };
+      const list = page.blocks.find((block) => block.type === 'text' && block.role === 'summary');
+      if (i !== last || list?.type !== 'text') {
+        titles[i] = await compose();
+        continue;
+      }
+      // Under a heading, the other pages. A list made before has none, and its own page too: its title is known once
+      // it is composed.
+      const heading = list.text.filter(({ kind }) => kind === 'heading');
+      const old = before?.get(keyOf(page, density));
+      if (old) titles[i] = titleIn(old.composition, i + 1);
+      for (let turn = 0; turn < 3; turn++) {
+        const listed = titles.flatMap((title, at) =>
+          heading.length > 0 && at === i ? [] : [{ title, page: at + 1 }],
+        );
+        const title = await compose([...(listed.length > 0 ? heading : []), ...summaryText(listed)]);
+        if (title === titles[i]) break;
+        titles[i] = title;
+      }
     }
-  }
-
-  const all = pages.map((page) => (parts.get(page.id) as Part).composition);
+    return { titles, all };
+  };
+  let made = await composeAll(null);
+  // On a new page, one scale for the texts and one margin, whatever each page holds: those of the fullest one.
+  const chosen = made.all.map(({ layout }) => layout.density);
+  if (isNew(definition) && new Set(chosen).size > 1)
+    made = await composeAll(densitySchema.options.findLast((one) => chosen.includes(one)) as Density);
+  const { titles, all } = made;
   const [first] = all as [Composition];
   const drawn = await Promise.all(
     all.map(async (one, i): Promise<ComputedPage> => {

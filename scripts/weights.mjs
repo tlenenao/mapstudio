@@ -48,6 +48,15 @@ const budgets = [
     modules: ['src/library/Bin.tsx'],
     with: ['index.html', 'src/routes/Library.tsx', 'src/library/Notices.tsx'],
   },
+  // The pages of today beside those of before, with their export.
+  {
+    screen: 'refresh',
+    limit: 350,
+    modules: [
+      ...['index.html', 'src/refresh/Refreshes.tsx', 'src/data/open.ts', 'src/export/ExportDialog.tsx'],
+      basicCharts,
+    ],
+  },
   // Who only reads: neither the panels nor the editor of texts.
   {
     screen: 'reader',

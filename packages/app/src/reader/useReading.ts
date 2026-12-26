@@ -7,7 +7,6 @@ import { useMaps } from '../map/useMaps.ts';
 import { useComposition } from '../page/useComposition.ts';
 import type { ApiClient } from '../persistence/api.ts';
 import type { SaveView } from '../persistence/useSync.ts';
-import { readerTexts } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
 import { skinTheme } from '../theme.ts';
 
@@ -54,7 +53,7 @@ export function warningsOf(
   );
   return [
     ...(skinTheme(parameters.theme) ? [] : [texts.page.goneSkin]),
-    ...(isRefused ? [readerTexts.someRefused] : []),
+    ...(isRefused ? [texts.data.someRefused] : []),
     ...(failed ? [texts.editor.notShown] : []),
     ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...([...versions.values()].some((version) => version.status === 'ready' && version.isRaised)

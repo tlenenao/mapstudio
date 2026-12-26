@@ -156,6 +156,10 @@ test('five thousand territories: found from the keyboard, a hundred at most in t
   // One that the table no longer has.
   await expect(settings(page).getByText('Le territoire « Z01 » n’est plus dans cette liste.')).toBeVisible();
   await field.focus();
+  // The focus brings the field into view, and a scroll closes an open list: nobody presses a key before the next frame.
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
   await page.keyboard.press('ArrowDown');
   await expect(listbox(page).getByRole('option')).toHaveCount(100);
   await expect(settings(page).getByText(/^100 territoires affichés sur 5000\./)).toBeAttached();

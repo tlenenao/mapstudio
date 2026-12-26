@@ -18,6 +18,7 @@ import {
   sourcesOf,
 } from '@mapstudio/core';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import type { Dependencies } from '../app.ts';
 import { createCatalogue } from '../catalogue/store.ts';
 import { idOf } from '../definitions/routes.ts';
@@ -70,6 +71,7 @@ function tellOf(reply: FastifyReply, warnings: readonly string[]): void {
 }
 const limited = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]);
 
+const freezeQuerySchema = z.object({ id: z.uuid().optional() });
 function readRequest(body: Buffer) {
   const { asked, prints } = withPrints(body);
   const { name, document } = parse(freezeRequestSchema, asked);
@@ -142,6 +144,15 @@ export function editionRoutes(
         const { username } = request.user;
         const definitionId = idOf(request);
         const present = await store.read(request.user, definitionId, 'own');
+        // Chosen by the application, which asks again with the same one when the answer was lost.
+        const { id = dependencies.newId() } = parse(freezeQuerySchema, request.query);
+        const known = await editions.at(id);
+        if (known) {
+          if (known.definitionId !== definitionId) throw new ApiFailure('invalid');
+          // The connection stays whole for the answer.
+          await place.read();
+          return known.summary;
+        }
         const { definition, revision } = present;
         // Nothing says yet what may be shown of its layer, nor who may read it.
         const own = ownIn(definition);
@@ -156,8 +167,7 @@ export function editionRoutes(
         if (!(await files.hasRoom(username, document.length))) throw new ApiFailure('storage-quota');
 
         const signal = limited(place.signal);
-        const edition = dependencies.newId();
-        const common = { owner: username, definition: definitionId, edition, job: null, expiresAt: null };
+        const common = { owner: username, definition: definitionId, edition: id, job: null, expiresAt: null };
         const kept = files.open({ ...common, output: 'document', type: 'application/json' }, document.length);
         let pdf: ReturnType<typeof files.open> | null = null;
         try {
@@ -172,7 +182,7 @@ export function editionRoutes(
           // Both files are there: nothing is left but the transaction that keeps them.
           await judgePrints(request, definition, prints);
           const summary = await editions.freeze(
-            { id: edition, definitionId, revision, name, author: username, definition, results, sources },
+            { id, definitionId, revision, name, author: username, definition, results, sources },
             kept,
             pdf,
           );

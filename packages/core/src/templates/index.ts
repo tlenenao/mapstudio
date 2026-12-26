@@ -306,6 +306,47 @@ export const MAP_TEMPLATES: readonly Template[] = [
     2,
   ),
 ];
+const REPORT_PAGES: Want[][] = [
+  [
+    ...[title, subtitle, maybe('banner', 'standfirst'), want('hero', 'figure', null, 3)],
+    ...[maybe('main', 'chart', 'over-time'), want('side', 'takeaways'), want('side', 'summary')],
+  ],
+  [
+    ...[title, subtitle, want('main', 'chart', 'who-leads'), maybe('main', 'map', 'where')],
+    ...[maybe('main', 'chart', 'what-share'), maybe('main', 'chart', 'against')],
+  ],
+  [
+    ...[title, subtitle, want('main', 'table', 'who-leads')],
+    ...[maybe('main', 'table', 'what-share'), want('side', 'method'), sources],
+  ],
+];
+const reportBody = (isEmpty: (slot: SlotId) => boolean): Body =>
+  // Without a chart, the figures have the height of the page.
+  isEmpty('main') ? rows(0, 'hero', 3, 'side') : rows(3, 'hero', 0, 'main', 3, 'side');
+const dossier = template(
+  'dossier',
+  'Dossier de plusieurs pages',
+  'reference',
+  [5, 6, 8],
+  {
+    tall: (isEmpty) => under(isEmpty('hero') ? 2 : 3, reportBody(isEmpty)),
+    square: (isEmpty) => under(2, reportBody(isEmpty)),
+    wide: () => under(2, cols(0, rows(2, 'hero', 0, 'main'), 3, 'side')),
+    strip: stripWithColumn,
+  },
+  [],
+  TWO,
+);
+/** Three pages: what matters, the detail, then the values and the method. An empty slot leaves its place, so one cut does for all. */
+export const DOSSIER_TEMPLATE: Template = {
+  ...dossier,
+  // Two short tables are one above the other: beside each other, they would leave half of a page empty.
+  preferred: (block, shape) =>
+    block.type === 'table' && shape === 'tall' ? { cols: 12, rows: 4 } : dossier.preferred(block, shape),
+  wants: REPORT_PAGES.flat(),
+  pages: REPORT_PAGES,
+  formats: ['a4-portrait', 'a4-landscape'],
+};
 const evenGrid = template(
   'grid',
   'Grille équilibrée',
@@ -362,30 +403,36 @@ export const roleOf = (definition: Definition, role: TextRole): TextRole =>
   role === 'takeaways' && templateIn(definition).even ? 'body' : role;
 
 export const templateOf = (ref: string): Template | null =>
-  [...TEMPLATES, ...MAP_TEMPLATES, EVEN_GRID, GRID_TEMPLATE].find((one) => one.ref === ref) ?? null;
+  [...TEMPLATES, ...MAP_TEMPLATES, DOSSIER_TEMPLATE, EVEN_GRID, GRID_TEMPLATE].find(
+    (one) => one.ref === ref,
+  ) ?? null;
 /** One that is gone is shown in the grid. The definition keeps its name. */
 export const templateIn = ({ template: { ref } }: Definition): Template => templateOf(ref) ?? GRID_TEMPLATE;
 
-/** Those to choose from, one for each angle: the one that the page has, or the one made for what it shows. */
+/** Those to choose from, one for each angle and that of several pages: the one that the page has, or the one made for what it shows. */
 export function templatesFor(definition: Definition): Template[] {
   // The pages have one template for all of them.
   const hasMap = definition.pages.some(({ blocks }) => blocks.some(({ type }) => type === 'map'));
-  return TEMPLATES.map((first) => {
+  const { ref } = definition.template;
+  const single = TEMPLATES.map((first) => {
     const next = MAP_TEMPLATES.find(({ angle }) => angle === first.angle);
-    const { ref } = definition.template;
     return next && (next.ref === ref || (hasMap && first.ref !== ref)) ? next : first;
   });
+  const isOffered =
+    DOSSIER_TEMPLATE.ref === ref || DOSSIER_TEMPLATE.formats?.includes(definition.parameters.format);
+  return isOffered ? [...single, DOSSIER_TEMPLATE] : single;
 }
 
 /** What a template calls it. */
-function kindOf(block: Block): Want['block'] | null {
+function kindOf(block: Block, { wants }: Template): Want['block'] | null {
   switch (block.type) {
     case 'kpi':
       return 'figure';
     case 'chart':
       return block.kind.endsWith('-map') ? 'map' : 'chart';
     case 'text':
-      return ['title', 'subtitle', 'note', 'sources'].includes(block.role)
+      return ['title', 'subtitle', 'note', 'sources'].includes(block.role) ||
+        wants.some(({ block: kind }) => kind === block.role)
         ? (block.role as 'note')
         : 'takeaways';
     case 'shape':
@@ -397,13 +444,13 @@ function kindOf(block: Block): Want['block'] | null {
 }
 
 /** Where a template expects this block, beside those already there. */
-export function slotFor({ wants }: Template, block: Block, there: readonly Block[]): SlotId {
-  const kind = kindOf(block);
-  const fits = wants.filter((one) => one.block === kind);
+export function slotFor(template: Template, block: Block, there: readonly Block[]): SlotId {
+  const kind = kindOf(block, template);
+  const fits = template.wants.filter((one) => one.block === kind);
   const taken = (slot: SlotId) =>
     there.filter(
       ({ placement }, i) =>
-        placement.mode === 'grid' && placement.slot === slot && kindOf(there[i] as Block) === kind,
+        placement.mode === 'grid' && placement.slot === slot && kindOf(there[i] as Block, template) === kind,
     ).length;
   const free = fits.find(({ slot, count }) => taken(slot) < count);
   // One figure stands out, not two.
@@ -427,7 +474,7 @@ function rearrange(page: Page, template: Template): void {
     there.push(block);
   }
   const rankOf = (block: Block) => {
-    const rank = template.wants.findIndex((one) => one.block === kindOf(block));
+    const rank = template.wants.findIndex((one) => one.block === kindOf(block, template));
     return rank < 0 ? template.wants.length : rank;
   };
   for (const slot of slotIdSchema.options)

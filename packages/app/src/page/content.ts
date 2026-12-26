@@ -44,7 +44,13 @@ export type ContentContext = {
   isPoster?: boolean;
 };
 /** The drawing of a block: how it was made, and where it is in the frame. */
-export type Space = { context: DrawContext; x: number; y: number };
+export type Space = {
+  context: DrawContext;
+  x: number;
+  y: number;
+  // Of a key figure alone in its frame: where its value is written, from the top, and what is free under its words.
+  figure?: { baseline: number; free: number };
+};
 const spaces = new WeakMap<SvgNode, Space>();
 export const spaceOf = (drawing: SvgNode): Space | undefined => spaces.get(drawing);
 
@@ -53,6 +59,33 @@ const surface = ({ width, height }: Pick<Rect, 'width' | 'height'>, theme: PageT
   attributes: { x: 0, y: 0, width, height, fill: theme.colors.surface },
   children: [],
 });
+
+type Drawn = Extract<ComputedBlock['content'], { kind: 'drawing' }>;
+/** The key figures of one row, whose values are all written on the line of the lowest one: one that is smaller to fit would be higher. */
+export function onOneLine(row: readonly ComputedBlock['content'][]): ComputedBlock['content'][] {
+  const figureIn = (content: ComputedBlock['content']) =>
+    content.kind === 'drawing' ? spaceOf(content.drawing)?.figure : undefined;
+  const line = Math.max(...row.map((content) => figureIn(content)?.baseline ?? 0));
+  return row.map((content) => {
+    const figure = figureIn(content);
+    const by = figure ? Math.min(line - figure.baseline, figure.free) : 0;
+    if (by < 0.01) return content;
+    const { drawing } = content as Drawn;
+    // Its panel stays.
+    const words = drawing.children.at(-1) as SvgNode;
+    const lowered: SvgNode = {
+      tag: 'g',
+      attributes: { transform: `translate(0 ${by})` },
+      children: words.children,
+    };
+    const next = {
+      ...drawing,
+      children: [...drawing.children.slice(0, -1), { ...words, children: [lowered] }],
+    };
+    spaces.set(next, spaces.get(drawing) as Space);
+    return { ...content, drawing: next } as Drawn;
+  });
+}
 
 /** An empty area, where something will be, or should have been. */
 export function blank({ width, height }: Rect, theme: PageTheme): ComputedBlock['content'] {
@@ -174,7 +207,7 @@ function figureOf(
   color: string,
   // Beside others, it is near the top of a high frame as they are.
   isMiddle: boolean,
-): SvgNode[] {
+): { children: SvgNode[]; figure?: { baseline: number; free: number } } {
   const isText = (node: SvgNode | string): node is SvgNode => typeof node !== 'string' && node.tag === 'text';
   const foot = Math.max(0, ...drawing.children.filter(isText).map(({ attributes: { y } }) => y ?? 0));
   const middle = height === null ? 0 : Math.max(0, (height - foot - 0.3 * em) / 2);
@@ -192,7 +225,17 @@ function figureOf(
         }
       : node,
   );
-  return [{ tag: 'g', attributes: { transform: `translate(0 ${down})` }, children }];
+  const value = drawing.children.filter(isText).find((node) => node.attributes['font-weight'] === 700);
+  return {
+    children: [{ tag: 'g', attributes: { transform: `translate(0 ${down})` }, children }],
+    // None in a frame too small for it: its message stays where it is.
+    ...(value && {
+      figure: {
+        baseline: down + (value.attributes.y ?? 0),
+        free: height === null ? 0 : Math.max(0, height - down - foot - 0.3 * em),
+      },
+    }),
+  };
 }
 
 async function dataContent(
@@ -286,7 +329,7 @@ async function dataContent(
     return { kind: 'drawing', caption, drawingRect: { x: 0, y, ...size }, drawing };
   }
   const [own = colors.text] = context.theme.series;
-  const children = isFigure
+  const made = isFigure
     ? figureOf(
         drawing,
         theme,
@@ -296,7 +339,8 @@ async function dataContent(
         // On the grid, as it has always been.
         isHero === undefined ? theme.panel !== 'none' : isPoster,
       )
-    : drawing.children;
+    : null;
+  const children = made?.children ?? drawing.children;
   const band = isTitled ? top + heightOf(lines) + BAND * em : STRIPE * em;
   const whole: SvgNode = {
     tag: 'svg',
@@ -306,7 +350,11 @@ async function dataContent(
       { tag: 'g', attributes: { transform: `translate(${side} ${y})` }, children },
     ],
   };
-  spaces.set(whole, { context, x: side, y });
+  const figure = made && block.type === 'kpi' && block.kind === 'figure' ? made.figure : null;
+  spaces.set(whole, {
+    ...{ context, x: side, y },
+    ...(figure && { figure: { ...figure, baseline: y + figure.baseline } }),
+  });
   // The whole block, for what is behind.
   return { kind: 'drawing', caption, drawingRect: { x: 0, y: 0, width, height }, drawing: whole };
 }

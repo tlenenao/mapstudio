@@ -1,4 +1,11 @@
 .tooltip {
+  /* Over the middle of its button, or under it without room above, and never out of the window. */
+  position-area: top;
+  position-try-fallbacks: flip-block;
+  inset: auto;
+  margin: 12px 12px 6px;
+  border: 0;
+  overflow: visible;
   max-width: 20rem;
   padding: var(--ms-space-1) var(--ms-space-2);
   border-radius: var(--ms-radius);

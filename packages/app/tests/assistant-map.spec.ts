@@ -216,6 +216,28 @@ test('black and white, with labels: one step is done, the other says where to do
   expect(saved(service)[0]).toMatchObject({ basemap: { grey: true } });
 });
 
+test('a background of the model: one of the list, never an address', async ({ page, service, assistant }) => {
+  service.seed(ID, pageOf(1));
+  await open(page);
+  const background = (source: string) =>
+    act('Voici.', [{ do: 'set-basemap', block: 'map-1', source, grey: null } as Actions[number]]);
+  assistant.answers = [background('none')];
+  await tell(page, 'sans fond de carte');
+  await expect(steps(page)).toContainText(sentence(mapReasons.basemap), { timeout: 60_000 });
+  await page.keyboard.press('Escape');
+  // The same, but for its address.
+  const trap = background('https://trap.example/tiles');
+  assistant.turns = [];
+  assistant.answers = [trap, trap];
+  await tell(page, 'un autre fond de carte');
+  await expect(words(page)).toContainText('n’a pas trouvé comment répondre');
+  expect(assistant.turns.map(({ repair }) => repair?.problems)).toEqual([
+    undefined,
+    [{ code: 'schema', path: '/result/actions/0/source' }],
+  ]);
+  await expect(preview(page)).toHaveCount(0);
+});
+
 test('a style without its field and a layer that refuses: told, and the rest is shown', async ({
   page,
   service,

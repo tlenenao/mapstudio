@@ -162,7 +162,7 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
     wheres.set(id, where);
     show();
   };
-  return Object.assign(world, { live, prints, compose, change });
+  return Object.assign(world, { live, prints, compose, change, settings });
 }
 /** By any version of an indicator, even if the last one hides nothing. */
 const protects = (name: string): Partial<AppSettings> => ({
@@ -554,6 +554,73 @@ test('a preview is the print of one map for a screen, asked once while it is ope
   expect(page.asked[2]?.state).toEqual(page.asked[0]?.state);
   await preview('a', new Map());
   expect(namesOf(page)).toBe('ababa');
+});
+test('a preview under way is kept while its map stays the same, and given up once it changes', async () => {
+  const page = pageWith(['a', 'b']);
+  await settled();
+  const [kept, closing] = [new Map(), new AbortController()];
+  const preview = () => page.prints.preview(page.compose(), 'a', closing.signal, kept);
+  const gate = Promise.withResolvers<void>();
+  page.gate = gate.promise;
+  const first = preview();
+  await vi.waitFor(() => expect(namesOf(page)).toBe('a'));
+  // The other map changes: the page is composed again.
+  page.change('b', { extent: A });
+  const second = preview();
+  await settled();
+  expect(namesOf(page)).toBe('a');
+  // Its own place changes: the print of the one before is of no use.
+  page.change('a', { extent: A });
+  const third = preview();
+  await vi.waitFor(() => expect(namesOf(page)).toBe('aa'));
+  gate.resolve();
+  await expect(first).rejects.toThrow('abort');
+  await expect(second).rejects.toThrow('abort');
+  await expect(third).resolves.toHaveProperty('bytes');
+  expect(page.asked[1]?.state.extent).toEqual(A);
+  // Closed, then opened again at once: another print, never the one that was given up.
+  const held = Promise.withResolvers<void>();
+  page.gate = held.promise;
+  const last = page.prints.preview(page.compose(), 'a', closing.signal, new Map());
+  await vi.waitFor(() => expect(namesOf(page)).toBe('aaa'));
+  closing.abort();
+  page.gate = Promise.resolve();
+  await expect(page.prints.preview(page.compose(), 'a', never, new Map())).resolves.toHaveProperty('bytes');
+  expect(namesOf(page)).toBe('aaaa');
+  held.resolve();
+  await expect(last).rejects.toThrow('abort');
+});
+test('a layer that becomes protected stops the preview that is kept, or under way', async () => {
+  const page = pageWith(['a']);
+  await settled();
+  const kept = new Map();
+  const preview = () => page.prints.preview(page.compose(), 'a', never, kept);
+  const gate = Promise.withResolvers<void>();
+  page.gate = gate.promise;
+  const first = preview();
+  await vi.waitFor(() => expect(namesOf(page)).toBe('a'));
+  Object.assign(page.settings, protects('a'));
+  await expect(preview()).resolves.toHaveProperty('failed');
+  gate.resolve();
+  await first;
+  await expect(preview()).resolves.toHaveProperty('failed');
+  expect(namesOf(page)).toBe('a');
+});
+test('an export prints a map once, though another one changes meanwhile', async () => {
+  const page = pageWith(['a', 'b']);
+  await settled();
+  const kept = new Map();
+  const print = () => page.prints.print(page.compose(), 'pdf', step, never, kept);
+  const gate = Promise.withResolvers<void>();
+  page.gate = gate.promise;
+  const first = print();
+  await vi.waitFor(() => expect(namesOf(page)).toBe('a'));
+  page.change('b', { extent: A });
+  gate.resolve();
+  await expect(first).resolves.toEqual({ late: true });
+  await settled();
+  await expect(print()).resolves.toHaveProperty('document.files.length', 2);
+  expect(namesOf(page)).toBe('ab');
 });
 test('a preview tells what the print would refuse, and asks for nothing', async () => {
   const page = pageWith(['a'], protects('a'));
