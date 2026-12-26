@@ -6,10 +6,7 @@ import { finished, type PrintRequest, parametersOf, printError } from './print.t
 import { renewCredentials } from './session.ts';
 import { drawn, type OpenMap, viewOf, within } from './view.ts';
 
-export type TemplateRequest = Pick<PrintRequest, 'widthMm' | 'heightMm' | 'url'> & {
-  /** Each entity has its own scale: the ranges of the layers are told, and whoever prints it judges them. */
-  isAnyScale: boolean;
-};
+export type TemplateRequest = Pick<PrintRequest, 'widthMm' | 'heightMm' | 'url'>;
 type Range = { minScale: number; maxScale: number };
 type Ranged = AnyLayer & { effectiveScaleRange?: Range };
 type WrittenLayer = Record<string, unknown> &
@@ -40,7 +37,8 @@ function dependsOnScale(layer: AnyLayer): boolean {
 
 /**
  * This map as the print service receives it, without any token, for a server that prints it elsewhere and for others.
- * The map is to be closed after it.
+ * Each has its own scale: the ranges of the layers are told, and whoever prints it judges them. The map is to be
+ * closed after it.
  */
 export function templateOf(map: OpenMap, request: TemplateRequest, signal: AbortSignal): Promise<string> {
   const work = async (all: AbortSignal): Promise<string> => {
@@ -53,19 +51,17 @@ export function templateOf(map: OpenMap, request: TemplateRequest, signal: Abort
       (layer) => layer.type !== 'group' && isIn(layer),
     );
     const ranges = new Map<string, Range>();
-    if (request.isAnyScale) {
-      const ratio = view.scale / map.extent().scale;
-      for (const layer of layers) {
-        if (dependsOnScale(layer)) throw new MapError('unsupported', layer.id, 'a drawing for one scale');
-        const { minScale = 0, maxScale = 0 } = layer.effectiveScaleRange ?? layer;
-        // Those of the background are never fitted to the view.
-        const by = isBase(layer) ? 1 : ratio;
-        ranges.set(layer.id, { minScale: minScale / by, maxScale: maxScale / by });
-      }
-      for (const layer of (view.map?.allLayers.toArray() ?? []) as AnyLayer[])
-        if (layer.minScale || layer.maxScale) Object.assign(layer, { minScale: 0, maxScale: 0 });
-      await drawn(view, all);
+    const ratio = view.scale / map.extent().scale;
+    for (const layer of layers) {
+      if (dependsOnScale(layer)) throw new MapError('unsupported', layer.id, 'a drawing for one scale');
+      const { minScale = 0, maxScale = 0 } = layer.effectiveScaleRange ?? layer;
+      // Those of the background are never fitted to the view.
+      const by = isBase(layer) ? 1 : ratio;
+      ranges.set(layer.id, { minScale: minScale / by, maxScale: maxScale / by });
     }
+    for (const layer of (view.map?.allLayers.toArray() ?? []) as AnyLayer[])
+      if (layer.minScale || layer.maxScale) Object.assign(layer, { minScale: 0, maxScale: 0 });
+    await drawn(view, all);
     await renewCredentials();
     const service = await getPrintCache(request.url, { signal: all });
     const { Web_Map_as_JSON } = await getGpPrintParams(
@@ -88,8 +84,8 @@ export function templateOf(map: OpenMap, request: TemplateRequest, signal: Abort
       found.add(own);
       Object.assign(layer, ranges.get(own));
     }
-    // Still out of its range, or unknown to the SDK: it would be missing without a word.
-    const missing = request.isAnyScale && layers.find(({ id }) => !found.has(id));
+    // Unknown to the SDK: it would be missing without a word.
+    const missing = layers.find(({ id }) => !found.has(id));
     if (missing) throw new MapError('unsupported', missing.id, 'not written');
     const text = JSON.stringify(written);
     if (text.length > MAX_TEMPLATE) throw new MapError('too-heavy');

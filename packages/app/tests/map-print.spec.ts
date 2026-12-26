@@ -440,9 +440,9 @@ test('nothing leaves for a server that is not in the settings', async ({ page, p
   expect(portal.addresses.filter((address) => address.includes('elsewhere'))).toEqual([]);
 });
 
-const templateOn = (page: Page, isAnyScale: boolean) =>
+const templateOn = (page: Page) =>
   page.evaluate((request) => (window as unknown as Harness).view.template(request), {
-    ...{ widthMm: 90, heightMm: 60, url: PRINT.sync, isAnyScale },
+    ...{ widthMm: 90, heightMm: 60, url: PRINT.sync },
   } satisfies TemplateRequest);
 const RANGED = { minScale: 2 * SCALE, maxScale: SCALE / 2 };
 /** Two layers: the second one is out of its range at the scale of the block. */
@@ -464,7 +464,7 @@ test('the template of a map holds no token, and each layer keeps its own range',
   const filters = [{ field: 'code', test: { is: 'entity' as const } }];
   const layers = [{ ...neutralLayer('near', zones), filters }];
   await show(page, { webmap: rangedMap(maps), where: { near: '1=0' }, layers });
-  const made = await templateOn(page, true);
+  const made = await templateOn(page);
   if (!('template' in made)) throw new Error(JSON.stringify(made));
   expect(made.template).not.toMatch(SECRET);
   expect(atlasPrintSchema.shape.template.safeParse(made.template).success).toBe(true);
@@ -479,20 +479,6 @@ test('the template of a map holds no token, and each layer keeps its own range',
   expect(layerOf(repairs).maxScale / (2 * SCALE)).toBeCloseTo(1, 4);
   // Nothing was printed.
   expect(maps.prints).toEqual([]);
-});
-
-test('the template of a map at a fixed place is what its print shows', async ({ page, maps }) => {
-  const webmap = rangedMap(maps);
-  await show(page, { webmap });
-  await printOn(page);
-  const printed = mapOf(maps);
-  const made = await templateOn(page, false);
-  if (!('template' in made)) throw new Error(JSON.stringify(made));
-  const { mapOptions, operationalLayers } = JSON.parse(made.template);
-  expect(mapOptions.extent).toEqual(printed.mapOptions.extent);
-  const urls = (layers: { url?: string }[]) => layers.map(({ url }) => url);
-  expect(urls(operationalLayers)).toEqual(urls(printed.operationalLayers));
-  expect(urls(operationalLayers)).not.toContain(repairs);
 });
 
 test('a size that changes with the scale makes no template for every scale', async ({ page, maps }) => {
@@ -520,6 +506,5 @@ test('a size that changes with the scale makes no template for every scale', asy
     operationalLayers: [{ ...layer, layerDefinition: { drawingInfo: { renderer } } }],
   });
   await show(page, { webmap });
-  expect(await templateOn(page, true)).toEqual({ failure: { code: 'unsupported', layer: 'dots' } });
-  expect(await templateOn(page, false)).toHaveProperty('template');
+  expect(await templateOn(page)).toEqual({ failure: { code: 'unsupported', layer: 'dots' } });
 });

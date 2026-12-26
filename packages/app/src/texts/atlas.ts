@@ -29,9 +29,9 @@ export const texts = {
   /** `why`: a whole sentence. */
   map: (name: string, why: string) => (name ? `Carte « ${name} » : ${why}` : why),
   oneScale: (title: string) =>
-    `la couche « ${title || 'sans nom'} » ne peut pas être imprimée à l’échelle de chaque entité : une partie de son dessin dépend de l’échelle, ou n’est pas lue sur un serveur. Masquez-la, ou choisissez une étendue fixe pour cette carte.`,
+    `la couche « ${title || 'sans nom'} » ne peut pas être imprimée à l’échelle de chaque entité : une partie de son dessin dépend de l’échelle, ou n’est pas lue sur un serveur. Masquez-la, ou changez son style.`,
   projections:
-    'elle n’a pas la même projection qu’une autre carte de la page. Choisissez des cartes de même projection, ou une étendue fixe pour l’une d’elles.',
+    'elle n’a pas la même projection qu’une autre carte de la page. Choisissez des cartes de même projection.',
   notSaved: 'La page n’est pas enregistrée : l’atlas en a besoin. Enregistrez-la, puis réessayez.',
   refusals: {
     nothing: 'Choisissez au moins une entité.',

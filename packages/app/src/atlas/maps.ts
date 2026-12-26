@@ -83,7 +83,6 @@ export async function readPrints(
     for (const block of drawn) {
       doing = block;
       const own = followed(block, blocks);
-      const isAnyScale = own.extent === 'auto';
       // The entity fills them in: until then, a filtered layer shows nothing. See `NO_ROWS`.
       const where = Object.fromEntries(
         block.layers.flatMap(({ key, filters }) => (filters.length > 0 ? [[key, '1=0']] : [])),
@@ -98,7 +97,7 @@ export async function readPrints(
         if (problem || lack) throw new Refused(problem ?? lack ?? '');
         if (!map.hasBackground()) throw new Refused(mapTexts.background);
         const request: TemplateRequest = {
-          ...{ widthMm: FRAME.width, heightMm: FRAME.height, url: printUrl, isAnyScale },
+          ...{ widthMm: FRAME.width, heightMm: FRAME.height, url: printUrl },
         };
         const template = await maps.templateOf(map, request, signal).catch((error) => {
           signal.throwIfAborted();
@@ -116,8 +115,8 @@ export async function readPrints(
         if (!print.success) throw new Refused(mapTexts.problems['too-heavy']);
         prints.push(print.data);
         // The place of the entity is read once, in one projection.
-        if (isAnyScale) wkid ??= wkidOf(template);
-        if (isAnyScale && wkid !== wkidOf(template)) throw new Refused(texts.projections);
+        wkid ??= wkidOf(template);
+        if (wkid !== wkidOf(template)) throw new Refused(texts.projections);
       } finally {
         map.close();
       }
