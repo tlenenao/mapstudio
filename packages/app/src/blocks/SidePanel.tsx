@@ -288,7 +288,7 @@ export function SidePanel({
     [indicators, session, isFull, hasPages, hasSummary, insert],
   );
   const block = selected === undefined ? undefined : blockOf(definition, selected);
-  const settings = counter?.of(definition, selected ?? null) ?? 0;
+  const settings = counter?.of(definition, selected ?? null, page) ?? 0;
   const edit: Edit = useCallback(
     (recipe, field) =>
       change(
@@ -480,7 +480,7 @@ export function SidePanel({
       'page',
       texts.page.title,
       <OnDemand load={loadPagePanel} notLoaded={texts.page.notLoaded}>
-        {({ PagePanel }) => <PagePanel {...{ definition, change, zonings, entities, session }} />}
+        {({ PagePanel }) => <PagePanel {...{ definition, change, announce, zonings, entities, session }} />}
       </OnDemand>,
     );
   // The others are told with the number of their page.
@@ -572,7 +572,7 @@ export function SidePanel({
         <Button
           onPress={() => {
             setChoosing(null);
-            select([undescribed.block]);
+            select([undescribed.block], true);
             setDescribe(describe + 1);
           }}
         >
@@ -637,8 +637,8 @@ export function SidePanel({
             <OnDemand load={loadAdvanced} notLoaded={texts.blocks.notLoaded}>
               {({ AdvancedPanel }) => (
                 <AdvancedPanel
-                  key={block?.id ?? 'page'}
-                  {...{ store, definition, layout, announce }}
+                  key={block?.id ?? `page-${page}`}
+                  {...{ store, definition, page, layout, announce }}
                   block={block ?? null}
                   licences={{ licences, defaultLicence }}
                 />

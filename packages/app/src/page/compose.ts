@@ -18,10 +18,12 @@ import {
   followed,
   type Grid,
   hiddenAnnotations,
+  isAxisIgnored,
   layoutPage,
   type MapExtent,
   MIN_BODY,
   missingGlyphs,
+  outsideOf,
   type Page,
   type PageLayout,
   type PageTheme,
@@ -40,6 +42,7 @@ import {
   type TextRole,
   tableProblem,
   templateIn,
+  WITH_ICON,
   withinPage,
 } from '@mapstudio/core';
 import { isAutoSources, isAutoText } from '../blocks/automatic.ts';
@@ -358,6 +361,13 @@ function annotationProblem(
   return { kind: 'annotation', detail: texts.blocks.hiddenMarks(names, fix) };
 }
 
+// The ends that the author chose for the axis.
+function axisProblem({ kind }: BlockOf<'chart'>, input: ChartInput): Omit<BlockProblem, 'block'> | null {
+  const outside = outsideOf(kind, input);
+  if (outside > 0) return { kind: 'annotation', detail: texts.blocks.outsideAxis(outside) };
+  return isAxisIgnored(kind, input.options) ? { kind: 'annotation', detail: texts.blocks.axisIgnored } : null;
+}
+
 function dataProblem(
   block: Block,
   data: BlockData,
@@ -374,7 +384,7 @@ function dataProblem(
   if (block.type === 'chart') {
     const input = inputIn(block, loaded);
     const problem = chartRefusal(block.kind, input);
-    if (!problem) return annotationProblem(block, input, context);
+    if (!problem) return axisProblem(block, input) ?? annotationProblem(block, input, context);
     return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
   }
   if (block.type === 'kpi') {
@@ -583,7 +593,7 @@ export async function composePage(
     };
     const draw = async () => {
       const object = needsObjects(block) ? await drawer?.draw(block, context) : undefined;
-      const asked = block.type === 'chart' ? block.options.icon : null;
+      const asked = block.type === 'chart' && WITH_ICON.includes(block.kind) ? block.options.icon : null;
       const icon = asked === null ? null : await iconOf(asked);
       const content = object?.content ?? (await contentOf(block, { ...context, ...(icon && { icon }) }));
       const problem = !needsObjects(block)

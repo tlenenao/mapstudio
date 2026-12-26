@@ -193,6 +193,8 @@ test('a group is taken by a click on any of its blocks, and one of them by two',
   expect((await state(page)).selection.toSorted()).toEqual(['badge', 'band']);
   await expect(page.getByRole('button', { name: 'Dissocier les blocs' })).toBeVisible();
   await expectAccessible(page);
+  await expect(status(page)).toHaveText('Groupe de 2 blocs sélectionné');
+  await expect(frame(page, 'band')).toHaveAccessibleName(/Dans un groupe/);
   await frame(page, 'band').dblclick();
   expect((await state(page)).selection).toEqual(['band']);
   // Still alone for what comes next. Between two handles.

@@ -13,7 +13,7 @@ import {
 } from '@mapstudio/core';
 import { append, emptyText } from '../blocks/data-blocks.ts';
 import { blockOf, nameOf } from './announce.ts';
-import { clampFree, insertBlock, pageWith } from './placement.ts';
+import { clampFree, insertBlock, pageWith, shiftOf } from './placement.ts';
 
 export const CLIPBOARD_TYPE = 'application/x-mapstudio+json';
 export const MAX_BLOCKS = 200;
@@ -90,6 +90,9 @@ export function paste(
   const groups = new Map<string, string | null>();
   for (const { group } of blocks)
     if (group) groups.set(group, groups.has(group) ? (groups.get(group) ?? newId()) : null);
+  const shifts = new Map(
+    [...groups].flatMap(([old, group]) => (group ? [[group, shiftOf(draft, blocks, old, offset)]] : [])),
+  );
   const tables = new Map<string, string>();
   for (const table of clip.tables) {
     const own = draft.tables.find((one) => isSame(one, table));
@@ -117,7 +120,11 @@ export function paste(
     const { placement } = block;
     if (placement.mode === 'free') {
       const { x, y } = placement.rect;
-      placement.rect = clampFree(draft, { ...placement.rect, x: x + offset, y: y + offset });
+      const by = shifts.get(block.group ?? '') ?? { x: 0, y: 0 };
+      placement.rect = clampFree(draft, {
+        ...placement.rect,
+        ...{ x: x + offset + by.x, y: y + offset + by.y },
+      });
       placement.z = Math.min(over + 1 + placement.z - lowest, MAX_Z);
     } else placement.order++;
     insertBlock(draft, block, page);
@@ -168,7 +175,9 @@ export function applyStyle(draft: Definition, id: string, style: BlockStyle): bo
       JSON.stringify(data.from === 'table' ? [data.table, data.label] : data.request.groupBy);
     // A point is named by its key: that of another grouping is nowhere.
     if (groupOf(block) === groupOf(of)) block.options.highlight = of.options.highlight;
-    if (block.kind === of.kind) block.options.icon = of.options.icon;
+    // Not the ends of the axis: they were chosen for the values of the other one.
+    if (block.kind === of.kind)
+      Object.assign(block.options, { icon: of.options.icon, labels: of.options.labels });
     // One panel for each series.
     if (block.data.from === 'catalogue' && block.data.request.splitBy)
       block.options.multiples = of.options.multiples;

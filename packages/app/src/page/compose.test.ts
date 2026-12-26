@@ -503,6 +503,10 @@ describe('the icon of a chart', () => {
     ...{ key: label, label, value: 30 - i, masked: false, isRest: false },
   }));
   const grouped = ready({ grouping: { kind: 'dimension', id: 'site', name: 'Site' }, points } as never);
+  const months = ['2024-01', '2024-02', '2024-03', '2024-04'].map((key, i) => ({
+    ...{ key, label: key, value: [30, 20, 10, 40][i], masked: false, isRest: false },
+  }));
+  const timed = ready({ grouping: { kind: 'time', unit: 'month' }, points: months } as never);
   const ranking = (icon: string | null): Block => ({
     ...(donut as BlockOf<'chart'>),
     kind: 'ranking',
@@ -520,6 +524,24 @@ describe('the icon of a chart', () => {
     expect(drawing.split(wrench)).toHaveLength(4);
     expect(errorsOf(composition)).toEqual([]);
     expect((await drawn('gone')).drawing).toBe((await drawn(null)).drawing);
+  });
+  it('is neither loaded nor missed by a form that does not draw it', async () => {
+    vi.mocked(loadIcon).mockClear();
+    const block = { ...ranking('wrench'), kind: 'bar' } as Block;
+    const composition = await composed(definitionOf(block), { d: grouped });
+    expect(errorsOf(composition)).toEqual([]);
+    expect(loadIcon).not.toHaveBeenCalled();
+  });
+  it('tells the values out of the axis, and the ends that a form does not follow', async () => {
+    const axis = { from: 25, to: null, title: null };
+    const detailOf = async (kind: 'line' | 'bar') => {
+      const block = { ...ranking(null), kind, options: { ...neutralOptions(), axis } } as Block;
+      return (await composed(definitionOf(block), { d: kind === 'bar' ? grouped : timed })).problems.find(
+        ({ kind }) => kind === 'annotation',
+      )?.detail;
+    };
+    expect(await detailOf('line')).toBe(texts.blocks.outsideAxis(2));
+    expect(await detailOf('bar')).toBe(texts.blocks.axisIgnored);
   });
   it('says when its file did not come, and the chart is there without it', async () => {
     vi.mocked(loadIcon).mockRejectedValueOnce(new Error('offline'));

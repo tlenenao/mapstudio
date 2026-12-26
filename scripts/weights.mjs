@@ -212,16 +212,23 @@ const budgets = [
   // The advanced mode: the handles of a detached block.
   {
     screen: 'advanced mode',
-    limit: 15,
+    limit: 5,
     modules: ['src/editor/Handles.tsx'],
     with: editor,
   },
   // Once « Avancé » is pressed, which may be without a detached block.
   {
     screen: 'panel of the advanced mode',
-    limit: 25,
+    limit: 16,
     modules: ['src/advanced/AdvancedPanel.tsx'],
     with: editor,
+  },
+  // Its tab of a chart.
+  {
+    screen: 'panel of the advanced mode, chart',
+    limit: 16,
+    modules: ['src/advanced/ChartTab.tsx'],
+    with: [...editor, 'src/advanced/AdvancedPanel.tsx'],
   },
   // Several blocks: to select, to align and to copy them.
   {

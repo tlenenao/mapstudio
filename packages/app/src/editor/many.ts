@@ -2,6 +2,7 @@ import type { Auth } from '@mapstudio/auth';
 import {
   align,
   boundsOf,
+  type Clip,
   type Definition,
   distribute,
   type Edge,
@@ -27,7 +28,7 @@ import {
 import { setFree } from './free.ts';
 import type { Point } from './gesture.ts';
 import type { Command } from './keyboard.ts';
-import { clampFree, pageWith, removeBlocks } from './placement.ts';
+import { clampFree, dropLone, groupOf, hasWideGroup, removeBlocks } from './placement.ts';
 import type { EditorStore } from './store.ts';
 
 export type Writing = { store: EditorStore; announce: (text: string) => void };
@@ -55,28 +56,22 @@ export const freeOf = (definition: Definition, ids: readonly string[]): Item[] =
       : [];
   });
 
-/** The blocks that go with this one, itself among them: they say the same `group`. */
-export function groupOf(definition: Definition, id: string): string[] {
-  const group = blockOf(definition, id)?.group;
-  if (!group) return [id];
-  return pageWith(definition, id).blocks.flatMap((block) => (block.group === group ? [block.id] : []));
-}
 /** With the whole of their groups. */
-export function selectMany(writing: Writing, ids: readonly string[]): void {
-  selectOnly(writing, [...new Set(ids.flatMap((id) => groupOf(now(writing), id)))]);
-}
+export const selectMany = (writing: Writing, ids: readonly string[]): void => choose(writing, ids, false);
 /** Without the others of its group. */
-export function selectOnly({ store, announce }: Writing, ids: readonly string[]): void {
-  store.getState().select(ids);
-  const { selection } = store.getState();
-  const [first] = selection;
-  announce(
-    first === undefined
-      ? texts.editor.announce.deselected
-      : selection.length > 1
-        ? says.selected(selection.length)
-        : placeOf(store.getState().history.definition, first),
-  );
+export const selectOnly = (writing: Writing, ids: readonly string[]): void => choose(writing, ids, true);
+function choose({ store, announce }: Writing, ids: readonly string[], alone: boolean) {
+  store.getState().select(ids, alone);
+  const { selection, history } = store.getState();
+  announce(selectedText(history.definition, selection));
+}
+export function selectedText(definition: Definition, ids: readonly string[]): string {
+  const [first] = ids;
+  if (first === undefined) return texts.editor.announce.deselected;
+  if (ids.length === 1) return placeOf(definition, first);
+  const group = groupOf(definition, first);
+  const isOne = group.length === ids.length && group.every((id) => ids.includes(id));
+  return says[isOne ? 'groupSelected' : 'selected'](ids.length);
 }
 export const selectAll = (writing: Writing): void =>
   selectMany(
@@ -113,6 +108,7 @@ function putGroup(writing: Writing, group: string | null) {
       const block = blockOf(draft, id);
       if (block) block.group = group;
     }
+    dropLone(draft);
   });
   writing.announce(group ? says.grouped(selection.length) : says.ungrouped);
 }
@@ -235,6 +231,8 @@ function add(
   store.getState().select(ids);
   return true;
 }
+const wideOf = (writing: Writing, { blocks }: Clip) =>
+  hasWideGroup(now(writing), blocks) ? [texts.page.wideGroup] : [];
 export function duplicate(writing: Writing) {
   if (!mayWrite(writing)) return;
   const { selection } = writing.store.getState();
@@ -243,7 +241,8 @@ export function duplicate(writing: Writing) {
   if (length === 0) return writing.announce(says.notCopied);
   const recipe = (draft: Definition, page: number) =>
     paste(draft, clip, () => crypto.randomUUID(), OFFSET, page);
-  if (add(writing, say.actions.duplicate, recipe, length)) writing.announce(says.duplicated(length));
+  if (add(writing, say.actions.duplicate, recipe, length))
+    writing.announce([says.duplicated(length), ...wideOf(writing, clip)].join('. '));
 }
 /** What the clipboard holds: ours, or else its words. */
 export async function pasteFrom(writing: Writing, ours: string, words: string, here: Origin) {
@@ -282,7 +281,9 @@ export async function pasteFrom(writing: Writing, ours: string, words: string, h
   const { length } = clip.blocks;
   const recipe = (draft: Definition, page: number) => paste(draft, clip, newId, OFFSET, page);
   if (!add(writing, say.actions.paste, recipe, length)) return;
-  writing.announce([says.pasted(length), ...(lost > 0 ? [says.lostImages(lost)] : [])].join('. '));
+  writing.announce(
+    [says.pasted(length), ...(lost > 0 ? [says.lostImages(lost)] : []), ...wideOf(writing, clip)].join('. '),
+  );
 }
 
 // What was copied last, for the palette: a page reads only the words of the clipboard without its keys.

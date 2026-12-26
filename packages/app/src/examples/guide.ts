@@ -143,7 +143,7 @@ export const guide = (): unknown => ({
     ...{ theme: 'institutional@1', format: 'a4-portrait', subject: null, entity: null },
     period: { kind: 'year', year: 2025 },
   },
-  mentions: { licence: null, note: null },
+  mentions: { licence: 'default', note: null },
   // Without a limit on the number of blocks: these small steps are more than the other templates advise.
   template: { ref: 'grid@2', density: 'auto' },
   tables: [],

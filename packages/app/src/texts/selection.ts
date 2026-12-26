@@ -36,6 +36,7 @@ export const selectionTexts = {
     applyStyle: 'appliquer un style',
   },
   announce: {
+    groupSelected: (count: number) => `Groupe de ${blocks(count)} sélectionné`,
     selected: (count: number) => `${blocks(count)} sélectionnés`,
     removed: (count: number) => (count > 1 ? `${blocks(count)} supprimés` : 'Bloc supprimé'),
     moved: (count: number, left: number) =>

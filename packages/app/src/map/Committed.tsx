@@ -34,6 +34,7 @@ export function Committed({
       error={error}
       {...(description !== undefined && { description })}
       onChange={setTyped}
+      {...(text !== value && { onCancel: () => setTyped(null) })}
       onCommit={() => {
         if (text !== value && error === null) onCommit(text);
       }}

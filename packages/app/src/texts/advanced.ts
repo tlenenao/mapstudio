@@ -33,7 +33,11 @@ export const advancedTexts = {
     noOther: 'Il n’y a pas d’autre carte à lier sur cette page.',
     isLinked: 'Une autre carte est liée à celle-ci : c’est elle qui se règle.',
   },
-  icon: { title: 'Pictogramme du graphique', none: 'Aucun pour l’instant.' },
+  grid: {
+    margin: 'Marge de la page, en mm',
+    gutter: 'Espace entre les blocs, en mm',
+    hint: 'Pour cette page seulement. Un bloc détaché ne bouge pas.',
+  },
   mentions: {
     licence: 'Licence',
     usual: (name: string | undefined) =>
@@ -50,7 +54,7 @@ export const advancedTexts = {
     rotation: 'tourner le terrain de la carte',
     decor: 'changer ce qui est dessiné sur la carte',
     link: 'changer le lien de la carte',
-    icon: 'changer le pictogramme du graphique',
+    grid: 'changer la grille de la page',
     mentions: 'changer les mentions',
     bleed: 'changer le fond perdu',
   },

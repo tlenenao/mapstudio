@@ -1,18 +1,31 @@
-import type { AppSettings, Block, BlockOf, Definition, PageLayout } from '@mapstudio/core';
+import {
+  type AppSettings,
+  type Block,
+  type BlockOf,
+  COLUMNS,
+  type Definition,
+  FORMATS,
+  type FormatId,
+  type Grid,
+  type Page,
+  type PageLayout,
+  pageOf,
+} from '@mapstudio/core';
 import { Button, Select } from '@mapstudio/ui';
-import { type KeyboardEvent, type ReactNode, useId, useState } from 'react';
+import { Fragment, type KeyboardEvent, type ReactNode, useId, useState } from 'react';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import { PlacementFields } from '../editor/PlacementFields.tsx';
 import type { EditorStore } from '../editor/store.ts';
-import { IconPicker } from '../icons/IconPicker.tsx';
 import { Committed, NumberField } from '../map/Committed.tsx';
+import { OnDemand } from '../OnDemand.tsx';
 import { advancedTexts as say } from '../texts/advanced.ts';
 import { panelTexts } from '../texts/map-panel.ts';
+import { texts } from '../texts.ts';
 import styles from './advanced.module.css';
 import { advancedPaths, resetTab, type Tab, tabsOf } from './defaults.ts';
 
 type Licences = Pick<AppSettings, 'licences' | 'defaultLicence'>;
-type Change = (label: string, recipe: (draft: Definition) => void) => void;
+export type Change = (label: string, recipe: (draft: Definition) => void) => void;
 const NONE = 'none:';
 const MAX_NOTE = 500;
 
@@ -109,22 +122,46 @@ function MapTab({
   );
 }
 
-function ChartTab({ block, change }: { block: BlockOf<'chart'>; change: Change }): ReactNode {
-  const id = useId();
+const loadChart = () => import('./ChartTab.tsx');
+
+// A cell that is thinner holds nothing.
+const MIN_CELL = 3;
+function GridFields({
+  own,
+  shown,
+  format,
+  onChange,
+}: {
+  own: Page['grid'];
+  // Of the density of the page, unless it has its own.
+  shown: Grid;
+  format: FormatId;
+  onChange: (grid: NonNullable<Page['grid']>) => void;
+}): ReactNode {
+  const tenth = (value: number) => Math.round(value * 10) / 10;
+  const now = own ?? { margin: tenth(shown.margin), gutter: tenth(shown.gutter) };
+  const { width, height } = FORMATS[format];
+  const least = (left: (size: number, cells: number) => number) =>
+    Math.min(left(width, COLUMNS), left(height, shown.rows));
+  const most = {
+    margin: least((size, cells) => (size - (cells - 1) * now.gutter - cells * MIN_CELL) / 2),
+    gutter: least((size, cells) => (size - 2 * now.margin - cells * MIN_CELL) / (cells - 1)),
+  };
+  const field = (key: 'margin' | 'gutter', min: number, max: number) => (
+    <NumberField
+      label={say.grid[key]}
+      value={now[key]}
+      min={min}
+      max={Math.floor(Math.min(max, most[key]))}
+      onCommit={(value) => onChange({ ...now, [key]: value })}
+    />
+  );
   return (
-    <section aria-labelledby={id} className={styles.group}>
-      <h3 id={id}>{say.icon.title}</h3>
-      {block.options.icon === null && <p>{say.icon.none}</p>}
-      <IconPicker
-        value={block.options.icon ?? ''}
-        onChange={(icon) =>
-          change(say.steps.icon, (draft) => {
-            const target = blockOf(draft, block.id);
-            if (target?.type === 'chart') target.options.icon = icon;
-          })
-        }
-      />
-    </section>
+    <>
+      {field('margin', 5, 30)}
+      {field('gutter', 1, 10)}
+      <p>{say.grid.hint}</p>
+    </>
   );
 }
 
@@ -180,6 +217,7 @@ export function AdvancedPanel({
   store,
   block,
   definition,
+  page,
   licences,
   layout,
   announce,
@@ -188,6 +226,8 @@ export function AdvancedPanel({
   /** Null: the page. */
   block: Block | null;
   definition: Definition;
+  /** The rank of the one shown. */
+  page: number;
   licences: Licences;
   layout: PageLayout | undefined;
   announce: (text: string) => void;
@@ -197,6 +237,8 @@ export function AdvancedPanel({
   const [asked, setAsked] = useState<Tab | null>(null);
   // The form of a chart may have changed since.
   const tab = asked && tabs.includes(asked) ? asked : (tabs[0] as Tab);
+  // Of the fields: a new one forgets what was typed and refused.
+  const [round, setRound] = useState(0);
   const target = block?.id ?? null;
   const { change } = store.getState();
   const name = say.tabs[tab];
@@ -215,8 +257,9 @@ export function AdvancedPanel({
     event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[to]?.focus();
   };
   const reset = () => {
-    if (advancedPaths(definition, tab, target).length === 0) return announce(say.nothing(name));
-    change(say.resetOf(name), (draft) => resetTab(draft, tab, target));
+    setRound(round + 1);
+    if (advancedPaths(definition, tab, target, page).length === 0) return announce(say.nothing(name));
+    change(say.resetOf(name), (draft) => resetTab(draft, tab, target, page));
     announce(say.isReset(name));
   };
   return (
@@ -253,26 +296,46 @@ export function AdvancedPanel({
         className={styles.panel}
         {...(tabs.length > 1 && { role: 'tabpanel', 'aria-labelledby': `${id}-${tab}` })}
       >
-        {tab === 'layout' && block && <PlacementFields {...{ store, block, definition, layout, announce }} />}
-        {tab === 'map' && block?.type === 'map' && <MapTab {...{ block, definition, change }} />}
-        {tab === 'chart' && block?.type === 'chart' && <ChartTab {...{ block, change }} />}
-        {tab === 'text' && <MentionsTab {...{ definition, licences, change }} />}
-        {tab === 'export' && (
-          <>
-            <NumberField
-              label={say.bleed}
-              value={definition.export.bleed}
-              min={0}
-              max={10}
-              onCommit={(bleed) =>
-                change(say.steps.bleed, (draft) => {
-                  draft.export.bleed = bleed;
+        <Fragment key={round}>
+          {tab === 'layout' && block && (
+            <PlacementFields {...{ store, block, definition, layout, announce }} />
+          )}
+          {tab === 'map' && block?.type === 'map' && <MapTab {...{ block, definition, change }} />}
+          {tab === 'layout' && !block && layout && (
+            <GridFields
+              own={pageOf(definition, page).grid}
+              shown={layout.grid}
+              format={definition.parameters.format}
+              onChange={(grid) =>
+                change(say.steps.grid, (draft) => {
+                  pageOf(draft, page).grid = grid;
                 })
               }
             />
-            <p>{say.bleedHint}</p>
-          </>
-        )}
+          )}
+          {tab === 'chart' && block?.type === 'chart' && (
+            <OnDemand load={loadChart} notLoaded={texts.blocks.notLoaded}>
+              {({ ChartTab }) => <ChartTab {...{ block, change }} />}
+            </OnDemand>
+          )}
+          {tab === 'text' && <MentionsTab {...{ definition, licences, change }} />}
+          {tab === 'export' && (
+            <>
+              <NumberField
+                label={say.bleed}
+                value={definition.export.bleed}
+                min={0}
+                max={10}
+                onCommit={(bleed) =>
+                  change(say.steps.bleed, (draft) => {
+                    draft.export.bleed = bleed;
+                  })
+                }
+              />
+              <p>{say.bleedHint}</p>
+            </>
+          )}
+        </Fragment>
         {/* « Remettre dans la grille » does it for a block. */}
         {!(tab === 'layout' && block) && <Button onPress={reset}>{say.reset}</Button>}
       </div>

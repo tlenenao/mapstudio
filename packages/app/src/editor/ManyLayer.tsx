@@ -253,7 +253,11 @@ export function ManyLayer(props: {
       const left = length < selection.length ? [selectionTexts.announce.notCopied] : [];
       if (isCut) {
         // Only what can come back.
-        if (left.length > 0) now().select(clip.blocks.map(({ id }) => id));
+        if (left.length > 0)
+          now().select(
+            clip.blocks.map(({ id }) => id),
+            true,
+          );
         run({ kind: 'delete' });
       }
       if (!isCut || left.length > 0)

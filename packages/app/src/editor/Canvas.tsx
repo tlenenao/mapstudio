@@ -41,7 +41,7 @@ import type { Saving } from '../persistence/useSync.ts';
 import { exportEntryTexts } from '../texts/export-entry.ts';
 import { pagesTexts } from '../texts/pages.ts';
 import { texts } from '../texts.ts';
-import { blockOf, nameOf, placeOf } from './announce.ts';
+import { blockOf, movedText, nameOf, placeOf } from './announce.ts';
 import styles from './editor.module.css';
 import type { FreeKind, Keys } from './free.ts';
 import { dropTarget, type Point, type Tracking, track } from './gesture.ts';
@@ -53,6 +53,7 @@ import { focusShown } from './pages.ts';
 import {
   clampFree,
   clampSpan,
+  groupOf,
   moveBlock,
   moveFreeBlock,
   pageWith,
@@ -554,7 +555,7 @@ export function Canvas({
     };
     if (many && store.getState().selection.length > 1)
       return many.moveStep({ store, announce }, id, from, by, snapTo);
-    const says = () => announce(placeOf(store.getState().history.definition, id));
+    const says = () => announce(movedText(store.getState(), id));
     const near = { ...from, x: from.x + by.x, y: from.y + by.y };
     if (block.placement.mode === 'grid') {
       const { slot, index, marker } = dropTarget(pageWith(definition, id), layout, id, point);
@@ -772,7 +773,11 @@ export function Canvas({
         data-frame={id}
         className={styles.frame}
         style={placeStyle({ rect, rotation })}
-        aria-label={[texts.editor.announce.block(nameOf(block)), ...(isBlank ? [invitation] : [])].join('. ')}
+        aria-label={[
+          texts.editor.announce.block(nameOf(block)),
+          ...(groupOf(definition, id).length > 1 ? [texts.editor.announce.inGroup] : []),
+          ...(isBlank ? [invitation] : []),
+        ].join('. ')}
         aria-pressed={isSelected}
         // The editor laid over it takes its place.
         tabIndex={isTyped ? -1 : undefined}

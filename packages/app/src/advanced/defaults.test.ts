@@ -11,6 +11,8 @@ import { REPAIRS } from '@mapstudio/data/testing';
 import { expect, test } from 'vitest';
 import { dataBlock, emptyText } from '../blocks/data-blocks.ts';
 import { objectBlock } from '../blocks/objects.ts';
+import { guide } from '../examples/guide.ts';
+import { comparison, keyFigures, poster } from '../examples/repairs.ts';
 import { advancedPaths, countOf, resetTab, tabsOf } from './defaults.ts';
 
 const GRID = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
@@ -43,10 +45,12 @@ test('nothing of the simple mode counts, whatever the block', () => {
   for (const id of [null, 'gone', ...BLOCKS.map(({ id }) => id)]) expect(countOf(definition, id)).toBe(0);
 });
 test('a tab only shows what there is to set', () => {
-  expect(tabsOf(null)).toEqual(['text', 'export']);
+  expect(tabsOf(null)).toEqual(['layout', 'text', 'export']);
   expect(tabsOf(newMapBlock('map', GRID))).toEqual(['layout', 'map']);
-  expect(tabsOf(chart)).toEqual(['layout']);
-  if (chart.type === 'chart') expect(tabsOf({ ...chart, kind: 'ranking' })).toEqual(['layout', 'chart']);
+  if (chart.type !== 'chart') throw new Error('no chart');
+  for (const kind of ['line', 'bar', 'ranking', 'scatter'] as const)
+    expect(tabsOf({ ...chart, kind })).toEqual(['layout', 'chart']);
+  expect(tabsOf({ ...chart, kind: 'donut' })).toEqual(['layout']);
 });
 test('a map: each setting counts, and its tab alone is given back, of this block alone', () => {
   const definition = holding([newMapBlock('a', FREE), newMapBlock('b', GRID)]);
@@ -82,4 +86,35 @@ test('the icon of a chart, and the settings of the page', () => {
   resetTab(definition, 'export', null);
   resetTab(definition, 'chart', 'chart');
   expect([countOf(definition, null), countOf(definition, 'chart')]).toEqual([0, 0]);
+});
+test('the grid of the page shown, and of no other', () => {
+  const definition = holding([]);
+  definition.pages.push({ id: 'page-2', grid: { margin: 20, gutter: 5 }, blocks: [] });
+  expect([countOf(definition, null), countOf(definition, null, 1)]).toEqual([0, 1]);
+  expect(advancedPaths(definition, 'layout', null, 1)).toEqual(['/grid']);
+  resetTab(definition, 'layout', null, 1);
+  expect(definition.pages[1]?.grid).toBeNull();
+});
+test('an icon waits for a form that draws it, and ends that no form follows can be given back', () => {
+  if (chart.type !== 'chart') throw new Error('no chart');
+  const options = { ...neutralOptions(), icon: 'wrench', labels: 'none' as const };
+  const definition = holding([{ ...chart, placement: GRID, kind: 'ranking', options }]);
+  const [block] = pageOf(definition).blocks;
+  if (block?.type !== 'chart') throw new Error('no chart');
+  const paths = () => advancedPaths(definition, 'chart', 'chart');
+  expect(paths()).toEqual(['/options/icon']);
+  block.kind = 'bar';
+  expect(paths()).toEqual(['/options/labels']);
+  resetTab(definition, 'chart', 'chart');
+  block.kind = 'donut';
+  expect(tabsOf(block)).toEqual(['layout']);
+  block.kind = 'pictograms';
+  expect(paths()).toEqual(['/options/icon']);
+  block.kind = 'bar';
+  block.options.axis.from = 5;
+  expect(paths()).toEqual(['/options/axis']);
+});
+test('the examples count nothing', () => {
+  for (const example of [guide(), keyFigures(), comparison(), poster()])
+    expect(countOf(parseDefinition(example), null)).toBe(0);
 });

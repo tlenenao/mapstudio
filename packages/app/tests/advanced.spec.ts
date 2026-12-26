@@ -11,6 +11,7 @@ type Demo = {
         select: (ids: string[]) => void;
       };
     };
+    results: Map<string, unknown>;
   };
 };
 const open = async (page: Page) => {
@@ -53,7 +54,10 @@ test('the settings of the page: with the keys, counted when closed, and given ba
   await expect(advanced(page)).toHaveText('Avancé');
   await advanced(page).focus();
   await page.keyboard.press('Enter');
-  await tab(page, 'Mentions').focus();
+  await expect(tab(page, 'Mise en page')).toHaveAttribute('aria-selected', 'true');
+  await expectAccessible(page);
+  await shot(page, 'panel-page');
+  await tab(page, 'Mise en page').press('ArrowRight');
   await expectAccessible(page);
   await shot(page, 'panel-mentions');
   await field(page, 'Note ajoutée aux sources').fill('Relevé des ateliers');
@@ -144,4 +148,77 @@ test('the icon of a ranking', async ({ page }) => {
   await expect(advanced(page)).toHaveText('Avancé · 1');
   await expectAccessible(page);
   await shot(page, 'panel-chart');
+});
+
+test('the grid of the page, refused when it leaves no room for a cell', async ({ page }) => {
+  await open(page);
+  const left = async () => (await page.locator('[data-frame="note"]').boundingBox())?.x ?? 0;
+  const before = await left();
+  await advanced(page).click();
+  await field(page, 'Espace entre les blocs, en mm').fill('30');
+  await expect(page.getByText('Écrivez un nombre entre 1 et 10.')).toBeVisible();
+  // Refused, it goes away with Escape, and leaving the field writes nothing.
+  await field(page, 'Espace entre les blocs, en mm').press('Escape');
+  await expect(page.getByText('Écrivez un nombre entre 1 et 10.')).toHaveCount(0);
+  const gutter = await field(page, 'Espace entre les blocs, en mm').inputValue();
+  expect(gutter).not.toBe('30');
+  await field(page, 'Espace entre les blocs, en mm').fill('3');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(field(page, 'Espace entre les blocs, en mm')).toHaveValue(gutter);
+  await expect(advanced(page)).toHaveText('Avancé');
+  // Given back too, although nothing was written.
+  await field(page, 'Espace entre les blocs, en mm').fill('30');
+  await page.getByRole('button', { name: 'Rétablir par défaut' }).click();
+  await expect(page.getByText('Écrivez un nombre entre 1 et 10.')).toHaveCount(0);
+  await expect(field(page, 'Espace entre les blocs, en mm')).toHaveValue(gutter);
+  await field(page, 'Espace entre les blocs, en mm').fill('2');
+  await page.keyboard.press('Enter');
+  await field(page, 'Marge de la page, en mm').fill('30');
+  await page.keyboard.press('Enter');
+  await expect(advanced(page)).toHaveText('Avancé · 1');
+  await expect.poll(left).not.toBeCloseTo(before, 0);
+  await shot(page, 'grid-after');
+  await page.getByRole('button', { name: 'Rétablir par défaut' }).click();
+  await expect.poll(left).toBeCloseTo(before, 0);
+  expect((await definitionIn(page)).pages[0]?.grid).toBeNull();
+});
+
+test('the axis of a line and its values, from the settings to the page', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const { store, results } = (window as unknown as Demo).editor;
+    const points = [60, 72, 65, 90, 40, 120].map((value, i) => ({
+      ...{ key: `2024-0${i + 1}`, label: `2024-0${i + 1}`, value },
+    }));
+    const result = {
+      ...{ indicator: 'repairs@1', name: 'Réparations', unit: '', decimals: 0, additivity: 'sum' },
+      ...{ direction: 'neutral', period: { from: '2024-01-01', to: '2024-06-30' }, compare: 'none' },
+      ...{ grouping: { kind: 'time', unit: 'month' }, points, total: 447 },
+      source: { label: 'Atelier', updatedAt: null, queriedAt: '2025-01-15T10:00:00Z' },
+    };
+    results.set('repairs', { status: 'ready', loaded: { result, others: [], reference: null } });
+    store.getState().change('essai', (draft) => {
+      const block = draft.pages[0]?.blocks.find(({ id }) => id === 'repairs');
+      if (block?.type === 'chart') block.kind = 'line';
+    });
+    store.getState().select(['repairs']);
+  });
+  await advanced(page).click();
+  await tab(page, 'Graphique').click();
+  await shot(page, 'axis-before');
+  await field(page, 'S’arrête à').fill('100');
+  await page.keyboard.press('Enter');
+  await field(page, 'Commence à').fill('200');
+  await expect(page.getByText('L’axe doit commencer avant de s’arrêter.')).toBeVisible();
+  await field(page, 'Commence à').fill('50');
+  await page.keyboard.press('Enter');
+  const block = page.locator('section:has([data-frame="repairs"])');
+  await expect(block.getByText('2 valeurs hors de l’axe').first()).toBeAttached();
+  await expect(page.getByText(/2 valeurs sont hors de l’axe/)).toBeVisible();
+  await page.getByLabel('Valeurs écrites sur le graphique').click();
+  await page.getByRole('option', { name: 'Toutes celles qui tiennent' }).click();
+  await expect(advanced(page)).toHaveText('Avancé · 2');
+  await expectAccessible(page);
+  await shot(page, 'axis-after');
 });

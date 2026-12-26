@@ -1,9 +1,11 @@
 import type { Block, Rect } from '@mapstudio/core';
 import { expect, test, vi } from 'vitest';
+import { pageRecipes } from '../panel/recipes.ts';
 import { blockOf } from './announce.ts';
 import { clipOf } from './clipboard.ts';
 import { runCommand } from './keyboard.ts';
 import * as many from './many.ts';
+import { hasWideGroup } from './placement.ts';
 import { createEditorStore } from './store.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
 
@@ -18,6 +20,7 @@ function setup(blocks: Block[], ids: string[]) {
     author: { kind: 'person', name: 'Amber' },
     onChange: () => {},
   });
+  store.getState().setAdvanced(true);
   store.getState().select(ids);
   const announce = vi.fn();
   const rect = (id: string): Rect => {
@@ -243,4 +246,126 @@ test('the palette pastes the blocks copied last, or the words copied since elsew
   await many.pasteKept(writing, undefined);
   expect(announce).toHaveBeenLastCalledWith('Le navigateur a refusé la lecture. Appuyez sur Ctrl+V.');
   vi.unstubAllGlobals();
+});
+
+const inGroup = (block: Block, group = 'g'): Block => ({ ...block, group });
+const pair = [inGroup(three[0] as Block), inGroup(three[1] as Block), three[2] as Block];
+
+test('whatever brings the selection to a block of a group brings the whole of it', () => {
+  const { store, run, rect, announce, blocks } = setup(pair, ['c']);
+  const selected = () => store.getState().selection;
+  run({ kind: 'delete' });
+  expect(selected()).toEqual(['a', 'b']);
+  expect(announce.mock.lastCall?.[0]).toContain('Groupe de 2 blocs sélectionné');
+  run(right);
+  expect([rect('a').x, rect('b').x]).toEqual([30, 80.13]);
+  run({ kind: 'undo' });
+  run({ kind: 'undo' });
+  expect(blocks()).toHaveLength(3);
+  store.getState().select(['b']);
+  expect(selected()).toEqual(['a', 'b']);
+});
+
+test('after a copy is undone, the arrow moves the whole group', () => {
+  const { writing, store, run, rect } = setup(pair.slice(0, 2), ['a']);
+  many.duplicate(writing);
+  run({ kind: 'undo' });
+  expect(store.getState().selection).toEqual(['a', 'b']);
+  run(right);
+  expect([rect('a').x, rect('b').x]).toEqual([30, 80.13]);
+});
+
+test('one taken alone stays alone, until it is of another group', () => {
+  const { writing, store, run } = setup(pair, []);
+  const selected = () => store.getState().selection;
+  many.selectOnly(writing, ['a']);
+  run(right);
+  run({ kind: 'undo' });
+  expect(selected()).toEqual(['a']);
+  many.selectMany(writing, ['a', 'c']);
+  many.groupMany(writing);
+  many.selectOnly(writing, ['c']);
+  run({ kind: 'delete' });
+  expect(selected()).toEqual(['a', 'b']);
+  // It comes back in the group that was selected.
+  run({ kind: 'undo' });
+  expect(selected()).toEqual(['a', 'b', 'c']);
+});
+
+test('the mode that opens on a block of a group takes the group', () => {
+  const { store } = setup(pair, []);
+  store.getState().setAdvanced(false);
+  store.getState().select(['a']);
+  expect(store.getState().selection).toEqual(['a']);
+  store.getState().setAdvanced(true);
+  expect(store.getState().selection).toEqual(['a', 'b']);
+});
+
+test('a group of a single block is undone in the same step', () => {
+  const { writing, store, run, steps } = setup(pair, []);
+  const groups = () => store.getState().history.definition.pages[0]?.blocks.map(({ group }) => group);
+  many.selectOnly(writing, ['a']);
+  run({ kind: 'delete' });
+  expect(groups()).toEqual([null, null]);
+  expect(steps()).toBe(1);
+  run({ kind: 'undo' });
+  expect(groups()).toEqual(['g', 'g', null]);
+  many.selectOnly(writing, ['a']);
+  many.ungroupMany(writing);
+  expect(groups()).toEqual([null, null, null]);
+});
+
+test('a group is told as one, and two of them as blocks', () => {
+  const { writing, announce } = setup([...pair, inGroup(freeBlock('d', 5, 5), 'h')], []);
+  many.selectMany(writing, ['a']);
+  expect(announce).toHaveBeenLastCalledWith('Groupe de 2 blocs sélectionné');
+  many.selectMany(writing, ['a', 'c']);
+  expect(announce).toHaveBeenLastCalledWith('3 blocs sélectionnés');
+});
+
+test('a group comes back whole on a smaller page, unless it is larger than it', () => {
+  const far = [freeBlock('a', 300, 30), freeBlock('b', 350, 60)].map((block) => inGroup(block));
+  const { store, rect } = setup([...far, freeBlock('c', 300, 90)], []);
+  const { change } = store.getState();
+  change('format', pageRecipes.format('a4-portrait'));
+  expect([rect('a').x, rect('b').x]).toEqual([140, 190]);
+  // A block alone is shown at the edge, and keeps its place for a larger page.
+  expect(rect('c').x).toBe(300);
+  change('place', (draft) => {
+    const placement = draft.pages[0]?.blocks[0]?.placement;
+    if (placement?.mode === 'free') placement.rect.x = -250;
+  });
+  const { definition } = store.getState().history;
+  change('format', pageRecipes.format('square'));
+  expect([rect('a').x, rect('b').x]).toEqual([-250, 190]);
+  expect(hasWideGroup(definition, definition.pages[0]?.blocks ?? [])).toBe(true);
+});
+
+test('a group pasted at the edge keeps its spaces, or tells that it cannot', async () => {
+  const { writing, store, rect, announce } = setup(
+    [inGroup(freeBlock('a', 150, 20)), inGroup(freeBlock('b', 188, 20))],
+    ['a'],
+  );
+  many.duplicate(writing);
+  const [a = '', b = ''] = store.getState().selection;
+  expect(rect(b).x).toBe(190);
+  expect(rect(a).x).toBe(152);
+  const clip = clipOf(store.getState().history.definition, ['a', 'b'], null);
+  const placement = clip.blocks[0]?.placement;
+  if (placement?.mode === 'free') placement.rect.x = -250;
+  await many.pasteFrom(writing, JSON.stringify(clip), '', undefined);
+  expect(announce.mock.lastCall?.[0]).toContain('plus grand que la page');
+});
+
+test('out of the advanced mode, a block of a group moves alone, and it is told', () => {
+  const { store, run, rect, announce } = setup(pair, []);
+  store.getState().setAdvanced(false);
+  store.getState().select(['a']);
+  run(right);
+  expect([rect('a').x, rect('b').x]).toEqual([30, 70.13]);
+  expect(announce.mock.lastCall?.[0]).toContain('seul lui a bougé');
+  store.getState().setAdvanced(true);
+  many.selectOnly({ store, announce }, ['a']);
+  run(right);
+  expect(announce.mock.lastCall?.[0]).not.toContain('seul lui a bougé');
 });
