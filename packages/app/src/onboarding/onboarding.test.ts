@@ -1,7 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { COMMANDS } from '../editor/commands.ts';
 import { commandOf } from '../editor/keyboard.ts';
+import { libraryTexts } from '../texts/library.ts';
 import { helpTexts, tourTexts } from '../texts/onboarding.ts';
+import { readerTexts } from '../texts/reader.ts';
+import { texts } from '../texts.ts';
 import { STEPS } from './steps.ts';
 
 const words = [...Object.values(helpTexts.topics), ...Object.values(tourTexts.steps)];
@@ -36,6 +39,14 @@ test('each shortcut that the help tells does what it says', () => {
   expect(cited.length).toBe(told.length);
   const written = COMMANDS.map(({ keys }) => keys);
   for (const keys of cited.filter((one) => one !== 'flèches')) expect(written).toContain(keys);
+});
+
+test('each button that the help names has this name', () => {
+  const buttons: string[] = [libraryTexts.create, libraryTexts.blank, readerTexts.copy, texts.export.open];
+  const all = [...words.map(([, text]) => text), tourTexts.waiting, tourTexts.waitingReader].join(' ');
+  const cited = [...all.matchAll(/« (.+?) »/g)].map(([, name]) => name);
+  expect(new Set(cited)).toEqual(new Set(buttons));
+  expect(helpTexts.topics.reader[1]).toContain(`« ${readerTexts.copy} »`);
 });
 
 const load = async (storage: unknown) => {

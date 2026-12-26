@@ -468,7 +468,9 @@ export function SidePanel({
           {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
           {pageOf(definition).blocks.length === 0 && !isChoosing && <p>{texts.blocks.empty}</p>}
           {block?.type === 'text' && editing !== block.id && (
-            <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
+            <p data-tour={isAutoSources(block) ? undefined : 'text'}>
+              {isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}
+            </p>
           )}
           {block && canBeAuto(block) && block.mode !== 'auto' && (
             <Button

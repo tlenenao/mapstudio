@@ -102,6 +102,15 @@
     padding-bottom: 16rem;
   }
 }
+/* The settings scroll on their own: their end goes above the corner, and what takes the focus stops there. */
+:global(:root):has(:global([data-tour-shown])) :global([data-panel]) {
+  padding-bottom: 16rem;
+  scroll-padding-bottom: 16rem;
+}
+/* Its button is beside the settings: over the page, not over them. */
+:global(:root):has(:global([data-tour-shown="export"])) .bubble {
+  position-area: bottom span-left;
+}
 :global([data-tour-shown]) {
   outline: 3px solid var(--ms-color-primary);
   outline-offset: 3px;

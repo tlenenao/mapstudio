@@ -9,6 +9,8 @@ export const tourTexts = {
   finish: 'Terminer',
   // Between two screens.
   waiting: 'La visite continue avec votre infographie : créez-en une, ou ouvrez-en une.',
+  waitingReader:
+    'Cette infographie se lit sans se modifier. La visite continue avec la vôtre : « Dupliquer » en fait une copie.',
   steps: {
     create: [
       'Créer',
@@ -65,6 +67,10 @@ const topics = {
     'Nouveau QR code',
     'Écrivez l’adresse à ouvrir. Vérifiez-la avec un téléphone avant d’imprimer.',
   ],
+  text: [
+    'Texte',
+    'Un double-clic sur le bloc l’ouvre pour l’écrire. Un texte automatique suit les données tant que vous ne le changez pas.',
+  ],
   kpi: [
     'Chiffre clé',
     'Il montre un seul indicateur, pour un lieu et une période. Gardez-le pour ce qu’il faut retenir en premier.',
@@ -100,7 +106,7 @@ const topics = {
   ],
   reader: [
     'Lecture seule',
-    'Vous pouvez lire et exporter cette infographie, sans la modifier. Pour la changer, faites-en une copie.',
+    'Vous pouvez lire et exporter cette infographie, sans la modifier. « Dupliquer » en fait une copie à vous, que vous pourrez changer.',
   ],
 } satisfies Record<string, Words>;
 export type Topic = keyof typeof topics;

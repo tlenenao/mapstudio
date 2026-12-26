@@ -237,3 +237,137 @@ test('its file does not come: the page says so, and works without it', async ({ 
   await expect(page.getByRole('alert')).toContainText('L’aide n’a pas pu être chargée');
   await expect(button(page, 'Nouvelle infographie')).toBeEnabled();
 });
+
+/** Started from the help, which goes away first. */
+async function startFromHelp(page: Page): Promise<void> {
+  await button(page, 'Aide').click();
+  await help(page).getByRole('button', { name: 'Découvrir en une minute' }).click();
+  await expect(help(page)).toHaveCount(0);
+}
+async function openEditor(page: Page): Promise<void> {
+  await page.goto('/new');
+  await page
+    .getByRole('link', { name: /Atelier vélo/ })
+    .first()
+    .click();
+  await button(page, 'Suivant').click();
+  await page.getByRole('link', { name: 'Suivant', exact: true }).click();
+  await expect(page.getByText('3 points de départ sont prêts.')).toBeVisible({ timeout: 15_000 });
+  await page
+    .getByRole('button', { name: /^Choisir «/ })
+    .first()
+    .click();
+  await expect(button(page, 'Exporter…')).toBeVisible();
+}
+
+test('each setting can be reached beside the step', async ({ page, portal }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  openWorkshop(portal);
+  await open(page);
+  await openEditor(page);
+  await startFromHelp(page);
+  const settings = page.getByRole('complementary', { name: 'Réglages' });
+  for (const [step, block] of [
+    [3, 'Bloc graphique'],
+    [3, 'Bloc chiffre clé'],
+    [4, 'Bloc chiffre clé'],
+    [5, 'Bloc chiffre clé'],
+  ] as const) {
+    while (!(await bubble(page).getAttribute('aria-label'))?.includes(`étape ${step}`))
+      await bubble(page).getByRole('button', { name: 'Suivant' }).click();
+    await page.getByRole('button', { name: block }).first().click();
+    await expect(settings.getByRole('button', { name: 'Rétablir le texte automatique' })).toBeVisible();
+    await expect(bubble(page)).toBeVisible();
+    // Under it once it has the focus, for the keyboard, or wherever the panel is scrolled.
+    const hidden = await settings.evaluate((side) => {
+      const over = document.querySelector('[data-tour-bubble]:popover-open');
+      return [...side.querySelectorAll<HTMLElement>('button, input, select, textarea, summary')]
+        .filter((control) => control.checkVisibility())
+        .filter((control) => {
+          control.focus();
+          const { x, y, width, height } = control.getBoundingClientRect();
+          return over?.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+        })
+        .map((control) => control.closest('label')?.textContent || control.textContent || control.id);
+    });
+    expect(hidden, `step ${step}, ${block}`).toEqual([]);
+    if (step === 3) await shoot(page, `settings-${block.replaceAll(' ', '-')}`);
+  }
+});
+
+test('asked where nothing can be shown, it does not take the focus of a later screen', async ({
+  page,
+  portal,
+}) => {
+  openWorkshop(portal);
+  await open(page);
+  await page.goto('/new');
+  await expect(page.getByRole('link', { name: /Atelier vélo/ }).first()).toBeVisible();
+  await startFromHelp(page);
+  await expect(waiting(page)).toContainText('créez-en une');
+  await page
+    .getByRole('link', { name: /Atelier vélo/ })
+    .first()
+    .click();
+  await button(page, 'Suivant').click();
+  await page.getByRole('link', { name: 'Suivant', exact: true }).click();
+  await expect(bubble(page)).toHaveAccessibleName('Visite guidée, étape 2 sur 5');
+  await expect(page.locator('h1:not([inert] h1)')).toBeFocused();
+});
+
+test('of someone else, it says what leads on: the copy', async ({ page, portal, service }) => {
+  openWorkshop(portal);
+  await open(page);
+  await button(page, 'Page vide').click();
+  await expect(button(page, 'Exporter…')).toBeVisible();
+  const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bibliothèque');
+  Object.assign(service.find(id), { owner: 'amber', access: 'read', shared: true });
+  await page.goto(`/e/${id}`);
+  await expect(button(page, 'Dupliquer')).toBeVisible();
+  await startFromHelp(page);
+  await expect(waiting(page)).toContainText('« Dupliquer »');
+  await expect(waiting(page)).not.toContainText('ouvrez-en une');
+  await expect(page.getByRole('status').filter({ hasText: '« Dupliquer »' })).toHaveCount(1);
+  await expectAccessible(page);
+  await shoot(page, 'waiting-reader');
+  await button(page, 'Dupliquer').click();
+  await expect(bubble(page)).toHaveAccessibleName('Visite guidée, étape 3 sur 5');
+  await expect(bubble(page).getByRole('button', { name: 'Suivant' })).not.toBeFocused();
+});
+
+test('Escape is for what is open, and never for a tour that is hidden', async ({ page, portal }) => {
+  openWorkshop(portal);
+  await open(page);
+  await openEditor(page);
+  await startFromHelp(page);
+  await expect(bubble(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Bloc graphique' }).first().click();
+  const list = page.getByRole('complementary', { name: 'Réglages' }).getByRole('combobox').first();
+  await list.focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect.poll(() => list.evaluate((element) => element.matches(':open'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => list.evaluate((element) => element.matches(':open'))).toBe(false);
+  await expect(bubble(page)).toBeVisible();
+
+  await button(page, 'Exporter…').click();
+  const dialog = page.getByRole('dialog', { name: 'Exporter la page' });
+  await expect(dialog).toBeVisible();
+  await expect(bubble(page)).toHaveCount(0);
+  await button(page, 'Aide').focus();
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Fermer' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(bubble(page)).toHaveAccessibleName('Visite guidée, étape 3 sur 5');
+});
+
+test('a text that is chosen has its own help', async ({ page, portal }) => {
+  openWorkshop(portal);
+  await open(page);
+  await openEditor(page);
+  await page.getByRole('button', { name: 'Bloc Titre' }).first().click();
+  await button(page, 'Aide').click();
+  await expect(help(page).getByRole('heading', { level: 3 })).toContainText(['Texte']);
+});

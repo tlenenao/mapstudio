@@ -2,7 +2,7 @@ import { Button } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tourTexts as say } from '../texts/onboarding.ts';
 import styles from './onboarding.module.css';
-import { isThere, type Shown, STEPS, stepFrom } from './steps.ts';
+import { isThere, marksOf, type Shown, STEPS, stepFrom } from './steps.ts';
 import { endTour, goTo, takeAsked } from './tour.ts';
 
 /** What has its own use for Escape. */
@@ -12,8 +12,9 @@ const KEEPS_ESCAPE =
 type TourProps = { step: number; trigger: RefObject<HTMLButtonElement | null>; username: string };
 
 /** The step that is on the screen, as the screen changes. Null: none. Undefined: not known, or under a dialog. */
-function useShown({ step, trigger }: TourProps): Shown | null | undefined {
+function useShown({ step, trigger }: TourProps): { shown: Shown | null | undefined; isReader: boolean } {
   const [shown, setShown] = useState<Shown | null>();
+  const [isReader, setIsReader] = useState(false);
   useLayoutEffect(() => {
     let frame = 0;
     const look = () => {
@@ -21,6 +22,9 @@ function useShown({ step, trigger }: TourProps): Shown | null | undefined {
       const isCovered =
         !trigger.current || !isThere(trigger.current) || document.querySelector('dialog[open]');
       const next = isCovered ? undefined : stepFrom(step);
+      // Asked where nothing can take it: a later screen keeps its focus.
+      if (!next) takeAsked();
+      setIsReader(marksOf().includes('reader'));
       setShown((old) => (old && next && old.anchor === next.anchor && old.index === next.index ? old : next));
     };
     look();
@@ -37,7 +41,7 @@ function useShown({ step, trigger }: TourProps): Shown | null | undefined {
       cancelAnimationFrame(frame);
     };
   }, [step, trigger]);
-  return shown && shown.index < step ? undefined : shown;
+  return { shown: shown && shown.index < step ? undefined : shown, isReader };
 }
 
 /** Beside what it speaks of, and never in its way: the page stays usable. */
@@ -45,14 +49,17 @@ export function Tour(props: TourProps): ReactNode {
   const { step, trigger, username } = props;
   const bubble = useRef<HTMLDivElement>(null);
   const next = useRef<HTMLButtonElement>(null);
-  const shown = useShown(props);
+  const { shown, isReader } = useShown(props);
+  const waiting = isReader ? say.waitingReader : say.waiting;
   // Of what came by itself. The focus tells the others.
   const [told, setTold] = useState('');
   const id = shown && STEPS[shown.index];
 
   useLayoutEffect(() => {
+    if (shown === null) setTold(waiting);
+  }, [shown, waiting]);
+  useLayoutEffect(() => {
     const element = bubble.current;
-    if (shown === null) setTold(say.waiting);
     if (!element || !shown) return;
     const { anchor, index } = shown;
     const isAsked = takeAsked();
@@ -77,13 +84,14 @@ export function Tour(props: TourProps): ReactNode {
     endTour(username);
     if (hadFocus) trigger.current?.focus();
   };
-  const leave = useRef(quit);
-  leave.current = quit;
+  // Hidden, it takes no key.
+  const leave = useRef<() => void>(undefined);
+  leave.current = shown === undefined ? undefined : quit;
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target as Element;
-      if (target.closest('[data-tour-bubble]') || !target.closest(KEEPS_ESCAPE)) leave.current();
+      if (target.closest('[data-tour-bubble]') || !target.closest(KEEPS_ESCAPE)) leave.current?.();
     };
     addEventListener('keydown', press);
     return () => removeEventListener('keydown', press);
@@ -128,7 +136,7 @@ export function Tour(props: TourProps): ReactNode {
       </div>
       {shown === null && (
         <section aria-label={say.title} className={styles.waiting} data-tour-bubble>
-          <p>{say.waiting}</p>
+          <p>{waiting}</p>
           <Button onPress={quit}>{say.quit}</Button>
         </section>
       )}
