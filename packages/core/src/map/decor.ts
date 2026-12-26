@@ -436,7 +436,7 @@ function layLegend({ size, body, legends, decor, theme, measurer }: DecorInput):
 
 const EARTH_RADIUS = 6_378_137;
 // The names of Web Mercator are several: they shrink the ground in the same way.
-const sameProjection = (a: MapExtent, b: MapExtent) =>
+export const sameProjection = (a: MapExtent, b: MapExtent) =>
   a.wkid === b.wkid || [a, b].every((one) => groundFactor({ ...one, y: EARTH_RADIUS }) !== 1);
 // The part of a segment that is in the frame.
 function clip([ax, ay]: Point, [bx, by]: Point, { width, height }: DrawingSize): Point[] | null {

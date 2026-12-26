@@ -243,6 +243,20 @@ describe('insertBlock and removeBlocks', () => {
     const { next } = run(definitionOf(map('a'), linked), (draft) => removeBlocks(draft, ['a']));
     expect(pageOf(next).blocks).toEqual([map('b')]);
   });
+  it('leaves to a linked map what it showed: the extent of the one removed, not that of an inset', () => {
+    const at = (x: number) => ({ x, y: 0, wkid: 3857, scale: 60_000 });
+    const map = (id: string, x: number) => ({
+      ...newMapBlock(id, { mode: 'grid', slot: 'main', order: 0, span: null }),
+      extent: at(x),
+    });
+    const page = definitionOf(
+      map('a', 1),
+      { ...map('b', 2), link: { block: 'a', as: 'same' } },
+      { ...map('c', 3), link: { block: 'a', as: 'inset' } },
+    );
+    const { next } = run(page, (draft) => removeBlocks(draft, ['a']));
+    expect(pageOf(next).blocks).toEqual([map('b', 1), map('c', 3)]);
+  });
 });
 
 describe('roomFor', () => {

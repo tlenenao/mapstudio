@@ -106,6 +106,8 @@ export function factsOf(
       ...{ name, alias: alias || name, kind: kindOf(type) },
     })),
     nameField: layer.displayField || null,
+    // As `dress` does.
+    isFiltered: layer.type === 'feature',
     sublayers: sublayersOf(layer),
     visible: all.every(({ visible }) => visible),
     opacity: all.reduce((product, { opacity }) => product * opacity, 1),
