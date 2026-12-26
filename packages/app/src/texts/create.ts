@@ -51,6 +51,9 @@ export const createTexts = {
     other: 'Choisir une autre carte',
     remove: 'Retirer la carte',
     checking: 'Vérification de la carte…',
+    // The pages come without waiting for it.
+    late: 'Le Portal n’a pas encore montré votre carte. Voici les pages sans elle : choisissez-en une, ou attendez encore.',
+    take: 'Voir les pages avec cette carte',
     chosen: (title: string) => `Carte choisie : ${title || 'sans titre'}.`,
     refused: {
       protected:
@@ -75,6 +78,7 @@ export const createTexts = {
   notDrawn: 'Cette page n’a pas pu être dessinée.',
   retry: 'Réessayer',
   retryOne: (name: string) => `Réessayer « ${name} »`,
+  retryMap: (name: string) => `Réessayer la carte de « ${name} »`,
   creating: 'Création en cours…',
   perhapsCreated:
     'MapStudio n’a pas confirmé la création : l’infographie existe peut-être déjà. Regardez dans la bibliothèque avant de recommencer.',

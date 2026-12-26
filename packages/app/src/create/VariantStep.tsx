@@ -85,6 +85,7 @@ type Page = {
   inTurn: ReturnType<typeof createTurns>;
   // Once the pages are drawn. They share it: one map is drawn after the other. By template, then by block.
   maps: PageMaps | null;
+  shownMaps: ReturnType<typeof useMaps>['shown'];
   seen: ReadonlyMap<string, SeenMap>;
   place: EntityPlace | null;
 };
@@ -92,7 +93,7 @@ type Page = {
 const keyOf = ({ template }: Variant, id: string) => `${template} ${id}`;
 const Card = memo(function Card({
   variant,
-  page: { session, entityName, metadata, measurer, isLost, inTurn, maps, seen, place },
+  page: { session, entityName, metadata, measurer, isLost, inTurn, maps, shownMaps, seen, place },
   onDrawn,
   onChoose,
 }: {
@@ -160,6 +161,12 @@ const Card = memo(function Card({
   const { width, height } = FORMATS[format];
   const name = templateOf(variant.template)?.name ?? '';
   const problem = definition && isReady ? heroProblem(definition, results) : null;
+  // As in the editor: what opening it again may mend.
+  const mapShown = map && shownMaps.get(keyOf(variant, map.id));
+  const mapProblem =
+    maps && map && mapShown && maps.mayReopen(mapShown)
+      ? maps.warningsOf([map], new Map([[map.id, mapShown]])).join(' ')
+      : null;
   const [drawn] = composition?.document.pages ?? [];
   const renderMap =
     maps && map && composition
@@ -212,6 +219,22 @@ const Card = memo(function Card({
               onPress={() => {
                 focusHeading();
                 void retryFailed(session);
+              }}
+            >
+              {say.retry}
+            </Button>
+          )}
+        </div>
+      )}
+      {maps && map && mapProblem && (
+        <div className={styles.problem}>
+          <p>{mapProblem}</p>
+          {!isLost && (
+            <Button
+              aria-label={say.retryMap(name)}
+              onPress={() => {
+                focusHeading();
+                void maps.live.reopen(keyOf(variant, map.id));
               }}
             >
               {say.retry}
@@ -292,12 +315,15 @@ export function VariantStep({
     [api, navigate],
   );
   // The first page keeps its time: the maps, and all that draws them, come after the last one.
-  const { maps, seen, place } = useMaps(
-    ...([session, !!choice.webmap && drawn >= variants.length, choice.entity] as const),
-  );
+  const {
+    maps,
+    shown: shownMaps,
+    seen,
+    place,
+  } = useMaps(...([session, !!choice.webmap && drawn >= variants.length, choice.entity] as const));
   const page = useMemo(
-    () => ({ session, entityName, metadata, measurer, isLost, inTurn, maps, seen, place }),
-    [session, entityName, metadata, measurer, isLost, inTurn, maps, seen, place],
+    () => ({ session, entityName, metadata, measurer, isLost, inTurn, maps, shownMaps, seen, place }),
+    [session, entityName, metadata, measurer, isLost, inTurn, maps, shownMaps, seen, place],
   );
   const { width, height } = FORMATS[choice.format];
   if (variants.length === 0)

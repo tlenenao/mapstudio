@@ -1,6 +1,7 @@
 import type { Entity, Zoning } from '@mapstudio/core';
 import { asksFor, variantsOf } from '@mapstudio/core';
 import { createTrust, type DataClient } from '@mapstudio/data';
+import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import type { DataSession } from '../data/open.ts';
@@ -28,6 +29,8 @@ import { dataOf, loadLayers, loadVariants, Preload } from './preload.ts';
 import { SubjectStep } from './SubjectStep.tsx';
 import type { Checked } from './webmap.ts';
 
+/** How long the pages wait for the map, before they come without it. */
+const PATIENCE_MS = 5000;
 // The keyboard and the screen readers follow from one step to the next.
 const focus = (heading: HTMLElement | null) => heading?.focus();
 
@@ -101,7 +104,16 @@ function Steps({ session }: { session: DataSession }): ReactNode {
       );
   }, [subject]);
   const checked = useWebmap(session, flow.webmap);
-  const webmap = checked && 'title' in checked ? flow.webmap : null;
+  // The choices whose pages came without their map. They stay so until the person asks: one may be being chosen.
+  const [late, setLate] = useState<string | null>(null);
+  const isLate = late === search;
+  const isAwaited = step === 'variant' && flow.webmap !== null && !checked;
+  useEffect(() => {
+    if (!isAwaited) return;
+    const timer = setTimeout(() => setLate(search), PATIENCE_MS);
+    return () => clearTimeout(timer);
+  }, [isAwaited, search]);
+  const webmap = checked && 'title' in checked && !isLate ? flow.webmap : null;
   const isPlaced = flow.period !== null || entity !== null;
   const choice = useMemo(
     () =>
@@ -144,13 +156,13 @@ function Steps({ session }: { session: DataSession }): ReactNode {
         />
       );
     if (step === 'format' || !format) return <FormatStep flow={flow} />;
-    if (isWaiting || (flow.webmap !== null && !checked)) return <p role="status">{texts.loading}</p>;
+    if (isWaiting || (isAwaited && !isLate)) return <p role="status">{texts.loading}</p>;
     return (
       <OnDemand load={loadVariants} notLoaded={say.notLoaded}>
         {({ VariantStep }) => (
           <VariantStep
             // Nothing of another choice stays on the screen.
-            key={search}
+            key={`${search} ${webmap}`}
             {...{ session, entityName: name, back: addressOf({ ...flow, back: 'place' }) }}
             choice={{ ...choice, format }}
           />
@@ -199,11 +211,24 @@ function Steps({ session }: { session: DataSession }): ReactNode {
             {flow.webmap !== null && (
               <p role="status">
                 {!checked
-                  ? say.map.checking
+                  ? isLate
+                    ? say.map.late
+                    : say.map.checking
                   : 'title' in checked
                     ? say.map.chosen(checked.title)
                     : say.map.refused[checked.refused]}
               </p>
+            )}
+            {isLate && checked && 'title' in checked && (
+              <Button
+                onPress={() => {
+                  setLate(null);
+                  // The button goes away.
+                  focus(document.querySelector('main h1'));
+                }}
+              >
+                {say.map.take}
+              </Button>
             )}
             {flow.isFilterLeft && <p>{say.filterLeft(entity && { name: name ?? null })}</p>}
           </div>

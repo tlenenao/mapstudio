@@ -134,6 +134,45 @@ test('a web map with a protected layer is not taken, from the list or from an ad
   expect(portal.addresses.filter((url) => url.includes('/sdk/'))).toEqual([]);
 });
 
+test('a Portal that says nothing of the map: the pages come without it, then with it if the person asks', async ({
+  page,
+  maps,
+}) => {
+  const held = Promise.withResolvers<void>();
+  maps.before = ({ pathname }) => (/\/content\/items\/\w+\/data$/.test(pathname) ? held.promise : undefined);
+  await open(page, at('a4-portrait', WEBMAPS.simple));
+  await expect(page.getByText('Vérification de la carte…')).toBeVisible();
+  await expect(
+    page.getByText(/Le Portal n’a pas encore montré votre carte\. Voici les pages sans elle/),
+  ).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(cards(page)).toHaveCount(3, { timeout: 30_000 });
+  await expect(page.locator('[data-map]')).toHaveCount(0);
+  await expectAccessible(page);
+  held.resolve();
+  // The pages do not change under the hand of the person.
+  const ask = page.getByRole('button', { name: 'Voir les pages avec cette carte' });
+  await expect(ask).toBeVisible();
+  await expect(page.locator('[data-map]')).toHaveCount(0);
+  await ask.click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Choisissez un point de départ' })).toBeFocused();
+  await expect(pictures(page).first()).toBeVisible({ timeout: 60_000 });
+});
+test('a map that is not drawn says why in its page, and is tried again there', async ({ page, maps }) => {
+  await open(page, at('a4-portrait', WEBMAPS.simple));
+  await expect(page.getByText('Carte choisie : Synthetic map: simple.')).toBeVisible();
+  maps.fail.add('webmap');
+  const retry = page.getByRole('button', { name: /^Réessayer la carte de «/ });
+  await expect(retry.first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('main li section').first()).toContainText(/La carte ne répond pas/);
+  maps.fail.delete('webmap');
+  await retry.first().click();
+  await expect(page.locator('main li h2[tabindex]').first()).toBeFocused();
+  await expect(pictures(page).first()).toBeVisible({ timeout: 60_000 });
+});
+
 // A directory: writes what the pages look like, for a person to judge.
 const { SHOTS } = process.env;
 for (const format of ['a4-portrait', 'a4-landscape', 'a3-portrait', 'a3-landscape'])
@@ -142,7 +181,9 @@ for (const format of ['a4-portrait', 'a4-landscape', 'a3-portrait', 'a3-landscap
     await open(page, at(format, WEBMAPS.simple));
     await expect(cards(page)).toHaveCount(3, { timeout: 30_000 });
     await expect(page.locator('main li [data-map]').first()).toBeAttached({ timeout: 60_000 });
-    await expect(page.locator('main li [data-map="waiting"]')).toHaveCount(0, { timeout: 60_000 });
+    // One after the other: as long as each needs on this machine, within the time of the test.
+    for (const map of await page.locator('main li [data-map]').all())
+      await expect(map).toHaveAttribute('data-map', /^(?:picture|failed)$/, { timeout: 0 });
     await expect(page.locator('main li [data-map="failed"]')).toHaveCount(0);
     expect(await pictures(page).count()).toBeGreaterThan(0);
     // The map takes its place only: the rest of the page stays, with the legend and the credits of the map.

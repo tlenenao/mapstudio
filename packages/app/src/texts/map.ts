@@ -75,7 +75,7 @@ export const mapTexts = {
     'not-found': 'Cette carte n’existe plus dans le Portal. Choisissez une autre carte.',
     unreachable: 'La carte ne répond pas. Rouvrez-la dans un instant.',
     'too-heavy':
-      'Cette carte est trop lourde pour s’afficher ici. Dans le Portal, retirez des couches ou masquez les moins utiles, puis rouvrez-la.',
+      'Cette carte a pris trop de temps à se dessiner. Réessayez dans un instant. Si cela recommence, masquez dans le Portal les couches les moins utiles.',
     'context-lost': 'Le navigateur a cessé de dessiner cette carte. Rouvrez-la.',
     unsupported:
       'MapStudio ne peut pas donner une échelle à cette carte, ou ne connaît pas sa version. Choisissez une carte en deux dimensions, dans une projection locale en mètres ou en Web Mercator.',
