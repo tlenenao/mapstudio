@@ -8,6 +8,7 @@ import { useVersions, type VersionState } from '../data/useBlockData.ts';
 import type { EditorStore } from '../editor/store.ts';
 import type { ComposeInput, Composition } from '../page/compose.ts';
 import { panel as say } from '../texts/assistant.ts';
+import { texts } from '../texts.ts';
 import type { ListTools } from './apply.ts';
 import styles from './assistant.module.css';
 import { named } from './names.ts';
@@ -66,7 +67,7 @@ export function Proposal({
   const names = useMemo(
     () =>
       stepsOf(actions, base.definition, { ...tools, settle: ({ definition }) => definition }).steps.map(
-        (step) => (isApplied(step) ? step.label : say.impossible(step.index + 1)),
+        (step) => ('label' in step ? step.label : say.impossible(step.index + 1)),
       ),
     [actions, base.definition, tools],
   );
@@ -103,7 +104,7 @@ export function Proposal({
       <ol className={styles.list}>
         {names.map((name, i) => {
           const step = steps[i];
-          const isRefused = step && 'refused' in step && step.refused !== 'off';
+          const refused = step && 'refused' in step && step.refused !== 'off' && step;
           return (
             <li key={i}>
               {off ? (
@@ -118,7 +119,11 @@ export function Proposal({
               ) : (
                 name
               )}
-              {isRefused && <div className={styles.note}>{say.refused}</div>}
+              {refused && (
+                <div className={styles.note}>
+                  {'label' in refused ? texts.data.refusals[refused.refused] : say.refused}
+                </div>
+              )}
             </li>
           );
         })}

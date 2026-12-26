@@ -284,6 +284,31 @@ test('a question: its choices are buttons, and the field stays free', async ({ p
   expect(assistant.turns.at(-1)?.history).toHaveLength(1);
 });
 
+test('what the threshold of a layer refuses is told with its reason, and cannot be applied', async ({
+  page,
+  portal,
+  assistant,
+}) => {
+  portal.indicators = [{ ...LOCATED, disclosureThreshold: 8 }];
+  await open(page);
+  await openPanel(page);
+  const alone = { do: 'set-period', target: 'kpi-1', period: { kind: 'year', year: 2023 } } as const;
+  assistant.answers = [
+    act('Voici.', [alone]),
+    act('Voici.', [alone, { do: 'set-format', format: 'square' }]),
+  ];
+  await tell(page, 'ce chiffre en 2023');
+  await settled(page);
+  await expect(panel(page).getByRole('listitem')).toContainText(['une seule période pour toute la page']);
+  await expect(button(page, 'Appliquer')).toBeDisabled();
+  await expectAccessible(page);
+  await button(page, 'Annuler').click();
+  await tell(page, 'ce chiffre en 2023, page carrée');
+  await settled(page);
+  await expect(panel(page).getByText('une seule période')).toBeVisible();
+  await expect(button(page, 'Appliquer')).toBeEnabled();
+});
+
 test('names and words that try to act stay text, and a page emptied is only a proposal', async ({
   page,
   portal,
