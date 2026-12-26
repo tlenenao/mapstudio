@@ -33,6 +33,9 @@ const LONGEST = 10_000;
 const reasonOf = (kind: NonNullable<ReturnType<typeof obstacleOf>>): string =>
   Object.hasOwn(say.obstacles, kind) ? say.obstacles[kind as keyof typeof say.obstacles] : say.otherObstacle;
 
+/** `isGone`: the style was retired, and the service never takes its id again. */
+type Refused = { problem: string; isGone?: boolean };
+
 function SaveForm({
   session,
   layer,
@@ -44,7 +47,7 @@ function SaveForm({
   layer: LayerSetting;
   mine: readonly MapStyle[];
   /** Tells what went wrong. Null: the form is closed. */
-  onSave: (base: MapStyle | null, style: MapStyle) => Promise<string | null>;
+  onSave: (base: MapStyle | null, style: MapStyle) => Promise<Refused | null>;
   onCancel: () => void;
 }) {
   // Of a new style, the same at each try: an answer that was lost must not make a second one.
@@ -89,7 +92,8 @@ function SaveForm({
     setIsSaving(true);
     const refused = await onSave(base, style);
     if (refused === null) return;
-    setProblem(refused);
+    setProblem(refused.problem);
+    if (refused.isGone) setId(crypto.randomUUID());
     setIsSaving(false);
   };
   return (
@@ -195,16 +199,18 @@ export function StyleLibrary({
     setProblem('');
     if (onChange(say.step, (setting) => applyStyle(setting, style))) announce(panelTexts.applied(style.name));
   };
-  const save = async (base: MapStyle | null, style: MapStyle): Promise<string | null> => {
+  const save = async (base: MapStyle | null, style: MapStyle): Promise<Refused | null> => {
     try {
       await client.save(base, style);
     } catch (error) {
       const code = codeOf(error);
-      if (code !== 'conflict' && code !== 'not-found') return say.save.notSaved(causeOf(code));
+      if (code !== 'conflict' && code !== 'not-found') return { problem: say.save.notSaved(causeOf(code)) };
       const kept = await read();
-      if (!kept) return say.save.notSaved(causeOf('unavailable'));
-      // The answer of an earlier try was lost.
-      if (!kept.some((one) => one.mine && same(one.style, style))) return say.changed;
+      if (!kept) return { problem: say.save.notSaved(causeOf('unavailable')) };
+      const last = kept.find((one) => one.mine && one.style.id === style.id);
+      if (!last) return { problem: say.changed, isGone: true };
+      // Otherwise the answer of an earlier try was lost.
+      if (!same(last.style, style)) return { problem: say.changed };
     }
     if (!isOpen.current) return null;
     announce(say.save.saved(style.name));
