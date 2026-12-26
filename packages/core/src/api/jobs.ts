@@ -47,10 +47,14 @@ function isTokenless(template: string): boolean {
   }
   return true;
 }
+export const MAX_TEMPLATE = 1_000_000;
 /** `template`: the `Web_Map_as_JSON` of the print service. */
 export const printTemplateSchema = z.strictObject({
   block: idSchema,
-  template: z.string().max(1_000_000, { abort: true }).refine(isTokenless, { error: 'not JSON, or a token' }),
+  template: z
+    .string()
+    .max(MAX_TEMPLATE, { abort: true })
+    .refine(isTokenless, { error: 'not JSON, or a token' }),
 });
 export type PrintTemplate = z.infer<typeof printTemplateSchema>;
 /**

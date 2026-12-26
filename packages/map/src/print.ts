@@ -42,7 +42,10 @@ const onPaper = (view: MapView, scale: number): MapView =>
     },
   });
 
-function parametersOf(map: OpenMap, { widthMm, heightMm, dpi, format }: PrintRequest): PrintParameters {
+export function parametersOf(
+  map: OpenMap,
+  { widthMm, heightMm, dpi, format }: PrintRequest,
+): PrintParameters {
   const view = viewOf(map);
   const { x, y, scale } = map.extent();
   const [right, up] = [(widthMm / 2000) * scale, (heightMm / 2000) * scale];
@@ -64,7 +67,7 @@ function parametersOf(map: OpenMap, { widthMm, heightMm, dpi, format }: PrintReq
 }
 
 /** What the SDK cannot be asked: no background, and no legend at all. */
-function finished(written: string): string {
+export function finished(written: string): string {
   const { mapOptions, layoutOptions: _, ...map } = JSON.parse(written);
   return JSON.stringify({ ...map, mapOptions: { ...mapOptions, background: { color: [0, 0, 0, 0] } } });
 }
@@ -149,7 +152,7 @@ function blamed(map: OpenMap, error: unknown): string | null {
 }
 const KEPT: readonly MapErrorCode[] = ['session-lost', 'forbidden', 'redirected', 'not-found', 'sdk-missing'];
 /** Without the message of ArcGIS. `isPassing`: another try may do better. */
-function printError(map: OpenMap, error: unknown): { error: MapError; isPassing: boolean } {
+export function printError(map: OpenMap, error: unknown): { error: MapError; isPassing: boolean } {
   if (error instanceof MapError) return { error, isPassing: false };
   const layer = blamed(map, error);
   const known = mapError(error);

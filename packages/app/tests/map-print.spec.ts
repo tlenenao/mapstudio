@@ -1,7 +1,13 @@
 // `printMap` against the fake print service: what leaves, what comes back, and what is said when nothing does.
 import { PORTAL } from '@mapstudio/auth/testing';
-import { type LayerSetting, neutralLayer, neutralSpec, type Renderer } from '@mapstudio/core';
-import type { MapState, PrintRequest } from '@mapstudio/map';
+import {
+  atlasPrintSchema,
+  type LayerSetting,
+  neutralLayer,
+  neutralSpec,
+  type Renderer,
+} from '@mapstudio/core';
+import type { MapState, PrintRequest, TemplateRequest } from '@mapstudio/map';
 import type { Page } from '@playwright/test';
 import { ADDRESSES, CENTER, type Maps, PRINT, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as base, expect } from './fixtures.ts';
@@ -432,4 +438,88 @@ test('nothing leaves for a server that is not in the settings', async ({ page, p
   const url = PRINT.sync.replace(new URL(PORTAL).host, 'print.elsewhere.example');
   expect(await print(page, { url })).toMatchObject({ failure: { code: 'forbidden' } });
   expect(portal.addresses.filter((address) => address.includes('elsewhere'))).toEqual([]);
+});
+
+const templateOn = (page: Page, isAnyScale: boolean) =>
+  page.evaluate((request) => (window as unknown as Harness).view.template(request), {
+    ...{ widthMm: 90, heightMm: 60, url: PRINT.sync, isAnyScale },
+  } satisfies TemplateRequest);
+const RANGED = { minScale: 2 * SCALE, maxScale: SCALE / 2 };
+/** Two layers: the second one is out of its range at the scale of the block. */
+const rangedMap = (maps: Maps) =>
+  maps.addWebMap('Ranges', {
+    operationalLayers: [
+      { id: 'near', title: 'Near', url: zones, layerType: 'ArcGISFeatureLayer', layerDefinition: RANGED },
+      {
+        id: 'far',
+        title: 'Far',
+        url: repairs,
+        layerType: 'ArcGISFeatureLayer',
+        layerDefinition: { maxScale: 2 * SCALE },
+      },
+    ],
+  });
+
+test('the template of a map holds no token, and each layer keeps its own range', async ({ page, maps }) => {
+  const filters = [{ field: 'code', test: { is: 'entity' as const } }];
+  const layers = [{ ...neutralLayer('near', zones), filters }];
+  await show(page, { webmap: rangedMap(maps), where: { near: '1=0' }, layers });
+  const made = await templateOn(page, true);
+  if (!('template' in made)) throw new Error(JSON.stringify(made));
+  expect(made.template).not.toMatch(SECRET);
+  expect(atlasPrintSchema.shape.template.safeParse(made.template).success).toBe(true);
+  const { mapOptions, operationalLayers } = JSON.parse(made.template);
+  expect(mapOptions.scale).toBe(SCALE);
+  const layerOf = (url: string) => operationalLayers.find((layer: { url?: string }) => layer.url === url);
+  // On the paper, whatever the zoom of the screen, and the layer out of its range is there.
+  const { minScale, maxScale, layerDefinition } = layerOf(zones);
+  expect(minScale / RANGED.minScale).toBeCloseTo(1, 4);
+  expect(maxScale / RANGED.maxScale).toBeCloseTo(1, 4);
+  expect(layerDefinition.definitionExpression).toBe('(1=0)');
+  expect(layerOf(repairs).maxScale / (2 * SCALE)).toBeCloseTo(1, 4);
+  // Nothing was printed.
+  expect(maps.prints).toEqual([]);
+});
+
+test('the template of a map at a fixed place is what its print shows', async ({ page, maps }) => {
+  const webmap = rangedMap(maps);
+  await show(page, { webmap });
+  await printOn(page);
+  const printed = mapOf(maps);
+  const made = await templateOn(page, false);
+  if (!('template' in made)) throw new Error(JSON.stringify(made));
+  const { mapOptions, operationalLayers } = JSON.parse(made.template);
+  expect(mapOptions.extent).toEqual(printed.mapOptions.extent);
+  const urls = (layers: { url?: string }[]) => layers.map(({ url }) => url);
+  expect(urls(operationalLayers)).toEqual(urls(printed.operationalLayers));
+  expect(urls(operationalLayers)).not.toContain(repairs);
+});
+
+test('a size that changes with the scale makes no template for every scale', async ({ page, maps }) => {
+  const size = (value: number) => ({
+    ...{ type: 'sizeInfo', expression: 'view.scale' },
+    stops: [
+      { value: 1000, size: value },
+      { value: 1_000_000, size: value / 2 },
+    ],
+  });
+  const renderer = {
+    ...{
+      type: 'simple',
+      symbol: { type: 'esriSMS', style: 'esriSMSCircle', size: 6, color: [0, 0, 0, 255] },
+    },
+    visualVariables: [
+      {
+        ...{ type: 'sizeInfo', field: 'number', minDataValue: 0, maxDataValue: 10 },
+        ...{ minSize: size(8), maxSize: size(20) },
+      },
+    ],
+  };
+  const layer = { id: 'dots', title: 'Dots', url: repairs, layerType: 'ArcGISFeatureLayer' };
+  const webmap = maps.addWebMap('Sizes', {
+    operationalLayers: [{ ...layer, layerDefinition: { drawingInfo: { renderer } } }],
+  });
+  await show(page, { webmap });
+  expect(await templateOn(page, true)).toEqual({ failure: { code: 'unsupported', layer: 'dots' } });
+  expect(await templateOn(page, false)).toHaveProperty('template');
 });

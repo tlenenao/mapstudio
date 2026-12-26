@@ -177,7 +177,7 @@ function go(view: MapView, sheet: Sheet, extent: MapExtent, { rotation, widthMm 
 }
 
 /** Resolves when the view has nothing more to draw. */
-async function drawn(view: MapView, signal: AbortSignal): Promise<void> {
+export async function drawn(view: MapView, signal: AbortSignal): Promise<void> {
   // A change is only seen by the view at its next image.
   await new Promise(requestAnimationFrame);
   await reactiveUtils.whenOnce(() => view.fatalError || !view.updating, signal);
