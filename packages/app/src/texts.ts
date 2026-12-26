@@ -288,7 +288,6 @@ export const texts = {
     sources: 'sources',
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
-    reopen: (count: number) => (count > 1 ? 'Rouvrir les cartes' : 'Rouvrir la carte'),
     mapsNotLoaded: 'Les cartes n’ont pas pu être chargées. Vérifiez votre connexion, puis réessayez.',
     fullOfMaps: 'Quatre cartes au plus par page. Supprimez-en une pour en insérer une autre.',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',

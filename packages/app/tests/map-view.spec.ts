@@ -439,7 +439,7 @@ test('a layer and files of the SDK that never answer hold a map no longer than t
     .route(/\/sdk\//, (route) => (route.request().method() === 'HEAD' ? undefined : route.fallback()));
   const start = Date.now();
   expect(await view.open({ ...STATE, extent: CLOSE })).toEqual({ code: 'unreachable', layer: 'zones' });
-  expect(Date.now() - start).toBeLessThan(23_000);
+  expect(Date.now() - start).toBeLessThan(43_000);
 });
 test('a web map that is not understood says so', async ({ page, maps }) => {
   const view = await begin(page);

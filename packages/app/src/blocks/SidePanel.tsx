@@ -219,6 +219,8 @@ export function SidePanel({
     [store, selected],
   );
   // The button goes away once it has worked: the focus must not go with it.
+  const retries = mayRetry || problems.some(mayWork);
+  const reopens = !!maps && reopenable > 0;
   const solve = (action: () => void) => () => {
     side.current?.focus();
     action();
@@ -412,10 +414,14 @@ export function SidePanel({
           <ul className={styles.lost}>{lost.map(lostOne)}</ul>
         </section>
       )}
-      {(mayRetry || problems.some(mayWork)) && <Button onPress={solve(onRetry)}>{texts.blocks.retry}</Button>}
-      {maps && reopenable > 0 && (
-        <Button onPress={solve(() => void maps.live.reopenFailed())}>
-          {texts.blocks.reopen(reopenable)}
+      {(retries || reopens) && (
+        <Button
+          onPress={solve(() => {
+            if (retries) onRetry();
+            if (reopens) void maps?.live.reopenFailed();
+          })}
+        >
+          {texts.blocks.retry}
         </Button>
       )}
       {problems.some(isUncited) && !hasAutoSources(definition) && !readOnly && (

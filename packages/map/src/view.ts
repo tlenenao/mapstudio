@@ -39,7 +39,10 @@ export type OpenMap = {
 // `width`: in pixels, when the place was last given.
 type Live = { root: HTMLDivElement; view: MapView; sheet: Sheet; width: number };
 
-const LONGEST = 20_000;
+// Some public servers need 20 s for a first map.
+const LONGEST = 40_000;
+// Then a file of the SDK that does not come is looked for.
+const LATE_FILE = 10_000;
 // One gesture may stop and go on, as the steps of a wheel.
 const STILL = 150;
 const WEB_MERCATOR = 3857;
@@ -57,9 +60,10 @@ export async function within<T>(
   signal: AbortSignal,
   waiting: () => string | null,
   work: (all: AbortSignal) => Promise<T>,
+  longest = LONGEST,
 ) {
   const limit = new AbortController();
-  const stopCounting = afterSeen(LONGEST, () => limit.abort());
+  const stopCounting = afterSeen(longest, () => limit.abort());
   const all = AbortSignal.any([signal, limit.signal]);
   const { promise: stopped, reject } = Promise.withResolvers<never>();
   const stop = () => reject(all.reason);
@@ -67,7 +71,7 @@ export async function within<T>(
   // The SDK waits for ever for a file that is not there.
   const asking = setTimeout(async () => {
     if (await lacksFiles(all)) reject(new MapError('sdk-missing'));
-  }, LONGEST / 2);
+  }, LATE_FILE);
   try {
     signal.throwIfAborted();
     return await Promise.race([work(all), stopped]);
