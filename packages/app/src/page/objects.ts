@@ -53,9 +53,11 @@ type Kept = {
   last: Map<string, Shown>;
 };
 const kept = new WeakMap<object, Kept>();
-// Images on one page: a document holds no more. More are kept, for the undo.
+// Images on one page: a document holds no more.
 const MAX_IMAGES = 20;
-const MAX_KEPT = 24;
+// Those of the editor and of the two versions compared over it, and a few for the undo. With less, each page would
+// drop the images of the other, which would read them again, for ever.
+const MAX_KEPT = 3 * MAX_IMAGES + 4;
 // Of the drawings of a page together. The page has its own texts and charts beside them.
 const MAX_DRAWN_VALUES = 30_000;
 // Another try changes nothing. Another screen may: a version put back names its images again.
