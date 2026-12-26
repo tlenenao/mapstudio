@@ -276,6 +276,7 @@ export function createStore({
     // For a model, in its own transaction.
     insert,
     takeImages,
+    requireLock,
     giveToModel: (trx: Transaction<Database>, user: User, id: string, definition: Definition) =>
       assets.give(trx, user, { in: 'model', id }, imagesOf(definition)),
 

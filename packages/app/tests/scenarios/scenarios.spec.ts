@@ -301,7 +301,10 @@ for (const { name, id, from, to, dx, isDone } of [
   test(name, async ({ page, service }) => {
     const blank = await blankFrames(page);
     seed(service, 30);
+    // The last request of the opening, once the page is idle: it is not one of the gesture.
+    const opened = page.waitForRequest('**/api/definitions/*/model');
     await openEditor(page, 30);
+    await opened;
     await frame(page, id).click();
     const [start, end] = [await pointOf(page, from), await pointOf(page, to)];
     const before = await transform(page, id);

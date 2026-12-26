@@ -311,6 +311,18 @@ describeWithDatabase('the models', () => {
     expect(first.title.text).toBe(before.definition.title.text);
     const follow = (call: Call, version: number, taken = version, answers = ANSWERS, at = mine) =>
       call('PUT', `${at}/model`, { version, taken, answers });
+    // As any change of the page: not from a tab that another one has replaced, whose versions are old.
+    const locked = { status: 423, body: { error: 'locked' } };
+    expect(await follow(jade, 2, 1)).toMatchObject(locked);
+    await jade('PUT', `${mine}/lock`);
+    const other = service.as('jade');
+    expect(await follow(other, 2)).toMatchObject(locked);
+    expect((await other('PUT', `${mine}/lock`, { takeOver: true })).status).toBe(200);
+    expect(await follow(jade, 2, 1)).toMatchObject(locked);
+    await jade('PUT', `${mine}/lock`, { takeOver: true });
+    expect(await origin()).toMatchObject({ version: 1, taken: 1 });
+    const nul = { ...ANSWERS, entity: { level: 'zone', code: 'a\u0000' } };
+    expect((await follow(jade, 2, 2, nul)).status).toBe(400);
     expect((await follow(jade, 3)).status).toBe(400);
     expect((await follow(jade, 1, 2)).status).toBe(400);
     expect(await follow(ruby, 2)).toMatchObject(notFound);

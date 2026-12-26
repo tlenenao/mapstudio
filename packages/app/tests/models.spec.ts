@@ -351,7 +351,7 @@ test('an infographic of an older version: taken, or left aside', async ({
   Object.assign(pageOf(old).blocks[1] as Block, { mode: 'auto' });
   service.seed(ID, old);
   models.origins.set(ID, { model: id, version: 1, answers });
-  const read = tab.waitForResponse('**/api/definitions/*/model');
+  const read = tab.waitForResponse('**/api/definitions/*/model', { timeout: 30_000 });
   await openEditor(tab);
   await read;
   await expect(button(tab, 'Ignorer')).toHaveCount(0);
@@ -467,6 +467,34 @@ test('a version left aside: the keyboard goes on from the top of the editor', as
   await expect(button(tab, 'Ignorer')).toHaveCount(0);
   await expect(title(tab)).toBeFocused();
   expect(models.origins.get(ID)).toMatchObject({ version: 2, taken: 1 });
+});
+test('a tab that another one replaced leaves nothing aside: the next version still changes the page', async ({
+  page: tab,
+  context,
+  portal,
+  models,
+  service,
+}) => {
+  openWorkshop(portal);
+  older(service, models);
+  const { model } = models.origins.get(ID) as { model: string };
+  await openEditor(tab);
+  await expect(button(tab, 'Ignorer')).toBeVisible();
+  const other = await context.newPage();
+  await openEditor(other);
+  await button(other, 'Reprendre ici').click();
+  await button(other, 'Mettre à jour').click();
+  await expect(other.getByText(follows)).toBeVisible();
+  await expect.poll(() => models.origins.get(ID)).toMatchObject({ version: 2, taken: 2 });
+  await button(tab, 'Ignorer').click();
+  await expect(
+    tab.getByText('Ce choix n’a pas été enregistré : cette page est ouverte ailleurs.'),
+  ).toBeVisible();
+  expect(models.origins.get(ID)).toMatchObject({ version: 2, taken: 2 });
+  models.publish(model, { definition: page(words('how', 'Troisième façon', 80)) });
+  await other.reload();
+  await button(other, 'Mettre à jour').click();
+  await expect(sheet(other)).toContainText('Troisième façon');
 });
 test('a version left aside, the next one undone: what the model changed since comes with it', async ({
   page: tab,

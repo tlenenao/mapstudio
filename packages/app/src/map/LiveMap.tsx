@@ -88,7 +88,9 @@ export function LiveMap({
     const stop = new AbortController();
     const settle = (event: KeyboardEvent | PointerEvent) => {
       const isOutside = !screen.current?.contains(event.target as Node);
-      if (event.type === 'keydown' ? event.ctrlKey || event.metaKey : isOutside) live.settle();
+      // No other key: what is still under the pointer would be taken back.
+      const undoes = 'key' in event && (event.ctrlKey || event.metaKey) && /^[yz]$/i.test(event.key);
+      if (undoes || (event.type === 'pointerdown' && isOutside)) live.settle();
     };
     for (const type of ['keydown', 'pointerdown'] as const)
       document.addEventListener(type, settle, { capture: true, signal: stop.signal });
