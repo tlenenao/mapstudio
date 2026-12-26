@@ -119,7 +119,11 @@ test('the texts that stay the same are shown, and a person says that they are ri
 }) => {
   const definition = model();
   definition.parameters.entity = { level: 'zone', code: 'Z05' };
-  const said = ['Les ateliers ouvrent tous les jours.', 'Les vélos de Cobalt', 'En tout, 9 réparations'];
+  const said = [
+    'Les ateliers ouvrent tous les jours.',
+    'Amber fait mieux que tous',
+    'En tout, 9 réparations',
+  ];
   const rect = (y: number) => ({ x: 15, y, width: 180, height: 20 });
   const texts = said.map(
     (text, i): Block => ({

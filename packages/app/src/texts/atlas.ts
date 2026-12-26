@@ -17,8 +17,8 @@ export const texts = {
     `${plural(count, 'entité choisie', 'entités choisies')}, ${plural(pages, 'page', 'pages')} en tout.`,
   fixed: (count: number) =>
     count > 1
-      ? 'Ces textes ne changent pas d’une entité à l’autre. Ils contiennent un chiffre, ou le nom de l’entité de la page modèle : ils peuvent être faux sur les autres pages.'
-      : 'Ce texte ne change pas d’une entité à l’autre. Il contient un chiffre, ou le nom de l’entité de la page modèle : il peut être faux sur les autres pages.',
+      ? 'Ces textes ne changent pas d’une entité à l’autre. Ils contiennent un chiffre, ou le nom d’une entité : ils peuvent être faux sur les autres pages.'
+      : 'Ce texte ne change pas d’une entité à l’autre. Il contient un chiffre, ou le nom d’une entité : il peut être faux sur les autres pages.',
   areRight: 'J’ai vérifié : ils conviennent à toutes les entités choisies',
   isRight: 'J’ai vérifié : il convient à toutes les entités choisies',
   next: 'Continuer',

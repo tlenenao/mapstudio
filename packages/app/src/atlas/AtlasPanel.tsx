@@ -16,7 +16,7 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 // Whatever the case and the accents.
 const folded = (words: string) => words.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-type Read = { record: DefinitionRecord; data: DataSession; refusal: string | null; fixed: readonly string[] };
+type Read = { record: DefinitionRecord; data: DataSession; refusal: string | null; own: string | null };
 type Listed = { level: string; entities: readonly Entity[]; withoutCode: number };
 
 async function nameIn({ parameters: { entity } }: Definition, { data, settings }: DataSession) {
@@ -58,10 +58,9 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
       try {
         const [record, data] = await Promise.all([saving.read(), session.openData()]);
         const refusal = refusalOf(record, data.settings);
-        const fixed = refusal ? [] : fixedTexts(record.definition, await nameIn(record.definition, data));
+        const own = refusal ? null : await nameIn(record.definition, data);
         if (!isMounted) return;
-        setRead({ record, data, refusal, fixed });
-        setChecked(false);
+        setRead({ record, data, refusal, own });
         setLevel(zoningsOf(record.definition, data.settings)[0]?.id ?? '');
       } catch {
         if (isMounted) setFailure(texts.notRead);
@@ -84,6 +83,7 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
         const entities = rows.flatMap(({ code, name }) => (code ? [{ code, name }] : []));
         setListed({ level, entities, withoutCode: rows.length - entities.length });
         setLeft(new Set());
+        setChecked(false);
       },
       () => {
         if (!stop.signal.aborted) setFailure(texts.notRead);
@@ -94,6 +94,12 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
 
   const entities = listed?.level === level ? listed.entities : null;
   const chosen = useMemo(() => entities?.filter(({ code }) => !left.has(code)) ?? [], [entities, left]);
+  // Of all of them, chosen or not: the list does not change with each box.
+  const fixed = useMemo(() => {
+    if (!read || !entities) return [];
+    const names = entities.map(({ name }) => name);
+    return fixedTexts(read.record.definition, read.own === null ? names : [...names, read.own]);
+  }, [read, entities]);
   const { pages, refusal } = useMemo(
     () =>
       read && !read.refusal
@@ -127,7 +133,6 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
   const toggle = (code: string) => setLeft((before) => before.symmetricDifference(new Set([code])));
   const isReady = entities !== null && !failure;
   const lasting = read?.refusal ?? null;
-  const fixed = read?.fixed ?? [];
   const isToCheck = fixed.length > 0 && !isChecked;
   return (
     <Dialog
