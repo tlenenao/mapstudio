@@ -269,6 +269,8 @@ export const texts = {
     subtitle: 'Sous-titre',
     body: 'Texte',
     takeaways: 'À retenir',
+    summary: 'Sommaire',
+    method: 'Notes de méthode',
     empty: 'La page est vide. Commencez par insérer un bloc.',
     noIndicator: 'Aucun indicateur n’est configuré : ni chiffre clé ni graphique ne peuvent être insérés.',
     write: 'Pour modifier ce texte, double-cliquez dessus ou appuyez sur Entrée.',
@@ -590,7 +592,7 @@ export const texts = {
         'le Portal n’a pas montré cette carte à MapStudio, qui n’a pas pu la vérifier. Réessayez dans un instant. Si cela recommence, ouvrez-la dans le Portal pour voir si vous y avez encore accès.',
       'map-too-large':
         'cette carte web est trop grande pour être vérifiée. Dans le Portal, retirez-en des couches ou des dessins, puis réessayez.',
-      'too-many-maps': 'la page a plus de quatre cartes. Retirez celles qui sont en trop, puis réessayez.',
+      'too-many-maps': 'sa page a plus de quatre cartes. Retirez celles qui sont en trop, puis réessayez.',
     },
     notMade: 'La page n’a pas pu être préparée. Rechargez l’application, puis réessayez.',
     failures: {

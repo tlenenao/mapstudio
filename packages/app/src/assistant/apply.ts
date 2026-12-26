@@ -27,7 +27,7 @@ import {
 import { isData } from '../data/bindings.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
-import { clampSpan, moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
+import { clampSpan, moveBlock, pageWith, removeBlocks, resizeBlock } from '../editor/placement.ts';
 import { labels } from '../texts/assistant.ts';
 
 /** What tells the name of a block. */
@@ -135,7 +135,7 @@ const APPLIERS: { [N in ActionName]?: Applier<Named<N>> } = {
   resize: ({ block: id, cols, rows }, definition, tools) => {
     const block = blockOf(definition, id);
     if (block?.placement.mode !== 'grid') return null;
-    const span = clampSpan(definition, block.placement.slot, { cols, rows });
+    const span = clampSpan(definition, block.placement.slot, { cols, rows }, pageWith(definition, id));
     return {
       label: labels.resize(named(block, tools), span),
       blocks: [id],

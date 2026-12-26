@@ -12,7 +12,7 @@ import {
   type Block,
   type Definition,
   type Density,
-  pageOf,
+  type Page,
   type SlotId,
   slotIdSchema,
   type TextRole,
@@ -246,9 +246,11 @@ const LARGER = 1.5;
 /** The size of a text, which this template may write larger. */
 export const bodyOf = ({ template, pages }: Definition, id: string, { body }: Grid): number =>
   template.ref === 'figure@1' &&
-  pages[0]?.blocks.some(
-    ({ id: one, type, placement }) =>
-      one === id && type === 'text' && placement.mode === 'grid' && placement.slot === 'main',
+  pages.some(({ blocks }) =>
+    blocks.some(
+      ({ id: one, type, placement }) =>
+        one === id && type === 'text' && placement.mode === 'grid' && placement.slot === 'main',
+    ),
   )
     ? LARGER * body
     : body;
@@ -300,7 +302,9 @@ export function changeTemplate(draft: Definition, ref: string): void {
   const template = templateOf(ref);
   if (!template || draft.template.ref === ref) return;
   draft.template.ref = ref;
-  const page = pageOf(draft);
+  for (const page of draft.pages) rearrange(page, template);
+}
+function rearrange(page: Page, template: Template): void {
   const all = slotIdSchema.options.flatMap((slot) => blocksOfSlot(page, slot));
   const there: Block[] = [];
   for (const block of all) {

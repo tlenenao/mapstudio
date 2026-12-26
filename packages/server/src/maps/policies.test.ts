@@ -316,6 +316,13 @@ describeWithDatabase('the policies of the layers', () => {
     const empty = [{ ...block(null), id: 'empty' }];
     expect((await reader('PATCH', url, retitle('', 2, { patches: patches(empty) }))).status).toBe(200);
 
+    // Of a page, not of a document.
+    const second = [{ op: 'add', path: '/pages/1', value: { id: 'page-2', blocks: maps(200, 4) } }];
+    expect((await reader('PATCH', url, retitle('', 3, { patches: second }))).status).toBe(200);
+    const ninth = [{ op: 'add', path: '/pages/1/blocks/4', value: maps(204, 1)[0] }];
+    const last = await reader('PATCH', url, retitle('', 4, { patches: ninth }));
+    expect(last).toMatchObject({ status: 422, body: { ...fifth, block: 'map-204' } });
+
     // Written before this limit, or copied.
     const { body } = await reader('POST', '/api/definitions', {
       definition: { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: maps(0, 6) }] },

@@ -22,17 +22,16 @@ export type Judge = ReturnType<typeof createJudge>;
 
 /** Judges the maps of a definition as the person who asks sees them, or throws `style-refused`. */
 export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { maps }: Deployment) {
+  const byPage = (definition: Definition) =>
+    definition.pages.map((page) => itemsOf({ ...definition, pages: [page] }, maps));
   async function rulesFor(
     { log, seeMap }: Asked,
     definition: Definition,
     isFresh: boolean,
   ): Promise<Rules & { isWhole: boolean }> {
-    const items = new Set(
-      itemsOf(definition, maps)
-        // It bounds what one request asks of the Portal: 4 maps and 4 basemaps, with 10 items each.
-        .slice(0, MAX_MAPS)
-        .flatMap(({ items }) => items),
-    );
+    // It bounds what one request asks of the Portal: for each page, 4 maps and 4 basemaps, with 10 items each.
+    const shown = byPage(definition).flatMap((all) => all.slice(0, MAX_MAPS));
+    const items = new Set(shown.flatMap(({ items }) => items));
     const seeing = Promise.all([...items].map(async (item) => [item, await seeMap(item, isFresh)] as const));
     const [{ policies, indicators, isWhole }, seen] = await Promise.all([
       catalogue.protection(indicatorsOf(definition.pages), log),
@@ -40,11 +39,13 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     ]);
     return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
   }
+  /** The maps over the limit of their page. */
+  const tooMany = (definition: Definition) => byPage(definition).flatMap((all) => all.slice(MAX_MAPS));
   /** More maps than the editor allows, unless `before` had as many: removing one is always allowed. */
   function refuseMany(definition: Definition, before: Definition | null): void {
-    const shown = itemsOf(definition, maps);
-    const [first] = shown.slice(MAX_MAPS);
-    if (first && !(before && shown.length <= itemsOf(before, maps).length))
+    const over = tooMany(definition);
+    const [first] = over;
+    if (first && !(before && over.length <= tooMany(before).length))
       throw new ApiFailure('style-refused', { block: first.block, path: '/webmap', kind: 'too-many-maps' });
   }
   async function refuse(definition: Definition, rules: Rules, before: Definition | null): Promise<void> {

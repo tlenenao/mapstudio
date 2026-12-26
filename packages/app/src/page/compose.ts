@@ -479,6 +479,11 @@ export async function composePage(
     for (const label of labels.size > 0 ? labels : [''])
       if (!isCited(label, cited)) add('missing-source', label);
   }
+  // Not in the definition either: for who opens one of them to write it.
+  const listed = written.blocks.flatMap((block) => {
+    const text = block.type === 'text' ? others?.texts[block.role] : undefined;
+    return text ? [[block.id, { text }] as const] : [];
+  });
   const title = titleOf(definition, blocks);
   const drawn = { title, format: definition.parameters.format, blocks };
   for (const block of layersOf(drawn).conflicts) problems.push({ block, kind: 'map-overlap', detail: '' });
@@ -499,7 +504,7 @@ export async function composePage(
     layout,
     problems,
     facts: now.facts,
-    written: now.texts,
+    written: others ? new Map([...now.texts, ...listed]) : now.texts,
     isWaiting,
   };
 }

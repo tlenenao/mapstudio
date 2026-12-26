@@ -329,3 +329,21 @@ it('a new block goes where the template expects it', () => {
     ...{ note: ['main', 0], title: ['banner', 0] },
   });
 });
+
+it('on a second page: its own sources, and its own place', () => {
+  const store = open(textBlock('a', 'main', 0));
+  store.getState().change('ajouter', (draft) => {
+    draft.pages.push({ id: 'p2', blocks: [] });
+    insertData(draft, dataBlock('kpi', 'k', REPAIRS), 'sources-k', 1);
+    append(draft, emptyText('body', 'b'), 1);
+  });
+  const { definition } = store.getState().history;
+  expect(pageOf(definition).blocks.map(({ id }) => id)).toEqual(['a']);
+  expect(
+    pageOf(definition, 1)
+      .blocks.map(({ id }) => id)
+      .sort(),
+  ).toEqual(['b', 'k', 'sources-k']);
+  expect(hasAutoSources(definition)).toBe(false);
+  expect(hasAutoSources(definition, 1)).toBe(true);
+});

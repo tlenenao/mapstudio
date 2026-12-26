@@ -1,4 +1,4 @@
-import type { AppSettings, Entity, FrozenLayout } from '@mapstudio/core';
+import type { AppSettings, Entity, FrozenLayout, PageLayout } from '@mapstudio/core';
 import { type ChartProblem, pageOf, templateOf } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
 import { Banner } from '@mapstudio/ui';
@@ -26,45 +26,56 @@ import type { EditorStore } from './store.ts';
 const MAX_WARNINGS = 3;
 
 // The problems, then what the author asked for and the layout could not give.
-function warningsOf({ definition, layout, problems }: Composition, ofMaps: string[]): string[] {
+export function warningsOf(composition: Composition, page: number, ofMaps: string[]): string[] {
+  const { definition, layouts, problems } = composition;
   const { reduced, unplaced, tooLong, crowded, others, problem, missingGlyphs, missingAlt, missingSources } =
     texts.editor;
+  const ofPage = (rank: number, layout: PageLayout): string[] => {
+    const own = problems.filter((problem) => (problem.page ?? 1) === rank + 1);
+    return [
+      ...own.flatMap(({ block: id, kind, detail }) => {
+        const block = blockOf(definition, id);
+        const say = (text: string) => (block ? [problem(nameOf(block), text)] : []);
+        switch (kind) {
+          case 'error':
+          case 'partial':
+          case 'annotation':
+            return say(detail);
+          case 'no-data':
+            return say(`${texts.blocks.problems['no-data']}.`);
+          case 'chart':
+            return say(`${texts.blocks.problems[detail as ChartProblem]}.`);
+          case 'missing-glyph':
+            return say(missingGlyphs(detail));
+          case 'missing-alt':
+            return say(missingAlt);
+          default:
+            return [];
+        }
+      }),
+      ...(rank === page ? ofMaps : []),
+      ...(own.some(isUncited) ? [missingSources] : []),
+      ...layout.unplaced.flatMap((id) => {
+        const block = blockOf(definition, id);
+        return block?.placement.mode === 'grid' ? [unplaced(nameOf(block), block.placement.slot)] : [];
+      }),
+      ...layout.overflowing.flatMap((id) => {
+        const block = blockOf(definition, id);
+        return block ? [tooLong(nameOf(block))] : [];
+      }),
+      ...reducedOf(pageOf(definition, rank), layout).flatMap(({ id, wanted, obtained }) => {
+        const block = blockOf(definition, id);
+        return block ? [reduced(nameOf(block), wanted, obtained)] : [];
+      }),
+      ...(layout.crowded ? [crowded] : []),
+    ];
+  };
+  // The page shown first: the others are not under the eyes.
   const all = [
-    ...problems.flatMap(({ block: id, kind, detail }) => {
-      const block = blockOf(definition, id);
-      const say = (text: string) => (block ? [problem(nameOf(block), text)] : []);
-      switch (kind) {
-        case 'error':
-        case 'partial':
-        case 'annotation':
-          return say(detail);
-        case 'no-data':
-          return say(`${texts.blocks.problems['no-data']}.`);
-        case 'chart':
-          return say(`${texts.blocks.problems[detail as ChartProblem]}.`);
-        case 'missing-glyph':
-          return say(missingGlyphs(detail));
-        case 'missing-alt':
-          return say(missingAlt);
-        default:
-          return [];
-      }
-    }),
-    ...ofMaps,
-    ...(problems.some(isUncited) ? [missingSources] : []),
-    ...layout.unplaced.flatMap((id) => {
-      const block = blockOf(definition, id);
-      return block?.placement.mode === 'grid' ? [unplaced(nameOf(block), block.placement.slot)] : [];
-    }),
-    ...layout.overflowing.flatMap((id) => {
-      const block = blockOf(definition, id);
-      return block ? [tooLong(nameOf(block))] : [];
-    }),
-    ...reducedOf(pageOf(definition), layout).flatMap(({ id, wanted, obtained }) => {
-      const block = blockOf(definition, id);
-      return block ? [reduced(nameOf(block), wanted, obtained)] : [];
-    }),
-    ...(layout.crowded ? [crowded] : []),
+    ...layouts.flatMap((layout, i) => (i === page ? ofPage(i, layout) : [])),
+    ...layouts.flatMap((layout, i) =>
+      i === page ? [] : ofPage(i, layout).map((warning) => texts.export.onPage(i + 1, warning)),
+    ),
   ];
   const left = all.length - MAX_WARNINGS;
   return left > 0 ? [...all.slice(0, MAX_WARNINGS), others(left)] : all;
@@ -149,7 +160,9 @@ export function EditorScreen({
   const blockSpace = useCallback(
     async (id: string) => {
       const { document } = (await composer?.settled()) ?? {};
-      const content = document?.pages[0]?.blocks.find((block) => block.id === id)?.content;
+      const content = document?.pages
+        .flatMap(({ blocks }) => blocks)
+        .find((block) => block.id === id)?.content;
       return content?.kind === 'drawing' ? spaceOf(content.drawing) : undefined;
     },
     [composer],
@@ -206,16 +219,23 @@ export function EditorScreen({
   }, [composer, composerRef, store, results, metadata, settings, versions, tries, entityName, question]);
 
   const hasMap = useStore(store, ({ history }) =>
-    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
+    history.definition.pages.some(({ blocks }) => blocks.some(({ type }) => type === 'map')),
   );
   const { maps, shown, ...ofMaps } = useMaps(session, hasMap);
+  const current = useStore(store, (state) => state.page);
+  // It may be older than the page added or removed.
+  const page = Math.min(current, (composition?.definition.pages.length ?? 1) - 1);
   const warnings = [
     ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
     ...(composition && pageThemeOf(composition.definition).unknown ? [texts.page.goneSkin] : []),
     ...(composition && !templateOf(composition.definition.template.ref) ? [texts.page.goneTemplate] : []),
     ...(composition
-      ? warningsOf(composition, maps?.warningsOf(pageOf(composition.definition).blocks, shown) ?? [])
+      ? warningsOf(
+          composition,
+          page,
+          maps?.warningsOf(pageOf(composition.definition, page).blocks, shown) ?? [],
+        )
       : []),
   ];
   return (

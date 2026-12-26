@@ -25,7 +25,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useStore } from 'zustand';
-import { isAutoSources, isAutoText } from '../blocks/data-blocks.ts';
+import { isAutoSources, isAutoText, isListing } from '../blocks/data-blocks.ts';
 import { writeText } from '../blocks/rich-text.ts';
 import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import { questionOf } from '../data/bindings.ts';
@@ -39,7 +39,16 @@ import { blockOf, nameOf, placeOf } from './announce.ts';
 import styles from './editor.module.css';
 import { dropTarget, type Point, type Tracking, track } from './gesture.ts';
 import { type Command, commandOf, runCommand, type ZoomTo } from './keyboard.ts';
-import { clampFree, clampSpan, moveBlock, moveFreeBlock, resizeBlock, spanOf } from './placement.ts';
+import { PagesBar } from './PagesBar.tsx';
+import {
+  clampFree,
+  clampSpan,
+  moveBlock,
+  moveFreeBlock,
+  pageWith,
+  resizeBlock,
+  spanOf,
+} from './placement.ts';
 import type { EditorStore } from './store.ts';
 
 const PX_PER_MM = convert(1, 'mm', 'px');
@@ -105,6 +114,7 @@ export function Canvas({
   const selection = useStore(store, (state) => state.selection);
   const readOnly = useStore(store, (state) => state.readOnly);
   const editing = useStore(store, (state) => state.editing);
+  const current = useStore(store, (state) => state.page);
   const [zoom, setZoom] = useState(1);
   const scroller = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
@@ -117,15 +127,20 @@ export function Canvas({
   const dropped = useRef(new Map<string, { at: Rect; age: number }>());
   // The definitions in the order of their arrival: a page in progress may be older than a drop.
   const ages = useRef({ last: 0, of: new WeakMap<Definition, number>() });
+  const { id: pageId } = pageOf(definition, current);
+  // -1 for a page that is not composed yet.
+  const rank = composition.definition.pages.findIndex(({ id }) => id === pageId);
+  const page = composition.document.pages[rank];
+  const layout = composition.layouts[rank] ?? composition.layout;
+  const isAlone = definition.pages.length === 1;
   // For what runs outside React.
-  const shown = useRef({ composition, zoom });
-  shown.current = { composition, zoom };
-  const [page] = composition.document.pages;
-  const { width, height } = FORMATS[page?.format ?? 'a4-portrait'];
+  const shown = useRef({ composition, zoom, page, layout });
+  shown.current = { composition, zoom, page, layout };
+  const { width, height } = FORMATS[definition.parameters.format];
 
   // Shows a block elsewhere than on the page, or back on it. The only styles that a gesture writes.
   const put = useCallback((id: string, at: Rect | null) => {
-    const block = shown.current.composition.document.pages[0]?.blocks.find((other) => other.id === id);
+    const block = shown.current.page?.blocks.find((other) => other.id === id);
     if (!block) return;
     const base = placeStyle(block);
     const style = at
@@ -184,12 +199,13 @@ export function Canvas({
     },
     [zoomTo, width, height],
   );
-  // The whole page at first, and when its format changes.
+  // The whole page at first, when its format changes, and when the bar of the pages comes or goes.
   useEffect(() => {
+    void isAlone;
     // Not in the effect itself, where React cannot render at once.
     const request = requestAnimationFrame(() => zoomBy('fit'));
     return () => cancelAnimationFrame(request);
-  }, [zoomBy]);
+  }, [zoomBy, isAlone]);
 
   const focus = useCallback((id: string | null) => {
     const frame = id && overlay.current?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
@@ -199,7 +215,7 @@ export function Canvas({
     (command: Exclude<Command, { kind: 'zoom' }>, focuses: boolean) => {
       runCommand(command, {
         store,
-        shown: shown.current.composition,
+        shown: { definition: shown.current.composition.definition, layout: shown.current.layout },
         announce,
         focus: focuses ? focus : () => {},
       });
@@ -227,7 +243,9 @@ export function Canvas({
     };
     const keydown = (event: KeyboardEvent) => {
       const target = event.target as Element;
-      if (event.defaultPrevented || target.closest(KEEPS_KEYS)) return;
+      // The list of the pages has no use for those with Ctrl.
+      const isKept = !!target.closest(KEEPS_KEYS) && !target.closest('[data-pages]');
+      if (event.defaultPrevented || isKept) return;
       const command = commandOf(event);
       if (!command) return;
       const anywhere = command.kind === 'zoom' || command.kind === 'undo' || command.kind === 'redo';
@@ -276,7 +294,8 @@ export function Canvas({
     return store.subscribe((state, before) => {
       if (state.history !== before.history)
         ages.current.of.set(state.history.definition, ++ages.current.last);
-      if (state.readOnly || state.history !== before.history) gesture.current?.cancel();
+      if (state.readOnly || state.history !== before.history || state.page !== before.page)
+        gesture.current?.cancel();
       if (state.readOnly && before.editing !== null) announce(texts.editor.announce.readOnly);
       if (state.editing !== null && state.editing !== before.editing) startTyping();
     });
@@ -363,6 +382,7 @@ export function Canvas({
           const block = blockOf(draft, id);
           if (block?.type !== 'text') return;
           block.mode = 'locked';
+          if (isListing(block)) block.role = 'body';
           writeText(block.text, text);
         },
         `block-${id}-text-${session.current}`,
@@ -374,7 +394,7 @@ export function Canvas({
   };
 
   const stepOf = (id: string, kind: 'move' | 'resize', from: Rect, by: Point, point: Point): Step | null => {
-    const { layout } = shown.current.composition;
+    const { layout } = shown.current;
     const { history, change } = store.getState();
     const { definition } = history;
     const block = blockOf(definition, id);
@@ -387,7 +407,12 @@ export function Canvas({
         height: Math.max(from.height + by.y, layout.grid.cellHeight),
       };
       const now = spanOf(layout.grid, from);
-      const span = clampSpan(definition, block.placement.slot, spanOf(layout.grid, at));
+      const span = clampSpan(
+        definition,
+        block.placement.slot,
+        spanOf(layout.grid, at),
+        pageWith(definition, id),
+      );
       const { width, height } = rectOf(layout.grid, { col: 0, row: 0, ...span });
       return {
         at,
@@ -404,7 +429,7 @@ export function Canvas({
     const says = () => announce(placeOf(store.getState().history.definition, id));
     const near = { ...from, x: from.x + by.x, y: from.y + by.y };
     if (block.placement.mode === 'grid') {
-      const { slot, index, marker } = dropTarget(pageOf(definition), layout, id, point);
+      const { slot, index, marker } = dropTarget(pageWith(definition, id), layout, id, point);
       return {
         at: near,
         marks: [marker],
@@ -454,7 +479,7 @@ export function Canvas({
     // Where the block was seen when it began to move. The page may change under it since.
     let from: Rect | undefined;
     const stepAt = (pointer: Point) => {
-      const { rects } = shown.current.composition.layout;
+      const { rects } = shown.current.layout;
       from ??= dropped.current.get(id)?.at ?? (Object.hasOwn(rects, id) ? rects[id] : undefined);
       const point = onPage(pointer);
       return from ? stepOf(id, kind, from, { x: point.x - start.x, y: point.y - start.y }, point) : null;
@@ -525,7 +550,7 @@ export function Canvas({
     const block = blockOf(definition, id);
     if (!block) return null;
     const isSelected = selection.includes(id);
-    const isAuto = isAutoText(block);
+    const isAuto = isAutoText(block) || isListing(block);
     // The words of older data cannot be taken up: it opens with the next ones.
     const isTyped = id === typed && !(isAuto && composition.isWaiting);
     const written = composition.written.get(id)?.text ?? [];
@@ -577,7 +602,7 @@ export function Canvas({
               text={isAuto ? written : block.text}
               role={roleOf(composition.definition, block.role)}
               theme={composition.document.theme}
-              body={bodyOf(composition.definition, id, composition.layout.grid)}
+              body={bodyOf(composition.definition, id, layout.grid)}
               onChange={(text) => write(id, text)}
               onUndo={() => run({ kind: 'undo' }, true)}
               onRedo={() => run({ kind: 'redo' }, true)}
@@ -645,13 +670,15 @@ export function Canvas({
       {ExportDialog && saving && (
         <ExportDialog
           composition={composition}
+          page={Math.max(rank, 0)}
           settled={settled}
           saving={saving}
           opener={opener}
           // The bar of an open text would cover it.
           onFocus={() => store.getState().edit(null)}
           onSelect={(id) => {
-            select(id);
+            // It may be on another page.
+            flushSync(() => select(id));
             focus(id);
           }}
           onClose={() => {
@@ -660,12 +687,13 @@ export function Canvas({
           }}
         />
       )}
-      {/* It takes the focus when its last block is removed. Tab stops on it when there is no block to stop on. */}
+      {/* It takes the focus when its last block is removed. Tab stops on it when there is no block to stop on:
+          the number of the page, composed too, is not one. */}
       <section
         ref={scroller}
         className={styles.canvas}
         aria-label={texts.editor.page}
-        tabIndex={page?.blocks.length ? -1 : 0}
+        tabIndex={pageOf(definition, current).blocks.length ? -1 : 0}
       >
         <div
           className={styles.sheet}
@@ -703,6 +731,7 @@ export function Canvas({
           </div>
         </div>
       </section>
+      <PagesBar {...{ store, composition, announce }} onAlone={() => focus(null)} />
     </>
   );
 }

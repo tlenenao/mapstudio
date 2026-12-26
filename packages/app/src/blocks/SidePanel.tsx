@@ -19,12 +19,14 @@ import { useStore } from 'zustand';
 import { type DataBlock, isData } from '../data/bindings.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
+import { addPage } from '../editor/pages.ts';
 import { moveBlock, removeBlocks, roomFor } from '../editor/placement.ts';
 import type { EditorStore } from '../editor/store.ts';
 import type { MapSession } from '../map/open.ts';
 import { loadMaps, type PageMaps } from '../map/useMaps.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
+import { pagesTexts } from '../texts/pages.ts';
 import { texts } from '../texts.ts';
 import { ranked } from '../theme.ts';
 import styles from './blocks.module.css';
@@ -46,6 +48,8 @@ import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 declare const WITH_MAPS: boolean;
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
+// Of no use on a document of one page.
+const LISTINGS = ['summary', 'method'] as const;
 
 /** Data or a form of chart that did not come, and that another try may bring. */
 export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
@@ -107,6 +111,7 @@ export function SidePanel({
   const readOnly = useStore(store, (state) => state.readOnly);
   const selected = useStore(store, ({ selection }) => selection[0]);
   const editing = useStore(store, (state) => state.editing);
+  const page = useStore(store, (state) => state.page);
   const side = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
@@ -147,12 +152,12 @@ export function SidePanel({
 
   const { actions, announce: says } = texts.editor;
   const { change, select, edit: write } = store.getState();
-  /** `recipe` adds the block that it is given the name of. */
+  /** `recipe` adds the block that it is given the name of, to the page shown. */
   const add = useCallback(
-    (recipe: (draft: Definition, id: string) => void) => {
+    (recipe: (draft: Definition, id: string, page: number) => void) => {
       const id = crypto.randomUUID();
       try {
-        change(actions.insert, (draft) => recipe(draft, id));
+        change(actions.insert, (draft) => recipe(draft, id, store.getState().page));
       } catch {
         // Over a limit of the definition.
         announce(texts.blocks.notInserted);
@@ -180,15 +185,28 @@ export function SidePanel({
         setChoosing({ type, selected: store.getState().selection[0] });
         return;
       }
+      if (type === 'page') {
+        // Its button goes away: the next step is to insert something on the page.
+        side.current?.focus();
+        change(pagesTexts.actions.add, (draft) => addPage(draft, 0, crypto.randomUUID()));
+        const { page, history } = store.getState();
+        announce(pagesTexts.place(page + 1, history.definition.pages.length));
+        return;
+      }
       const [indicator] = indicators;
-      add((draft, id) => {
-        if (type !== 'kpi') append(draft, emptyText(type, id));
-        else if (indicator) insertData(draft, dataBlock(type, id, indicator), crypto.randomUUID());
+      add((draft, id, page) => {
+        if (type !== 'kpi') append(draft, emptyText(type, id), page);
+        else if (indicator) insertData(draft, dataBlock(type, id, indicator), crypto.randomUUID(), page);
       });
     },
-    [store, indicators, add],
+    [store, indicators, add, announce],
   );
-  const isFull = pageOf(definition).blocks.filter(({ type }) => type === 'map').length >= MAX_MAPS;
+  const { blocks } = pageOf(definition, page);
+  const isFull = blocks.filter(({ type }) => type === 'map').length >= MAX_MAPS;
+  const hasPages = definition.pages.length > 1;
+  const hasSummary = definition.pages.some(({ blocks }) =>
+    blocks.some((block) => block.type === 'text' && block.role === 'summary'),
+  );
   // Slow to render, and the same at each press of a key on the page.
   const menu = useMemo(
     () => (
@@ -198,12 +216,13 @@ export function SidePanel({
           ...(session && WITH_MAPS ? (['map'] as const) : []),
           ...WRITTEN,
           ...(indicators.length > 0 ? (['takeaways'] as const) : []),
+          ...(hasPages ? LISTINGS : (['page'] as const)),
         ]}
-        refused={isFull ? 'map' : null}
+        refused={[...(isFull ? (['map'] as const) : []), ...(hasSummary ? (['summary'] as const) : [])]}
         insert={insert}
       />
     ),
-    [indicators, session, isFull, insert],
+    [indicators, session, isFull, hasPages, hasSummary, insert],
   );
   const block = selected === undefined ? undefined : blockOf(definition, selected);
   const edit: Edit = useCallback(
@@ -292,9 +311,9 @@ export function SidePanel({
             indicators={indicators}
             page={{ ...definition.parameters, zonings }}
             onChoose={(question, indicator) =>
-              add((draft, id) => {
+              add((draft, id, page) => {
                 const block = blockFor(question, id, indicator, { ...draft.parameters, zonings });
-                if (block) insertData(draft, block, crypto.randomUUID());
+                if (block) insertData(draft, block, crypto.randomUUID(), page);
               })
             }
             onCancel={solve(() => setChoosing(null))}
@@ -311,7 +330,8 @@ export function SidePanel({
           <MapPicker
             session={session}
             onChoose={(webmap, title) => {
-              if (into === undefined) return add((draft, id) => append(draft, mapBlock(id, webmap, title)));
+              if (into === undefined)
+                return add((draft, id, page) => append(draft, mapBlock(id, webmap, title), page));
               side.current?.focus();
               setChoosing(null);
               pickMap(store, into, webmap, title);
@@ -345,10 +365,12 @@ export function SidePanel({
         {({ PagePanel }) => <PagePanel {...{ definition, change, zonings, entities }} />}
       </OnDemand>,
     );
-  const lost = problems.flatMap(({ block: id, kind }) =>
+  // The others are told with the number of their page.
+  const here = problems.filter((problem) => (problem.page ?? 1) === page + 1);
+  const lost = here.flatMap(({ block: id, kind }) =>
     kind === 'unplaced' ? (blockOf(definition, id) ?? []) : [],
   );
-  const roomOf = lost.length > 0 ? roomFor(definition) : () => null;
+  const roomOf = lost.length > 0 ? roomFor(definition, page) : () => null;
   const lostOne = (block: Block) => {
     const name = nameOf(block);
     const slot = roomOf(block);
@@ -382,8 +404,9 @@ export function SidePanel({
         <>
           {menu}
           {isFull && <p>{texts.blocks.fullOfMaps}</p>}
+          {hasPages && hasSummary && <p>{pagesTexts.oneSummary}</p>}
           {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
-          {pageOf(definition).blocks.length === 0 && !isChoosing && <p>{texts.blocks.empty}</p>}
+          {blocks.length === 0 && !isChoosing && <p>{texts.blocks.empty}</p>}
           {block?.type === 'text' && editing !== block.id && (
             <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
           )}
@@ -418,9 +441,11 @@ export function SidePanel({
           {texts.blocks.reopen(reopenable)}
         </Button>
       )}
-      {problems.some(isUncited) && !hasAutoSources(definition) && !readOnly && (
+      {here.some(isUncited) && !hasAutoSources(definition, page) && !readOnly && (
         <Button
-          onPress={solve(() => change(actions.sources, (draft) => addSources(draft, crypto.randomUUID())))}
+          onPress={solve(() =>
+            change(actions.sources, (draft) => addSources(draft, crypto.randomUUID(), page)),
+          )}
         >
           {texts.blocks.addSources}
         </Button>

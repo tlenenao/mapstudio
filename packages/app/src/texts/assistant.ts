@@ -13,6 +13,8 @@ const written: Record<WrittenRole, string> = {
   subtitle: 'sous-titre',
   body: 'texte',
   takeaways: 'à retenir',
+  summary: 'sommaire',
+  method: 'notes de méthode',
 };
 
 function periodText(period: Period): string {

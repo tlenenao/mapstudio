@@ -184,7 +184,7 @@ test('the last letters typed are found again when the page is left at once', asy
     'Bilan de fin',
   );
 });
-test('without an indicator, only maps and texts can be inserted', async ({ page, portal }) => {
+test('without an indicator, only maps, texts and pages can be inserted', async ({ page, portal }) => {
   portal.indicators = [];
   await page.goto(`/e/${ID}`);
   await signIn(page);
@@ -196,6 +196,7 @@ test('without an indicator, only maps and texts can be inserted', async ({ page,
     'Titre',
     'Sous-titre',
     'Texte',
+    'Ajouter une page',
   ]);
 });
 test('two blocks that ask the same thing send one request', async ({ page, portal }) => {

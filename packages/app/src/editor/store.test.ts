@@ -1,6 +1,7 @@
 import type { Change, Definition } from '@mapstudio/core';
 import { pageOf } from '@mapstudio/core';
 import { describe, expect, it } from 'vitest';
+import { addPage } from './pages.ts';
 import { moveFreeBlock, removeBlocks } from './placement.ts';
 import { createEditorStore } from './store.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
@@ -160,5 +161,50 @@ describe('createEditorStore', () => {
     ).toThrow('invalid');
     expect(store.getState()).toBe(before);
     expect(changes).toEqual([]);
+  });
+});
+
+describe('the page shown', () => {
+  const three: Definition = {
+    ...start,
+    pages: [
+      { id: 'p1', blocks: [textBlock('a', 'main', 0)] },
+      { id: 'p2', blocks: [] },
+      { id: 'p3', blocks: [textBlock('c', 'main', 0)] },
+    ],
+  };
+  const setup = () =>
+    createEditorStore(three, {
+      ...{ now: () => '2026-01-15T09:00:00.000Z', newId: () => 'change' },
+      ...{ author: { kind: 'person', name: '' }, onChange: () => {} },
+    });
+  it('holds the selection, and is that of the block chosen', () => {
+    const store = setup();
+    store.getState().select(['a']);
+    store.getState().edit('a');
+    store.getState().setPage(2);
+    expect(store.getState()).toMatchObject({ page: 2, selection: [], editing: null });
+    store.getState().select(['a', 'c']);
+    expect(store.getState()).toMatchObject({ page: 0, selection: ['a'] });
+    store.getState().setPage(3);
+    expect(store.getState().page).toBe(0);
+  });
+  it('is that of the change undone, or done again', () => {
+    const store = setup();
+    store.getState().change('supprimer', (draft) => removeBlocks(draft, ['a']));
+    store.getState().setPage(2);
+    store.getState().undo();
+    expect(store.getState().page).toBe(0);
+    store.getState().setPage(1);
+    store.getState().redo();
+    expect(store.getState().page).toBe(0);
+  });
+  it('is the one added, then the next one when it goes', () => {
+    const store = setup();
+    store.getState().change('ajouter', (draft) => addPage(draft, 0, 'n'));
+    expect(store.getState().page).toBe(1);
+    store.getState().undo();
+    expect(store.getState().page).toBe(1);
+    expect(store.getState().history.definition.pages[1]?.id).toBe('p2');
   });
 });

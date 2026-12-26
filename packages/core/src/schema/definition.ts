@@ -157,7 +157,11 @@ export type Paint = z.infer<typeof paintSchema>;
 
 const MAX_TABLES = 10;
 const MAX_TABLES_LENGTH = 300_000;
-/** Of a page. The editor and the service refuse one more. Not the schema: what has more must still open. */
+/**
+ * Of a page. The editor and the service refuse one more. Not the schema: what has more must still open.
+ * No other limit for a document: 16 maps on 4 pages, two exports at once, take 1058 of the 1536 MB of the renderer.
+ * The weight of the request bounds them, not their number.
+ */
 export const MAX_MAPS = 4;
 // Of the drawings of all the layers, as JSON: some hundred styles of seven classes.
 const MAX_RENDERERS_LENGTH = 200_000;
