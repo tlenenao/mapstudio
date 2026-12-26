@@ -1,9 +1,9 @@
 // The background and the layers of a selected map, against the fake services.
 import { type BlockOf, type LayerSetting, neutralLayer, newDefinition, newMapBlock } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
-import { ADDRESSES, BASEMAPS, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
+import { ADDRESSES, BASEMAPS, type Maps, mapServices, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -37,7 +37,7 @@ const announced = (page: Page) => page.getByRole('main').getByRole('status').nth
 const unfold = (page: Page, name: string) =>
   settings(page).locator('summary').filter({ hasText: name }).click();
 const select = (page: Page, label: string) =>
-  settings(page).getByRole('button', { name: new RegExp(`(^| )${label}$`) });
+  settings(page).getByRole('combobox', { name: new RegExp(`(^| )${label}$`) });
 const mapOf = (service: Service) =>
   service.definitions
     .get(ID)
@@ -258,14 +258,14 @@ test('a layer is added from the Portal, filtered on the period of the page, and 
   await expect(button(page, 'Ajouter une couche')).toBeFocused();
   await poll(page, () => mapOf(service)?.layers).toMatchObject([{ added: true, url: ADDRESSES.repairs }]);
   await expect(button(page, 'Afficher « Atlas - Repairs »')).toBeVisible({ timeout: 20_000 });
-  await expect(select(page, 'Couche')).toContainText('Repairs');
+  await expect(select(page, 'Couche').locator('option:checked')).toHaveText('Atlas - Repairs');
 
   await settings(page).getByText('Réglages avancés').click();
   await unfold(page, 'Filtres de la couche');
   const asked = maps.requests.length;
   await select(page, 'Champ du filtre').click();
-  await page.getByRole('option', { name: 'Repaired on' }).click();
-  await expect(select(page, 'Garder')).toContainText('La période de la page');
+  await listbox(page).getByRole('option', { name: 'Repaired on' }).click();
+  await expect(select(page, 'Garder').locator('option:checked')).toHaveText('La période de la page');
   await button(page, 'Filtrer').click();
   await poll(page, () => mapOf(service)?.layers[0]?.filters[0]?.test).toEqual({ is: 'period', period: null });
   await expect
@@ -299,6 +299,64 @@ test('a layer without the right to it, or elsewhere, is not added', async ({ pag
   expect(mapOf(service)?.layers).toEqual([]);
 });
 
+test('a layer of a public server is added, and its server is never told who asks', async ({
+  page,
+  context,
+  portal,
+  service,
+}) => {
+  const data = 'https://data.example';
+  const { origin } = new URL(ADDRESSES.repairs);
+  portal.settings = () => ({ publicUrls: [`${data}/server`] });
+  // As the service does for a server of its settings.
+  await page.route(/^http:\/\/127\.0\.0\.1:/, async (route) => {
+    if (route.request().resourceType() !== 'document') return route.fallback();
+    const response = await route.fetch();
+    const headers = response.headers();
+    const policy = headers['content-security-policy']?.replace(
+      "connect-src 'self'",
+      `connect-src 'self' ${data}`,
+    );
+    await route.fulfill({ response, headers: { ...headers, 'content-security-policy': policy ?? '' } });
+  });
+  const services = mapServices(new Set(['any']));
+  const told: string[] = [];
+  let count = 0;
+  await context.route(`${data}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const headers = await request.allHeaders();
+    const params = Object.fromEntries([
+      ...url.searchParams,
+      ...new URLSearchParams(request.postData() ?? ''),
+    ]);
+    count += 1;
+    if (
+      'token' in params ||
+      ['x-esri-authorization', 'authorization', 'cookie'].some((name) => name in headers)
+    )
+      told.push(url.pathname);
+    const address = decodeURI(origin + url.pathname);
+    const found = services.answer({ method: request.method(), url: address, params, token: 'any' });
+    await route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: await found?.json(),
+    });
+  });
+  service.seed(ID, pageOf(block()));
+  await open(page);
+  await box(page, 'Modifier la liste des couches').check();
+  await button(page, 'Ajouter une couche').click();
+  const url = ADDRESSES.repairs.replace(origin, data);
+  await textbox(page, 'Adresse de la couche').fill(url);
+  await button(page, 'Ajouter cette couche').click();
+  await expect(announced(page)).toContainText('Couche ajoutée');
+  await poll(page, () => mapOf(service)?.layers).toMatchObject([{ added: true, url }]);
+  await expect(button(page, 'Afficher « Atlas - Repairs »')).toBeVisible({ timeout: 20_000 });
+  await expect(settings(page)).not.toContainText('manque ou est incomplète');
+  expect(count).toBeGreaterThan(1);
+  expect(told).toEqual([]);
+});
 test('with 30 layers, no other one can be added, and the reason is there', async ({ page, service }) => {
   const layers = Array.from({ length: 30 }, (_, i) => ({
     ...added(`layer-${i}`, ADDRESSES.zones),
@@ -325,8 +383,8 @@ test('the values of a field are proposed, and those of a policy only', async ({ 
   await settings(page).getByText('Réglages avancés').click();
   await unfold(page, 'Filtres de la couche');
   await select(page, 'Champ du filtre').click();
-  await expect(page.getByRole('option')).toHaveCount(2);
-  await page.getByRole('option').nth(1).click();
+  await expect(listbox(page).getByRole('option')).toHaveCount(2);
+  await listbox(page).getByRole('option').nth(1).click();
   const values = settings(page).getByRole('group', { name: 'Valeurs de la couche' }).getByRole('checkbox');
   await expect(values.first()).toBeVisible({ timeout: 15_000 });
   await values.first().check();

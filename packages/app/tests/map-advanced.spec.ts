@@ -21,7 +21,7 @@ import { glyphFiles } from '../../../scripts/glyphs.mjs';
 import { layerAt } from './arcgis/layers.ts';
 import { ADDRESSES, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -94,10 +94,10 @@ const button = (page: Page, name: string | RegExp) =>
   settings(page).getByRole('button', { name, exact: true });
 const field = (page: Page, name: string) => settings(page).getByRole('textbox', { name, exact: true });
 const select = (page: Page, label: string) =>
-  settings(page).getByRole('button', { name: new RegExp(`(^| )${label}$`) });
+  settings(page).getByRole('combobox', { name: new RegExp(`(^| )${label}$`) });
 async function pick(page: Page, label: string, option: string) {
   await select(page, label).click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await listbox(page).getByRole('option', { name: option, exact: true }).click();
 }
 async function write(page: Page, name: string, text: string) {
   await field(page, name).fill(text);
@@ -302,7 +302,7 @@ test('a font that is gone, a policy, a charter: what cannot be done is said', as
   await expect(settings(page)).toContainText('l’export est bloqué');
   await expect(settings(page)).toContainText('Écrire un rendu à la main n’est pas permis');
   await select(page, 'Texte de l’étiquette').click();
-  await expect(page.getByRole('option')).toHaveText(['Name']);
+  await expect(listbox(page).getByRole('option')).toHaveText(['Name']);
   await page.keyboard.press('Escape');
   await pick(page, 'Police', FONT);
   await settings(page)

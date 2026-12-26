@@ -196,6 +196,52 @@ test('a layer that is seen through has the colour of its legend, as a picture an
   expect(await colourOf(drawn(page, 'zones'))).toEqual(told);
 });
 
+const during = (year: number): Partial<BlockOf<'map'>> => ({
+  layers: [
+    {
+      ...neutralLayer('zones', ADDRESSES.zones),
+      filters: [{ field: 'surveyed_on', test: { is: 'period', period: { kind: 'year', year } } }],
+    },
+  ],
+});
+const at = (id: string, x: number, y: number, changes: Partial<BlockOf<'map'>>): Block => ({
+  ...(map(WEBMAPS.simple) as BlockOf<'map'>),
+  ...{ id, alt: id, decor: { legend: 'below', scaleBar: true, north: false, locator: false } },
+  placement: { mode: 'free', rect: { x, y, width: 85, height: 85 }, rotation: 0, z: 1 },
+  ...changes,
+});
+test('who only reads sees the linked maps as they were made: their places, their periods and their filters', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(
+    ID,
+    pageOf(
+      null,
+      at('before', 15, 40, during(2024)),
+      at('after', 110, 40, { ...during(2025), link: { block: 'before', as: 'same' } }),
+    ),
+  );
+  Object.assign(service.find(ID), { owner: 'amber', access: 'read', shared: true });
+  await open(page, 2);
+  await expect(page.getByText('Lecture seule : infographie de amber.')).toBeVisible();
+  const altOf = async (id: string) =>
+    (await drawn(page, id).getByRole('img').first().getAttribute('aria-label')) ??
+    (await drawn(page, id).getByRole('img').first().getAttribute('alt')) ??
+    '';
+  await expect.poll(() => altOf('before')).toContain('Période : année 2024.');
+  await expect.poll(() => altOf('after')).toContain('Période : année 2025.');
+  const scaleOf = async (id: string) => /1:[\d\s]+/.exec(await altOf(id))?.[0];
+  expect(await scaleOf('before')).toBeDefined();
+  expect(await scaleOf('after')).toBe(await scaleOf('before'));
+  // Never the rows of a map without its filter: none at all until it is known.
+  const asked = maps.requests.filter(
+    ({ url, params }) => url === `${ADDRESSES.zones}/query` && params.outFields && params.where !== '1=0',
+  );
+  const years = asked.map(({ params }) => /TIMESTAMP '(\d{4})/.exec(params.where ?? '')?.[1]);
+  expect(new Set(years)).toEqual(new Set(['2024', '2025']));
+});
 test('two linked maps show the same place, each in its own period, and one shows where a third one is', async ({
   page,
   service,
@@ -203,20 +249,6 @@ test('two linked maps show the same place, each in its own period, and one shows
 }) => {
   // Three maps, drawn one after the other, and again.
   test.slow();
-  const during = (year: number): Partial<BlockOf<'map'>> => ({
-    layers: [
-      {
-        ...neutralLayer('zones', ADDRESSES.zones),
-        filters: [{ field: 'surveyed_on', test: { is: 'period', period: { kind: 'year', year } } }],
-      },
-    ],
-  });
-  const at = (id: string, x: number, y: number, changes: Partial<BlockOf<'map'>>): Block => ({
-    ...(map(WEBMAPS.simple) as BlockOf<'map'>),
-    ...{ id, alt: id, decor: { legend: 'below', scaleBar: true, north: false, locator: false } },
-    placement: { mode: 'free', rect: { x, y, width: 85, height: 85 }, rotation: 0, z: 1 },
-    ...changes,
-  });
   const close = { x: CENTER[0] + 20_000, y: CENTER[1], wkid: 3857, scale: 250_000 };
   service.seed(
     ID,
