@@ -1,4 +1,4 @@
-import type { ExportOutput, PrintTemplate } from '@mapstudio/core';
+import type { AskedExport, ExportOutput, PrintTemplate } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
 import {
   type ReactNode,
@@ -13,7 +13,7 @@ import {
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { KeptPrints, Prints } from '../map/prints.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
-import { ApiFailure, type FailureCode } from '../persistence/api.ts';
+import { ApiFailure, type ExportedFile, type FailureCode, mayBeCreated } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.tsx';
 import { isGone } from '../save/status.ts';
@@ -129,6 +129,27 @@ function Elapsed(): ReactNode {
   return <p>{say.elapsed(seconds)}</p>;
 }
 
+/** To freeze the pages instead of exporting them: the same checks, and the accessible PDF of the edition. */
+export type Freezing = {
+  title: string;
+  /** The name of the edition, to change. */
+  children: ReactNode;
+  start: string;
+  running: string;
+  /** What stops it before anything is sent. */
+  refusal: () => string;
+  /** Without its PDF, if that one did not come: the edition is made all the same. */
+  make: (
+    request: AskedExport,
+    sent: Composition,
+    signal: AbortSignal,
+  ) => Promise<{ file: Blob | null; warnings: ExportedFile['warnings'] }>;
+  /** Instead of the text of the export. Null: that one fits. */
+  failureOf: (error: unknown) => string | null;
+  /** Said outside: the dialog can go. */
+  onMade: (warnings: readonly string[], hasFile: boolean) => void;
+};
+
 /** Not modal: the page can be changed meanwhile. It goes with its export: mounted only while it is open. */
 export default function ExportDialog({
   composition: whole,
@@ -139,6 +160,7 @@ export default function ExportDialog({
   block,
   prints: ofPage,
   opener,
+  freezing,
   onFocus,
   onSelect,
   onHide,
@@ -160,6 +182,7 @@ export default function ExportDialog({
   prints?: Pick<Prints, 'print' | 'problemsOf'> | undefined;
   /** The button that opens it. Without it, the closing gives the focus back to what had it. */
   opener?: RefObject<HTMLElement | null>;
+  freezing?: Freezing | undefined;
   /** The person comes to it. */
   onFocus?: () => void;
   /** Shows the block, and may take the focus there. */
@@ -170,7 +193,9 @@ export default function ExportDialog({
 }): ReactNode {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [output, setOutput] = useState<ExportOutput>(block === undefined ? 'pdf' : 'svg');
+  const [output, setOutput] = useState<ExportOutput>(
+    freezing ? 'pdf-accessible' : block === undefined ? 'pdf' : 'svg',
+  );
   // The export on its way. Read before the next render too: a second press must not start another.
   const running = useRef<AbortController>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -178,8 +203,9 @@ export default function ExportDialog({
   const [failure, setFailure] = useState('');
   // The map to blame for this failure.
   const [refused, setRefused] = useState<string | null>(null);
-  // Of a map: only when another try may do better.
+  // Of a map or of an edition: only when another try may do better.
   const [mayRetry, setMayRetry] = useState(false);
+  const ofFreeze = useRef<KeptPrints>(new Map());
 
   // The block selected from here last: the closing goes back to it.
   const selected = useRef<HTMLElement | null>(null);
@@ -299,13 +325,15 @@ export default function ExportDialog({
   }
   async function start() {
     if (running.current) return;
+    const refusal = freezing?.refusal();
+    if (refusal) return setFailure(refusal);
     const stop = new AbortController();
     running.current = stop;
     setIsRunning(true);
     setMessage('');
     setFailure('');
-    // Of this export only: another one prints its maps again.
-    const kept: KeptPrints = new Map();
+    // Of this export only: another one prints its maps again. An edition that failed is tried again with those it has.
+    const kept: KeptPrints = freezing ? ofFreeze.current : new Map();
     try {
       const isRaised = await renew?.().catch(({ code }) => (code === 'session-lost' ? code : 'unread'));
       if (stop.signal.aborted) return;
@@ -370,9 +398,9 @@ export default function ExportDialog({
         if (!isSaved(now) && now.state.revision === view.state.revision)
           return end(stop, { failed: whyNotSaved(now) });
       }
-      setMessage(
-        prints && document.files.length > 0 ? `${printTexts.steps.file} ${say.running}` : say.running,
-      );
+      const isLong = prints && document.files.length > 0;
+      const words = freezing?.running ?? say.running;
+      setMessage(isLong ? `${printTexts.steps.file} ${words}` : words);
       const { definition } = file;
       const [first] = definition.pages;
       // Not that shown now: it may have moved.
@@ -384,18 +412,31 @@ export default function ExportDialog({
         ...(block !== undefined && { block }),
         ...(printed && { prints: printed }),
       };
-      const { file: made, warnings } = await saving.exportFile(request, stop.signal);
-      if (stop.signal.aborted) return;
+      const { file: made, warnings } = await (freezing
+        ? freezing.make(request, sent, stop.signal)
+        : saving.exportFile(request, stop.signal));
+      // An edition is made even for who gave up too late.
+      if (stop.signal.aborted && !freezing) return;
+      const told = warnings.map((warning) => say.printer.warnings[warning]);
+      if (freezing) {
+        if (made) download(made, fileNameOf(document.title, output));
+        end(stop, {});
+        return freezing.onMade(told, made !== null);
+      }
+      if (!made) return;
       const isOne = isPicture && sent.document.pages.length > 1;
       const name =
         block === undefined
           ? fileNameOf(document.title, output, isOne ? rank + 1 : undefined)
           : fileNameOf(nameIn(definition, block), output);
       download(made, name);
-      const said = [say.done(name), ...warnings.map((warning) => say.printer.warnings[warning])];
+      const said = [say.done(name), ...told];
       if (shown.current !== sent.definition) said.push(say.changed);
       end(stop, { said: said.join(' ') });
     } catch (error) {
+      const own = freezing?.failureOf(error);
+      const retry = freezing !== undefined && mayBeCreated(error);
+      if (own) return end(stop, { failed: own, retry });
       if (!(error instanceof ApiFailure)) return end(stop, { failed: say.notMade });
       const { code, block, kind } = error;
       const printer: Partial<Record<FailureCode, string>> =
@@ -410,7 +451,7 @@ export default function ExportDialog({
             : output === 'pdf-printer'
               ? say.printer[kind === 'too-long' ? 'tooLong' : 'mapRefused']
               : say.problems.mapRefused;
-      end(stop, { failed, block });
+      end(stop, { failed, block, retry });
     }
   }
 
@@ -427,9 +468,11 @@ export default function ExportDialog({
       }}
     >
       <h2 id={title} ref={heading} tabIndex={-1}>
-        {block === undefined ? say.title : say.blockTitle}
+        {freezing?.title ?? (block === undefined ? say.title : say.blockTitle)}
       </h2>
-      {block === undefined ? (
+      {freezing ? (
+        freezing.children
+      ) : block === undefined ? (
         <Select label={say.output} value={output} options={OUTPUTS} onChange={setOutput} />
       ) : (
         <p>{say.ofBlock(nameIn(definition, block))}</p>
@@ -453,14 +496,16 @@ export default function ExportDialog({
         <Banner
           tone="error"
           action={
-            refused !== null && (
+            (refused !== null || mayRetry) && (
               <>
-                <Button
-                  aria-label={say.selectOne(nameIn(definition, refused))}
-                  onPress={() => select(refused)}
-                >
-                  {say.select}
-                </Button>
+                {refused !== null && (
+                  <Button
+                    aria-label={say.selectOne(nameIn(definition, refused))}
+                    onPress={() => select(refused)}
+                  >
+                    {say.select}
+                  </Button>
+                )}
                 {mayRetry && (
                   <Button
                     onPress={() => {
@@ -483,7 +528,7 @@ export default function ExportDialog({
         {/* One button: the focus stays on it. */}
         <Button onPress={isRunning ? cancel : onClose}>{isRunning ? say.cancel : say.close}</Button>
         <Button variant="primary" onPress={() => void start()}>
-          {say.start}
+          {freezing?.start ?? say.start}
         </Button>
       </div>
     </dialog>

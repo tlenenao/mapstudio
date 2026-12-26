@@ -179,7 +179,7 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
   const toggle = (code: string) => setLeft((before) => before.symmetricDifference(new Set([code])));
   const isReady = entities !== null && prints !== null && !failure;
   const lasting = read?.refusal ?? null;
-  const maps = framedMaps(read ? pageOf(read.record.definition).blocks : []);
+  const maps = framedMaps(read ? pageOf(read.record.definition, 0).blocks : []);
   const isToCheck = fixed.length > 0 && !isChecked;
   return (
     <Dialog

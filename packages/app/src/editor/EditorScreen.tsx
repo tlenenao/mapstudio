@@ -11,7 +11,7 @@ import { type PageSource, useComposition } from '../page/useComposition.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
 import { pageThemeOf } from '../theme.ts';
-import { Canvas } from './Canvas.tsx';
+import { Canvas, type Freeze } from './Canvas.tsx';
 import styles from './editor.module.css';
 import { warningsOf } from './warnings.ts';
 
@@ -32,6 +32,7 @@ export function EditorScreen({
   account,
   saving,
   onExportLost,
+  freeze,
   composerRef,
   onComposed,
   measurer,
@@ -48,6 +49,7 @@ export function EditorScreen({
   saving?: Saving;
   // True when the screen goes with its export dialog still open, false when one is asked for. Always the same one.
   onExportLost?: (isLost: boolean) => void;
+  freeze?: Freeze;
 }): ReactNode {
   const [message, setMessage] = useState({ text: '', count: 0 });
   const announce = useCallback((text: string) => setMessage(({ count }) => ({ text, count: count + 1 })), []);
@@ -129,6 +131,11 @@ export function EditorScreen({
           <Canvas
             {...{ store, composition, saving, onExportLost, maps, announce }}
             renew={session?.renew}
+            freezing={
+              session && definitionId && freeze
+                ? { ...freeze, id: definitionId, auth: session.auth, timeZone: session.settings.timeZone }
+                : undefined
+            }
             settled={composer.settled}
             projection={session?.settings.projection ?? null}
             onAsk={session?.settings.assistant ? openAssistant : undefined}

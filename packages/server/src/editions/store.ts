@@ -1,4 +1,5 @@
 import {
+  type Access,
   type Definition,
   DefinitionError,
   type EditionFile,
@@ -131,13 +132,17 @@ export function createEditions({ database, now, newId }: Pick<Dependencies, 'dat
       return rows.map((row) => summaryOf(row, files.get(row.id) ?? []));
     },
 
-    /** Without its content. Reached through its infographic, by its owner alone. */
-    async find(user: User, id: string): Promise<{ definitionId: string; summary: EditionSummary }> {
+    /** Without its content. Reached through its infographic, by its owner alone unless `access` says more. */
+    async find(
+      user: User,
+      id: string,
+      access: Access = 'own',
+    ): Promise<{ definitionId: string; summary: EditionSummary }> {
       const row = await database
         .selectFrom('editions')
         .select(COLUMNS)
         .where('id', '=', id)
-        .where(({ exists }) => exists(reachable(database, user, sql.ref('editions.definition_id'), 'own')))
+        .where(({ exists }) => exists(reachable(database, user, sql.ref('editions.definition_id'), access)))
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
       const files = await filesOf(database, [id]);

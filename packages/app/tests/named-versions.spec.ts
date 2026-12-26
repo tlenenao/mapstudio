@@ -73,10 +73,12 @@ test('the menu and the versions work with the keyboard alone, and load on demand
   expect(loaded('VersionsPanel')).toBe(false);
   expect(await small(page.getByRole('menuitem'))).toEqual([]);
   await expectAccessible(page);
-  // The arrows go round the two items; a letter goes to its own.
+  // The arrows go round the items; a letter goes to its own.
+  const editions = page.getByRole('menuitem', { name: 'Éditions' });
   const model = page.getByRole('menuitem', { name: 'Enregistrer comme modèle…' });
   for (const [key, reached] of [
     ...([
+      ['ArrowDown', editions],
       ['ArrowDown', model],
       ['ArrowDown', item],
       ['ArrowUp', model],

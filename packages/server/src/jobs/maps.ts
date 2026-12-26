@@ -206,7 +206,7 @@ export function createPageMaps(
       }
     }),
   );
-  const { blocks } = pageOf(definition);
+  const { blocks } = pageOf(definition, 0);
   const own = blocks.filter((block): block is BlockOf<'map'> => block.type === 'map');
   // One for all: the application refuses maps of several projections.
   const [first] = templates.values();

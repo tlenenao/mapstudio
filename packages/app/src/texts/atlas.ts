@@ -1,7 +1,6 @@
 const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
 
 export const texts = {
-  action: 'Créer un atlas…',
   title: 'Créer un atlas',
   help: 'Un atlas répète cette page pour chaque entité choisie, avec ses propres chiffres, dans un seul PDF. Il commence par une couverture et un sommaire, et se termine par un index.',
   working: 'Lecture de la page…',

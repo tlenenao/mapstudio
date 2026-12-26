@@ -80,7 +80,7 @@ export function judged(
   chosen: readonly Entity[],
 ): { pages: number; refusal: string | null } {
   // Its maps would all show the same place.
-  if (zoning && !zoning.hasShapes && framedMaps(pageOf(definition).blocks).framed.length > 0)
+  if (zoning && !zoning.hasShapes && framedMaps(pageOf(definition, 0).blocks).framed.length > 0)
     return { pages: 0, refusal: say['no-outlines'](zoning.plural) };
   if (chosen.length === 0) return { pages: 0, refusal: say.nothing };
   if (chosen.length > MAX_ATLAS_ENTITIES) return { pages: 0, refusal: say['too-many'](MAX_ATLAS_ENTITIES) };

@@ -86,6 +86,8 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/models/SaveModel.tsx': { imports: ['index.html'] },
     'src/models/Check.tsx': { imports: ['index.html'] },
     'src/models/ModelBanner.tsx': { imports: ['index.html'] },
+    'src/editions/EditionsPanel.tsx': { imports: ['index.html'] },
+    'src/editions/FreezeDialog.tsx': { imports: ['index.html'] },
     'src/jobs/Progress.tsx': { imports: ['index.html'] },
     'src/onboarding/Help.tsx': { imports: ['index.html'] },
     'src/library/Notices.tsx': { imports: ['index.html'] },

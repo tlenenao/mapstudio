@@ -125,12 +125,21 @@ const budgets = [
     modules: ['src/editor/ActionsMenu.tsx', 'src/versions/VersionsPanel.tsx'],
     with: editor,
   },
-  // The panel of the atlas, then the agreement.
+  // The list of the editions, then the pages of one.
+  {
+    screen: 'editions',
+    limit: 25,
+    modules: ['src/editor/ActionsMenu.tsx', 'src/editions/EditionsPanel.tsx'],
+    with: editor,
+  },
+  // Its dialog, with that of the export.
+  { screen: 'new edition', limit: 10, modules: ['src/editions/FreezeDialog.tsx'], with: editor },
+  // The panel of the atlas, then the agreement. Offered only where the follow-up of the long jobs is there: see `long jobs`.
   {
     screen: 'atlas',
     limit: 25,
     modules: ['src/editor/ActionsMenu.tsx', 'src/atlas/AtlasPanel.tsx'],
-    with: editor,
+    with: [...editor, 'src/jobs/Progress.tsx'],
   },
   {
     screen: 'model',

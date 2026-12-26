@@ -170,6 +170,8 @@ export type Composition = {
   decors?: ReadonlyMap<string, readonly Rect[]>;
   // What the maps said of themselves when the page was composed.
   maps?: ReadonlyMap<string, SeenMap> | undefined;
+  // The data that it shows, by block: those that are kept with an edition.
+  results?: ComposeInput['results'];
 };
 
 // A plain rectangle or line needs no drawing.
@@ -673,7 +675,7 @@ export async function composePage(
     facts: now.facts,
     written: others ? new Map([...now.texts, ...listed]) : now.texts,
     isWaiting,
-    ...{ extents, shows, wheres, decors, maps },
+    ...{ extents, shows, wheres, decors, maps, results },
   };
 }
 

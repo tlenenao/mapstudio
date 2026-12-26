@@ -8,9 +8,14 @@ import {
   createRequestSchema,
   type Definition,
   DefinitionError,
+  type EditionRecord,
+  type EditionSummary,
+  editionFileRequestSchema,
+  type FreezeRequest,
   type FrozenLayout,
   type JsonPatch,
   parseDefinition,
+  type Refresh,
   SCHEMA_VERSION,
   type Share,
   sharesSchema,
@@ -66,6 +71,13 @@ class Refusal extends Error {
 export function createFakeService() {
   const definitions = new Map<string, Stored>();
   const bin = new Map<string, Stored & { deletedAt: string; editions: number }>();
+  /** The newest first. */
+  const editions: EditionRecord[] = [];
+  const files = new Map<string, Blob>();
+  /** Those that a person who does not own them may not open, and why. */
+  const closed = new Map<string, EditionSummary['closed']>();
+  /** Those to refresh: one goes with its next edition. */
+  const refreshes: Refresh[] = [];
   const calls: Call[] = [];
   /** The patches stored, one entry for each revision. */
   const log: { id: string; tab: string; patches: JsonPatch[] }[] = [];
@@ -180,6 +192,29 @@ export function createFakeService() {
       .filter(({ deletedAt }) => before === null || deletedAt < before)
       .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
       .slice(0, PAGE);
+  const editionOf = ({ definitionId: _, definition: __, results: ___, ...summary }: EditionRecord) => summary;
+  function freeze(id: string, { name, document, results }: FreezeRequest) {
+    const { revision, definition } = mine(id, 'own');
+    if ((document.metadata?.revision ?? revision) !== revision)
+      throw new Refusal(409, { error: 'conflict', revision });
+    const keep = (output: 'document' | 'pdf-accessible', blob: Blob) => {
+      const file = { id: crypto.randomUUID(), output, size: blob.size };
+      files.set(file.id, blob);
+      return file;
+    };
+    const edition: EditionRecord = {
+      ...{ id: crypto.randomUUID(), name, revision, createdAt: now(), author: 'demo' },
+      files: [
+        keep('document', new Blob([JSON.stringify(document)], { type: 'application/json' })),
+        keep('pdf-accessible', new Blob(['%PDF-'], { type: 'application/pdf' })),
+      ],
+      ...{ definitionId: id, definition, results },
+    };
+    editions.unshift(edition);
+    const due = refreshes.findIndex((one) => one.id === id);
+    if (due >= 0) refreshes.splice(due, 1);
+    return editionOf(edition);
+  }
   function serve(
     name: string,
     id: string,
@@ -188,6 +223,37 @@ export function createFakeService() {
     query: URLSearchParams,
     version: string,
   ): [number, unknown] {
+    if (name === 'GET refreshes') return [200, { items: refreshes }];
+    if (name === 'GET editions') {
+      const { access } = find(id);
+      const closedFor = (edition: string) => (access === 'own' ? undefined : closed.get(edition));
+      const items = editions
+        .filter(({ definitionId }) => definitionId === id)
+        .map((one) => {
+          const reason = closedFor(one.id);
+          return { ...editionOf(one), ...(reason && { files: [], closed: reason }) };
+        });
+      return [200, { items }];
+    }
+    if (name === 'POST edition files') {
+      const { output } = editionFileRequestSchema.parse(body);
+      const edition = editions.find((one) => one.id === id);
+      if (!edition) throw new Refusal(404, { error: 'not-found' });
+      mine(edition.definitionId, 'own');
+      const known = edition.files.find((file) => file.output === output);
+      if (known) return [200, known];
+      const blob = new Blob([output], { type: output === 'png' ? 'image/png' : 'image/svg+xml' });
+      const file = { id: crypto.randomUUID(), output, size: blob.size };
+      files.set(file.id, blob);
+      edition.files.push(file);
+      return [201, file];
+    }
+    if (name === 'POST editions') return [201, freeze(id, body as FreezeRequest)];
+    if (name === 'GET edition' || name === 'GET file') {
+      const found = name === 'GET file' ? files.get(id) : editions.find((one) => one.id === id);
+      if (!found) throw new Refusal(404, { error: 'not-found' });
+      return [200, found];
+    }
     if (name === 'GET /') return [200, { items: list(query) }];
     if (name === 'POST restore') {
       const { deletedAt: _, editions: __, ...stored } = binned(id);
@@ -263,7 +329,7 @@ export function createFakeService() {
 
   const service = {
     definitions,
-    bin,
+    ...{ bin, editions, files, refreshes, freeze, closed },
     calls,
     log,
     seed,
@@ -287,10 +353,12 @@ export function createFakeService() {
     names: () => calls.map(({ name }) => name),
     fetch: (async (input: string, init: RequestInit = {}) => {
       const [, id = '', group, version = ''] =
-        /^\/api\/(?:definitions|bin)(?:\/([^/?]+))?(?:\/(lock|copy|restore|shares|versions))?(?:\/([^/?]+))?/.exec(
+        /^\/api\/(?:definitions|bin|editions|files|refreshes)(?:\/([^/?]+))?(?:\/(lock|copy|restore|shares|versions|editions|files))?(?:\/([^/?]+))?/.exec(
           input,
         ) ?? [];
-      const part = version ? 'version' : (group ?? (input.startsWith('/api/bin') ? 'bin' : undefined));
+      const [, root = ''] = /^\/api\/(\w+)/.exec(input) ?? [];
+      const whole = { bin: 'bin', editions: 'edition', files: 'file', refreshes: 'refreshes' }[root];
+      const part = version ? 'version' : group === 'files' ? 'edition files' : (group ?? whole);
       const query = new URL(input, 'http://service.example').searchParams;
       const headers = new Headers(init.headers);
       const name = [init.method, id || part ? part : '/'].filter(Boolean).join(' ');
@@ -305,7 +373,10 @@ export function createFakeService() {
         // Fastify refuses an empty body that says it is JSON.
         if (body === null && headers.has('content-type')) throw new Refusal(400, { error: 'invalid' });
         const [status, content] = serve(name, id, call.tab, body, query, version);
-        answer = status === 204 ? new Response(null, { status }) : Response.json(content, { status });
+        answer =
+          status === 204 || content instanceof Blob
+            ? new Response(content as Blob | null, { status })
+            : Response.json(content, { status });
       } catch (error) {
         if (!(error instanceof Refusal)) throw error;
         answer = Response.json(error.body, { status: error.status });

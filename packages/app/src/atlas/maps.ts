@@ -59,7 +59,7 @@ export async function readPrints(
   signal: AbortSignal,
 ): Promise<AtlasPrint[] | string> {
   const { auth, portalUrl, settings } = session;
-  const { blocks } = pageOf(definition);
+  const { blocks } = pageOf(definition, 0);
   const drawn = blocks.filter((block): block is BlockOf<'map'> => block.type === 'map');
   const place = document.createElement('div');
   place.ariaHidden = 'true';
