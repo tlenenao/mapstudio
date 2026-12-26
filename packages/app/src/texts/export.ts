@@ -140,6 +140,7 @@ export const exportTexts = {
     unavailable: 'MapStudio n’a pas pu faire le fichier. Réessayez dans un instant.',
     'export-quota':
       'Vous avez fait tous les exports permis aujourd’hui. Revenez demain, ou prévenez la personne qui gère MapStudio.',
+    'series-quota': 'Vous avez lancé toutes les séries permises aujourd’hui. Revenez demain.',
     'assistant-quota':
       'Vous avez fait toutes les demandes permises aujourd’hui à l’assistant. Revenez demain.',
     'asset-quota':

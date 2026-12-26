@@ -20,6 +20,7 @@ export * from './notices.ts';
 export * from './ops.ts';
 export * from './quotas.ts';
 export * from './requests.ts';
+export * from './series.ts';
 export * from './sharing.ts';
 export * from './styles.ts';
 export * from './transfer.ts';
@@ -120,6 +121,8 @@ export const apiErrorCodeSchema = z.enum([
   'unreadable',
   // The exports of the day are spent.
   'export-quota',
+  // The series of the day are spent.
+  'series-quota',
   // The calls of the assistant of the day are spent.
   'assistant-quota',
   // No room for one more image of the person: too many megabytes, which a quota sets, or too many images.

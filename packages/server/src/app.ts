@@ -25,7 +25,7 @@ import { createLayerReader } from './files/sources.ts';
 import { createFiles } from './files/store.ts';
 import { createIdentity } from './identity.ts';
 import { eraseGrant } from './jobs/grants.ts';
-import { jobRoutes } from './jobs/routes.ts';
+import { createPrepare, jobRoutes } from './jobs/routes.ts';
 import { createJobs, type Grants } from './jobs/store.ts';
 import { createWorker, type JobKinds } from './jobs/worker.ts';
 import { createJudge } from './maps/judge.ts';
@@ -39,6 +39,9 @@ import { opsRoutes } from './ops/routes.ts';
 import { quotaRoutes } from './quotas/routes.ts';
 import { createQuotas } from './quotas/store.ts';
 import { createSecurity, serializers } from './security.ts';
+import { seriesRoutes } from './series/routes.ts';
+import { seriesKind } from './series/run.ts';
+import { createSeries } from './series/store.ts';
 import { styleRoutes } from './styles/routes.ts';
 import { createStyles } from './styles/store.ts';
 import { remember, transferRoutes } from './transfer.ts';
@@ -136,7 +139,10 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const judge = createJudge(catalogue, config.deployment, now);
       const {
         jobKinds: kinds = grants
-          ? { atlas: atlasKind({ ...dependencies, catalogue, quotas, judge, readMap, log: app.log }) }
+          ? {
+              atlas: atlasKind({ ...dependencies, catalogue, quotas, judge, readMap, log: app.log }),
+              series: seriesKind({ ...dependencies, catalogue, quotas, log: app.log }),
+            }
           : {},
       } = dependencies;
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
@@ -181,7 +187,9 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       noticeRoutes(api, dependencies);
       binRoutes(api, createBin(dependencies));
       transferRoutes(api, dependencies, grants ? (trx, job) => grants.destroy(trx, job) : eraseGrant);
+      const series = createSeries(dependencies);
       if (!grants) {
+        seriesRoutes(api, series, null);
         const left = createJobs({ ...dependencies, destroy: eraseGrant });
         let retry: NodeJS.Timeout | undefined;
         let isClosing = false;
@@ -206,7 +214,8 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const worker = createWorker({ jobs, lease: grants.lease, log: app.log, kinds });
       app.addHook('onListen', async () => worker.start());
       app.addHook('preClose', () => worker.stop());
-      jobRoutes(api, { jobs, grants, worker, kinds, store, judge });
+      seriesRoutes(api, series, createPrepare({ jobs, grants }));
+      jobRoutes(api, { jobs, grants, worker, kinds, store, judge, series });
     },
     { prefix: '/api' },
   );

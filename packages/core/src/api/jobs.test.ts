@@ -1,16 +1,14 @@
 import { expect, test } from 'vitest';
-import { extentSchema, jobPlanSchema, jobViewSchema, printTemplatesSchema } from '../index.ts';
+import { jobPlanSchema, jobViewSchema, printTemplatesSchema } from '../index.ts';
 
 const definition = '00000000-0000-4000-8000-000000000001';
 const withTemplate = (template: string) => ({
   ...{ kind: 'export', definition, revision: 3, output: 'pdf' },
   prints: [{ block: 'map-1', template }],
 });
-const extent = { xmin: 0, ymin: 0, xmax: 10, ymax: 10, wkid: 3857 };
-const entity = { entity: { level: 'zone', code: 'Z1' }, name: 'Zone 1', extent };
 const series = (count: number) => ({
-  ...{ kind: 'series', definition, revision: 1, prints: [] },
-  entities: Array.from({ length: count }, () => entity),
+  ...{ kind: 'series', definition, revision: 1, level: 'zone' },
+  codes: Array.from({ length: count }, (_, i) => `Z${i}`),
 });
 const accepts = (plan: unknown) => jobPlanSchema.safeParse(plan).success;
 
@@ -45,10 +43,10 @@ test('a template as deep as its length allows does not stop the service', () => 
 test('limits the plan', () => {
   expect([accepts(series(0)), accepts(series(31))]).toEqual([false, false]);
   expect(accepts({ ...series(1), token: '' })).toBe(false);
+  expect(accepts({ ...series(1), codes: ['Z1', 'Z1'] })).toBe(false);
   expect(accepts({ ...withTemplate('{}'), prints: Array(5).fill({ block: 'a', template: '{}' }) })).toBe(
     false,
   );
-  expect(extentSchema.safeParse({ ...extent, xmax: 0 }).success).toBe(false);
 });
 test('an atlas: each entity once, and no more than the summary can hold', () => {
   const codes = (count: number) => Array.from({ length: count }, (_, i) => `Z${i}`);

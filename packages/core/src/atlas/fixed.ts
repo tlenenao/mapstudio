@@ -48,21 +48,25 @@ export function writtenIn(block: Block): (string | null | undefined)[] {
   return [block.alt, block.title, target?.label, ...annotations.map(({ label }) => label)];
 }
 
-/** Why a text may be false elsewhere: it holds a figure, or a name of `names`. */
-export function alertOf(names: readonly string[]): (text: string) => 'figure' | 'name' | null {
-  // ponytail: a figure in letters is not seen.
+/** Whether a text holds one of these names. */
+function naming(names: readonly string[]): (text: string) => boolean {
   const looked = names.map(folded).filter((name) => name.trim() !== '');
   const joined = (words: string) => words.replaceAll(' ', '');
   const short = looked.filter((name) => joined(name).length < LONG_NAME);
   const long = looked.map(joined).filter((name) => name.length >= LONG_NAME);
   return (written) => {
-    const text = readable(written);
-    if (/\p{N}/u.test(text.replace(NOT_FIGURES, ''))) return 'figure';
-    const words = folded(text);
+    const words = folded(readable(written));
     const together = joined(words);
-    return short.some((name) => words.includes(name)) || long.some((name) => together.includes(name))
-      ? 'name'
-      : null;
+    return short.some((name) => words.includes(name)) || long.some((name) => together.includes(name));
+  };
+}
+/** Why a text may be false elsewhere: it holds a figure, or a name of `names`. */
+export function alertOf(names: readonly string[]): (text: string) => 'figure' | 'name' | null {
+  const isNamed = naming(names);
+  // ponytail: a figure in letters is not seen.
+  return (written) => {
+    if (/\p{N}/u.test(readable(written).replace(NOT_FIGURES, ''))) return 'figure';
+    return isNamed(written) ? 'name' : null;
   };
 }
 
@@ -87,4 +91,35 @@ export function fixedTexts(
   );
   const found = written.flatMap((text) => (text && isOfOne(text) ? text.trim() : []));
   return [...new Set([...found, ...typed.map((table) => table.name)])];
+}
+
+/**
+ * The blocks, '' for the page itself, where the author wrote the name of the entity of the page: false on that of
+ * another one. A block that stays on this entity may name it.
+ */
+export function blocksNaming(
+  { title, mentions, tables, parameters, pages }: Definition,
+  name: string,
+): string[] {
+  const isNamed = naming([name]);
+  const { entity } = parameters;
+  const isAnywhere = (texts: readonly unknown[]) => texts.some((text) => text != null && isNamed(`${text}`));
+  const typed = new Set(
+    tables.flatMap(({ id, columns, rows }) =>
+      isAnywhere([...columns.map((one) => one.name), ...rows.flat()]) ? [id] : [],
+    ),
+  );
+  const found = pages.flatMap((page) =>
+    page.blocks.flatMap((block) => {
+      const data = 'data' in block ? block.data : null;
+      const own = data?.from === 'catalogue' ? data.request.entity : null;
+      if (own && own.level === entity?.level && own.code === entity.code) return [];
+      const isTyped = data?.from === 'table' && typed.has(data.table);
+      return isTyped || isAnywhere(writtenIn(block)) ? [block.id] : [];
+    }),
+  );
+  return [
+    ...(isAnywhere([title.mode === 'locked' ? title.text : null, mentions.note]) ? [''] : []),
+    ...found,
+  ];
 }

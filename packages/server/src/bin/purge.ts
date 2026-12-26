@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BIN_DAYS, DefinitionError, parseDefinition } from '@mapstudio/core';
+import { BIN_DAYS, DefinitionError, parseDefinition, SERIES_DAYS } from '@mapstudio/core';
 import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Dependencies } from '../app.ts';
 import type { Database } from '../database.ts';
@@ -29,6 +29,7 @@ export type PurgeCount = {
   infographics: number;
   kept: number;
   models: number;
+  series: number;
   files: number;
   jobs: number;
   notifications: number;
@@ -210,7 +211,7 @@ async function purgeAt(
   signal: AbortSignal | undefined,
 ): Promise<PurgeCount> {
   const count: PurgeCount = {
-    ...{ infographics: 0, kept: 0, models: 0, files: 0, jobs: 0, notifications: 0, audit: 0 },
+    ...{ infographics: 0, kept: 0, models: 0, series: 0, files: 0, jobs: 0, notifications: 0, audit: 0 },
     ...{ images: 0, marked: 0, unmarked: 0 },
   };
 
@@ -261,6 +262,15 @@ async function purgeAt(
     for (let gone = BATCH; gone > 0; count.models += gone) {
       signal?.throwIfAborted();
       gone = await changed(db.deleteFrom('models').where('id', 'in', old).where('deleted_at', '<=', limit));
+    }
+  }
+
+  // With the pictures of their pages, which show figures. The infographics made with them stay.
+  async function series() {
+    const old = db.selectFrom('series').select('id').where('created_at', '<=', daysBefore(date, SERIES_DAYS));
+    for (let gone = BATCH; gone > 0; count.series += gone) {
+      signal?.throwIfAborted();
+      gone = await changed(db.deleteFrom('series').where('id', 'in', old.limit(BATCH)));
     }
   }
 
@@ -342,10 +352,11 @@ async function purgeAt(
       }
   }
 
-  // The infographics and the models first: their images are then unused. A part that fails does not stop the others.
+  // What holds a definition first: their images are then unused. A part that fails does not stop the others.
   for (const [part, run] of Object.entries({
     infographics,
     models,
+    series,
     files,
     jobs,
     notifications,

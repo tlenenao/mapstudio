@@ -92,8 +92,7 @@ const viewOf = ({ created_at, ended_at, ...row }: Row): JobView => ({
   endedAt: ended_at?.toISOString() ?? null,
 });
 
-const totalOf = (plan: JobPlan) =>
-  plan.kind === 'series' ? plan.entities.length : plan.kind === 'atlas' ? plan.codes.length : 1;
+const totalOf = (plan: JobPlan) => ('codes' in plan ? plan.codes.length : 1);
 
 export type Jobs = ReturnType<typeof createJobs>;
 export function createJobs({

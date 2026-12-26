@@ -9,7 +9,7 @@ import {
   newDefinition,
   newMapBlock,
 } from '../index.ts';
-import { fixedTexts } from './fixed.ts';
+import { blocksNaming, fixedTexts } from './fixed.ts';
 
 const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
 const words = (text: string, mode: 'auto' | 'locked' = 'locked', role: 'title' | 'body' = 'body'): Block => ({
@@ -99,4 +99,31 @@ test('what is written around the figures too: titles, labels, annotations, the n
   expect(fixedTexts(definition, [])).toEqual([
     ...['Note 5', 'Alternative 1', 'Titre 2', 'Cible 3', 'Moyenne 4', 'Relevé typed'],
   ]);
+});
+
+test('the blocks that name the entity of the page, even beside a figure', () => {
+  const at = (id: string, text: string, mode?: 'auto') => ({ ...words(text, mode, 'title'), id });
+  const definition = page(
+    at('named', 'À Émeraude, 9 réparations'),
+    at('other', 'À Cobalt, 9 réparations'),
+    // Written again for each entity.
+    at('auto', 'Émeraude', 'auto'),
+  );
+  expect(blocksNaming(definition, 'Émeraude')).toEqual(['named']);
+  definition.title.text = 'Vélos d’Émeraude';
+  expect(blocksNaming(definition, 'Émeraude')).toEqual(['', 'named']);
+});
+test('a block that stays on its own entity may name it', () => {
+  const entity = { level: 'zone', code: 'Z1' };
+  const request = {
+    ...{ indicator: 'repairs@1', groupBy: { kind: 'none' as const }, compare: 'none' as const },
+    ...neutralRequest(),
+  };
+  const kpi = (id: string, own: typeof entity | null): Block => ({
+    ...{ id, type: 'kpi', kind: 'figure', mode: 'auto', alt: null, placement, target: null },
+    ...{ label: 'Zone Émeraude', data: { from: 'catalogue', request: { ...request, entity: own } } },
+  });
+  const definition = page(kpi('kept', entity), kpi('moved', null));
+  definition.parameters.entity = entity;
+  expect(blocksNaming(definition, 'Émeraude')).toEqual(['moved']);
 });

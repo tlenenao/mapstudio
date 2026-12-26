@@ -18,6 +18,7 @@ import * as jobGrants from './0016-job-grants.ts';
 import * as assistantCalls from './0018-assistant-calls.ts';
 import * as people from './0019-people.ts';
 import * as models from './0020-models.ts';
+import * as series from './0021-series.ts';
 
 // By hand: a folder read at run time would also take the tests and any file left there.
 export const migrations: Record<string, Migration> = {
@@ -40,4 +41,5 @@ export const migrations: Record<string, Migration> = {
   '0018-assistant-calls': assistantCalls,
   '0019-people': people,
   '0020-models': models,
+  '0021-series': series,
 };

@@ -15,7 +15,7 @@ import { createJobs, type Grants } from './jobs/store.ts';
 import { notify } from './notifications/store.ts';
 
 /** Every table where a row belongs to a person goes with a transfer, and is named here: a test looks for the others. */
-export const TRANSFERRED = ['definitions', 'models', 'map_styles', 'files', 'assets'] as const;
+export const TRANSFERRED = ['definitions', 'series', 'models', 'map_styles', 'files', 'assets'] as const;
 /** Those that stay. An entry of the catalogue belongs to the organisation, whoever wrote it. */
 export const LEFT = ['catalogue_entries'];
 

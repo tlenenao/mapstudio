@@ -5,10 +5,8 @@ import type { Database } from '../database.ts';
 import { createJobs, type Grants } from '../jobs/store.ts';
 
 export const seriesOf = (definition: string, count = 20): JobPlan => ({
-  ...{ kind: 'series', definition, revision: 1, prints: [] },
-  entities: Array.from({ length: count }, (_, i) => ({
-    ...{ entity: { level: 'zone', code: `Z${i + 1}` }, name: `Zone ${i + 1}`, extent: null },
-  })),
+  ...{ kind: 'series', definition, revision: 1, level: 'zone' },
+  codes: Array.from({ length: count }, (_, i) => `Z${i + 1}`),
 });
 
 /** In place of the vault. `destroyed`: the jobs whose token is gone. */

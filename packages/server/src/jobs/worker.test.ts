@@ -131,7 +131,7 @@ describeWithDatabase('the worker of the long jobs', () => {
     const pages: number[] = [];
     const kinds: JobKinds = {
       series: async ({ done, plan, step }) => {
-        const total = plan.kind === 'series' ? plan.entities.length : 0;
+        const total = plan.kind === 'series' ? plan.codes.length : 0;
         for (let page = done + 1; page <= total; page++) {
           pages.push(page);
           await pool.query('insert into pages values ($1, $2, $3)', [randomUUID(), id, page]);

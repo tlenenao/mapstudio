@@ -63,20 +63,34 @@ describeWithDatabase('the routes of the long jobs', () => {
     expect((await basil('POST', '/api/jobs', plan)).body).toEqual({ error: 'not-found' });
     expect((await amber('POST', '/api/jobs', { ...plan, revision: 2 })).body).toEqual({ error: 'invalid' });
     expect((await amber('POST', '/api/jobs', { ...plan, kind: 'other' })).body).toEqual({ error: 'invalid' });
-    const print = { ...plan, kind: 'export', output: 'pdf', entities: undefined };
+    const print = { ...plan, kind: 'export', output: 'pdf', prints: [], codes: undefined, level: undefined };
     expect((await amber('POST', '/api/jobs', print)).body).toEqual({ error: 'unsupported' });
   });
   test('refuses a token in a plan, and never writes it', async () => {
     const plan = await planOf(amber);
     const prints = [{ block: 'map-1', template: '{"layers":[{"token":"hidden-value"}]}' }];
-    expect((await amber('POST', '/api/jobs', { ...plan, prints })).body).toEqual({ error: 'invalid' });
+    expect(
+      (
+        await amber('POST', '/api/jobs', {
+          ...plan,
+          kind: 'export',
+          output: 'pdf',
+          codes: undefined,
+          level: undefined,
+          prints,
+        })
+      ).body,
+    ).toEqual({ error: 'invalid' });
     expect((await pool.query('select 1 from jobs')).rows).toEqual([]);
     expect(service.log()).not.toContain('hidden-value');
   });
   test('takes four long templates, more than any other request', async () => {
     const template = JSON.stringify({ a: '"'.repeat(490_000) });
     const prints = [1, 2, 3, 4].map((i) => ({ block: `map-${i}`, template }));
-    expect((await amber('POST', '/api/jobs', { ...(await planOf(amber)), prints })).status).toBe(201);
+    const { definition } = await planOf(amber);
+    const plan = { kind: 'export', definition, revision: 1, output: 'pdf', prints };
+    // Read whole and accepted: only its kind is not made here.
+    expect((await amber('POST', '/api/jobs', plan)).body).toEqual({ error: 'unsupported' });
   });
   test('an atlas is asked for with each map of its page, and no other', async () => {
     const definition = titled('Carte');
