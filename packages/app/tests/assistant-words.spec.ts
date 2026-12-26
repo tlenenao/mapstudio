@@ -24,9 +24,11 @@ import {
 import { expect, expectAccessible } from './fixtures.ts';
 
 const WRITE = { do: 'write-text', block: 'title-1' } as const;
-/** The first sentence that the model may copy for this page. */
+/** The shortest sentence that the model may copy for this page: a title has room for 90 characters. */
 const sentenceIn = ({ facts }: AssistContext): string => {
-  const [one] = facts.flatMap(({ id, kind, holes }) => shapesFor(id, kind, holes));
+  const [one] = facts
+    .flatMap(({ id, kind, holes }) => shapesFor(id, kind, holes))
+    .sort((a, b) => a.length - b.length);
   if (!one) throw new Error('no fact');
   return one;
 };

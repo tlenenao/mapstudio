@@ -779,6 +779,18 @@ describe('a text of the page', () => {
     expect(notes).toEqual([say.lasting]);
     expect(facts).toEqual([change]);
   });
+  test('only the facts that the text names: the same one of another turn is not one of them', () => {
+    const later = {
+      ...change,
+      values: { ...change.values, change: { ...change.values.change, value: 3 } },
+    } as Fact;
+    const facts = new Map([
+      ['f1', change],
+      ['f1-2', later],
+    ]);
+    const text = SHAPE.replaceAll('f1.', 'f1-2.');
+    expect(applied(write(text), base, toolsOf({ facts })).facts).toEqual([later]);
+  });
   test('without a fact, nobody checked it', () => {
     const { recipe, notes, facts } = applied(write('Les ateliers'), base, tools);
     expect(textIn(edited(base, recipe), 'text-1').text).toBe('Les ateliers');

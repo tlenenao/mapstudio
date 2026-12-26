@@ -144,7 +144,7 @@ const APPLIERS: { [N in Exclude<ActionName, MapAction['do']>]: Applier<Named<N>>
       label: labels.writeText(named(block, tools)),
       blocks: [id],
       notes: proven ? [say.lasting] : [say.lasting, say.unproven],
-      facts: [...tools.facts.values()].filter((fact) => written.facts.includes(fact.id)),
+      facts: [...tools.facts].flatMap(([key, fact]) => (text.includes(`{${key}.`) ? [fact] : [])),
       recipe: (draft) => {
         const target = blockOf(draft, id);
         if (target?.type !== 'text') return;
