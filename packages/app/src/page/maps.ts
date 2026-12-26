@@ -17,14 +17,13 @@ import {
   type Rect,
   type RichText,
   resolvePeriod,
-  type SvgNode,
   sameExactAddress,
   type ZoneShapes,
 } from '@mapstudio/core';
 import type { ZoneExtent } from '@mapstudio/data';
 import type { MapHome } from '@mapstudio/map';
 // Apart: the SDK does not come with it.
-import { type FilterContext, whereOf } from '@mapstudio/map/where';
+import type { FilterContext } from '@mapstudio/map/where';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { mapTexts } from '../texts/map.ts';
 import type { BlockProblem } from './compose.ts';
@@ -65,70 +64,6 @@ function around({ xmin, ymin, xmax, ymax, wkid }: Area, frame: Size): MapExtent 
   // Two digits, never closer than what holds the entity.
   const rounded = scale > CLOSEST ? Math.ceil(scale / step) * step : CLOSEST;
   return { x: (xmin + xmax) / 2, y: (ymin + ymax) / 2, wkid, scale: rounded };
-}
-// Millimetres.
-const LOCATOR = 20;
-const DETAIL = 0.1;
-const DOT = 0.9;
-// Of what a document can hold in one drawing.
-const LONGEST = 200_000;
-type Rings = readonly (readonly (readonly [number, number])[])[];
-function boxOf(rings: Rings): ZoneExtent {
-  const box = { xmin: Infinity, ymin: Infinity, xmax: -Infinity, ymax: -Infinity };
-  for (const [x, y] of rings.flat()) {
-    box.xmin = Math.min(box.xmin, x);
-    box.ymin = Math.min(box.ymin, y);
-    box.xmax = Math.max(box.xmax, x);
-    box.ymax = Math.max(box.ymax, y);
-  }
-  return box;
-}
-/** The entity among its neighbours. Null: it would not say where it is. */
-function locatorOf({ zones }: ZoneShapes, { code }: Entity, { colors }: PageTheme): SvgNode | null {
-  const own = zones.filter((zone) => zone.code.trim() === code.trim()).flatMap(({ rings }) => rings);
-  const all = zones.flatMap(({ rings }) => rings);
-  if (own.length === 0 || own.length === all.length) return null;
-  const { xmin, ymin, xmax, ymax } = boxOf(all);
-  const scale = LOCATOR / Math.max(xmax - xmin, ymax - ymin);
-  const write = (rings: Rings) => {
-    let d = '';
-    for (const ring of rings) {
-      let last = [Infinity, Infinity] as const;
-      const kept = ring.flatMap(([x, y]) => {
-        const at = [(x - xmin) * scale, (ymax - y) * scale] as const;
-        if (Math.hypot(at[0] - last[0], at[1] - last[1]) < DETAIL) return [];
-        last = at;
-        return [at.map((side) => side.toFixed(2)).join(',')];
-      });
-      if (kept.length > 2) d += `M${kept.join('L')}Z`;
-    }
-    return d;
-  };
-  const [around, inside] = [write(all), write(own)];
-  if (around.length > LONGEST) return null;
-  const line = { stroke: colors.muted, 'stroke-width': 0.1 };
-  const path = (d: string, fill: string): SvgNode => ({
-    ...{ tag: 'path', children: [] },
-    attributes: { d, fill, 'fill-rule': 'evenodd', ...line },
-  });
-  const box = boxOf(own);
-  // Too small to be seen by its shape.
-  const isDot = Math.max(box.xmax - box.xmin, box.ymax - box.ymin) * scale < 2 * DOT;
-  const [cx, cy] = [(box.xmin + box.xmax) / 2 - xmin, ymax - (box.ymin + box.ymax) / 2];
-  return {
-    tag: 'svg',
-    attributes: { viewBox: `0 0 ${(xmax - xmin) * scale} ${(ymax - ymin) * scale}` },
-    children: [
-      path(around, colors.surface),
-      isDot
-        ? {
-            tag: 'circle',
-            attributes: { cx: cx * scale, cy: cy * scale, r: DOT, fill: colors.primary },
-            children: [],
-          }
-        : path(inside, colors.primary),
-    ],
-  };
 }
 
 // Between the map and its credits. Millimetres.
@@ -236,8 +171,14 @@ export async function composeMap(
         mapTexts.layer(facts.title, facts.problem),
       );
     if (filters.length === 0 || (facts.problem && facts.fields.length === 0)) continue;
+    // On demand, as few maps have filters. Without its file, the layer is not drawn.
+    const kit = await import('@mapstudio/map/where').catch(() => null);
+    if (!kit) {
+      tell('map-source', mapTexts.layer(facts.title, 'unreachable'));
+      continue;
+    }
     try {
-      where[facts.key] = whereOf(filters, facts.fields, { entity: entity?.code ?? null, period, today });
+      where[facts.key] = kit.whereOf(filters, facts.fields, { entity: entity?.code ?? null, period, today });
     } catch {
       tell('map-fields', say.badFilter(facts.title));
       continue;
@@ -255,7 +196,10 @@ export async function composeMap(
   const noted = note.length > 0 ? heightOf(note) + GAP : 0;
   // However long they are, half the block stays for the map.
   const size = { width: rect.width, height: Math.max(rect.height - noted, rect.height / 2) };
-  const locator = ready?.shapes ? locatorOf(ready.shapes, ready.entity, theme) : null;
+  // On demand too.
+  const maker = choice.locator && ready?.shapes ? await import('./locator.ts').catch(() => null) : null;
+  const locator = maker && ready?.shapes ? maker.locatorOf(ready.shapes, ready.entity, theme) : null;
+  if (choice.locator && ready?.shapes && !maker) problems.push({ kind: 'annotation', detail: say.noLocator });
   const legendsAt = (scale: number) =>
     // Groups, tiles and images have no drawing to tell.
     shown.flatMap((one) => (one.facts.geometry === null ? [] : (legendOf(one, theme, scale) ?? [])));
