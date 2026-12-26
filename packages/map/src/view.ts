@@ -332,7 +332,10 @@ export async function openMap(
       Math.abs(center.y - shown.y) > least ||
       Math.abs(nominal / shown.scale - 1) > 1e-6;
     if (!moved) return;
-    if (isOver) return go(live.view, live.sheet, shown, applied);
+    if (isOver) {
+      go(live.view, live.sheet, shown, applied);
+      return;
+    }
     shown = { ...shown, x: center.x, y: center.y, scale: nominal };
     applied = { ...applied, extent: shown };
     live.sheet.fit(ratioOf(shown, applied.widthMm, live.view), nominal);
