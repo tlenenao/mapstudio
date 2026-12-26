@@ -9,6 +9,7 @@ import { auditRoutes } from './audit.ts';
 import { binRoutes } from './bin/routes.ts';
 import { createBin } from './bin/store.ts';
 import { catalogueRoutes } from './catalogue/routes.ts';
+import { skinRoutes } from './catalogue/skins.ts';
 import { createCatalogue } from './catalogue/store.ts';
 import type { Config } from './config.ts';
 import type { Database } from './database.ts';
@@ -130,20 +131,24 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
           provider: config.assistant.provider === 'simulated' ? ('simulated' as const) : ('model' as const),
         };
         const offered = await catalogue.offered(log);
+        const ownSkins = await catalogue.ownSkins(user, log);
         return {
           trustedUrls,
           publicUrls,
           timeZone,
           ...offered,
+          ownSkins,
           ...deployment,
           rights: user.rights,
           assistant,
           jobs: !!grants && Object.keys(kinds).length > 0,
         };
       });
-      catalogueRoutes(api, catalogue, config.deployment);
-      const store = createStore(dependencies);
       const quotas = createQuotas(dependencies.database);
+      const assets = createAssets({ ...dependencies, quotas });
+      catalogueRoutes(api, catalogue, config.deployment, assets);
+      skinRoutes(api, catalogue, dependencies.newId);
+      const store = createStore(dependencies);
       const judge = createJudge(catalogue, config.deployment);
       definitionRoutes(api, store, judge);
       styleRoutes(api, createStyles(dependencies));
@@ -151,7 +156,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       // The person of each export in progress. In memory: one process only (ADR-30).
       const running: string[] = [];
       api.register(exportRoutes(store, judge, dependencies, counters, running, quotas));
-      api.register(assetRoutes(createAssets({ ...dependencies, quotas })));
+      api.register(assetRoutes(assets));
       measureRoutes(api, counters, dependencies);
       quotaRoutes(api, quotas);
       opsRoutes(api, running, dependencies);

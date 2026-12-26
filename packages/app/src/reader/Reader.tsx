@@ -23,6 +23,8 @@ import { causeOf } from '../save/cause.tsx';
 import { copyFailure, makeOnce } from '../save/making.ts';
 import { readerTexts as say } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
+import { skinTheme } from '../theme.ts';
+import { useSkin } from '../useSkin.ts';
 import styles from './reader.module.css';
 
 const PX_PER_MM = convert(1, 'mm', 'px');
@@ -133,6 +135,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
   const mayRetry =
     failed || ofMaps.failed || problems.some(({ kind, isLasting }) => kind === 'error' && !isLasting);
   const warnings = [
+    ...(skinTheme(definition.parameters.theme) ? [] : [texts.page.goneSkin]),
     ...(isRefused ? [say.someRefused] : []),
     ...(failed ? [texts.editor.notShown] : []),
     ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
@@ -249,6 +252,8 @@ export default function Reader({
   const [record, setRecord] = useState<DefinitionRecord | null>(null);
   const [failure, setFailure] = useState('');
   const [tries, setTries] = useState(0);
+  // That of its author, or of the person who chose it.
+  const hasSkin = useSkin(record?.definition.parameters.theme, data.auth);
   const gone = useRef(onGone);
   gone.current = onGone;
   useEffect(() => {
@@ -266,7 +271,7 @@ export default function Reader({
       isLast = false;
     };
   }, [api, id, tries]);
-  if (record) return <Page {...{ data, account, api, record }} />;
+  if (record && hasSkin) return <Page {...{ data, account, api, record }} />;
   return (
     <main className={styles.reader}>
       <header className={styles.header}>

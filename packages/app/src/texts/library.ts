@@ -5,7 +5,7 @@ export const libraryTexts = {
   // With nothing on it, in the format chosen beside.
   blank: 'Page vide',
   creating: 'Création en cours…',
-  manage: 'Gérer les sujets et les indicateurs',
+  manage: 'Gérer le catalogue',
   tabs: 'Infographies',
   mine: 'Mes infographies',
   shared: 'Partagées avec moi',

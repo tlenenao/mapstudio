@@ -148,6 +148,13 @@ const budgets = [
     modules: ['src/import/TablePanel.tsx', 'src/data/typed.ts'],
     with: [...editor, basicCharts, choices],
   },
+  // The import of a theme, once asked for.
+  {
+    screen: 'import of a theme',
+    limit: 15,
+    modules: ['src/themes/ThemeImport.tsx'],
+    with: [...editor, basicCharts],
+  },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 const maps = '../map/src/index.ts';

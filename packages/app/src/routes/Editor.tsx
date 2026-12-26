@@ -19,6 +19,8 @@ import { isGone, isKept } from '../save/status.ts';
 import type { Session } from '../session.ts';
 import { BrowserNotice } from '../shell/BrowserNotice.tsx';
 import { texts } from '../texts.ts';
+import { learnSkins } from '../theme.ts';
+import { useSkin } from '../useSkin.ts';
 
 // Only for who may not write.
 const Reader = lazy(() => import('../reader/Reader.tsx'));
@@ -92,6 +94,9 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
   const { auth } = session;
   const [, navigate] = useLocation();
   const { saving, view } = useSync(id, auth);
+  // Before the first page. Learning them again changes nothing.
+  useState(() => learnSkins([...data.settings.skins, ...data.settings.ownSkins]));
+  const hasSkin = useSkin(view?.content?.definition.parameters.theme, auth);
   const state = auth.getState();
   const kept = !view || isKept(view.state);
   const account = useMemo(() => <Account auth={auth} isKept={kept} />, [auth, kept]);
@@ -120,7 +125,7 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
         {/* Not in the page: a restoration opens it again, and its panel must stay to undo it. */}
         {saving && view?.content && <ActionsButton key={id} id={id} session={session} saving={saving} />}
       </div>
-      {saving && view?.content ? (
+      {saving && view?.content && hasSkin ? (
         <Page
           key={view.content.key}
           id={id}

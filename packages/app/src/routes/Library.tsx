@@ -17,8 +17,6 @@ import styles from './library.module.css';
 
 // That of the service, which gives more when several have the date of the last one.
 const PAGE = 50;
-// In words: the skins themselves would weigh here.
-const FIRST_SKIN = 'editorial@1';
 const TYPING_MS = 250;
 
 type Message = { text: string; tone: 'info' | 'error'; action?: ReactNode };
@@ -35,9 +33,9 @@ function problemOf(error: unknown, textOf: (cause: string) => string, action?: R
 export default function Library({
   session,
 }: {
-  session: Pick<Session, 'auth' | 'rights' | 'openData'>;
+  session: Pick<Session, 'auth' | 'rights' | 'openData' | 'firstSkin'>;
 }): ReactNode {
-  const { auth, rights } = session;
+  const { auth, rights, firstSkin } = session;
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [, navigate] = useLocation();
   const { scope, search } = placeOf(useSearch());
@@ -149,7 +147,7 @@ export default function Library({
       say.creating,
       async () => {
         const definition = newDefinition('page-1', format);
-        definition.parameters.theme = FIRST_SKIN;
+        definition.parameters.theme = firstSkin;
         return (await api.create(definition, null)).id;
       },
       say.notCreated,
@@ -247,7 +245,7 @@ export default function Library({
           </select>
         </label>
         <Button onPress={() => void create()}>{say.blank}</Button>
-        {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
+        {rights.length > 0 && <Link href="/admin">{say.manage}</Link>}
       </div>
       <Tabs scope={scope} search={search} />
       <label className={styles.field}>

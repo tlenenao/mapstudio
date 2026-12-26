@@ -1,4 +1,11 @@
-import { type Block, type ExportRequest, type Indicator, newDefinition, pageOf } from '@mapstudio/core';
+import {
+  type Block,
+  DEFAULT_CHARTER,
+  type ExportRequest,
+  type Indicator,
+  newDefinition,
+  pageOf,
+} from '@mapstudio/core';
 import { type LayerRow, REPAIRS } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
 import { addSources, dataBlock } from '../src/blocks/data-blocks.ts';
@@ -207,6 +214,47 @@ test('Edge and Chrome are told nothing', async ({ page, service }) => {
   await open(page);
   await expect(figure(page, 'Vélos : 201, année 2024.')).toBeVisible();
   await expect(page.getByText(/n’est garanti que/)).toHaveCount(0);
+});
+
+test('the page has the skin of its author, which is not offered to whoever reads', async ({
+  page,
+  context,
+  service,
+}) => {
+  const RED = '#a01030';
+  const wear = (theme: string) => {
+    seed(service, READER);
+    service.find(ID).definition.parameters.theme = theme;
+  };
+  const asked: string[] = [];
+  await context.route('**/api/catalogue/skin/**', (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    if (!asked.at(-1)?.endsWith('/own-9/1'))
+      return route.fulfill({ status: 404, json: { error: 'not-found' } });
+    const colors = { ...DEFAULT_CHARTER.colors, primary: RED };
+    const content = {
+      ...{ id: 'own-9', version: 1, name: 'Habillage personnel', base: 'institutional' },
+      charter: { ...DEFAULT_CHARTER, colors },
+    };
+    return route.fulfill({
+      json: {
+        ...{ kind: 'skin', id: 'own-9', version: 1, retired: false, content },
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    });
+  });
+  wear('own-9@1');
+  await open(page);
+  await expect(sheet(page).locator(`[fill="${RED}"]`).first()).toBeAttached();
+  await expect(page.getByText(/^L’habillage de cette infographie/)).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: 'Habillage' })).toHaveCount(0);
+  expect(asked).toEqual(['/api/catalogue/skin/own-9/1']);
+  // One that is gone does not hold the page.
+  wear('own-8@1');
+  await page.reload();
+  await expect(figure(page, 'Vélos : 201, année 2024.')).toBeVisible();
+  await expect(page.getByText(/^L’habillage de cette infographie n’est plus disponible/)).toBeVisible();
+  await expectAccessible(page);
 });
 
 test('the image that someone else put in the page is read through it', async ({ page, service, images }) => {

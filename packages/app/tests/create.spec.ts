@@ -1,4 +1,4 @@
-import type { AppSettings } from '@mapstudio/core';
+import { type AppSettings, CHARTER_SKIN, DEFAULT_CHARTER } from '@mapstudio/core';
 import { LOCATED, PARTS } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
 import { test } from './definitions.ts';
@@ -114,6 +114,31 @@ test('the keyboard is enough', async ({ page, portal, service }) => {
   await expect(button(page, 'Exporter…')).toBeVisible();
   const [definition] = [...service.definitions.values()].map(({ definition }) => definition);
   expect(definition?.parameters).toMatchObject({ format: 'slide', entity: { level: 'zone' } });
+});
+
+test('the pages to start from have the charter of the organisation', async ({ page, portal, service }) => {
+  openWorkshop(portal);
+  const RED = '#a01030';
+  const colors = { ...DEFAULT_CHARTER.colors, primary: RED };
+  const { settings } = portal;
+  portal.settings = () => ({
+    ...settings(),
+    skins: [
+      {
+        ...{ id: CHARTER_SKIN, version: 3, name: 'Charte', base: 'institutional' },
+        charter: { ...DEFAULT_CHARTER, colors },
+      },
+    ],
+  });
+  await open(page, AT_VARIANTS);
+  await ready(page);
+  await expect(drawn(page).first().locator(`[fill="${RED}"]`).first()).toBeAttached();
+  await button(page, /^Choisir/)
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/e\/[^/]+$/);
+  const [record] = service.definitions.values();
+  expect(record?.definition.parameters.theme).toBe(`${CHARTER_SKIN}@3`);
 });
 
 test('another format is composed from what is there', async ({ page, portal }) => {

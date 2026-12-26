@@ -2,11 +2,15 @@ import {
   type CatalogueContent,
   type CatalogueEntry,
   type CatalogueKind,
+  CHARTER_SKIN,
+  type Charter,
   catalogueContentSchemas,
   effectiveThreshold,
   type Indicator,
   indicatorSchema,
   type LayerPolicy,
+  OWN_SKIN,
+  type Skin,
   sameExactAddress,
 } from '@mapstudio/core';
 import type { FastifyBaseLogger } from 'fastify';
@@ -18,6 +22,11 @@ import { ApiFailure, reasonOf } from '../failure.ts';
 import type { User } from '../identity.ts';
 
 type Row = Omit<Selectable<Database['catalogue_entries']>, 'owner' | 'created_by'>;
+const OWN_SKINS = 20;
+// With those that the person took away: the infographics made with them still read them.
+const ALL_OWN_SKINS = 200;
+// Instead of the name that a person gave to their skin, which may tell something of their work.
+const UNNAMED = 'Habillage personnel';
 const COLUMNS = ['kind', 'id', 'version', 'content', 'retired', 'created_at'] as const;
 /** What the last version of the entry says, whether the rest of it can be read or not. */
 const LATEST_THRESHOLD = sql<unknown>`(
@@ -88,6 +97,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       .select(['version', 'retired'])
       .where('kind', '=', kind)
       .where('id', '=', id)
+      .where('owner', 'is', null)
       .orderBy('version', 'desc')
       .limit(1)
       .executeTakeFirst();
@@ -107,7 +117,122 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       throw new ApiFailure('invalid', { path: '/content/layer' });
   }
 
+  const skinsOf = (db: Kysely<Database>, { username }: User) =>
+    db.selectFrom('catalogue_entries').where('kind', '=', 'skin').where('owner', '=', username);
+  const insertSkin = (trx: Transaction<Database>, { username }: User, skin: Skin, owner: string | null) =>
+    trx.insertInto('catalogue_entries').values({
+      ...{ kind: 'skin', id: skin.id, version: skin.version, content: JSON.stringify(skin), retired: false },
+      ...{ owner, created_by: username, created_at: now() },
+    });
+  /** The name of a skin is only for its owner. */
+  async function withoutName<T extends CatalogueEntry<CatalogueContent[CatalogueKind]>>(
+    user: User,
+    entry: T,
+  ) {
+    if (entry.kind !== 'skin' || !entry.id.startsWith(OWN_SKIN)) return entry;
+    const own = await skinsOf(database, user).select('id').where('id', '=', entry.id).executeTakeFirst();
+    return own ? entry : { ...entry, content: { ...entry.content, name: UNNAMED } };
+  }
+
+  /** With the threshold that applies. `asPublished`: with its own, for who publishes the next one. */
+  async function read(
+    kind: CatalogueKind,
+    id: string,
+    version: number,
+    log: FastifyBaseLogger,
+    asPublished = false,
+  ) {
+    const row = await database
+      .selectFrom('catalogue_entries')
+      .select([...COLUMNS, LATEST_THRESHOLD])
+      .where('kind', '=', kind)
+      .where('id', '=', id)
+      .where('version', '=', version)
+      .executeTakeFirst();
+    if (!row) throw new ApiFailure('not-found');
+    const entry = entryOf(kind, row, log);
+    if (!entry.content) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
+    const applied = withThreshold(entry, row.latest_threshold);
+    return asPublished ? { ...applied, content: entry.content } : applied;
+  }
+
   return {
+    withoutName,
+    /** Those that this person imported and still offers to themselves, the oldest first. */
+    async ownSkins(user: User, log: FastifyBaseLogger): Promise<Skin[]> {
+      const rows = await skinsOf(database, user)
+        .select(COLUMNS)
+        .where('retired', '=', false)
+        .orderBy('created_at')
+        .orderBy('id')
+        .execute();
+      return rows.flatMap((row) => entryOf('skin', row, log).content ?? []);
+    },
+    addOwn: (user: User, skin: Skin): Promise<void> =>
+      writing(async (trx) => {
+        const { offered, all } = await skinsOf(trx, user)
+          .select([
+            sql<number>`count(*) filter (where not retired)::int`.as('offered'),
+            sql<number>`count(*)::int`.as('all'),
+          ])
+          .executeTakeFirstOrThrow();
+        if (offered >= OWN_SKINS || all >= ALL_OWN_SKINS) throw new ApiFailure('quota');
+        await insertSkin(trx, user, skin, user.username).execute();
+      }),
+    /** The infographics that have it keep it. */
+    async retireOwn({ username }: User, id: string): Promise<void> {
+      const { numUpdatedRows } = await database
+        .updateTable('catalogue_entries')
+        .set({ retired: true })
+        .where('kind', '=', 'skin')
+        .where('id', '=', id)
+        .where('owner', '=', username)
+        .executeTakeFirst();
+      if (numUpdatedRows === 0n) throw new ApiFailure('not-found');
+    },
+    /** Writes a copy for the whole organisation. A second time: a conflict, for it is there already. */
+    async promote(user: User, id: string, log: FastifyBaseLogger): Promise<Skin> {
+      if (!id.startsWith(OWN_SKIN)) throw new ApiFailure('not-found');
+      const { content } = await withoutName(user, await read('skin', id, 1, log));
+      const skin = { ...(content as Skin), id: `skin-${id.slice(OWN_SKIN.length)}` };
+      const { numInsertedOrUpdatedRows } = await writing((trx) =>
+        insertSkin(trx, user, skin, null)
+          .onConflict((conflict) => conflict.doNothing())
+          .executeTakeFirst(),
+      );
+      if (numInsertedOrUpdatedRows !== 1n) throw new ApiFailure('conflict');
+      return skin;
+    },
+    /** That of the deployment, until a person publishes one. A change in the file is a new version. */
+    seedCharter: (charter: Charter): Promise<void> =>
+      writing(async (trx) => {
+        const last = await trx
+          .selectFrom('catalogue_entries')
+          .select([
+            ...(['version', 'retired', 'created_by'] as const),
+            sql<boolean>`content -> 'charter' = ${JSON.stringify(charter)}::jsonb`.as('same'),
+          ])
+          .where('kind', '=', 'skin')
+          .where('id', '=', CHARTER_SKIN)
+          .orderBy('version', 'desc')
+          .limit(1)
+          .executeTakeFirst();
+        if (last && (last.same || last.created_by !== null)) return;
+        const version = (last?.version ?? 0) + 1;
+        const skin: Skin = {
+          ...{ id: CHARTER_SKIN, version, name: 'Charte de l’organisation', base: 'institutional', charter },
+        };
+        await trx
+          .insertInto('catalogue_entries')
+          .values({
+            ...{ kind: 'skin', id: skin.id, version, content: JSON.stringify(skin) },
+            ...{ retired: last?.retired ?? false, created_at: now() },
+          })
+          .execute();
+      }).catch((error) => {
+        throw new Error(`Writing the charter failed: ${reasonOf(error)}`);
+      }),
+
     list: async (kind: CatalogueKind, log: FastifyBaseLogger) =>
       (await latest(kind)).map((row) => entryOf(kind, row, log)),
 
@@ -128,27 +253,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       };
     },
 
-    /** With the threshold that applies. `asPublished`: with its own, for who publishes the next one. */
-    async read(
-      kind: CatalogueKind,
-      id: string,
-      version: number,
-      log: FastifyBaseLogger,
-      asPublished = false,
-    ) {
-      const row = await database
-        .selectFrom('catalogue_entries')
-        .select([...COLUMNS, LATEST_THRESHOLD])
-        .where('kind', '=', kind)
-        .where('id', '=', id)
-        .where('version', '=', version)
-        .executeTakeFirst();
-      if (!row) throw new ApiFailure('not-found');
-      const entry = entryOf(kind, row, log);
-      if (!entry.content) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
-      const applied = withThreshold(entry, row.latest_threshold);
-      return asPublished ? { ...applied, content: entry.content } : applied;
-    },
+    read,
 
     /**
      * What decides the layers that a map may draw. `indicators`: the last version of each, and these exact versions,
@@ -209,13 +314,16 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
           .set({ retired })
           .where('kind', '=', kind)
           .where('id', '=', id)
+          .where('owner', 'is', null)
           .execute();
       }),
 
-    /** `read`: only called when the catalogue is empty. */
+    /** `read`: only called when the catalogue has no entry but skins. */
     seed: (read: () => Indicator[]): Promise<void> =>
       writing(async (trx) => {
-        if (await trx.selectFrom('catalogue_entries').select('id').limit(1).executeTakeFirst()) return;
+        // Skins may come first: the charter of the deployment, and those of the persons.
+        const known = trx.selectFrom('catalogue_entries').select('id').where('kind', '<>', 'skin').limit(1);
+        if (await known.executeTakeFirst()) return;
         const indicators = read();
         if (indicators.length === 0) return;
         await trx

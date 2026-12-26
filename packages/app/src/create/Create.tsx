@@ -57,7 +57,7 @@ function useEntityName(data: DataClient, zonings: readonly Zoning[], entity: Ent
   return { entities, name, isWaiting: entity !== null && rows === undefined };
 }
 
-function Steps({ session }: { session: DataSession }): ReactNode {
+function Steps({ session, firstSkin }: { session: DataSession; firstSkin: string }): ReactNode {
   const { settings, data } = session;
   const search = useSearch();
   const [, navigate] = useLocation();
@@ -117,7 +117,7 @@ function Steps({ session }: { session: DataSession }): ReactNode {
           <VariantStep
             // Nothing of another choice stays on the screen.
             key={search}
-            {...{ session, entityName: name, back: addressOf({ ...flow, back: 'place' }) }}
+            {...{ session, firstSkin, entityName: name, back: addressOf({ ...flow, back: 'place' }) }}
             choice={{ ...choice, format }}
           />
         )}
@@ -174,7 +174,11 @@ function Steps({ session }: { session: DataSession }): ReactNode {
 export default function Create({ session }: { session: Session }): ReactNode {
   const data = useAnswer(session.openData);
   if (data !== 'waiting')
-    return data.failed ? <Unavailable error={data.error} /> : <Steps session={data.value} />;
+    return data.failed ? (
+      <Unavailable error={data.error} />
+    ) : (
+      <Steps session={data.value} firstSkin={session.firstSkin} />
+    );
   return (
     <main>
       <p role="status">{texts.loading}</p>

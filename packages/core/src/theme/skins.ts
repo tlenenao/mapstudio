@@ -25,18 +25,32 @@ export const charterSchema = z.strictObject({
 });
 export type Charter = z.infer<typeof charterSchema>;
 
+const skinFields = {
+  // `themeOf` never looks for a skin with the name of the fixed theme.
+  id: idSchema.refine((id) => id !== 'default', { error: 'reserved id' }),
+  version: z.int().min(1).max(999_999),
+  name: z.string().trim().min(1).max(100),
+  base: z.enum(['editorial', 'institutional', 'sober']),
+};
 export const skinSchema = bounded(
   z.strictObject({
-    // `themeOf` never looks for a skin with the name of the fixed theme.
-    id: idSchema.refine((id) => id !== 'default', { error: 'reserved id' }),
-    version: z.int().min(1).max(999_999),
-    name: z.string().trim().min(1).max(100),
-    base: z.enum(['editorial', 'institutional', 'sober']),
+    ...skinFields,
     charter: charterSchema,
+    /** An image of the service, that a person in charge of the settings sent. Only in a skin of the organisation. */
+    logo: z.uuid().optional(),
   }),
 );
 export type Skin = z.infer<typeof skinSchema>;
 export type SkinBase = Skin['base'];
+/** What a person gives for their own skin. The service names it. */
+export const ownSkinSchema = bounded(
+  z.strictObject({ name: skinFields.name, base: skinFields.base, charter: charterSchema }),
+);
+export type OwnSkin = z.infer<typeof ownSkinSchema>;
+/** Before the identifier of the skin of a person. No other skin may take it. */
+export const OWN_SKIN = 'own-';
+/** The entry that holds the charter of the organisation. */
+export const CHARTER_SKIN = 'charter';
 
 const { colors, neutrals, series, fonts } = DEFAULT_THEME;
 export const DEFAULT_CHARTER: Charter = {
@@ -117,7 +131,7 @@ function build(ref: string, base: SkinBase, { colors, series, fonts }: Charter):
       bad: on(colors.bad, 4.5),
     },
     series: several
-      ? series.map((color) => on(color, 3))
+      ? steps(on(series[0] as string, 3), series, surface, at)
       : alternate(on(lead, 3), surface, (ratio) => at(ink, ratio)),
     fonts,
     neutrals,
@@ -127,6 +141,22 @@ function build(ref: string, base: SkinBase, { colors, series, fonts }: Charter):
     },
     ...STYLES[base],
   };
+}
+
+/**
+ * The colours of the charter, at four lightnesses in turn: neighbours, and every two of the first four, differ without
+ * their hue. The first one stays as it is.
+ */
+function steps(
+  lead: string,
+  series: readonly string[],
+  surface: string,
+  at: (color: string, ratio: number) => string,
+): string[] {
+  const own = contrastRatio(lead, surface);
+  const beside = own >= 7.4 || (own >= 3.9 && own < 6) ? own / 1.25 : own * (own < 3.9 ? 3 : 1.25);
+  const ratios = own >= 6 ? [own, LEAST, beside, 3.9] : [own, own * 1.5, beside, own * 1.9];
+  return series.map((color, i) => (i === 0 ? lead : at(color, ratios[i % 4] as number)));
 }
 
 // Contrast of the greys with the surface.

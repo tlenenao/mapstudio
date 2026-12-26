@@ -468,6 +468,9 @@ export const texts = {
       institutional: 'Bandeaux pleins, plusieurs couleurs',
       sober: 'Titres fins, une couleur sur fond pâle',
     } satisfies Record<SkinBase, string>,
+    olderSkin: 'Une version plus récente existe.',
+    importedSkin: 'Importé, visible dans votre liste seulement',
+    importSkin: 'Importer un thème…',
     // The label of the history.
     chosen: (skin: string) => `Habillage : ${skin}`,
     firstSkin:

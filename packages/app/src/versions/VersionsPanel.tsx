@@ -10,6 +10,7 @@ import { createVersions, nameVersion, restoreVersion, store } from '../persisten
 import { causeOf } from '../save/cause.tsx';
 import { momentOf, useNow } from '../save/moment.ts';
 import { texts } from '../texts/versions.ts';
+import { readSkin } from '../theme.ts';
 import { PagePreview } from './PagePreview.tsx';
 import styles from './versions.module.css';
 
@@ -37,9 +38,10 @@ function reasonOf(task: Task, error: unknown): string {
 }
 
 export default function VersionsPanel({ id, session, saving, onClose }: ActionProps): ReactNode {
-  const [{ api, versions }] = useState(() => {
+  const [{ api, versions, request }] = useState(() => {
     const deps = { auth: session.auth, fetch, tab: saving.tab };
-    return { api: createApiClient(deps), versions: createVersions(createRequest(deps)) };
+    const request = createRequest(deps);
+    return { api: createApiClient(deps), versions: createVersions(request), request };
   });
   const now = useNow();
   const said = useRef<HTMLDivElement>(null);
@@ -167,6 +169,8 @@ export default function VersionsPanel({ id, session, saving, onClose }: ActionPr
           api.read(id),
           versions.read(id, version.id),
         ]);
+        // Not found, the page is shown with another one.
+        await readSkin(request, old.definition.parameters.theme).catch(() => {});
         show({ name: version.name, at, present, old, data });
       },
       version.id,
