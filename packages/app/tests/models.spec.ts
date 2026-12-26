@@ -32,7 +32,7 @@ const LONG =
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const box = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
 const title = (page: Page) => page.getByRole('heading', { level: 1 });
-const sheet = (page: Page) => page.getByRole('region', { name: 'Page' });
+const sheet = (page: Page) => page.getByRole('region', { name: 'Page', exact: true });
 async function openEditor(page: Page, id = ID) {
   await page.goto(`/e/${id}`);
   await signIn(page);
@@ -346,6 +346,8 @@ test('an infographic of an older version: taken, or left aside', async ({
   await expect(sheet(tab)).toContainText('Un ajout');
   await expect(tab.getByText('La page suit maintenant la dernière version du modèle')).toBeVisible();
   await expect.poll(() => models.origins.get(ID)?.version).toBe(2);
+  // What the next version is compared with.
+  expect(models.origins.get(ID)?.answers.period).toEqual({ kind: 'last-complete', unit: 'month' });
   // The period of the page is still its own.
   expect(service.find(ID).definition.parameters.period).toEqual({ kind: 'last-complete', unit: 'month' });
 
@@ -444,6 +446,55 @@ test('a version left aside: the keyboard goes on from the top of the editor', as
   await expect(button(tab, 'Ignorer')).toHaveCount(0);
   await expect(title(tab)).toBeFocused();
   expect(models.origins.get(ID)).toMatchObject({ version: 2, taken: 1 });
+});
+test('a version left aside, the next one undone: what the model changed since comes with it', async ({
+  page: tab,
+  portal,
+  models,
+  service,
+}) => {
+  openWorkshop(portal);
+  older(service, models);
+  await openEditor(tab);
+  await button(tab, 'Ignorer').click();
+  await expect(button(tab, 'Ignorer')).toHaveCount(0);
+  const { model, ...aside } = structuredClone(models.origins.get(ID)) as { model: string };
+  models.publish(model, { definition: page(words('how', 'Troisième façon', 80)) });
+  await tab.reload();
+  await button(tab, 'Mettre à jour').click();
+  await expect(tab.getByText(follows)).toBeVisible();
+  await undo(tab).click();
+  await expect(sheet(tab)).toContainText('Première façon');
+  await expect.poll(() => models.origins.get(ID)).toMatchObject(aside);
+  await tab.reload();
+  await button(tab, 'Mettre à jour').click();
+  await expect(sheet(tab)).toContainText('Troisième façon');
+});
+test('the pages that the person moved stay so in a new version', async ({
+  page: tab,
+  portal,
+  models,
+  service,
+}) => {
+  openWorkshop(portal);
+  const two = (said: string) => {
+    const definition = page(words('how', said, 80));
+    definition.pages.push({ id: 'page-2', blocks: [words('second', said, 80)] });
+    return definition;
+  };
+  const id = models.seed(two('Première façon'));
+  service.seed(ID, two('Première façon'));
+  models.origins.set(ID, { model: id, version: 1, answers: ANSWERS });
+  models.publish(id, { definition: two('Deuxième façon') });
+  await openEditor(tab);
+  await tab.getByRole('option', { name: /^Page 1/ }).click();
+  await button(tab, 'Avancer').click();
+  await button(tab, 'Mettre à jour').click();
+  await expect(tab.getByText(follows)).toBeVisible();
+  await expect.poll(() => models.origins.get(ID)?.version).toBe(2);
+  const { definition } = service.find(ID);
+  expect(definition.pages.map((one) => one.id)).toEqual(['page-2', 'page-1']);
+  expect(JSON.stringify(definition)).not.toContain('Première façon');
 });
 test('the model changes meanwhile: the place and the period that were chosen stay', async ({
   page: tab,
