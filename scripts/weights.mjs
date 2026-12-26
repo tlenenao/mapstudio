@@ -109,9 +109,20 @@ const budgets = [
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.
   {
-    screen: 'admin, a form open',
+    screen: 'admin, an indicator open',
     limit: 200,
-    modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+    modules: [
+      ...['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+      'src/admin/IndicatorCheck.tsx',
+    ],
+  },
+  {
+    screen: 'admin, the policy of a layer open',
+    limit: 200,
+    modules: [
+      ...['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+      'src/admin/PoliciesTab.tsx',
+    ],
   },
   // Once the page has a map, without the SDK, which comes after it.
   {
@@ -127,12 +138,19 @@ const budgets = [
     modules: ['src/blocks/ObjectPanel.tsx'],
     with: [...editor, basicCharts],
   },
-  // Comes with them: the legend, the scale bar, the north and the locator.
+  // Comes with them: the legend, the scale bar and the north.
   {
     screen: 'what is around a map',
     limit: 12,
     modules: ['src/page/maps.ts'],
     with: [...editor, basicCharts, choices, 'src/map/open.ts'],
+  },
+  // Few maps have one. The filters come apart too, with the SDK, for the maps that have some.
+  {
+    screen: 'the locator of a map',
+    limit: 2,
+    modules: ['src/page/locator.ts'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts', 'src/page/maps.ts'],
   },
   // Once a map is selected.
   {

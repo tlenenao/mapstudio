@@ -95,9 +95,7 @@ export function MapSettings({
         }
       />
       <OnDemand load={loadPanel} notLoaded={texts.blocks.notLoaded}>
-        {({ MapPanel }) => (
-          <MapPanel {...{ maps, store, block, announce, edit }} settings={session.settings} />
-        )}
+        {({ MapPanel }) => <MapPanel {...{ maps, store, block, session, announce, edit }} />}
       </OnDemand>
     </>
   );

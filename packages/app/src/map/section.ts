@@ -9,6 +9,6 @@ export type MapSection = {
   /** The chosen one, among `facts`. */
   chosen: LayerFacts;
   policy: LayerPolicy | null;
-  /** One step of undo. The setting of the chosen layer, made if there was none. */
-  onChange: (label: string, recipe: (layer: LayerSetting) => void) => void;
+  /** One step of undo. The setting of the chosen layer, made if there was none. False: there was no room for it. */
+  onChange: (label: string, recipe: (layer: LayerSetting) => void) => boolean;
 };

@@ -47,6 +47,9 @@ export default function Library({
   shownNow.current = shown;
   // Those of the bin, out of the list at once. They keep their place in it, for who changes their mind.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  // The link says what the person finds there.
+  const [indicators, policies] = [rights.includes('indicators'), rights.includes('settings')];
+  const managed = indicators && policies ? 'all' : indicators ? 'indicators' : policies && 'policies';
   const [message, setMessage] = useState<Message & { count: number }>({ text: '', tone: 'info', count: 0 });
   // Apart from `message`: a reading says nothing about the actions, nor they about it.
   const [unread, setUnread] = useState<(Omit<Message, 'tone'> & { turn: number }) | null>(null);
@@ -247,7 +250,7 @@ export default function Library({
           </select>
         </label>
         <Button onPress={() => void create()}>{say.blank}</Button>
-        {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
+        {managed && <Link href="/admin">{say.manage[managed]}</Link>}
       </div>
       <Tabs scope={scope} search={search} />
       <label className={styles.field}>

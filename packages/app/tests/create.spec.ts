@@ -282,6 +282,8 @@ for (const cut of [0, 3000])
   }) => {
     openWorkshop(portal);
     await open(page);
+    // The sign-in has a heading too: a cut before it is over would leave no page at all.
+    await expect(link(page, /Atelier vélo/)).toBeVisible();
     await context.setOffline(true);
     await link(page, /Atelier vélo/).click();
     await expect(button(page, 'Suivant')).toBeVisible();

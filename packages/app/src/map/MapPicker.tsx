@@ -1,8 +1,9 @@
-import { createPortalContents, type PortalContents, type PortalItem } from '@mapstudio/data';
+import type { PortalContents, PortalItem } from '@mapstudio/data';
 import { Button, TextField } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Choice } from '../blocks/Choice.tsx';
 import choices from '../blocks/choices.module.css';
+import { contentsOf } from '../data/contents.ts';
 import { mapTexts } from '../texts/map.ts';
 import styles from './map.module.css';
 import type { MapSession } from './open.ts';
@@ -41,7 +42,7 @@ function Thumbnail({ contents, item }: { contents: PortalContents; item: PortalI
 
 /** The web map of a block: one of the Portal, or none. */
 export function MapPicker({
-  session: { auth, portalUrl, settings },
+  session,
   onChoose,
   onCancel,
 }: {
@@ -49,15 +50,7 @@ export function MapPicker({
   onChoose: (webmap: string | null, title: string) => void;
   onCancel: () => void;
 }): ReactNode {
-  const contents = useMemo(
-    () =>
-      createPortalContents({
-        ...{ tokens: auth, portalUrl, trustedUrls: [portalUrl, ...settings.trustedUrls] },
-        // Only for the backgrounds, which are not asked for here.
-        ...{ basemap: null, printUrl: null },
-      }),
-    [auth, portalUrl, settings],
-  );
+  const contents = useMemo(() => contentsOf(session), [session]);
   // The SDK comes while the person chooses. If it fails, the map says so.
   useEffect(() => void import('@mapstudio/map').catch(() => {}), []);
   const [asked, setAsked] = useState({ text: '', mine: false, tries: 0 });

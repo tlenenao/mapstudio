@@ -94,15 +94,18 @@ export async function gradientMap(rect) {
   return pdf.save();
 }
 
-/** A page of as many maps as a document can hold, each a small file that unpacks to about 30 MB of lines. */
+/** The four maps that a page can hold, each a small file that paints five times about 30 MB of lines. */
 export async function manyMaps(document) {
   const [block] = document.pages[0].blocks.filter(({ content }) => content.kind === 'map');
   const pdf = await PDFDocument.load(await mapPdf(block.rect), { updateMetadata: false });
   const lines = deflateSync(Buffer.from('0 0 m 1 1 l S\n'.repeat(2_200_000)));
-  const content = pdf.context.stream(lines, { Filter: 'FlateDecode' });
-  pdf.getPage(0).node.addContentStream(pdf.context.register(content));
+  const page = pdf.getPage(0);
+  const { width, height } = page.getSize();
+  const form = { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, width, height], Filter: 'FlateDecode' };
+  page.node.setXObject(PDFName.of('Lines'), pdf.context.register(pdf.context.stream(lines, form)));
+  page.node.addContentStream(pdf.context.register(pdf.context.stream('/Lines Do '.repeat(5))));
   const file = await pdf.save();
-  const blocks = Array.from({ length: 20 }, (_, i) => ({ ...block, id: `many-${i}` }));
+  const blocks = Array.from({ length: 4 }, (_, i) => ({ ...block, id: `many-${i}` }));
   return withMaps({ ...document, pages: [{ ...document.pages[0], blocks }] }, () => file);
 }
 

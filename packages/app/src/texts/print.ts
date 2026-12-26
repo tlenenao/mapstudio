@@ -48,6 +48,7 @@ export const printTexts = {
     waiting: 'Aperçu en cours',
     failed: 'Cette carte ne sera pas imprimée',
     ready: 'L’aperçu est prêt.',
+    refused: 'Cette page ne peut pas être exportée ainsi.',
     close: 'Fermer',
   },
   steps: {

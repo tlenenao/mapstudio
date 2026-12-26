@@ -137,11 +137,11 @@ test('another entity whose map does not open: neither the picture before, nor wh
   await page.getByRole('combobox', { name: 'Zone' }).fill('Zone 25');
   await listbox(page).getByRole('option', { name: 'Zone 25', exact: true }).click();
   await expect(inState(page, 'failed')).toHaveCount(1, { timeout: 30_000 });
-  await expect(inState(page, 'failed')).toContainText('Rouvrez-la');
+  await expect(inState(page, 'failed')).toContainText('Réessayez');
   await expect(inState(page, 'failed').getByRole('img')).toHaveCount(0);
   await expect(drawn(page, 'zones-decor')).toBeHidden();
   maps.fail.delete('webmap');
-  await page.getByRole('button', { name: 'Rouvrir la carte' }).click();
+  await page.getByRole('button', { name: 'Réessayer' }).click();
   await expect(inState(page, 'picture')).toHaveCount(1, { timeout: 30_000 });
   await expect(drawn(page, 'zones-decor')).toBeVisible();
 });
@@ -154,7 +154,7 @@ test('a map that does not open again keeps its picture, with its legend and its 
   service.seed(ID, pageOf(null, map(WEBMAPS.forbidden)));
   await open(page);
   maps.fail.add('webmap');
-  await page.getByRole('button', { name: 'Rouvrir la carte' }).click();
+  await page.getByRole('button', { name: 'Réessayer' }).click();
   await expect(inState(page, 'failed')).toHaveCount(1, { timeout: 30_000 });
   await expect(inState(page, 'failed').getByRole('img')).toBeVisible();
   await expect(drawn(page, 'zones-decor')).toBeVisible();
