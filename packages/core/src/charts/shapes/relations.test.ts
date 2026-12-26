@@ -22,7 +22,6 @@ import {
   contextOf,
   faults,
   groups,
-  masked,
   measureText,
   nodesOf,
   pathPoints,
@@ -74,7 +73,7 @@ const related = (
   });
 const split = (
   points: DataPoint[],
-  series: Record<string, (number | null | 'masked')[]>,
+  series: Record<string, (number | null)[]>,
   more: Partial<DataResult> = {},
 ): ChartInput =>
   inputOf(
@@ -86,7 +85,7 @@ const split = (
         ...{ key: `S${i}`, label },
         points: values.map((value, at) => {
           const { key, label } = points[at] as DataPoint;
-          return value === 'masked' ? { key, label, value: null, masked: true } : { key, label, value };
+          return { key, label, value };
         }),
       })),
       ...more,
@@ -98,9 +97,9 @@ const AGES = [
   place('c', '10–14 ans', 90),
   place('__none__', 'Non renseigné', 7),
 ];
-const ages = (left: (number | null | 'masked')[] = [25, 10, 50, 3], right = [35, 30, 40, 4]) =>
+const ages = (left: (number | null)[] = [25, 10, 50, 3], right = [35, 30, 40, 4]) =>
   split(AGES, { Ville: left, Route: right });
-const crossed = (...lines: (number | null | 'masked')[][]) =>
+const crossed = (...lines: (number | null)[][]) =>
   split(
     zones(...(lines[0] ?? []).map((_, i) => 100 - i)),
     Object.fromEntries(lines.map((line, i) => [`Issue ${i + 1}`, line])),
@@ -144,35 +143,6 @@ test.each(KINDS)('%s: no fault in the usual frames, in every skin', (kind) => {
         }
       }
 });
-test.each(KINDS)('%s: what is hidden changes nothing in the drawing nor in the text', (kind) => {
-  const hide = (points: readonly DataPoint[], value: number): DataPoint[] =>
-    points.map((point, i) =>
-      i === 1 || i === 2 ? { ...point, value, masked: true, spread: spread(value) } : point,
-    );
-  const outputs = [3, 9000].flatMap((value) =>
-    [false, true].map((swap) => {
-      const { result, others } = SAMPLES[kind];
-      const move = <T>(points: T[]) =>
-        swap ? points.with(1, points[2] as T).with(2, points[1] as T) : points;
-      const input = inputOf(
-        {
-          ...result,
-          points: move(result.series ? result.points : hide(result.points, value)),
-          ...(result.series && {
-            series: result.series.map((one) => ({ ...one, points: move(hide(one.points, value)) })),
-          }),
-        },
-        { others: others.map((one, i) => (i === 0 ? { ...one, points: hide(one.points, value) } : one)) },
-      );
-      return JSON.stringify([draw(kind, input), describeChart(kind, input)]);
-    }),
-  );
-  // The place of a row that is shown may differ, not what it says.
-  expect(new Set(outputs.filter((_, i) => i % 2 === 0)).size).toBe(1);
-  if (kind !== 'heatmap') expect(new Set(outputs).size).toBe(1);
-  expect(outputs[0]).toMatch(/protégé/);
-  expect(outputs[0]).not.toContain('9000');
-});
 test.each(KINDS)('%s: a hidden total, or nothing at all, takes the place of the drawing', (kind) => {
   const { result, others } = SAMPLES[kind];
   const hidden = { ...result, total: null, totalMasked: true as const };
@@ -193,11 +163,10 @@ test('each form says what it needs', () => {
   const { split: _, series: __, ...uncut } = aged;
   expect(chartProblems('pyramid', inputOf(uncut))).toEqual(['needs-series']);
   expect(chartProblems('heatmap', plain)).toEqual(['needs-series']);
-  // Every column is protected: none is given.
+  // No row at all: no column.
   for (const kind of ['pyramid', 'heatmap'] as const) {
     const { result } = crossed([1, 2], [3, 4]);
     const none = { ...result, series: [] };
-    expect(chartProblems(kind, inputOf({ ...none, seriesMasked: true }))).toEqual(['all-masked']);
     expect(chartProblems(kind, inputOf(none))).toEqual(['no-data']);
   }
   expect(chartProblems('scatter', plain)).toEqual(['needs-two-measures']);
@@ -215,7 +184,7 @@ test('each form says what it needs', () => {
   expect(chartProblems('heatmap', crossed(many(20), many(20)))).toEqual([]);
   expect(chartProblems('heatmap', crossed(many(20)))).toEqual(['needs-series']);
   expect(chartProblems('heatmap', crossed([1], [2]))).toEqual(['not-enough-points']);
-  expect(chartProblems('heatmap', crossed(['masked', 'masked'], ['masked', null]))).toEqual(['all-masked']);
+  expect(chartProblems('heatmap', crossed([null, null], [null, null]))).toEqual(['not-enough-points']);
   expect(
     chartProblems('pyramid', split(AGES, { A: [1, 2, 3, 4], B: [1, 2, 3, 4], C: [1, 2, 3, 4] })),
   ).toEqual(['needs-series']);
@@ -227,8 +196,6 @@ test('each form says what it needs', () => {
     zones(1, 2).map((point) => ({ ...point, key: `${point.key}b` })),
   );
   expect(chartProblems('scatter', apart)).toEqual(['not-enough-points']);
-  const hidden = zones(1, 2).map(({ key, label }): DataPoint => ({ key, label, value: null, masked: true }));
-  expect(chartProblems('scatter', related(zones(1, 2), hidden))).toEqual(['all-masked']);
 });
 test('advises the best form for the question', () => {
   expect(adviseCharts('related', related())).toEqual(['bubble', 'scatter']);
@@ -270,13 +237,13 @@ test('groups are joined by their key; the others are counted, never placed', () 
   const y = zones(...DELAYS)
     .toReversed()
     .filter(({ key }) => key !== 'Z3')
-    .map((point): DataPoint => (/[12]/.test(point.key) ? { ...point, value: null, masked: true } : point));
+    .map((point): DataPoint => (/[12]/.test(point.key) ? { ...point, value: null } : point));
   const input = related(undefined, y);
   const { anchors } = drawn('scatter', input);
   expect([...(anchors?.keys() ?? [])].sort()).toEqual(['Z0', 'Z4', 'Z5', 'Z6']);
   expect(discsOf('scatter', input)).toHaveLength(4);
   const texts = textsOf(draw('scatter', input));
-  expect(texts).toEqual(expect.arrayContaining(['2 groupes protégés', '1 groupe sans donnée']));
+  expect(texts).toEqual(expect.arrayContaining(['3 groupes sans donnée']));
   for (const name of ['Cobalt', 'Émeraude', 'Ochre']) {
     expect(texts).not.toContain(name);
     expect(describeChart('scatter', input)).not.toContain(name);
@@ -640,8 +607,8 @@ test('what has no slice is written under the pyramid', () => {
   const under = texts.find(({ text }) => text.startsWith('Non renseigné'));
   expect(under?.text).toBe('Non renseigné : Ville, 3 ; Route, 4');
   expect(under?.top).toBeGreaterThan(Math.max(...texts.filter((t) => t !== under).map(({ top }) => top)));
-  const hidden = textsOf(draw('pyramid', ages([25, 10, 50, 'masked'])));
-  expect(hidden).toContain('Non renseigné : Ville, donnée protégée ; Route, 4');
+  const lacking = textsOf(draw('pyramid', ages([25, 10, 50, null])));
+  expect(lacking).toContain('Non renseigné : Ville, non disponible ; Route, 4');
   expect(describeChart('pyramid', ages())).toContain('Ville : maximum 50 (10–14 ans).');
 });
 test('a pyramid of a hundred slices keeps an axis and some of its labels', () => {
@@ -773,26 +740,15 @@ test('two cells that read the same have the same class', () => {
   }
   expect(classes.get('40')?.size).toBe(1);
 });
-test('a hidden cell is hatched, an empty one has a cross', () => {
-  const input = crossed([12, 'masked', 31], [null, 16, 22]);
+test('an empty cell has a cross, that the legend names', () => {
+  const input = crossed([12, 18, 31], [null, 16, 22]);
   const texts = textsOf(draw('heatmap', input));
-  expect(texts).toEqual(expect.arrayContaining(['Donnée protégée', 'Non disponible']));
+  expect(texts).toContain('Non disponible');
   expect(describeChart('heatmap', input)).toBe(
     'Carte de chaleur. Réparations par zone, année 2024. 3 lignes et 2 colonnes. ' +
-      'Maximum affiché : 31 (Émeraude, Issue 1). Minimum affiché : 12 (Indigo, Issue 1). ' +
-      '1 valeur protégée. 1 valeur non disponible.',
+      'Maximum : 31 (Émeraude, Issue 1). Minimum : 12 (Indigo, Issue 1). ' +
+      '1 valeur non disponible.',
   );
-});
-test('a column with nothing to show tells nothing by its place', () => {
-  const hidden = ['masked', 'masked', 'masked'] as const;
-  const texts = [
-    split(zones(3, 2, 1), { A: [1, 2, 3], B: [...hidden], C: [4, 5, 6] }),
-    split(zones(3, 2, 1), { A: [1, 2, 3], C: [4, 5, 6], B: [...hidden] }),
-  ].map((input) => textsOf(draw('heatmap', input)).filter((text) => /^[ABC]$/.test(text)));
-  expect(texts).toEqual([
-    ['A', 'C', 'B'],
-    ['A', 'C', 'B'],
-  ]);
 });
 test('time is read from left to right, whichever grouping it is', () => {
   const years = ['2022', '2023', '2024'].map((key) => place(key, key, 9));
@@ -867,8 +823,7 @@ function randomInput(seed: number): ChartInput {
           ? pick(['__none__', '__others__'])
           : `${i}`;
       const state = holes ? next(holes) : 2;
-      if (state === 0) return { key, label, value: null, masked: true };
-      if (state === 1) return { key, label, value: null };
+      if (state < 2) return { key, label, value: null };
       const [low, q1, median, q3, high] = Array.from({ length: 5 }, () => value(next) + 0).sort(
         (a, b) => a - b,
       ) as [number, number, number, number, number];
@@ -929,8 +884,4 @@ test.each(KINDS)(
 );
 test.each(KINDS)('%s: a frame that is too small says so', (kind) => {
   expect(textsOf(draw(kind, SAMPLES[kind], 20, 10)).join(' ')).toBe(INSTEAD);
-});
-test('hidden points beside the others, for the same reason in each form', () => {
-  const points = [...spreads(50, 30), masked('G8')];
-  expect(textsOf(draw('box-plot', inputOf(resultOf({ points }))))).toContain('Donnée protégée');
 });

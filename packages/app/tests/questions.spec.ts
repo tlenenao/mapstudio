@@ -1,5 +1,14 @@
 import { type Indicator, newDefinition, pageOf } from '@mapstudio/core';
-import { LOCATED, PARTS, REPAIRS, repairsIn, SECTOR_ROWS, SECTORS } from '@mapstudio/data/testing';
+import {
+  LOCATED,
+  PARTS,
+  REPAIRS,
+  repairsIn,
+  SECTOR_ROWS,
+  SECTORS,
+  ZONE_ROWS,
+  ZONES,
+} from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
 import { texts } from '../src/texts.ts';
 import { test } from './definitions.ts';
@@ -192,13 +201,14 @@ test('one element is put forward from the list, or from the chart', async ({ pag
   await choose(page, 'Mettre en avant', 'Cobalt');
   const chosen = settings(page).getByRole('combobox', { name: /Mettre en avant$/ });
   await expect(chosen.locator('option:checked')).toHaveText('Cobalt');
+  // Alone on a high page, its bars are columns, over their names.
   const bar = drawing(page, /^Graphique en barres/).getByText('Indigo', { exact: true });
   const box = await bar.boundingBox();
   if (!box) throw new Error('no label');
-  await page.mouse.dblclick(box.x + box.width + 40, box.y + box.height / 2);
+  await page.mouse.dblclick(box.x + box.width / 2, box.y - 40);
   await expect(chosen.locator('option:checked')).toHaveText('Indigo');
   // The same one again: nothing is put forward any more.
-  await page.mouse.dblclick(box.x + box.width + 40, box.y + box.height / 2);
+  await page.mouse.dblclick(box.x + box.width / 2, box.y - 40);
   await expect(chosen.locator('option:checked')).toHaveText('Rien');
 });
 test('the whole path with the keyboard, and back to the page', async ({ page }) => {
@@ -244,15 +254,38 @@ test('the questions that did not come are said, and asked for again', async ({ p
   await button(page, 'Réessayer').click();
   await expect(button(page, 'Qui est devant ?')).toBeVisible();
 });
-test('a small count first hides the block: the settings say what to do', async ({ page, portal }) => {
-  const few: Indicator = { ...PARTS, id: 'few', name: 'Peu de cas', disclosureThreshold: 5 };
-  portal.indicators = [REPAIRS, few];
+test('a layer with a threshold: what the page may not ask is said where it is chosen', async ({
+  page,
+  portal,
+}) => {
+  portal.indicators = [LOCATED, PARTS].map((one) => ({ ...one, disclosureThreshold: 5 }));
+  portal.settings = () => ({ zonings: [ZONES] });
+  portal.tables[ZONES.source.layerUrl] = ZONE_ROWS;
+  portal.tables[REPAIRS.source.layerUrl] = repairsIn([
+    ['Z01', 40],
+    ['Z02', 3],
+    ['Z04', 60],
+  ]);
   await open(page);
   await ask(page, 'Qui est devant ?', 'Barres');
-  await choose(page, 'Deuxième indicateur', 'Peu de cas');
+  // Too few repairs in Z02: it is shown with its neighbour, never as 0, and nothing gives its number.
+  await expect(drawing(page, /^Graphique en barres.* ensemble/)).toBeVisible();
+  expect(await sheet(page).innerText()).not.toMatch(/(?<![\d,])3(?![\d,])/);
+  await choose(page, 'Second regroupement', 'Issue');
+  const why = /protègent les petits effectifs : pas de second regroupement\. Retirez celui de ce bloc\./;
+  await expect(settings(page).getByText(why).first()).toBeVisible();
   await expect(
-    settings(page).getByRole('combobox', { name: /Deuxième indicateur$/ }),
-  ).toHaveAccessibleDescription(/Mettez l’effectif total en premier/);
+    sheet(page)
+      .getByText(/pas de second regroupement/)
+      .first(),
+  ).toBeAttached();
+  await expectAccessible(page);
+  await button(page, 'Exporter…').click();
+  const stops = page.getByRole('dialog').getByRole('list', { name: 'À corriger avant l’export' });
+  await expect(stops.getByText(why)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await choose(page, 'Second regroupement', 'Aucun');
+  await expect(drawing(page, /^Graphique en barres.* ensemble/)).toBeVisible();
 });
 test('a key figure with its small curve, or its target', async ({ page }) => {
   await open(page);
@@ -351,7 +384,7 @@ test('a part of a bar or of a ring is put forward from the chart', async ({ page
     .locator('option:checked');
   for (const [name, x, y] of [
     ['Barre empilée à 100 %', 0.1, 0.5],
-    ['Anneau', 0.5, 0.5],
+    ['Anneau', 0.5, 0.2],
   ] as const) {
     if (name === 'Anneau') await form(page, name).click();
     await expect(form(page, name)).toHaveAttribute('aria-pressed', 'true');
@@ -434,37 +467,6 @@ test('a bullet chart is given its target from the forms', async ({ page }) => {
   await field(page, 'Objectif').fill('50');
   await expect(drawing(page, /^Graphique en barres groupées/)).toBeVisible();
 });
-for (const small of ['Z01', 'Z02'])
-  test(`a second grouping that hides two indicators says so, and what to do: ${small}`, async ({
-    page,
-    portal,
-  }) => {
-    portal.indicators = [
-      { ...REPAIRS, disclosureThreshold: 5 },
-      { ...PARTS, disclosureThreshold: 5 },
-    ];
-    portal.tables[REPAIRS.source.layerUrl] = repairsIn([
-      ['Z04', 60],
-      ['Z05', 50],
-      ['Z01', small === 'Z01' ? 15 : 40],
-      ['Z02', small === 'Z02' ? 15 : 40],
-    ]);
-    await open(page);
-    await ask(page, 'Qui est devant ?', 'Barres');
-    await choose(page, 'Second regroupement', 'Issue');
-    await choose(page, 'Deuxième indicateur', 'Pièces changées');
-    await expect(drawing(page, /Donnée protégée/)).toBeVisible();
-    await expect(
-      settings(page).getByText(
-        'Tout est masqué : avec deux indicateurs, ce que l’un protège l’est pour l’autre, et un second regroupement fait de petits groupes. Retirez le « Second regroupement ».',
-        { exact: true },
-      ),
-    ).toBeVisible();
-    await expectAccessible(page);
-    await choose(page, 'Second regroupement', 'Aucun');
-    await expect(drawing(page, /^Graphique en barres.*Indigo, 60/)).toBeVisible();
-    await expect(settings(page).getByText('Tout est masqué')).toHaveCount(0);
-  });
 test('the picture of a form is never the words of a frame that is too small', async ({ page, portal }) => {
   portal.indicators = [REPAIRS, PARTS, { ...PARTS, id: 'third', name: 'Troisième' }];
   portal.tables[REPAIRS.source.layerUrl] = [2023, 2024].flatMap((year) =>

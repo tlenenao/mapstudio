@@ -473,8 +473,9 @@ test.describe('the dialog in the editor', () => {
     await expect(dialog(page)).toBeVisible();
     await page.keyboard.type('unis');
     await expect(typing(page)).toHaveText('Les ateliers réunis');
-    // The bar of the text may cover the buttons: it goes as soon as the person comes to the dialog.
-    await dialog(page).getByRole('heading', { name: 'Exporter la page' }).click();
+    // The bar of the text may cover the top of it, or the buttons: it goes as soon as the person comes to the dialog.
+    const { height = 0 } = (await dialog(page).boundingBox()) ?? {};
+    await dialog(page).click({ position: { x: 8, y: height - 8 } });
     await expect(page.getByRole('toolbar', { name: 'Mise en forme du texte' })).toHaveCount(0);
     await inside(page, 'Fermer').click();
     await expect(dialog(page)).toHaveCount(0);

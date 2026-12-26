@@ -82,10 +82,9 @@ export function describeChart(kind: ChartKind, input: ChartInput, context?: Draw
   const shown = own.flatMap(({ label, value }) =>
     value === null ? [] : [{ label: clean(label, 100), value }],
   );
-  const none = marks.find(({ key }) => key === NONE)?.value ?? null;
+  const none = marks.find(({ key }) => key === NONE);
   const others = marks.find(({ key }) => key === OTHERS);
-  const masked = marks.filter((mark) => mark.masked).length;
-  const missing = marks.filter((mark) => mark.value === null && !mark.masked).length;
+  const missing = marks.filter((mark) => mark.value === null).length;
   const place = ({ label, value }: (typeof shown)[number]) => {
     const text = write(value, result);
     const equal = shown.filter((other) => write(other.value, result) === text).length > 1;
@@ -93,10 +92,9 @@ export function describeChart(kind: ChartKind, input: ChartInput, context?: Draw
   };
   const highest = shown.reduce((a, b) => (b.value > a.value ? b : a), shown[0] as (typeof shown)[number]);
   const lowest = shown.reduce((a, b) => (b.value < a.value ? b : a), shown[0] as (typeof shown)[number]);
-  // "Maximum" alone would claim something about a masked value, or about the groups inside "Autres".
-  const among = masked > 0 || others ? ' affiché' : '';
-  // One masked value would be the total minus the others.
-  const total = masked === 1 ? null : result.total;
+  // "Maximum" alone would claim something about the groups inside "Autres".
+  const among = others ? ' affiché' : '';
+  const { total } = result;
   return join(
     [
       `${form}.`,
@@ -104,9 +102,8 @@ export function describeChart(kind: ChartKind, input: ChartInput, context?: Draw
       shown.length > 0 && `Maximum${among} : ${place(highest)}.`,
       // The smallest groups are inside "Autres".
       shown.length > 0 && !others && `Minimum${among} : ${place(lowest)}.`,
-      none !== null && `Non renseigné : ${write(none, result)}.`,
+      none?.value != null && `${none.label} : ${write(none.value, result)}.`,
       others?.value != null && `Autres : ${write(others.value, result)}.`,
-      masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
       missing > 0 && `${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`,
       total !== null && `${additivity === 'sum' ? 'Total' : 'Ensemble'} : ${write(total, result)}.`,
       annotations,
@@ -133,6 +130,7 @@ export function describeTable(
   const table = loadedTable();
   const name = clean(title);
   if (!table) return `Tableau${name && ` « ${name} »`}. ${NO_TABLE}.`;
+  if (input.result.totalMasked) return `Tableau${name && ` « ${name} »`}. ${PROTECTED}.`;
   const view = table.tableOf(input, decor);
   return table.describeTable(title, context ? table.fitTable(view, context) : view);
 }

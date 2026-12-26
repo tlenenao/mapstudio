@@ -6,6 +6,7 @@ import {
   type Block,
   type Definition,
   densitySchema,
+  FORMATS,
   type FormatId,
   formatIdSchema,
   neutralOptions,
@@ -19,6 +20,7 @@ import {
 import { newMapBlock } from '../style/neutral.ts';
 import {
   changeTemplate,
+  EVEN_GRID,
   MAP_TEMPLATES,
   slotFor,
   TEMPLATES,
@@ -114,42 +116,122 @@ test('version 1 never moves: the pages that use it stay as they are', () => {
   );
 });
 
-test.each(ALL)('$ref: in every format, whatever is empty, the slots cover the grid once', (template) => {
+test('a new page has the even grid, a page of the first one keeps it', () => {
+  expect(templateIn(newDefinition('page-1'))).toBe(EVEN_GRID);
+  expect(templateIn(definitionOf([], 'grid@1')).even).toBe(false);
+});
+
+test('even grid: the blocks added one by one always reach both sides of the page', () => {
+  const added: Block[] = [
+    block('title', 'title', 'banner', 0),
+    block('map', 'map', 'main', 0),
+    block('figure', 'figure', 'hero', 0),
+    block('chart', 'chart', 'main', 1),
+    block('table', 'table', 'main', 2),
+    block('takeaways', 'takeaways', 'side', 0),
+    block('figure', 'second', 'hero', 1),
+  ];
   for (const format of formatIdSchema.options)
-    for (let mask = 0; mask < 32; mask++) {
-      const used = slotIdSchema.options.filter((_, i) => mask & (1 << i));
-      const slots = slotsOf(
-        pageOf(definitionOf(used.map((slot) => block('note', slot, slot)))),
-        template,
-        format,
+    for (let count = 2; count <= added.length; count++) {
+      const page = pageOf(definitionOf(added.slice(0, count)));
+      const { rects, grid, unplaced } = layoutPage(page, EVEN_GRID, format, 'airy', () => 0);
+      const all = Object.values(rects);
+      const at = `${format}, ${count}`;
+      expect(unplaced, at).toEqual([]);
+      expect(Math.min(...all.map(({ x }) => x)), at).toBeCloseTo(grid.margin);
+      expect(Math.max(...all.map(({ x, width }) => x + width)), at).toBeCloseTo(
+        FORMATS[format].width - grid.margin,
       );
-      const { rows: rowCount } = gridOf(format, 'standard');
-      const at = `${format}, ${used.join(' ')}`;
-      // By twentieths of a row: a slot may end within a cell, never within a column.
-      const seen = new Set<number>();
-      let count = 0;
-      for (const { col, row, cols, rows } of Object.values<Cells>(slots)) {
-        expect([col, cols].every(Number.isInteger), at).toBe(true);
-        // Not at each cell: these are hundreds of thousands.
-        expect(
-          col >= 0 && col + cols <= 12 && row >= 0 && Math.round(20 * (row + rows)) <= 20 * rowCount,
-          at,
-        ).toBe(true);
-        for (let c = col; c < col + cols; c++)
-          for (let r = Math.round(20 * row); r < Math.round(20 * (row + rows)); r++) {
-            seen.add(12 * r + c);
-            count++;
-          }
-      }
-      expect([seen.size, count], at).toEqual([240 * rowCount, 240 * rowCount]);
-      // Nothing left for the empty ones, unless the page is blank.
-      if (mask > 0)
-        expect(
-          slotIdSchema.options.filter((slot) => slots[slot].cols > 0),
-          at,
-        ).toEqual(used);
+      expect(Math.max(...all.map(({ y, height }) => y + height)), at).toBeCloseTo(
+        FORMATS[format].height - grid.margin,
+      );
     }
 });
+
+test('even grid: a block that is added takes the place of no other', () => {
+  const several = (kind: Want['block'], count: number, slot: SlotId) =>
+    Array.from({ length: count }, (_, i) => block(kind, `${kind}-${i}`, slot, i));
+  const first = [block('title', 'title', 'banner'), block('sources', 'sources', 'footer')];
+  for (const format of formatIdSchema.options)
+    for (const [figures, charts] of [
+      [5, 1],
+      [2, 20],
+      [0, 20],
+    ] as const) {
+      const before = [...first, ...several('figure', figures, 'hero'), ...several('chart', charts, 'main')];
+      const lost = (blocks: Block[]) =>
+        layoutPage(pageOf(definitionOf(blocks)), EVEN_GRID, format, 'auto', () => 0).unplaced;
+      const at = `${format}, ${figures} figures, ${charts} charts`;
+      const was = lost(before);
+      if (charts === 1) expect(was, at).toEqual([]);
+      for (const slot of ['side', 'hero'] as const) {
+        const kind = slot === 'side' ? 'takeaways' : 'figure';
+        if (slot === 'hero' && figures > 4) continue;
+        expect(lost([...before, block(kind, 'added', slot, 99)]), `${at}, ${kind}`).toEqual(was);
+      }
+    }
+});
+
+test('even grid: on a banner, the charts that would be too small have no place', () => {
+  const charts = Array.from({ length: 9 }, (_, i) => block('chart', `chart-${i}`, 'main', i));
+  const page = pageOf(definitionOf([block('title', 'title', 'banner'), ...charts]));
+  const { rects, unplaced, grid } = layoutPage(page, EVEN_GRID, 'banner', 'auto', () => 0);
+  expect(unplaced.length).toBeGreaterThan(0);
+  expect(Object.keys(rects).length + unplaced.length).toBe(10);
+  for (const [id, { height }] of Object.entries(rects))
+    if (id !== 'title') expect(height).toBeGreaterThanOrEqual(2 * grid.cellHeight);
+});
+
+test('even grid: a size chosen by hand stays', () => {
+  const sized = block('chart', 'sized', 'main', 0);
+  sized.placement = { mode: 'grid', slot: 'main', order: 0, span: { cols: 5, rows: 3 } };
+  const page = pageOf(definitionOf([sized, block('map', 'map', 'main', 1)]));
+  const { rects, grid } = layoutPage(page, EVEN_GRID, 'a4-portrait', 'airy', () => 0);
+  expect(rects.sized).toMatchObject({
+    width: 5 * grid.cellWidth + 4 * grid.gutter,
+    height: 3 * grid.cellHeight + 2 * grid.gutter,
+  });
+});
+
+test.each([...ALL, EVEN_GRID])(
+  '$ref: in every format, whatever is empty, the slots cover the grid once',
+  (template) => {
+    for (const format of formatIdSchema.options)
+      for (let mask = 0; mask < 32; mask++) {
+        const used = slotIdSchema.options.filter((_, i) => mask & (1 << i));
+        const slots = slotsOf(
+          pageOf(definitionOf(used.map((slot) => block('note', slot, slot)))),
+          template,
+          format,
+        );
+        const { rows: rowCount } = gridOf(format, 'standard');
+        const at = `${format}, ${used.join(' ')}`;
+        // By twentieths of a row: a slot may end within a cell, never within a column.
+        const seen = new Set<number>();
+        let count = 0;
+        for (const { col, row, cols, rows } of Object.values<Cells>(slots)) {
+          expect([col, cols].every(Number.isInteger), at).toBe(true);
+          // Not at each cell: these are hundreds of thousands.
+          expect(
+            col >= 0 && col + cols <= 12 && row >= 0 && Math.round(20 * (row + rows)) <= 20 * rowCount,
+            at,
+          ).toBe(true);
+          for (let c = col; c < col + cols; c++)
+            for (let r = Math.round(20 * row); r < Math.round(20 * (row + rows)); r++) {
+              seen.add(12 * r + c);
+              count++;
+            }
+        }
+        expect([seen.size, count], at).toEqual([240 * rowCount, 240 * rowCount]);
+        // Nothing left for the empty ones, unless the page is blank.
+        if (mask > 0)
+          expect(
+            slotIdSchema.options.filter((slot) => slots[slot].cols > 0),
+            at,
+          ).toEqual(used);
+      }
+  },
+);
 
 test.each(ALL)('$ref: all that it expects has a place in every format and density', (template) => {
   const page = pageOf(definitionOf(typical(template.wants)));
@@ -163,7 +245,7 @@ test.each(ALL)('$ref: all that it expects has a place in every format and densit
     }
   expect(layoutPage(page, template, 'a4-portrait', 'dense', () => 0).crowded).toBe(false);
 });
-test.each(ALL)('$ref: a text far too long covers nothing else', (template) => {
+test.each([...ALL, EVEN_GRID])('$ref: a text far too long covers nothing else', (template) => {
   for (const format of formatIdSchema.options)
     for (const density of densitySchema.options) {
       const page = pageOf(definitionOf(typical(template.wants), template.ref, format));

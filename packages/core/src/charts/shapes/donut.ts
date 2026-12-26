@@ -1,8 +1,8 @@
 import { contrastRatio, type SvgNode } from '../../schema/index.ts';
-import { bar, element, hatch, MIDDLE, max, namesOf, type Pen, round } from '../draw.ts';
+import { bar, element, MIDDLE, max, namesOf, type Pen, round } from '../draw.ts';
 import { formatNumber } from '../numbers.ts';
 import { ringPath } from '../paths.ts';
-import { type Part, PROTECTED } from '../points.ts';
+import type { Part } from '../points.ts';
 
 const percent = (tenths: number) => formatNumber(tenths / 10, { decimals: 1, unit: '%' });
 const colorOf = (pen: Pen, index: number) => pen.theme.series[index] as string;
@@ -24,16 +24,15 @@ function key(
   const { em, line } = pen;
   const before = 1.75 * em;
   const figures = shares ? max(parts.map((part) => pen.measure(textOf(part), 700))) + 0.7 * em : 0;
-  const shown = parts.filter(({ kind }) => kind !== 'masked').map(({ label }) => label);
+  const shown = parts.map(({ label }) => label);
   let best: { rows: number; column: number; names: string[][]; heights: number[]; height: number } | null =
     null;
   for (let columns = 1; columns <= 3; columns++) {
     const rows = Math.ceil(parts.length / columns);
     const column = (area.width - (columns - 1) * em) / columns;
     const room = column - before - figures;
-    // Less would leave no readable name, or cut the only one that must never be.
-    const hidden = shown.length < parts.length && pen.measure(PROTECTED) > room + figures;
-    if (room < 3 * em || hidden) break;
+    // Less would leave no readable name.
+    if (room < 3 * em) break;
     for (const lines of [1, 2]) {
       const names = namesOf(shown, room, lines, pen);
       if (!names) continue;
@@ -60,7 +59,7 @@ function drawKey(
   layout: { rows: number; column: number; names: string[][]; heights: number[]; height: number },
   figures: number,
 ) {
-  const { em, line, theme } = pen;
+  const { em, line } = pen;
   const { rows, column, names, heights, height } = layout;
   const side = 1.25 * em;
   const first = area.top + (area.centered ? (area.height - height) / 2 : 0);
@@ -73,9 +72,6 @@ function drawKey(
     const box = { x, y: middle - side / 2, width: side, height: side };
     const baseline = middle + MIDDLE * em;
     const start = x + 1.75 * em;
-    if (part.kind === 'masked') {
-      return [hatch([box], theme.colors.muted), pen.write(start, baseline, part.label)];
-    }
     const end = start + figures;
     const share = pen.write(end - 0.7 * em, baseline, textOf(part), { weight: 700, anchor: 'end' });
     return [
@@ -89,7 +85,7 @@ function drawKey(
 }
 // Rounded to zero, a part that exists would read as none.
 const textOf = ({ kind, tenths, weight }: Part) => {
-  if (kind !== 'shown') return kind === 'empty' ? 'n.\u00a0d.' : '';
+  if (kind === 'empty') return 'n.\u00a0d.';
   return tenths === 0 && weight > 0 ? `<\u00a0${percent(1)}` : percent(tenths);
 };
 const number = (pen: Pen, index: number, x: number, middle: number) =>
@@ -121,10 +117,11 @@ export function donut(pen: Pen, parts: readonly Part[]): Shares | null {
   const lines = key(pen, parts, area, true);
   const outer = size / 2 - 0.2;
   const inner = 0.58 * outer;
-  if (!lines || outer - inner < 1.4 * em) return null;
+  // The numbers still hold in a thinner ring, rather than no drawing at all.
+  if (!lines || outer - inner < (pen.cutMiddle ? 1.2 : 1.4) * em) return null;
   const [cx, cy] = [beside ? size / 2 : width / 2, beside ? height / 2 : size / 2];
   const total = parts.reduce((sum, { weight }) => sum + weight, 0);
-  const { background, muted } = theme.colors;
+  const { background } = theme.colors;
   const middle = (outer + inner) / 2;
   const point = (at: number, radius: number) =>
     `${round(Math.sin(at) * radius)},${round(-Math.cos(at) * radius)}`;
@@ -135,17 +132,6 @@ export function donut(pen: Pen, parts: readonly Part[]): Shares | null {
     angle = to;
     if (part.weight === 0) return [];
     starts.push({ at: from, arc: (to - from) * middle });
-    if (part.kind === 'masked') {
-      // Clear of the lines that separate the parts.
-      const margin = Math.min(0.2 / inner, (to - from) / 4);
-      const span = to - from - 2 * margin;
-      const count = Math.max(2, Math.round(span * middle));
-      const lines = Array.from({ length: count + 1 }, (_, line) => {
-        const at = from + margin + (span * line) / count;
-        return `M${point(at, inner)}L${point(at, outer)}`;
-      });
-      return [element('path', { d: lines.join(''), fill: 'none', stroke: muted, 'stroke-width': 0.15 })];
-    }
     const d = ringPath(from, to, inner, outer);
     const at = (from + to) / 2;
     const [x, y] = [Math.sin(at) * middle, -Math.cos(at) * middle];
@@ -180,9 +166,7 @@ export function stacked(pen: Pen, parts: readonly Part[]): Shares | null {
   // Written on the parts when they all have room, otherwise beside their names.
   const direct =
     thickness > 2.6 * em &&
-    parts.every(
-      (part) => part.kind === 'masked' || (part.weight / total) * width > pen.measure(textOf(part), 700) + em,
-    );
+    parts.every((part) => (part.weight / total) * width > pen.measure(textOf(part), 700) + em);
   const area = { left: 0, top, width, height: height - top, centered: false };
   const lines = key(pen, parts, area, !direct);
   if (!lines) return null;
@@ -191,7 +175,6 @@ export function stacked(pen: Pen, parts: readonly Part[]): Shares | null {
     const box = { x, y: 0, width: (part.weight / total) * width, height: thickness };
     x += box.width;
     if (part.weight === 0) return [];
-    if (part.kind === 'masked') return [hatch([box], theme.colors.muted)];
     const gap = Math.min(0.4, box.width / 3);
     return [
       bar(box, colorOf(pen, i)),

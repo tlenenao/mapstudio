@@ -128,7 +128,7 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
     ...{ extents: new Map(blocks.map(({ id }) => [id, null])), wheres: new Map(wheres), maps: live.seen() },
   });
   const settings = {
-    ...{ policies: [], indicators: [] },
+    ...{ policies: [], protectedLayers: [] },
     maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
     ...given,
   };
@@ -152,18 +152,10 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
   };
   return Object.assign(world, { live, prints, compose, change });
 }
-const protects = (name: string) =>
-  ({
-    indicators: [
-      {
-        id: 'cases',
-        name: 'Cas',
-        source: { layerUrl: URL_OF(name) },
-        references: [],
-        disclosureThreshold: 5,
-      },
-    ],
-  }) as unknown as Partial<AppSettings>;
+/** By any version of an indicator, even if the last one hides nothing. */
+const protects = (name: string): Partial<AppSettings> => ({
+  protectedLayers: [{ url: URL_OF(name), indicator: 'cases', name: 'Cas', threshold: 5 }],
+});
 const namesOf = ({ asked }: { asked: { name: string }[] }) => asked.map(({ name }) => name).join('');
 
 test('three maps never chosen are printed at each export, and no view is left', async () => {

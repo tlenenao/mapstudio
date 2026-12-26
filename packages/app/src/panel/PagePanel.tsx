@@ -4,6 +4,7 @@ import {
   type Density,
   densitySchema,
   type Entity,
+  EVEN_GRID,
   FORMATS,
   type FormatId,
   formatIdSchema,
@@ -173,9 +174,14 @@ export function PagePanel({
       <Sketches
         title={say.template}
         value={ref}
-        options={[...templatesFor(definition), GRID_TEMPLATE].map((template) => ({
+        // The first grid is only for the pages that have it.
+        options={[
+          ...templatesFor(definition),
+          EVEN_GRID,
+          ...(ref === GRID_TEMPLATE.ref ? [GRID_TEMPLATE] : []),
+        ].map((template) => ({
           ...{ ...look, template, value: template.ref, name: template.name },
-          note: template === GRID_TEMPLATE ? say.grid : say.templates[template.angle],
+          note: template.wants.length === 0 ? say.grid : say.templates[template.angle],
         }))}
         onChange={({ value, name }) =>
           change(say.set(say.template, name), (draft) => changeTemplate(draft, value))

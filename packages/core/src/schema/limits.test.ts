@@ -8,7 +8,6 @@ import {
   computedDocumentSchema,
   DEFAULT_THEME,
   type Definition,
-  dataPointSchema,
   dataResultSchema,
   definitionSchema,
   type FrozenParagraph,
@@ -316,17 +315,7 @@ test('refuses a dimension or an export format given twice', () => {
   expect(exporting('pdf', 'svg')).toEqual([]);
   expect(exporting('pdf', 'pdf')).toEqual(['duplicate format']);
 });
-test('a masked value is never given', () => {
-  const point = { key: 'a', label: 'A', value: null, masked: true };
-  expect(messages(dataPointSchema.safeParse(point))).toEqual([]);
-  expect(messages(dataPointSchema.safeParse({ ...point, value: 2 }))).toEqual([
-    'a masked value must be null',
-  ]);
-  // The comparison would give the hidden value away.
-  expect(messages(dataPointSchema.safeParse({ ...point, previous: null }))).toEqual([]);
-  expect(messages(dataPointSchema.safeParse({ ...point, previous: 2 }))).toEqual([
-    'a masked value must be null',
-  ]);
+test('a masked total is never given, nor any point beside it', () => {
   const result = {
     indicator: 'repairs@1',
     name: 'Réparations',
@@ -345,9 +334,11 @@ test('a masked value is never given', () => {
   expect(messages(dataResultSchema.safeParse(result))).toEqual([]);
   // An indicator without a date: no period filtered anything, so none may be named.
   expect(messages(dataResultSchema.safeParse({ ...result, period: null }))).toEqual([]);
-  expect(messages(dataResultSchema.safeParse({ ...result, total: 2 }))).toEqual([
-    'a masked total must be null',
-  ]);
+  const points = [{ key: 'a', label: 'A', value: 9 }];
+  for (const more of [{ total: 2 }, { points }])
+    expect(messages(dataResultSchema.safeParse({ ...result, ...more }))).toEqual([
+      'a masked total must be null, without any point',
+    ]);
 });
 
 test('every type of block survives JSON', () => {

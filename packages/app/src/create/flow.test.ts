@@ -1,11 +1,22 @@
-import { entryUrl } from '@mapstudio/core';
-import { createTrust } from '@mapstudio/data';
-import { LOCATED, SECTORS, SETTINGS, WAIT_TIME, ZONES } from '@mapstudio/data/testing';
+import { entryUrl, type Indicator, type Period, requestsIn, variantsOf } from '@mapstudio/core';
+import { createTrust, judgePage } from '@mapstudio/data';
+import {
+  FAILURE_RATE,
+  LOCATED,
+  PARTS,
+  REPAIRS,
+  SECTORS,
+  SETTINGS,
+  WAIT_TIME,
+  ZONES,
+} from '@mapstudio/data/testing';
 import { expect, test } from 'vitest';
 import {
   addressOf,
+  catalogueOf,
   type Flow,
   leftOut,
+  PERIODS,
   periodsFor,
   readFlow,
   stepOf,
@@ -141,4 +152,42 @@ test('a hostile, too long or repeated address chooses nothing', () => {
   }
   expect(read(`subject=${id}&subject=${id}`)).toEqual(NOTHING);
   expect(read(`subject=${id}&period=month&period=year`).period).toBeNull();
+});
+
+test('no page is proposed that the rule of the thresholds refuses', () => {
+  const { entityFields, dimensions, references } = LOCATED;
+  const located = (one: Indicator) => ({ ...one, entityFields, dimensions, references });
+  const people = { kind: 'distinct', field: 'person' } as const;
+  const indicators = [
+    LOCATED,
+    ...[PARTS, WAIT_TIME, FAILURE_RATE].map(located),
+    { ...located(REPAIRS), id: 'people', measure: people },
+  ];
+  // Said by the catalogue only: the threshold of an old version, or of a retired indicator.
+  const thresholds = [{ layer: LAYER, threshold: 11 }];
+  const catalogue = catalogueOf({ ...settings, indicators, thresholds });
+  const periods: Period[] = [
+    ...Object.values(PERIODS),
+    { kind: 'last-months', count: 24 },
+    { kind: 'year', year: 2024 },
+    { kind: 'between', from: '2022-01-01', to: '2024-12-31' },
+    { kind: 'between', from: '2024-02-10', to: '2024-03-20' },
+  ];
+  let pages = 0;
+  for (const entity of [null, { level: ZONES.id, code: 'Z01' }, { level: SECTORS.id, code: 'S1' }])
+    for (const period of periods)
+      for (const { angle, definition } of variantsOf(
+        { subject: id, entity, period, format: 'square' },
+        catalogue,
+      )) {
+        pages++;
+        const blocks = requestsIn(definition).map((request) => {
+          const indicator = indicators.find((one) => `${one.id}@${one.version}` === request.indicator);
+          return [{ indicator: indicator as Indicator, request }];
+        });
+        const scope = { ...definition.parameters, today: '2025-06-15', timeZone: 'UTC' };
+        const refused = judgePage(blocks, scope, thresholds).filter((one) => 'reason' in one);
+        expect(refused, JSON.stringify([angle, entity, period])).toEqual([]);
+      }
+  expect(pages).toBeGreaterThan(10);
 });

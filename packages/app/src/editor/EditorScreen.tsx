@@ -137,11 +137,12 @@ export function EditorScreen({
       {composer && composition ? (
         <Canvas
           {...{ store, composition, saving, onExportLost, maps, announce }}
+          renew={session?.renew}
           settled={composer.settled}
         />
       ) : (
         // The other region says what failed.
-        <p>{failed ? '' : texts.loading}</p>
+        <p className={failed ? undefined : styles.waiting}>{failed ? '' : texts.loading}</p>
       )}
       <div className={styles.message}>
         <div className={message.text ? '' : styles.empty}>

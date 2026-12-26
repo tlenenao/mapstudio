@@ -1,6 +1,7 @@
 import {
   type AppSettings,
   type Indicator,
+  type LayerPolicy,
   newDefinition,
   newMapBlock,
   protectedLayers,
@@ -21,10 +22,14 @@ const OTHER = 'https://other.example/server/rest/services/Roads/FeatureServer/3'
 const [MAP, ITEM, WMS, FORBIDDEN] = ['a', 'b', 'c', 'd'].map((sign) => sign.repeat(32)) as [
   ...[string, string, string, string],
 ];
-const hiding = (changes: Partial<Indicator> = {}): AppSettings => ({
-  ...SETTINGS,
-  indicators: [{ ...LOCATED, disclosureThreshold: 5, ...changes }],
-});
+/** As the service gives them: the last version of the indicator, and what all its versions protect. */
+const hiding = (...versions: Partial<Indicator>[]): AppSettings => {
+  const all = (versions.length ? versions : [{}]).map((one) => ({
+    ...{ ...LOCATED, disclosureThreshold: 5 },
+    ...one,
+  }));
+  return { ...SETTINGS, indicators: all.slice(-1), protectedLayers: protectedLayers(all) };
+};
 const mapOf = (operationalLayers: unknown[], baseMapLayers: unknown[] = []) => ({
   operationalLayers,
   baseMap: { baseMapLayers },
@@ -67,11 +72,7 @@ async function serviceRefuses(items: Items, settings = hiding()) {
   definition.pages[0]?.blocks.push(
     newMapBlock('map-1', { mode: 'grid', slot: 'main', order: 0, span: null }, MAP),
   );
-  const { policies, maps, indicators } = settings;
-  const rules = {
-    ...{ policies, maps, protectedLayers: protectedLayers(indicators) },
-    seen: new Map([[MAP, seen]]),
-  };
+  const rules = { ...settings, seen: new Map([[MAP, seen]]) };
   return [...refusalsOf(definition, rules, null)].map(({ kind }) => kind);
 }
 
@@ -139,6 +140,25 @@ test.each<[string, object, 'protected' | 'unknown' | null]>([
     // Nothing is hidden: all may be shown.
     expect(await check(items, hiding({ disclosureThreshold: null }))).toEqual({ title: 'Zones' });
   }
+});
+test('an old version still hides its layer, with the highest threshold', async () => {
+  const items = portalOf(mapOf([{ ...FEATURES, url: LAYER }]));
+  const signed = (threshold: number): LayerPolicy => ({
+    ...{ id: 'zones', version: 1, layer: LAYER, types: null, palettes: null, size: null },
+    ...{ labelFields: null, filterFields: null, expert: true },
+    showsProtected: [{ indicator: LOCATED.id, threshold }],
+  });
+  for (const now of [{ disclosureThreshold: null }, { source: { ...LOCATED.source, layerUrl: OTHER } }]) {
+    const settings = hiding({}, now);
+    expect(await check(items, settings)).toEqual({ refused: 'protected' });
+    expect(await serviceRefuses(items, settings)).toEqual(['protected']);
+  }
+  const lowered = hiding({ disclosureThreshold: 11 }, {});
+  for (const [threshold, answer] of [
+    [5, { refused: 'protected' }],
+    [11, { title: 'Zones' }],
+  ] as const)
+    expect(await check(items, { ...lowered, policies: [signed(threshold)] })).toEqual(answer);
 });
 test('a map too large to be judged is refused with its reason, only if something is hidden', async () => {
   const layers = (count: number) => mapOf(Array.from({ length: count }, () => ({ ...FEATURES, url: OTHER })));

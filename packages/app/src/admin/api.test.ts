@@ -28,12 +28,12 @@ test('publish, read, retire', async () => {
   ]);
   expect((await api.read('subject', 'workshop', 1)).content).toEqual(WORKSHOP);
 });
-test('a version is read as it was published, not as it applies', async () => {
+test('a version is read as it was published, whatever threshold was published since', async () => {
   const { service, api } = setup();
   const content = { ...REPAIRS, disclosureThreshold: 5 };
   service.seed('indicator', content);
   service.seed('indicator', { ...content, version: 2, disclosureThreshold: 11 });
-  expect(await api.read('indicator', 'repairs', 1)).toMatchObject({ raisedThreshold: true, content });
+  expect(await api.read('indicator', 'repairs', 1)).toMatchObject({ content });
 });
 test('an entry that the service cannot read is in the list, without its content', async () => {
   const { service, api } = setup();

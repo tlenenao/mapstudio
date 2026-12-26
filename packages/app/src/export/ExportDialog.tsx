@@ -129,6 +129,7 @@ export default function ExportDialog({
   composition,
   settled,
   saving,
+  renew,
   block,
   prints: ofPage,
   opener,
@@ -143,6 +144,8 @@ export default function ExportDialog({
   settled: () => Promise<Composition>;
   /** The page is saved first: the service refuses a revision that it does not have. */
   saving: Pick<Saving, 'getView' | 'subscribe' | 'flush' | 'exportFile'>;
+  /** Reads the thresholds again. True: one went up, and the page is no longer the one that was looked at. */
+  renew: (() => Promise<boolean>) | undefined;
   /** This one alone, in SVG and at its size. */
   block?: string | undefined;
   /** The files of the maps. Without them, a page with a map cannot be exported. */
@@ -289,6 +292,16 @@ export default function ExportDialog({
     // Of this export only: another one prints its maps again.
     const kept: KeptPrints = new Map();
     try {
+      const isRaised = await renew?.().catch(({ code }) => (code === 'session-lost' ? code : 'unread'));
+      if (stop.signal.aborted) return;
+      if (isRaised === 'session-lost') {
+        const { unauthenticated } = FAILURES;
+        return end(stop, {
+          failed: isSaved(saving.getView()) ? unauthenticated : say.notSaved(unauthenticated),
+        });
+      }
+      if (isRaised === 'unread') return end(stop, { failed: say.thresholdsUnread });
+      if (isRaised) return end(stop, { failed: say.raised });
       let page: Composition;
       let document: Composition['document'];
       const step = (text: string) => running.current === stop && setMessage(text);

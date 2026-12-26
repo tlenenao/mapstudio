@@ -144,6 +144,10 @@ export const texts = {
     failed: (problem: string) => `${problem} Écrivez les noms des champs, ou réessayez.`,
     types: { number: 'nombre', date: 'date', text: 'texte', other: 'autre' },
     field: (name: string, type: string) => `${name} (${type})`,
+    touched: (count: number) =>
+      count > 1
+        ? `${count} autres indicateurs lisent cette couche : ils seront protégés aussi.`
+        : 'Un autre indicateur lit cette couche : il sera protégé aussi.',
   },
   leave: {
     title: 'Quitter sans publier ?',

@@ -6,7 +6,6 @@ import {
   type DrawContext,
   element,
   fit,
-  hatch,
   legend,
   MIDDLE,
   max,
@@ -17,7 +16,7 @@ import {
   wrap,
 } from './draw.ts';
 import { changeOf, formatChange, formatNumber } from './numbers.ts';
-import { marksOf, OTHERS, PROTECTED } from './points.ts';
+import { marksOf, OTHERS } from './points.ts';
 import type { ChartInput } from './shape.ts';
 
 export type TableDecor = BlockOf<'table'>['decor'];
@@ -25,7 +24,7 @@ export type TableChange = { word: 'hausse' | 'baisse' | 'stable'; sense: 'good' 
 export type TableView = {
   columns: { name: string; align: 'left' | 'right'; kind: 'text' | 'number' | 'bar' | 'spark' | 'change' }[];
   rows: {
-    // Null: no value, or a protected one when the row is `masked`.
+    // Null: no value.
     cells: (string | null)[];
     // From zero, as a share of the longest: from -1 to 1.
     bar?: number;
@@ -33,10 +32,7 @@ export type TableView = {
     heat?: 0 | 1 | 2 | 3 | 4;
     // Its cell says it in words.
     spark?: (number | null)[];
-    // Places in `spark` of the protected values.
-    hatched?: number[];
     change?: TableChange;
-    masked?: true;
   }[];
   // Rows that are not there.
   cut: number;
@@ -58,16 +54,12 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
   if (input.typed) return viewOfTable(input.typed, decor);
   const { result, others } = input;
   const { grouping, additivity, direction, unit, series, split } = result;
-  // Added up, the groups would give a masked total away: none of them is shown.
-  const marks = marksOf(result).map((mark) =>
-    result.totalMasked ? { ...mark, value: null, previous: null, masked: true } : mark,
-  );
-  const points = new Map(result.points.map((point) => [point.key, point]));
+  const marks = marksOf(result);
   const values = marks.flatMap(({ value }) => value ?? []);
   const longest = max(values.map(Math.abs));
   const [low, high] = [Math.min(...values), Math.max(...values)];
   const compared = result.compare !== 'none';
-  const lines = decor.sparkline && split?.kind === 'time' && !result.totalMasked ? series : undefined;
+  const lines = decor.sparkline && split?.kind === 'time' ? series : undefined;
   const first =
     grouping.kind === 'time'
       ? UNITS[grouping.unit]
@@ -87,44 +79,30 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
       ...(lines ? [{ name: 'Tendance', align: 'left', kind: 'spark' } as const] : []),
       ...others.map((other) => ({ name: headOf(other), align: 'right', kind: 'number' }) as const),
     ],
-    rows: marks.map(({ key, label, value, previous, masked }) => {
-      const hides = result.previousTotalMasked || points.get(key)?.previousMasked;
-      const known = value !== null && previous !== null && !hides;
+    rows: marks.map(({ key, label, value, previous }) => {
+      const known = value !== null && previous !== null;
       const change = known ? changeOf(value, previous, additivity, unit) : null;
       const word = !change ? null : change.amount > 0 ? 'hausse' : change.amount < 0 ? 'baisse' : 'stable';
       const good = (word === 'hausse') === (direction === 'up-is-good');
-      // Added up, the values of a protected row would give it away.
-      const months = masked ? [] : (lines ?? []).map((one) => one.points.find((point) => point.key === key));
-      const spark = months.map((month) => month?.value ?? null);
-      const hatched = months.flatMap((month, i) => (month?.masked ? [i] : []));
+      const spark = (lines ?? []).map((one) => one.points.find((point) => point.key === key)?.value ?? null);
       const ends = spark.filter((one) => one !== null);
       const trend =
         ends.length > 0
-          ? `de ${write(ends[0] as number, result)} à ${write(ends.at(-1) as number, result)}${hatched.length > 0 ? ` (${PROTECTED})` : ''}`
-          : hatched.length > 0 || (lines && result.seriesMasked && !masked)
-            ? 'protégé'
-            : null;
+          ? `de ${write(ends[0] as number, result)} à ${write(ends.at(-1) as number, result)}`
+          : null;
       return {
         cells: [
           label,
           value === null ? null : write(value, result),
           ...(compared
-            ? [
-                masked
-                  ? null
-                  : hides
-                    ? 'protégé'
-                    : known
-                      ? (formatChange(value, previous, additivity, unit) ?? MISSING)
-                      : MISSING,
-              ]
+            ? [known ? (formatChange(value, previous, additivity, unit) ?? MISSING) : MISSING]
             : []),
           ...(lines ? [trend] : []),
           ...beside.map(({ textOf }) => textOf(key)),
         ],
         ...(decor.bars && value !== null ? { bar: longest === 0 ? 0 : value / longest } : {}),
         ...(decor.heat && value !== null ? { heat: classOf(value, low, high) } : {}),
-        ...(ends.length > 0 ? { spark, ...(hatched.length > 0 ? { hatched } : {}) } : {}),
+        ...(ends.length > 0 ? { spark } : {}),
         ...(decor.arrows && word
           ? {
               change: {
@@ -133,7 +111,6 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
               } as const,
             }
           : {}),
-        ...(masked ? { masked } : {}),
       };
     }),
     cut: 0,
@@ -147,7 +124,7 @@ function besideOf(other: DataResult, keys: ReadonlySet<string>) {
   const folds = marks.has(OTHERS);
   const textOf = (key: string): string => {
     const mark = marks.get(key);
-    if (mark?.masked || other.totalMasked) return 'protégé';
+    if (other.totalMasked) return 'protégé';
     if (key === OTHERS && !same) return 'non comparable';
     if (!mark && folds) return 'non détaillé';
     return mark?.value == null ? MISSING : write(mark.value, other);
@@ -296,9 +273,6 @@ function footOf(pen: Pen, rows: TableView['rows'], cut: number, sentences: reado
   const wrapped = said.map((one) => wrap(one, pen.width, 5, pen.measure));
   if (wrapped.some((lines, i) => lines.join(' ') !== said[i])) return null;
   const notes = legend(pen, [
-    ...(rows.some(({ masked, hatched }) => masked || hatched)
-      ? [{ mark: 'hatch', label: PROTECTED } as const]
-      : []),
     ...(cut > 0 ? [{ mark: 'none', label: cutText(cut) } as const] : []),
     ...wrapped.flat().map((label) => ({ mark: 'none', label }) as const),
   ]);
@@ -336,7 +310,6 @@ function draw(pen: Pen, view: TableView, layout: Layout): SvgNode[] {
   // One zero for all the bars, and room on its left only for negative values.
   const lengths = view.rows.map((row) => row.bar ?? 0);
   const [low, high] = [Math.min(0, ...lengths), Math.max(0, ...lengths)];
-  const hidden: Parameters<typeof hatch>[0][number][] = [];
   const nodes: SvgNode[] = columns.flatMap(({ head: lines, align, x, width, kind, text: own }) => {
     // Above its figures, which are on the left of the bars.
     const isBar = kind === 'bar' && max(lines.map((one) => pen.measure(one, 700, HEAD * size))) <= own;
@@ -375,29 +348,17 @@ function draw(pen: Pen, view: TableView, layout: Layout): SvgNode[] {
       const isHeat = c === valued && row.heat !== undefined;
       const fill = isHeat ? (theme.palettes.sequential[row.heat as number] as string) : background;
       if (cell == null) {
-        if (row.masked) {
-          const box = {
-            x,
-            y: middle - 0.45 * em,
-            width: kind === 'bar' ? width : Math.min(width, 3 * em),
-            height: 0.9 * em,
-          };
-          hidden.push(kind === 'bar' || align === 'left' ? box : { ...box, x: x + width - box.width });
-        } else {
-          const at = align === 'left' ? x : right;
-          nodes.push(
-            pen.write(at, baseline, MISSING, { fill: muted, ...(align === 'left' ? {} : { anchor: 'end' }) }),
-          );
-        }
+        const at = align === 'left' ? x : right;
+        nodes.push(
+          pen.write(at, baseline, MISSING, { fill: muted, ...(align === 'left' ? {} : { anchor: 'end' }) }),
+        );
         continue;
       }
       if (kind === 'spark') {
         if (row.spark) {
           const box = { x, y: middle - 0.5 * em, width: Math.min(width, 12 * em), height: em };
           nodes.push(...spark(row.spark, box, color, accent));
-          const step = box.width / row.spark.length;
-          for (const i of row.hatched ?? []) hidden.push({ ...box, x: x + i * step, width: step });
-        } else nodes.push(pen.write(x, baseline, clean(cell, 300)));
+        }
         continue;
       }
       if (isHeat) {
@@ -435,7 +396,6 @@ function draw(pen: Pen, view: TableView, layout: Layout): SvgNode[] {
       }
     }
   }
-  if (hidden.length > 0) nodes.push(hatch(hidden, muted));
   const notes = footOf(pen, rows, view.rows.length - count + view.cut, view.notes);
   if (notes && notes.nodes.length > 0)
     nodes.push(element('g', { transform: `translate(0 ${round(bottom + 0.3 * em)})` }, notes.nodes));
@@ -490,10 +450,10 @@ export function describeTable(title: string, { columns, rows, cut, notes = [] }:
   const about = `Tableau${name ? ` « ${name} »` : ''}. ${count(rows.length + cut, 'ligne', 'lignes')}, ${count(columns.length, 'colonne', 'colonnes')}.`;
   const end = [...(cut > 0 ? [cutText(cut)] : []), ...notes].map((note) => ` ${note}.`).join('');
   let text = about;
-  for (const [i, { cells, change, masked }] of rows.entries()) {
+  for (const [i, { cells, change }] of rows.entries()) {
     const said = cells.flatMap((cell, c) => {
       const kind = columns[c]?.kind;
-      const value = cell === null ? (masked ? PROTECTED : 'non disponible') : clean(cell, 100);
+      const value = cell === null ? 'non disponible' : clean(cell, 100);
       const word = kind === 'change' && change && cell !== null ? `${change.word} ` : '';
       return c === 0 && kind === 'text' ? [] : [`${names[c] ? `${names[c]} ` : ''}${word}${value}`];
     });

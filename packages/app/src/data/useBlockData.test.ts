@@ -9,7 +9,7 @@ import {
   pageOf,
   type ZoneShapes,
 } from '@mapstudio/core';
-import { type DataClient, DataError, type DataScope } from '@mapstudio/data';
+import { type DataClient, DataError, type DataScope, type Frame } from '@mapstudio/data';
 import { PARTS, REPAIRS, SETTINGS, WAIT_TIME, ZONES } from '@mapstudio/data/testing';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -157,6 +157,7 @@ describe('in a page', async () => {
         _scope: DataScope,
         _signal?: AbortSignal,
         _keys?: readonly string[],
+        _frame?: Frame | null,
       ) =>
         ({
           ...{ indicator: `${indicator.id}@${indicator.version}`, total: 240 },
@@ -168,7 +169,12 @@ describe('in a page', async () => {
     const service = vi.fn(async (_path: string, _init?: RequestInit) => unknown());
     vi.stubGlobal('fetch', service);
     const session = {
-      ...openData(auth, { portalUrl: 'https://portal.example/portal', clientId: 'x' }, settings),
+      ...openData(
+        auth,
+        { portalUrl: 'https://portal.example/portal', clientId: 'x' },
+        settings,
+        async () => settings,
+      ),
       data: { fingerprint, run, reference, shapes } as unknown as DataClient,
     };
     const root = createRoot(node(1, { ownerDocument: doc }) as unknown as Element);
@@ -360,13 +366,12 @@ describe('in a page', async () => {
     });
     test('with a raised threshold, it is asked with that one, and says so', async () => {
       const raised = { ...OLD, disclosureThreshold: 11 };
-      tab.service.mockResolvedValue(
-        Response.json({ content: raised, retired: false, raisedThreshold: true }),
-      );
+      tab.settings.thresholds = [{ layer: OLD.source.layerUrl, threshold: 11 }];
+      tab.service.mockResolvedValue(entry(OLD));
       tab.show(page(OLD, 2024));
       await tab.expectShown(total(240));
       expect(tab.version('repairs@7')).toEqual({
-        ...{ status: 'ready', indicator: raised, retired: false, isRaised: true },
+        ...{ status: 'ready', indicator: OLD, retired: false, isRaised: true },
       });
       expect(tab.run.mock.calls.map(([indicator]) => indicator)).toEqual([raised]);
     });
@@ -384,7 +389,11 @@ describe('in a page', async () => {
           ['b', { status: 'ready', loaded: { result: { indicator: 'repairs@6' } } }],
         ]),
       );
-      expect(tab.run.mock.calls.map(([indicator]) => indicator)).toEqual([OLD, older]);
+      expect(tab.run.mock.calls.map(([indicator]) => indicator)).toEqual([
+        OLD,
+        // One threshold for a layer: the highest.
+        { ...older, disclosureThreshold: 5 },
+      ]);
     });
     test.each([
       ['offered', REPAIRS],
@@ -526,34 +535,6 @@ describe('in a page', async () => {
         message: texts.data.refusals['unknown-entity'],
       });
     });
-    test('a group hidden for one indicator is hidden for all, and the block is then left alone', async () => {
-      const point = (key: string, value: number | null) =>
-        value === null ? { key, label: key, value, masked: true as const } : { key, label: key, value };
-      tab.run.mockImplementation(async ({ id }) => ({
-        ...result(90),
-        ...{ indicator: `${id}@1`, points: [point('a', 50), point('b', id === 'parts' ? null : 40)] },
-      }));
-      const groupBy = { kind: 'dimension', dimension: 'zone', limit: 4 };
-      tab.show(page(REPAIRS, 2024, { groupBy, with: [versionOf(PARTS)] }));
-      const hidden = { total: null, totalMasked: true, points: [point('a', 50), point('b', null)] };
-      await tab.expectShown({ status: 'ready', loaded: { result: hidden, others: [hidden] } });
-      const shown = tab.last();
-      // The same block twice: neither takes the place of the other.
-      const twice = page(REPAIRS, 2024, { groupBy, with: [versionOf(PARTS)] });
-      const [block] = pageOf(twice).blocks;
-      if (block) pageOf(twice).blocks.push({ ...block, id: 'b' });
-      tab.show(twice);
-      await settle();
-      expect(tab.last()).toBe(shown);
-    });
-    test('another indicator that a block of its own already asked for is masked too', async () => {
-      const month = { groupBy: { kind: 'time', unit: 'month' } };
-      tab.show(page(PARTS, 2024, month));
-      await tab.expectShown({ status: 'ready' });
-      tab.show(page(REPAIRS, 2024, { ...month, with: [versionOf(PARTS)] }));
-      await tab.expectShown({ status: 'ready', loaded: { others: [{ total: 240 }] } });
-      expect(tab.run).toHaveBeenCalledTimes(2);
-    });
     test('the main one that failed is the failure of the block', async () => {
       tab.run.mockRejectedValue(new DataError('denied'));
       tab.show(page(REPAIRS, 2024, wide));
@@ -591,6 +572,128 @@ describe('in a page', async () => {
       tab.show(page(REPAIRS, 2024, { with: ['parts@7'] }));
       await tab.expectShown({ status: 'ready', loaded: { others: [{ indicator: 'parts@7' }] } });
       expect(tab.run.mock.calls[1]?.[0]).toEqual(older);
+    });
+  });
+  describe('a layer with a threshold', () => {
+    const SAFE: Indicator = { ...REPAIRS, disclosureThreshold: 5 };
+    const zone = { groupBy: { kind: 'dimension', dimension: 'zone', limit: 4 } };
+    const month = { groupBy: { kind: 'time', unit: 'month' } };
+    const both = (first: object, second: object, change: (block: object) => object = (one) => one) => {
+      const definition = page(REPAIRS, 2024, first);
+      const [other] = pageOf(page(REPAIRS, 2024, second)).blocks;
+      pageOf(definition).blocks.push({ ...change(other as object), id: 'b' } as never);
+      return definition;
+    };
+    beforeEach(() => {
+      tab.settings.indicators[0] = SAFE;
+    });
+    test('the block that asks for too much says what to take away, and sends nothing', async () => {
+      tab.show(both(zone, month));
+      await tab.expectShown(total(240));
+      expect(tab.all().get('b')).toEqual({
+        ...{ status: 'error', isLasting: true },
+        message: texts.data.refusals['protected-grouping'],
+      });
+      expect(tab.run).toHaveBeenCalledTimes(1);
+      // What the whole page asks goes with the only request.
+      expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
+    });
+    test('the thresholds of the catalogue count, without any indicator of the page that has one', async () => {
+      tab.settings.indicators[0] = REPAIRS;
+      tab.settings.thresholds = [{ layer: REPAIRS.source.layerUrl, threshold: 11 }];
+      tab.show(both(zone, month));
+      await tab.expectShown(total(240));
+      expect(tab.all().get('b')).toMatchObject({ message: texts.data.refusals['protected-grouping'] });
+      expect(tab.run.mock.calls.map(([one]) => one.disclosureThreshold)).toEqual([11]);
+      expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
+    });
+    test('a table typed on the page is not judged, and takes nothing from the rule of the others', async () => {
+      const definition = both(zone, month);
+      definition.tables.push({
+        ...{ id: 't', name: 'Visites', source: 'Comptage', date: '2026-01-10' },
+        columns: [
+          { name: 'Mois', kind: 'text' },
+          { name: 'Visites', kind: 'number' },
+        ],
+        rows: [['Janvier', 2]],
+      });
+      const { blocks } = pageOf(definition);
+      const data = { from: 'table', table: 't', label: 0, value: 1, previous: null, with: [] };
+      // First of the page: its grouping is not that of the page.
+      blocks.unshift(Object.assign(structuredClone(blocks[0] as (typeof blocks)[number]), { id: 't', data }));
+      tab.show(definition);
+      await tab.expectShown(total(240));
+      expect(tab.all().get('t')).toMatchObject({
+        status: 'ready',
+        loaded: { result: { total: 2, typed: true } },
+      });
+      expect(tab.all().get('b')).toMatchObject({ message: texts.data.refusals['protected-grouping'] });
+      expect(tab.run).toHaveBeenCalledTimes(1);
+      expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
+    });
+    test('of several pages, only the first is shown, judged and asked', async () => {
+      const [first, second] = [pageOf(page(REPAIRS, 2024, zone)), pageOf(page(REPAIRS, 2024, month))];
+      const other = { ...second, id: 'q', blocks: second.blocks.map((block) => ({ ...block, id: 'b' })) };
+      tab.show({ ...page(REPAIRS, 2024), pages: [first, other] });
+      await tab.expectShown(total(240));
+      expect([...tab.all().keys()]).toEqual(['a']);
+      expect(tab.run).toHaveBeenCalledTimes(1);
+      expect(tab.run.mock.calls[0]?.[1]).toMatchObject(zone);
+    });
+    test('a refused map reads neither its zones nor its series', async () => {
+      const map = (block: object) => ({
+        ...block,
+        ...{ type: 'chart', kind: 'schematic-map', title: null },
+        options: { ...neutralOptions(), multiples: true },
+      });
+      const crossed = { ...zone, splitBy: { kind: 'dimension', dimension: 'type', limit: 3 } };
+      tab.show(both({}, crossed, map));
+      await tab.expectShown(total(240));
+      expect(tab.all().get('b')).toMatchObject({ message: texts.data.refusals['protected-split'] });
+      expect(tab.run).toHaveBeenCalledTimes(1);
+      expect(tab.shapes).not.toHaveBeenCalled();
+    });
+    test.each([
+      ['protected-period', { period: { kind: 'year', year: 2023 } }],
+      ['protected-entity', { entity: NORTH }],
+    ] as const)('%s: only what the page itself asks', async (reason, own) => {
+      tab.show(page(REPAIRS, 2024, own));
+      await tab.expectShown({ status: 'error', message: texts.data.refusals[reason] });
+      expect(tab.run).not.toHaveBeenCalled();
+      expect(tab.fingerprint).not.toHaveBeenCalled();
+    });
+    test('a block that joins the page changes what the others may show: they are read again', async () => {
+      tab.show(page(REPAIRS, 2024));
+      await tab.expectShown(total(240));
+      tab.show(both({}, zone));
+      await vi.waitFor(() => expect(tab.run).toHaveBeenCalledTimes(3));
+      expect(tab.run.mock.calls.map((call) => call[5]?.groupBy?.kind)).toEqual([
+        undefined,
+        'dimension',
+        'dimension',
+      ]);
+    });
+    test('what is taken away brings the block back', async () => {
+      tab.show(page(REPAIRS, 2024, { period: { kind: 'year', year: 2023 } }));
+      await tab.expectShown({ status: 'error' });
+      tab.show(page(REPAIRS, 2024));
+      await tab.expectShown(total(240));
+    });
+    test('nothing is asked of a layer while an indicator that may protect it is read', async () => {
+      const { promise, resolve } = Promise.withResolvers<Response>();
+      tab.service.mockReturnValue(promise);
+      tab.settings.indicators[0] = REPAIRS;
+      const definition = both(zone, month);
+      const old = { ...SAFE, version: 7 };
+      const [other] = pageOf(page(old, 2024)).blocks;
+      pageOf(definition).blocks.unshift({ ...(other as object), id: 'c' } as never);
+      tab.show(definition);
+      await settle();
+      expect(tab.run).not.toHaveBeenCalled();
+      resolve(Response.json({ content: old, retired: false }));
+      await tab.expectShown(total(240));
+      expect(tab.all().get('b')).toMatchObject({ status: 'error' });
+      expect(tab.run.mock.calls.map(([one]) => one.disclosureThreshold)).toEqual([5, 5]);
     });
   });
   describe('the contours of a map', () => {

@@ -29,7 +29,7 @@ export function chartMessage(kind: ChartKind, input: ChartInput): string | null 
   if (isTooLarge(input)) return 'Valeur trop grande pour être dessinée';
   // Nothing to share out, which is not a lack of data.
   const share = shapeOf(kind)?.question === 'what-share';
-  if (share && partsOf(marks, result.total)?.every(({ weight }) => weight === 0)) return 'Total : 0';
+  if (share && partsOf(marks).every(({ weight }) => weight === 0)) return 'Total : 0';
   return null;
 }
 
@@ -57,5 +57,6 @@ export function renderFigure(
 export const NO_TABLE = 'Ce tableau n’a pas pu être chargé';
 export function renderTable(input: ChartInput, decor: TableDecor, context: DrawContext): SvgNode {
   const table = loadedTable();
+  if (input.result.totalMasked) return message(context, PROTECTED);
   return table ? table.renderTable(table.tableOf(input, decor), context) : message(context, NO_TABLE);
 }

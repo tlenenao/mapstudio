@@ -1,5 +1,4 @@
 import { expect, test } from 'vitest';
-import { masked } from '../charts/testing/index.ts';
 import { variantsOf } from '../create/index.ts';
 import { CATALOGUE, CHOICE, INDICATORS, indicatorOf, subjectOf } from '../create/testing/index.ts';
 import { type Fact, factsOf } from '../facts/index.ts';
@@ -473,11 +472,15 @@ test('a fact has a short key, and gives the names of its holes only', () => {
   expect(known.facts.get('f2')).toBe(facts[1]);
   expect(contextWith({ facts: range(30, () => EVERY_FACT) }).facts).toHaveLength(24);
 });
-test('a masked value gives no fact', () => {
-  const hidden = inputOf({ points: [masked('G1')], total: 4, totalMasked: true, compare: 'previous-year' });
-  const context = contextWith({ facts: factsOf([hidden], 'overview') });
-  expect(context.facts).toEqual([]);
-  expect(JSON.stringify(context)).not.toContain('Zone G1');
+test('a protected total gives no fact', () => {
+  const hidden = inputOf({
+    points: [],
+    total: null,
+    totalMasked: true,
+    previousTotal: 4,
+    compare: 'previous-year',
+  });
+  expect(contextWith({ facts: factsOf([hidden], 'overview') }).facts).toEqual([]);
 });
 
 const pages: [string, Definition][] = [

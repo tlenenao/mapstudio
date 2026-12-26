@@ -1,4 +1,5 @@
 import type { Question } from '../charts/index.ts';
+import { withPageThreshold } from '../disclosure/threshold.ts';
 import {
   type ChartKind,
   type DataRequest,
@@ -9,7 +10,6 @@ import {
   neutralRequest,
   type Period,
   type SplitBy,
-  sameLayer,
   type TimeUnit,
 } from '../schema/index.ts';
 import type { Catalogue, Choice } from './variants.ts';
@@ -31,19 +31,10 @@ export function monthsOf(period: Period): number {
   }
 }
 
-/** The threshold of one indicator holds for all those that read its layer. */
-function withThreshold(indicator: Indicator, all: readonly Indicator[]): Indicator {
-  const own = all.flatMap(({ source, disclosureThreshold }) =>
-    disclosureThreshold !== null && sameLayer(source.layerUrl, indicator.source.layerUrl)
-      ? [disclosureThreshold]
-      : [],
-  );
-  return own.length > 0 ? { ...indicator, disclosureThreshold: Math.max(...own) } : indicator;
-}
 /** The indicators of a subject that have data for this entity and this period, with what can group or compare them. */
 export function usableOf(
   { subject, entity, period }: Omit<Choice, 'format'>,
-  { indicators, zonings }: Pick<Catalogue, 'indicators' | 'zonings'>,
+  { indicators, zonings, thresholds }: Pick<Catalogue, 'indicators' | 'zonings' | 'thresholds'>,
 ): Indicator[] {
   const above = new Set<string>();
   const parentOf = (level: string) => zonings.find(({ id }) => id === level)?.parent?.zoning;
@@ -52,7 +43,11 @@ export function usableOf(
     above.add(level);
     level = parentOf(level);
   }
-  return indicators
+  const raised = withPageThreshold(
+    indicators.map((indicator) => ({ indicator, spread: false })),
+    thresholds,
+  );
+  return raised
     .filter(
       (indicator) =>
         indicator.subject === subject &&
@@ -60,7 +55,7 @@ export function usableOf(
         (!indicator.date || monthsOf(period) >= MONTHS[indicator.date.finest]),
     )
     .map((indicator) => ({
-      ...withThreshold(indicator, indicators),
+      ...indicator,
       // The entity is in a single group of the levels above.
       dimensions: indicator.dimensions.filter(({ zoning }) => zoning === null || !above.has(zoning)),
       // Compared to itself, an entity says nothing; without an entity, neither does the level of one.
@@ -224,9 +219,16 @@ export function framed(
   return { groups: groups ?? frame?.groups ?? null, fields, conditions };
 }
 
+// The year before would share days with this period.
+const isOverYear = (period: Period): boolean =>
+  period.kind === 'between'
+    ? Temporal.PlainDate.compare(Temporal.PlainDate.from(period.from).add({ years: 1 }), period.to) <= 0
+    : monthsOf(period) > 12;
+
 /**
  * The request of a question on a page: what differs from its parameters is written in it. With a threshold, nothing
- * differs: the period and the entity of the page, by a list that everyone knows, and no reference.
+ * differs: the period and the entity of the page, by a list that everyone knows, no reference, and no
+ * comparison that would count a day twice.
  */
 export function askFor(
   question: Question,
@@ -252,7 +254,8 @@ export function askFor(
   if (!own || (isProtected && (splitBy || own.period))) return null;
   if (splitBy?.kind === 'time' && monthsOf(own.period ?? period) > MAX_SERIES * MONTHS[splitBy.unit])
     return null;
-  return { ...request, ...own, ...(isPeers ? { entity: null } : {}) };
+  const compare = isProtected && isOverYear(period) ? 'none' : request.compare;
+  return { ...request, compare, ...own, ...(isPeers ? { entity: null } : {}) };
 }
 
 /** Those of the blocks of every page, each once, in their order. */

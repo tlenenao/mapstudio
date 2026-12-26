@@ -39,13 +39,13 @@ export type Flow = {
   /** The map had a filter. The figures are without it: this is said at every step. */
   isFilterLeft: boolean;
 };
-export type Offered = Pick<AppSettings, 'subjects' | 'indicators' | 'zonings'>;
+export type Offered = Pick<AppSettings, 'subjects' | 'indicators' | 'zonings' | 'thresholds'>;
 
 export const catalogueOf = (
-  { subjects, indicators, zonings }: Offered,
+  { subjects, indicators, zonings, thresholds }: Offered,
   webmap: string | null = null,
 ): Catalogue => ({
-  ...{ subjects, indicators, zonings },
+  ...{ subjects, indicators, zonings, thresholds },
   templates: webmap === null ? TEMPLATES : [...TEMPLATES, ...MAP_TEMPLATES],
 });
 /** Those that have something to show, from this layer if there is one. */

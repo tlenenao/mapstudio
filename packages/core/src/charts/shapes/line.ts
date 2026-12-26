@@ -1,5 +1,5 @@
 import { tint } from '../../theme/colors.ts';
-import { ASCENT, cross, crosses, element, hatch, legend, type Pen, round } from '../draw.ts';
+import { ASCENT, cross, crosses, element, legend, type Pen, round } from '../draw.ts';
 import { areaPath, linePath } from '../paths.ts';
 import type { Mark } from '../points.ts';
 import {
@@ -68,14 +68,7 @@ function draw(
     const points = marks.map(({ value }, index) =>
       value === null ? null : { index, x: x(index), y: y(value) },
     );
-    // Masked neighbours make a single band.
-    const bands = marks.flatMap(({ masked }, index) => {
-      if (!masked || marks[index - 1]?.masked) return [];
-      let end = index + 1;
-      while (marks[end]?.masked) end++;
-      return [{ x: left + index * step, y: top, width: (end - index) * step, height: bottom - top }];
-    });
-    return { left, step, x, y, points, bands, zero: cropped ? null : y(0) };
+    return { left, step, x, y, points, zero: cropped ? null : y(0) };
   };
 
   // Values on the points when they all fit, without an axis; otherwise the axis.
@@ -95,7 +88,7 @@ function draw(
     place = placeIn(left, top + 0.6 * em, bottom, axis);
     labels = [];
   }
-  const { left, step, points, bands, x, zero } = place;
+  const { left, step, points, x, zero } = place;
 
   const color = pen.theme.series[0] as string;
   const { muted, background } = pen.theme.colors;
@@ -103,8 +96,8 @@ function draw(
   const dots = points.filter(
     (point): point is Point => !!point && (!axis || (!points[point.index - 1] && !points[point.index + 1])),
   );
-  const missing = marks.flatMap(({ value, masked }, index) =>
-    value === null && !masked ? [cross(x(index), bottom - 0.5 * em, Math.min(em, 2 * step))] : [],
+  const missing = marks.flatMap(({ value }, index) =>
+    value === null ? [cross(x(index), bottom - 0.5 * em, Math.min(em, 2 * step))] : [],
   );
   const stroke = {
     fill: 'none',
@@ -114,7 +107,6 @@ function draw(
   } as const;
   const nodes = [...notes.nodes];
   if (axis) nodes.push(...drawAxis(pen, axis, place.y, axis.width, width));
-  if (bands.length > 0) nodes.push(hatch(bands, muted));
   if (filled)
     nodes.push(element('path', { d: areaPath(points, zero ?? bottom), fill: tint(color, background) }));
   if (zero !== null) {
@@ -152,10 +144,10 @@ function labelsOf(
   pen: Pen,
   marks: readonly Mark[],
   reading: Reading,
-  place: { points: (Point | null)[]; bands: { x: number; width: number }[]; zero: number | null },
+  place: { points: (Point | null)[]; zero: number | null },
   floor: number,
 ): Label[] | null {
-  const { points, bands, zero } = place;
+  const { points, zero } = place;
   if (points.filter(Boolean).length > MAX_LABELS) return null;
   const { em, line: lineHeight, width } = pen;
   const placed: { left: number; right: number; top: number }[] = [];
@@ -181,7 +173,7 @@ function labelsOf(
       const taken = placed.some(
         (other) => other.right > left && other.left < right && Math.abs(other.top - top) < lineHeight,
       );
-      return !crossed && !taken && bands.every((band) => band.x >= right || band.x + band.width <= left);
+      return !crossed && !taken;
     };
     const tops = [point.y - lineHeight - 0.5 * em, point.y + 0.45 * em];
     const top = (summit ? tops : tops.reverse()).find(free);

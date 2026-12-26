@@ -1,7 +1,6 @@
 import {
   type AppSettings,
   createScale,
-  protectedLayers,
   type RefusalKind,
   readAtOnce,
   seeWebMap,
@@ -49,15 +48,16 @@ const reasonOf = (kind: RefusalKind) =>
 export async function checkWebmap(
   client: Client,
   id: string,
-  { indicators, policies, maps }: Pick<AppSettings, 'indicators' | 'policies' | 'maps'>,
+  { policies, protectedLayers, maps }: Pick<AppSettings, 'policies' | 'protectedLayers' | 'maps'>,
   signal: AbortSignal,
 ): Promise<Checked> {
   try {
     const [{ title, type }, map] = await Promise.all([client.item(id, signal), see(client, id, signal)]);
     if (type !== 'Web Map') return { refused: 'unread' };
     const drawn = map ? [...map.layers, ...map.basemap] : 'map-too-large';
-    const settings = { ...maps, protectedLayers: protectedLayers(indicators) };
-    const kinds = [...webMapProblems(drawn, policies, settings)].map(({ kind }) => reasonOf(kind));
+    const kinds = [...webMapProblems(drawn, policies, { ...maps, protectedLayers })].map(({ kind }) =>
+      reasonOf(kind),
+    );
     // The surest reason first.
     const refused = kinds.find((kind) => kind === 'protected') ?? kinds[0];
     return refused ? { refused } : { title: String(title ?? '') };

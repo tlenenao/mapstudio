@@ -12,7 +12,7 @@ export { MapSettings } from './MapSettings.tsx';
 export { placeOf } from './place.ts';
 export { mayReopen, warningsOf } from './warnings.ts';
 
-export type MapSession = Pick<DataSession, 'auth' | 'portalUrl' | 'settings' | 'data'>;
+export type MapSession = Pick<DataSession, 'auth' | 'portalUrl' | 'settings' | 'data' | 'renew'>;
 export type Maps = typeof import('@mapstudio/map');
 // Told by its code only: the message of the browser may hold an address.
 const failure = (code: MapProblem) => Object.assign(new Error(code), { code });
