@@ -292,7 +292,12 @@ export function SidePanel({
     setTries(tries + 1);
   };
   const section = (key: string, title: string, settings: ReactNode) => (
-    <section key={key} className={styles.panel} aria-labelledby="block-settings">
+    <section
+      key={key}
+      className={styles.panel}
+      aria-labelledby="block-settings"
+      data-tour={key === block?.id ? block.type : key}
+    >
       <h2 id="block-settings" ref={heading} tabIndex={-1} className={styles.title}>
         {title}
       </h2>
@@ -499,7 +504,9 @@ export function SidePanel({
           {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
           {pageOf(definition, page).blocks.length === 0 && !isChoosing && <p>{texts.blocks.empty}</p>}
           {block?.type === 'text' && editing !== block.id && (
-            <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
+            <p data-tour={isAutoSources(block) ? undefined : 'text'}>
+              {isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}
+            </p>
           )}
           {block && canBeAuto(block) && block.mode !== 'auto' && (
             <Button

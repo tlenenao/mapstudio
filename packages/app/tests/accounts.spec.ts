@@ -100,7 +100,9 @@ test('a transfer: counted, confirmed with both names, done, with the keyboard al
 }) => {
   await page.goto('/admin');
   await signIn(page);
-  await page.getByRole('tab', { name: 'Politiques des couches' }).focus();
+  await page.getByRole('tab', { name: 'Habillages' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Politiques des couches' })).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Transfert' })).toBeFocused();
   await expect(field(page, 'Compte qui donne')).toBeVisible();

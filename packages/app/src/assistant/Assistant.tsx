@@ -241,6 +241,7 @@ export function Assistant({
         className={blocks.side}
         aria-label={say.title}
         data-panel
+        data-tour="assistant"
         // On its way down: the fields and the buttons keep it for them.
         onKeyDownCapture={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing || !(isThinking || isShown)) return;

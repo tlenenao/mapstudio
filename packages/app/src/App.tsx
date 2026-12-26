@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Link, Route, Switch } from 'wouter';
+import { HelpButton } from './onboarding/HelpButton.tsx';
 import { SignedIn } from './SignedIn.tsx';
 import { SignOut } from './SignOut.tsx';
 import { CALLBACK } from './session.ts';
@@ -37,6 +38,7 @@ export function App() {
                   <Route path="/">
                     <header>
                       <Link href="/a-propos">{texts.about}</Link> <SignOut auth={session.auth} />{' '}
+                      <HelpButton auth={session.auth} isOffering />{' '}
                       <Suspense>
                         <Notices auth={session.auth} />
                       </Suspense>

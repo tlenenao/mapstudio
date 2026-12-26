@@ -152,16 +152,16 @@ const budgets = [
     ],
   },
   {
+    screen: 'admin, a skin open',
+    limit: 200,
+    modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/themes/SkinForm.tsx'],
+  },
+  {
     // With the dialog and the text field, which the forms have too.
     screen: 'admin, the transfer and the audit',
     limit: 25,
     modules: ['src/admin/Transfer.tsx', 'src/admin/Audit.tsx'],
     with: ['index.html', 'src/admin/Admin.tsx'],
-  },
-  {
-    screen: 'admin, a skin open',
-    limit: 200,
-    modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/themes/SkinForm.tsx'],
   },
   // Once the page has a map, without the SDK, which comes after it.
   {
@@ -176,6 +176,13 @@ const budgets = [
     limit: 10,
     modules: ['src/editor/Palette.tsx', 'src/assistant/command.ts'],
     with: editor,
+  },
+  // Once one of them is asked for, on any screen.
+  {
+    screen: 'help and tour',
+    limit: 6,
+    modules: ['src/onboarding/Help.tsx'],
+    with: ['index.html'],
   },
   // Once it is asked for.
   {

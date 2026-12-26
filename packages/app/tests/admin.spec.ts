@@ -152,6 +152,17 @@ test.describe('the access', () => {
     await expect(tab(page, 'Sujets')).toBeFocused();
     await expect(row(page, 'Atelier')).toBeVisible();
   });
+  test('all the tabs fit in a narrow window', async ({ page, catalogue }) => {
+    catalogue.rights = ['indicators', 'settings'];
+    // A window of 640 pixels at a zoom of 200 %.
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page);
+    await expect(page.getByRole('tab')).toHaveCount(7);
+    for (const one of await page.getByRole('tab').all())
+      expect((await one.boundingBox())?.width).toBeGreaterThan(40);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await test.info().attach('tabs', { body: await page.screenshot(), contentType: 'image/png' });
+  });
   test('each tab, list and form, is accessible', async ({ page }) => {
     await open(page);
     await expectAccessible(page);

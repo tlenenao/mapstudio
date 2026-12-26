@@ -52,7 +52,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
   };
   const warnings = warningsOf(reading, definition);
   return (
-    <main className={styles.reader}>
+    <main className={styles.reader} data-tour="reader">
       <header className={styles.header}>
         <div>
           <h1 className={styles.title}>{definition.title.text.trim() || say.untitled}</h1>
