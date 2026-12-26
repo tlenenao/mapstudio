@@ -34,6 +34,9 @@ export const texts = {
     text: 'Il sert à publier les sujets, les indicateurs et les politiques des couches. Demandez ce droit à la personne qui gère MapStudio.',
   },
   sorts,
+  // Beside the catalogue: each one is loaded when it is opened.
+  screens: { transfer: 'Transfert', audit: 'Journal' },
+  noScreen: 'Cet écran n’a pas pu s’ouvrir. Rechargez la page.',
   retry: 'Réessayer',
   cancel: 'Annuler',
   list: {

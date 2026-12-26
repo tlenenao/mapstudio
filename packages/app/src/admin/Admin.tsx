@@ -2,7 +2,9 @@ import type { CatalogueKind, Right } from '@mapstudio/core';
 import { Banner, Button } from '@mapstudio/ui';
 import {
   type KeyboardEvent,
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useState,
@@ -27,14 +29,23 @@ import { type Message, reloading } from './Notice.tsx';
 const loadForms = () => import('./forms.tsx');
 type Forms = Awaited<ReturnType<typeof loadForms>>;
 
-/** Each part of the catalogue that a person can manage: and the right it asks for. */
-export const TABS: readonly {
-  kind: CatalogueKind & keyof typeof texts.sorts;
-  right: Right;
-}[] = [
+const failed = () => ({ default: () => <Banner tone="error">{texts.noScreen}</Banner> });
+// On demand too: beside the catalogue.
+const SCREENS = {
+  transfer: lazy(() => import('./Transfer.tsx').catch(failed)),
+  audit: lazy(() => import('./Audit.tsx').catch(failed)),
+};
+type Sort = CatalogueKind & keyof typeof texts.sorts;
+type Tab = Sort | keyof typeof SCREENS;
+const isScreen = (kind: Tab): kind is keyof typeof SCREENS => Object.hasOwn(SCREENS, kind);
+
+/** Each part of the catalogue that a person can manage, then the other screens, and the right that each asks for. */
+export const TABS: readonly { kind: Tab; right: Right }[] = [
   { kind: 'subject', right: 'indicators' },
   { kind: 'indicator', right: 'indicators' },
   { kind: 'layer-policy', right: 'settings' },
+  { kind: 'transfer', right: 'settings' },
+  { kind: 'audit', right: 'settings' },
 ];
 
 const UNTOUCHED = { aside: [], isTyped: false, isDirty: false, unsure: null };
@@ -182,11 +193,13 @@ function Manager({
     const draft = (content as Draft | null) ?? { id };
     open({ key, kind, base: { id, version }, draft, ...UNTOUCHED });
   };
-  const create = () => {
-    const key = `${current.kind}:new:${crypto.randomUUID()}`;
-    open({ key, kind: current.kind, base: null, draft: {}, ...UNTOUCHED });
+  const create = (kind: Sort) => {
+    const key = `${kind}:new:${crypto.randomUUID()}`;
+    open({ key, kind, base: null, draft: {}, ...UNTOUCHED });
   };
-  const Form = isLoaded ? forms.FORMS[current.kind] : undefined;
+  const { kind } = current;
+  const Screen = isScreen(kind) ? SCREENS[kind] : null;
+  const Form = isLoaded && !isScreen(kind) ? forms.FORMS[kind] : undefined;
   return (
     <>
       <header className={styles.actions}>
@@ -224,7 +237,7 @@ function Manager({
               onClick={() => choose(i)}
               onKeyDown={move}
             >
-              {texts.sorts[tab.kind].tab}
+              {isScreen(tab.kind) ? texts.screens[tab.kind] : texts.sorts[tab.kind].tab}
             </button>
           ))}
         </div>
@@ -257,14 +270,19 @@ function Manager({
               onClose={() => leave(() => close(null))}
             />
           )}
-          {!edited && (
+          {Screen && (
+            <Suspense fallback={<p>{common.loading}</p>}>
+              <Screen auth={auth} />
+            </Suspense>
+          )}
+          {!edited && !isScreen(kind) && (
             <EntryList
-              key={current.kind}
-              kind={current.kind}
+              key={kind}
+              kind={kind}
               api={api}
               message={message}
               takesFocus={isBack}
-              onCreate={create}
+              onCreate={() => create(kind)}
               onEdit={(entry) => void edit(entry)}
             />
           )}

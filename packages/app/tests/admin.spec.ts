@@ -813,7 +813,7 @@ test.describe('the policies of the layers', () => {
     await page.goto('/');
     await signIn(page);
     await page.getByRole('link', { name: 'Gérer les politiques des couches' }).click();
-    await expect(page.getByRole('tab')).toHaveText(['Politiques des couches']);
+    await expect(page.getByRole('tab')).toHaveText(['Politiques des couches', 'Transfert', 'Journal']);
     await says(page, /^Aucune politique pour l’instant/);
   });
   test('an indicator that is retired, or lowered since, is still to be signed for', async ({
