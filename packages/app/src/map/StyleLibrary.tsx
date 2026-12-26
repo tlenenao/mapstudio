@@ -8,7 +8,7 @@ import { contentsOf } from '../data/contents.ts';
 import { download, fileNameOf } from '../export/file.ts';
 import { focusHeading } from '../focus.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
-import { causeOf } from '../save/cause.ts';
+import { causeOf } from '../save/cause.tsx';
 import { libraryTexts as say } from '../texts/map-library.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import { texts as common } from '../texts.ts';

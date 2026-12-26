@@ -14,7 +14,7 @@ import { policyLabels, policyTexts as say } from '../texts/policy.ts';
 import styles from './admin.module.css';
 import { EntryForm, type FormProps } from './EntryForm.tsx';
 import { type FormSchema, identifierOf, own } from './fields.ts';
-import { choicesOf, LayerState, useLayer } from './IndicatorCheck.tsx';
+import { choicesOf, LayerState, useLayer } from './LayerFields.tsx';
 import { type Choice, focusAnswer } from './SchemaForm.tsx';
 
 const LONGEST = 10_000;
