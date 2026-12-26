@@ -41,6 +41,8 @@ export const mapReasons = {
     `la couche « ${layer} » garde ses couleurs d’origine, que MapStudio ne sait pas passer en gris. Choisissez-lui d’abord un style, ou masquez-la.`,
   ownStyle: (layer: string) =>
     `la couche « ${layer} » a un style que MapStudio ne sait pas refaire. Choisissez-lui d’abord un type de carte ou un champ.`,
+  ownOpacity: (layer: string) =>
+    `les symboles ou le groupe de la couche « ${layer} » ont déjà leur propre transparence : celle-ci ne peut pas être obtenue. Choisissez d’abord un type de carte ou un champ, ou une transparence plus forte.`,
   fixedColors: (layer: string) =>
     `les couleurs de la couche « ${layer} » sont imposées : elle ne peut pas passer en gris.`,
 };
@@ -49,7 +51,13 @@ export const mapReasons = {
 export const mapNotes = {
   retouched: 'Des symboles ont été retouchés à la main. Cette étape efface ces retouches.',
   replaced: 'Le style d’origine de la couche est remplacé.',
-  unfiltered: `Le style garde les valeurs calculées avant ce filtre. « ${panelTexts.settings.refresh} », dans les réglages de la carte, les recalcule.`,
+  // As the button of the panel, which a style with fixed limits does not have.
+  unfiltered: (isFixed: boolean, isEdited: boolean) =>
+    `Cette étape seule ne recalcule pas le style, qui garde les valeurs d’avant ce filtre.${
+      isFixed
+        ? ''
+        : ` « ${panelTexts.settings[isEdited ? 'refreshErase' : 'refresh']} », dans les réglages de la carte, les recalcule.`
+    }`,
 };
 
 /** As `labels` of the assistant. */

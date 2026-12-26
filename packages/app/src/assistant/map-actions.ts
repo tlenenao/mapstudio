@@ -195,6 +195,25 @@ function stepOn(
   const notes = isReady ? changes.flatMap(({ at, style }) => (style ? notesOf(at, style) : [])) : [];
   return { label, blocks: [block.id], recipe, notes: [...new Set([...told, ...notes])] };
 }
+/** How much is seen through all the symbols of a drawing. Null: not the same for each. */
+function shareOf(drawing: unknown): number | null {
+  const shares = new Set<number>();
+  const read = (json: unknown, most: number): void => {
+    if (typeof json !== 'object' || json === null) return;
+    const { type, color } = json as { type?: unknown; color?: unknown };
+    // A picture hides what is under it. The transparency by a field is never one for all.
+    if (type === 'esriPMS' || type === 'esriPFS') shares.add(1);
+    if (type === 'transparencyInfo') shares.add(Number.NaN).add(1);
+    const own = typeof type === 'string' && type.startsWith('CIM') ? 100 : most;
+    // What is not drawn at all stays so.
+    const isDrawn = Array.isArray(color) && color.length === 4 && color[3] > 0;
+    if (isDrawn) shares.add(color[3] / own);
+    // The inside of an area says how much is seen through it, not its outline.
+    for (const [name, value] of Object.entries(json)) if (!isDrawn || name !== 'outline') read(value, own);
+  };
+  read(drawing, 255);
+  return shares.size > 1 ? null : ([...shares][0] ?? 1);
+}
 const withStyle = (at: At, style: LayerStyle): Change => ({
   ...{ at, style },
   recipe: (setting) => {
@@ -217,7 +236,7 @@ export const MAP_APPLIERS: Appliers = {
     const at = layerOf(action, definition, tools);
     if (!at) return null;
     const { chosen, setting, title } = at;
-    const { change } = action;
+    let { change } = action;
     const style = setting?.style;
     const old = style?.spec;
     const nameOf = (name: string) => clean(chosen.fields.find((one) => one.name === name)?.alias || name);
@@ -225,21 +244,37 @@ export const MAP_APPLIERS: Appliers = {
     const fade = (opacity: number) => (one: LayerSetting) => {
       one.opacity = opacity;
     };
-    // Drawn elsewhere, or by hand: the layer fades as a whole, and its drawing stays.
-    if (change.set === 'opacity' && (!old || (style?.edited && old.opacity === 1)))
-      return stepOn(definition, at, label, [{ at, recipe: fade(change.to) }]);
+    const now = setting?.opacity ?? (chosen.opacity ?? 1) / (chosen.above ?? 1);
+    let isStale = false;
+    if (change.set === 'opacity') {
+      // What is told is what is seen: through the symbols, the layer and its groups.
+      const to = change.to / (chosen.above ?? 1);
+      const drawing = style ? style.renderer : at.seen.layers.find(({ facts }) => facts === chosen)?.original;
+      const share = old && !style?.edited ? old.opacity : shareOf(drawing);
+      // Drawn elsewhere, or by hand: the layer fades as a whole, and its drawing stays.
+      const stays = !old || old.opacity === to || (style?.edited && old.opacity === 1);
+      // To half a percent: colours are written from 0 to 255.
+      if (stays && share && to - share <= 0.005) {
+        const next = Math.min(1, to / share);
+        return Math.abs(next - now) <= 0.005
+          ? null
+          : stepOn(definition, at, label, [{ at, recipe: fade(next) }]);
+      }
+      if (!old || !(to <= 1)) return refusalOf(label, mapReasons.ownOpacity(title));
+      change = { ...change, to };
+      isStale = style?.edited === true;
+    }
     // Its settings are not known: only another type or another field can start from none.
     if (!old && change.set !== 'type' && change.set !== 'field')
       return refusalOf(label, mapReasons.ownStyle(title));
     const spec = changeSpec(old ?? neutralSpec('single'), change, at.room);
     // Nothing to change, as in the panel.
-    if (!spec || (old && same(spec, old))) return null;
+    if (!spec || (old && same(spec, old) && !isStale)) return null;
     const drawn = drawnFor(at, spec, definition);
     if ('why' in drawn) return refusalOf(label, drawn.why);
     const changes = [withStyle(at, drawn.style)];
     // Both would count.
-    if (change.set === 'opacity' && (setting?.opacity ?? chosen.opacity ?? 1) !== 1)
-      changes.push({ at, recipe: fade(1) });
+    if (change.set === 'opacity' && now !== 1) changes.push({ at, recipe: fade(1) });
     return stepOn(definition, at, label, changes, drawn.isReady, old ? [] : [mapNotes.replaced]);
   },
   'use-style': (action, definition, tools) => {
@@ -284,8 +319,9 @@ export const MAP_APPLIERS: Appliers = {
     if (twin < 0 && filters.length >= MOST) return refusalOf(label, panelTexts.filter.full);
     filters[twin < 0 ? filters.length : twin] = filter;
     const recipe = (setting: LayerSetting) => void Object.assign(setting, { filters });
-    const { type = 'single' } = at.setting?.style?.spec ?? {};
-    const told = type === 'single' ? [] : [mapNotes.unfiltered];
+    const { spec, edited = false } = at.setting?.style ?? {};
+    const told =
+      !spec || spec.type === 'single' ? [] : [mapNotes.unfiltered(spec.breaks === 'fixed', edited)];
     return stepOn(definition, at, label, [{ at, recipe }], true, told);
   },
   'print-in-grey': ({ block: id }, definition, tools) => {

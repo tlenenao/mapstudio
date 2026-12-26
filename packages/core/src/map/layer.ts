@@ -18,6 +18,8 @@ export type LayerFacts = {
   // As in the web map, its groups included, whatever its setting says. Absent: shown, opaque, at every scale.
   visible?: boolean;
   opacity?: number;
+  // Of its groups alone. Absent: opaque.
+  above?: number;
   // Denominators: 1:`min` is the closest. Null: no limit.
   scales?: { min: number | null; max: number | null };
   // Why it could not be read, or not drawn whole.

@@ -330,7 +330,7 @@ test('the map changes after the request: the steps are those of the map as it is
   ];
   await tell(page, 'garde les zones de 10 à 40');
   await drawn(page);
-  await expect(steps(page)).toContainText(mapNotes.unfiltered);
+  await expect(steps(page)).toContainText(mapNotes.unfiltered(false, false));
   await apply(page);
   await expect(preview(page)).toHaveCount(0);
   await tell(page, 'passe en 5 quantiles');
