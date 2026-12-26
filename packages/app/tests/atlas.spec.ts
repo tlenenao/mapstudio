@@ -15,7 +15,7 @@ import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { type Jobs, simulateJobs } from './jobs.ts';
-import { signIn } from './portal.ts';
+import { type Portal, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const FILE = '20000000-0000-4000-8000-000000000001';
@@ -188,33 +188,53 @@ test.describe('a page with maps', () => {
     pageOf(definition).blocks.push({ ...newMapBlock('map', placement, webmap), alt: 'Carte', layers });
     return definition;
   };
-  mapTest('each one goes with the plan, without a token', async ({ page, jobs, service, maps, context }) => {
+  const outline = (portal: Portal) => {
+    portal.settings = () => ({ jobs: true, zonings: [{ ...ZONES, hasShapes: true }, SECTORS] });
+  };
+  mapTest('without outlines, none can be framed: told before any choice', async ({ page, jobs, service }) => {
     service.seed(ID, withMap(WEBMAPS.simple));
     await openMenu(page);
     await item(page).click();
-    await expect(button(page, 'Continuer')).toBeEnabled({ timeout: 60_000 });
+    await expect(said(page)).toContainText('n’a pas de contours');
+    await expect(button(page, 'Continuer')).toBeDisabled();
     await expectAccessible(page);
-    await button(page, 'Continuer').click();
-    const opening = context.waitForEvent('page');
-    await button(page, 'Autoriser et lancer').click();
-    await opening;
-    await expect(panel(page)).toContainText('Le travail va commencer');
-    const [plan] = jobs.plans as Extract<JobPlan, { kind: 'atlas' }>[];
-    expect(plan?.prints?.map(({ block }) => block)).toEqual(['map']);
-    expect(JSON.stringify(plan)).not.toMatch(/access-\d|refresh-\d|server-\d/);
-    // Without its entity, the filtered layer shows nothing.
-    expect(plan?.prints?.[0]?.template).toContain('1=0');
-    // The service prints it, not this page.
-    expect(maps.prints).toEqual([]);
-  });
-  mapTest('one that cannot be drawn is named, and there is no atlas', async ({ page, jobs, service }) => {
-    service.seed(ID, withMap(WEBMAPS.forbidden));
-    await openMenu(page);
-    await item(page).click();
-    await expect(dialog(page).getByRole('alert')).toContainText('Carte « Carte »', { timeout: 60_000 });
-    await expect(button(page, 'Continuer')).toHaveCount(0);
     expect(jobs.plans).toEqual([]);
   });
+  mapTest(
+    'each one goes with the plan, without a token',
+    async ({ page, jobs, service, maps, context, portal }) => {
+      outline(portal);
+      service.seed(ID, withMap(WEBMAPS.simple));
+      await openMenu(page);
+      await item(page).click();
+      await expect(button(page, 'Continuer')).toBeEnabled({ timeout: 60_000 });
+      await expectAccessible(page);
+      await button(page, 'Continuer').click();
+      const opening = context.waitForEvent('page');
+      await button(page, 'Autoriser et lancer').click();
+      await opening;
+      await expect(panel(page)).toContainText('Le travail va commencer');
+      const [plan] = jobs.plans as Extract<JobPlan, { kind: 'atlas' }>[];
+      expect(plan?.prints?.map(({ block }) => block)).toEqual(['map']);
+      expect(JSON.stringify(plan)).not.toMatch(/access-\d|refresh-\d|server-\d/);
+      // Without its entity, the filtered layer shows nothing.
+      expect(plan?.prints?.[0]?.template).toContain('1=0');
+      // The service prints it, not this page.
+      expect(maps.prints).toEqual([]);
+    },
+  );
+  mapTest(
+    'one that cannot be drawn is named, and there is no atlas',
+    async ({ page, jobs, service, portal }) => {
+      outline(portal);
+      service.seed(ID, withMap(WEBMAPS.forbidden));
+      await openMenu(page);
+      await item(page).click();
+      await expect(dialog(page).getByRole('alert')).toContainText('Carte « Carte »', { timeout: 60_000 });
+      await expect(button(page, 'Continuer')).toHaveCount(0);
+      expect(jobs.plans).toEqual([]);
+    },
+  );
 });
 test.describe('a service without long jobs', () => {
   test.use({ hasJobs: false });
