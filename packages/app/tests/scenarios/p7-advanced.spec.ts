@@ -42,12 +42,15 @@ for (const { name, from, changed } of [
     };
     const before = placement();
     await listen(page);
+    // The last request of the opening, when the page is at rest: not one of the gesture.
+    const opened = page.waitForRequest('**/api/definitions/*/model');
     await page.goto(`/e/${ID}`);
     await signIn(page);
     await expect(page.locator('main [data-block] [role="img"]')).toHaveCount(30);
     await page.locator(FRAME).click();
     await expect(page.locator('[data-handle="turn"]')).toBeVisible();
     await expect(page.getByText(/^Enregistré /).first()).toBeVisible();
+    await opened;
     await calm(page);
 
     const box = await page.locator(from).boundingBox();

@@ -333,6 +333,16 @@ test('an extent of version 2 that no map can show becomes automatic, and the map
   const blocks = parseDefinition(version2(...maps)).pages[0]?.blocks as BlockOf<'map'>[];
   expect(blocks.map(({ extent }) => extent)).toEqual(['auto', 'auto', extents[2]]);
 });
+/** The largest number up to this one that is accepted, when every smaller one is too. By halves: each try is long. */
+const largest = (max: number, accepts: (count: number) => boolean) => {
+  let [least, most] = [0, max];
+  while (least < most) {
+    const middle = Math.ceil((least + most) / 2);
+    if (accepts(middle)) least = middle;
+    else most = middle - 1;
+  }
+  return least;
+};
 test('what an older version held within its limits still opens, and is still read once migrated', () => {
   const maps = Array.from({ length: 200 }, (_, i) => oldMap({ id: `m${i}` }));
   const old = version2(...maps);
@@ -343,8 +353,7 @@ test('what an older version held within its limits still opens, and is still rea
       ...{ id: `t${i}`, name: 'T', source: 's', date: '2026-01-31' },
       ...{ columns, rows: rows(count) },
     }));
-  let last = 500;
-  while (last > 0 && !withinLimits({ ...old, tables: tables(last) })) last--;
+  const last = largest(500, (count) => withinLimits({ ...old, tables: tables(count) }));
   const full = { ...old, tables: tables(last) };
   // Not one row more: it is at the limit.
   expect(last).toBeGreaterThan(0);
@@ -369,9 +378,9 @@ test('the largest definition of version 4 still opens in the next one: four page
     })),
   });
   // The limit of version 4.
-  let last = 2500;
-  while (last > 0 && !withinLimits(holding(last), 55_000)) last--;
+  const last = largest(2500, (count) => withinLimits(holding(count), 55_000));
   expect(last).toBeGreaterThan(500);
+  expect(withinLimits(holding(last + 1), 55_000)).toBe(false);
   const full = holding(last);
   const after = parseDefinition(full);
   expect(parseDefinition(after)).toEqual(after);
