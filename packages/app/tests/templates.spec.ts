@@ -50,6 +50,45 @@ for (const { ref, name } of TEMPLATES)
     expect(wrong).toEqual([]);
   });
 
+guarded('the grid of a new page: every block added fits, in every format', async ({ page }) => {
+  guarded.setTimeout(180_000);
+  await page.goto('/tests/pages/templates.html');
+  await page.waitForFunction(() => 'show' in window);
+  const wrong: string[] = [];
+  for (const format of formatIdSchema.options)
+    for (const order of ['map', 'charts'] as const)
+      for (const count of [2, 4, 6, 8]) {
+        const { problems } = await show(page, {
+          ...{ template: 'grid@2', format, density: 'auto', skin: 'default@1', content: 'typical' },
+          added: { order, count },
+        });
+        for (const { block, kind } of problems)
+          if (kind !== 'missing-source') wrong.push(`${format} ${order} ${count}: ${block} ${kind}`);
+      }
+  expect(wrong).toEqual([]);
+});
+
+guarded(
+  'the grid of a new page: five figures with the key points, and no chart too small on a banner',
+  async ({ page }) => {
+    guarded.setTimeout(180_000);
+    await page.goto('/tests/pages/templates.html');
+    await page.waitForFunction(() => 'show' in window);
+    const grid = { template: 'grid@2', density: 'auto', skin: 'default@1', content: 'long' } as const;
+    const wrong: string[] = [];
+    for (const format of formatIdSchema.options)
+      for (const count of [8, 9, 12]) {
+        const { problems } = await show(page, { ...grid, format, added: { order: 'mixed', count } });
+        for (const { block, kind } of problems)
+          if (kind !== 'missing-source') wrong.push(`${format} ${count}: ${block} ${kind}`);
+      }
+    expect(wrong).toEqual([]);
+    const { problems } = await show(page, { ...grid, format: 'banner', added: { order: 'many', count: 11 } });
+    expect(problems.some(({ kind }) => kind === 'unplaced')).toBe(true);
+    await expect(page.getByText('trop petit')).toHaveCount(0);
+  },
+);
+
 const ID = '00000000-0000-4000-8000-000000000001';
 const text = (id: string, slot: SlotId, order: number, role: 'title' | 'body' = 'body'): Block => ({
   ...{ id, mode: 'locked', alt: null, type: 'text', role },
@@ -85,7 +124,7 @@ test('a click changes the template, keeps every block, and one step goes back', 
   service.seed(ID, seeded());
   await open(page);
   await expect(choice(page, 'Gabarit', 'Grille')).toBeChecked();
-  await expect(group(page, 'Gabarit').getByRole('radio')).toHaveCount(TEMPLATES.length + 1);
+  await expect(group(page, 'Gabarit').getByRole('radio')).toHaveCount(TEMPLATES.length + 2);
   await expectAccessible(page);
   for (const { name, ref } of TEMPLATES) {
     await choice(page, 'Gabarit', name).click();
@@ -100,6 +139,13 @@ test('a click changes the template, keeps every block, and one step goes back', 
   await undo(page).click();
   await online(page);
   await expect.poll(() => service.find(ID).definition).toEqual(seeded());
+});
+test('the first grid is only offered to the pages that have it', async ({ page, service }) => {
+  service.seed(ID, seeded('grid@2'));
+  await open(page);
+  await expect(choice(page, 'Gabarit', 'Grille équilibrée')).toBeChecked();
+  await expect(group(page, 'Gabarit').getByRole('radio')).toHaveCount(TEMPLATES.length + 1);
+  await expect(choice(page, 'Gabarit', 'Grille')).toHaveCount(0);
 });
 test('the arrows choose the template, the format and the density', async ({ page, service }) => {
   service.seed(ID, seeded('overview@1'));

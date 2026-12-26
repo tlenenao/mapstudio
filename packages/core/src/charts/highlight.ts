@@ -16,8 +16,7 @@ export function greyed(pen: Pen, strong = -1): Pen {
 
 /** The colours of a form of `basic.ts` with its highlight. Null: a key that has no value changes nothing. */
 export function highlighted(kind: ChartKind, { result, options }: ChartInput): ((pen: Pen) => Pen) | null {
-  // The parts are the marks that are not masked, in their order.
-  const marks = marksOf(result).filter(({ masked }) => !masked);
+  const marks = marksOf(result);
   const strong = marks.findIndex(({ key, value }) => key === options.highlight && value !== null);
   if (strong < 0) return null;
   // Elsewhere, there is only one series: the form gives the accent to one of its marks.

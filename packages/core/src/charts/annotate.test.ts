@@ -27,7 +27,7 @@ import {
   contextOf,
   faults,
   groups,
-  masked,
+  missing,
   nodesOf,
   read,
   resultOf,
@@ -82,23 +82,17 @@ test('a line is where its value is', () => {
   const y = Number(/^M[\d.]+,([\d.]+)/.exec(rulesOf(drawing)[0]?.attributes.d ?? '')?.[1]);
   expect(y).toBeCloseTo(barsOf(drawing)[0]?.attributes.y ?? 0, 2);
 });
-test('the mean is that of the groups shown, and is refused beside a single masked one', () => {
+test('the mean is that of the groups shown', () => {
   const others: DataPoint = { key: '__others__', label: 'Autres', value: 900 };
   expect(
     textsOf(draw('bar', resultOf({ points: [...groups(10, 20), others] }), [line('mean')], 180, 120)).join(
       ' ',
     ),
   ).toContain('Moyenne simple, non pondérée, des valeurs affichées, hors «\u00a0Autres\u00a0»\u00a0: 15');
-  const two = resultOf({ points: [...groups(10, 20), masked('A'), masked('B')] });
+  const two = resultOf({ points: [...groups(10, 20), missing('A'), missing('B')] });
   expect(textsOf(draw('bar', two, [line('mean')], 180, 120)).join(' ')).toContain(
     'Moyenne simple, non pondérée, des valeurs affichées\u00a0: 15',
   );
-  const one = resultOf({ points: [...groups(10, 20), masked('A')], total: 45 });
-  expect(textsOf(draw('bar', one, [line('mean')])).join(' ')).not.toContain('Moyenne');
-  expect(chartProblems('bar', inputWith(one, line('mean')))).toEqual(['annotation-hidden']);
-  const words = describeChart('bar', inputWith(one, line('mean')));
-  expect(words).toContain('Repères non affichés : Moyenne simple, non pondérée, des valeurs affichées.');
-  expect(words).not.toMatch(/15|45/);
 });
 test('a mean always says that it is a simple one, with a name or in a small frame', () => {
   const others: DataPoint = { key: '__others__', label: 'Autres', value: 9 };
@@ -321,8 +315,8 @@ test('many bars, a point of a line and a slice are highlighted too', () => {
   const texts = nodesOf(highlighted('donut', resultOf({ points: groups(5, 4, 3), total: 12 }), 'G1'), 'text');
   expect(texts.length).toBeGreaterThan(3);
 });
-test('a key that is not there, or that is protected, changes nothing', () => {
-  const result = resultOf({ points: [...groups(20, 10), masked('A'), masked('B')] });
+test('a key that is not there, or that has no value, changes nothing', () => {
+  const result = resultOf({ points: [...groups(20, 10), missing('A'), missing('B')] });
   const plain = renderChart('bar', inputOf(result), contextOf(180, 65));
   expect(highlighted('bar', result, 'gone')).toEqual(plain);
   expect(highlighted('bar', result, 'A')).toEqual(plain);
@@ -342,11 +336,11 @@ test('the figure of a line is where the line is', () => {
 });
 test('a callout to a group without a value is not drawn, and is said to be hidden', () => {
   const missing = byMonth([12, 18, null, 22]);
-  const protects = resultOf({ points: [...groups(20, 10), masked('A'), masked('B')] });
+  const lacking = resultOf({ points: [...groups(20, 10), { key: 'A', label: 'Zone A', value: null }] });
   for (const [kind, result, key] of [
     ['line', missing, '2020-03'],
     ['bar', missing, '2020-03'],
-    ['bar', protects, 'A'],
+    ['bar', lacking, 'A'],
   ] as const) {
     const input = inputWith(result, callout(key, 'Travaux'));
     expect(textsOf(renderChart(kind, input, contextOf(180, 90)))).not.toContain('Travaux');
@@ -376,25 +370,6 @@ test('the text alternative lists as shown only what is drawn in that frame', () 
       expect(hidden.includes(label), `${width} ${label}`).toBe(!drawn.includes(label));
     }
   }
-});
-test('a protected comparison: no band when its total is, a word when some of its points are', () => {
-  const result = compared(MONTHS);
-  const total: DataResult = { ...result, previousTotal: null, previousTotalMasked: true };
-  const input = inputWith(total, previous);
-  expect(chartProblems('line', input)).toEqual(['annotation-hidden']);
-  expect(textsOf(renderChart('line', input, contextOf(180, 65))).join(' ')).not.toContain('Année');
-  // Not even through the axis.
-  const high = { ...total, points: total.points.map((point) => ({ ...point, previous: 5000 })) };
-  expect(renderChart('line', inputWith(high, previous), contextOf(180, 65))).toEqual(
-    renderChart('line', input, contextOf(180, 65)),
-  );
-  const points = result.points.map((point, i) =>
-    i === 3 || i === 4 ? { ...point, previous: null, previousMasked: true as const } : point,
-  );
-  const some = inputWith({ ...result, points }, previous);
-  expect(textsOf(renderChart('line', some, contextOf(180, 65))).join(' ')).toContain('Donnée protégée');
-  expect(describeChart('line', some)).toContain('Donnée protégée');
-  expect(describeChart('line', inputWith(result, previous))).not.toContain('protégée');
 });
 
 test('a name never covers a part of a band', () => {
@@ -444,12 +419,12 @@ test('a chart that does not fit shows none of its annotations, and says it', () 
 });
 
 // Data that each form accepts, with these groups: two are protected, and `secret` is what must never be read.
-type Secret = { value: number; hide: readonly string[] };
 const SPLIT = { kind: 'dimension', dimension: 'side', name: 'Côté' } as const;
 const spreadAt = (middle: number) => ({
   ...{ low: middle - 2, q1: middle - 1, median: middle, q3: middle + 2, high: middle + 3 },
 });
-function sampleOf(kind: ChartKind, { value: secret, hide }: Secret): DataResult[] {
+// `lacking`: the places of the groups without a value.
+function sampleOf(kind: ChartKind, lacking: readonly number[] = []): DataResult[] {
   const overTime = ['line', 'area', 'timeline', 'stacked-area'].includes(kind);
   const names = kind === 'pyramid' ? ['0–4 ans', '5–9 ans', '10–14 ans', '15–19 ans', '20–24 ans'] : null;
   const point = (i: number, value: number): DataPoint => {
@@ -459,8 +434,8 @@ function sampleOf(kind: ChartKind, { value: secret, hide }: Secret): DataResult[
         ? `${10 * i}`
         : (TERRITORY.zones[i]?.code ?? '');
     const label = names?.[i] ?? `Zone ${i}`;
-    const at = hide.includes(`${i}`) ? { value: secret, masked: true as const } : { value };
-    return { key, label, ...at, previous: at.value - 1, spread: spreadAt(at.value) };
+    if (lacking.includes(i)) return { key, label, value: null, previous: null };
+    return { key, label, value, previous: value - 1, spread: spreadAt(value) };
   };
   const [first, second, third] = [
     [10, 20, 30, 24, 17],
@@ -480,7 +455,6 @@ function sampleOf(kind: ChartKind, { value: secret, hide }: Secret): DataResult[
       ],
     }),
   });
-  // The others hide the same groups, or the first does not hide any.
   const other = (points: DataPoint[]) => resultOf({ points, total: null, additivity: 'none' });
   return [result, other(second), other(third)];
 }
@@ -507,7 +481,7 @@ test.each(chartKindSchema.options)(
   async (kind) => {
     await prepareCharts([kind]);
     const everything = [line('mean'), line(20, 'Objectif'), previous, callout('2020-02', 'Fête')];
-    const { input } = shownBy(kind, sampleOf(kind, { value: 0, hide: ['3'] }), ...everything);
+    const { input } = shownBy(kind, sampleOf(kind, [3]), ...everything);
     const several = { ...input, options: { ...input.options, multiples: true, annotations: [] } };
     const widths = (theme: PageTheme) =>
       [input, several].flatMap((one) => {
@@ -535,35 +509,23 @@ test.each(chartKindSchema.options)(
 const NEVER = ['scatter', 'bubble', 'box-plot'] as const;
 const MEANS = ['bar', 'histogram', 'line', 'area', 'grouped-bar', 'lollipop', 'dumbbell', 'ranking'];
 const WITH_MEAN: readonly string[] = [...MEANS, 'timeline', 'slope', 'reference-bar'];
-test.each(chartKindSchema.options)(
-  '%s: a protected value changes nothing, the mean included',
-  async (kind) => {
-    await prepareCharts([kind]);
-    const everything = [line('mean'), line(20, 'Objectif'), previous, callout('2020-02', 'Fête')];
-    // It must be a real drawing, for the test to say something.
-    const usual = shownBy(kind, sampleOf(kind, { value: 0, hide: [] }), ...everything);
-    if (!['pictograms', 'donut', 'waffle', 'stacked-100'].includes(kind))
-      expect(usual.problems.filter((problem) => problem !== 'annotation-hidden')).toEqual([]);
-    for (const hide of [['3'], ['3', '4']]) {
-      const results = [0, 21, 25, 9000].map((value) =>
-        shownBy(kind, sampleOf(kind, { value, hide }), ...everything),
-      );
-      expect(new Set(results.map(({ all }) => all)).size, hide.join()).toBe(1);
-      // Two are protected: 10, 20 and 30 are left. One would be found with the mean.
-      const { texts, words } = results[0] as (typeof results)[number];
-      const said = WITH_MEAN.includes(kind) && hide.length === 2;
-      expect(/Moyenne simple[^:]*\u00a0: 20/.test(texts), hide.join()).toBe(said);
-      expect(
-        words.includes('Moyenne simple, non pondérée, des valeurs affichées\u00a0: 20'),
-        hide.join(),
-      ).toBe(said);
-      expect(`${texts} ${words}`.match(/Moyenne simple[^:]*\u00a0: (?!20)/)).toBeNull();
-    }
-  },
-);
+test.each(chartKindSchema.options)('%s: the mean is that of the values that are there', async (kind) => {
+  await prepareCharts([kind]);
+  const everything = [line('mean'), line(20, 'Objectif'), previous, callout('2020-02', 'Fête')];
+  // It must be a real drawing, for the test to say something.
+  const usual = shownBy(kind, sampleOf(kind), ...everything);
+  if (!['pictograms', 'donut', 'waffle', 'stacked-100'].includes(kind))
+    expect(usual.problems.filter((problem) => problem !== 'annotation-hidden')).toEqual([]);
+  // 10, 20 and 30 are left.
+  const { texts, words } = shownBy(kind, sampleOf(kind, [3, 4]), ...everything);
+  const said = WITH_MEAN.includes(kind);
+  expect(/Moyenne simple[^:]*\u00a0: 20/.test(texts)).toBe(said);
+  expect(words.includes('Moyenne simple, non pondérée, des valeurs affichées\u00a0: 20')).toBe(said);
+  expect(`${texts} ${words}`.match(/Moyenne simple[^:]*\u00a0: (?!20)/)).toBeNull();
+});
 test.each(NEVER)('%s: no mean, which is kept and said to be impossible, without its value', async (kind) => {
   await prepareCharts([kind]);
-  const results = sampleOf(kind, { value: 0, hide: [] });
+  const results = sampleOf(kind);
   for (const [label, name] of [
     ['', 'Moyenne simple, non pondérée, des valeurs affichées'],
     ['Niveau moyen', 'Niveau moyen \\(moyenne simple, non pondérée, des valeurs affichées\\)'],
@@ -581,7 +543,7 @@ test.each(NEVER)('%s: no mean, which is kept and said to be impossible, without 
 test('without a drawing of these values, their mean has no value in words', async () => {
   await prepareCharts(chartKindSchema.options);
   for (const kind of ['donut', 'heatmap', 'pyramid', 'bullet', 'schematic-map'] as const) {
-    const { words } = shownBy(kind, sampleOf(kind, { value: 0, hide: [] }), line('mean'));
+    const { words } = shownBy(kind, sampleOf(kind), line('mean'));
     if (words.includes('Repères'))
       expect(words, kind).toMatch(
         /Repères non affichés : Moyenne simple, non pondérée, des valeurs affichées\.$/,
@@ -631,10 +593,10 @@ test('the mean of a stack or of slopes is only that of what they draw', async ()
   }
 });
 
-test('a mark is found where it is drawn, with its annotations, and a protected one never is', () => {
+test('a mark is found where it is drawn, with its annotations, and one without a value never is', () => {
   const at = (kind: ChartKind, input: ReturnType<typeof inputOf>, x: number, y: number) =>
     markAt(kind, input, contextOf(90, 60), { x, y });
-  const result = resultOf({ points: [...groups(40, 30, 20), masked('X'), masked('Y')], total: 120 });
+  const result = resultOf({ points: [...groups(40, 30, 20), missing('X'), missing('Y')], total: 120 });
   for (const input of [inputWith(result), inputWith(result, line('mean', 'Moyenne'))]) {
     const found = new Set(Array.from({ length: 90 }, (_, x) => at('bar', input, x, 40)));
     expect([...found].filter((key) => key !== null)).toEqual(['G0', 'G1', 'G2']);
@@ -646,11 +608,11 @@ test('a mark is found where it is drawn, with its annotations, and a protected o
   expect(at('waffle', inputWith(resultOf({ points: groups(3, 2), total: 5 })), 20, 20)).toBeNull();
   expect(at('bar', inputWith(resultOf({ points: [], total: null })), 45, 30)).toBeNull();
 });
-test('a part of a whole is found on the ring and on the bar, not the protected ones nor the names', () => {
+test('a part of a whole is found on the ring and on the bar, not those without a value nor the names', () => {
   const at = (kind: ChartKind, input: ReturnType<typeof inputOf>, x: number, y: number) =>
     markAt(kind, input, contextOf(90, 60), { x, y });
   const input = inputWith(
-    resultOf({ points: [...groups(60, 10, 10), masked('X'), masked('Y')], total: 100 }),
+    resultOf({ points: [...groups(60, 10, 10), missing('X'), missing('Y')], total: 80 }),
     // Hidden there, it changes nothing.
     line('mean', 'Moyenne'),
   );

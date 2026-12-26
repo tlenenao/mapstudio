@@ -60,7 +60,7 @@ const ZONE_A: Entity = { level: 'zone', code: 'A' };
 function toolsOf(changes: Partial<Tools> = {}): Tools {
   let count = 0;
   return {
-    settings: { indicators, subjects: [], zonings: [], skins: [...SKINS], timeZone: 'UTC' },
+    settings: { indicators, subjects: [], zonings: [], skins: [...SKINS], timeZone: 'UTC', thresholds: [] },
     entities: new Map([['e1', ZONE_A]]),
     facts: new Map(),
     versions,

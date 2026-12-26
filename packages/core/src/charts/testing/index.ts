@@ -29,7 +29,7 @@ export const resultOf = (changes: Partial<DataResult> = {}): DataResult => ({
 });
 export const groups = (...values: (number | null)[]): DataPoint[] =>
   values.map((value, i) => zone(`G${i}`, `Zone ${i}`, value));
-export const masked = (key: string): DataPoint => ({ key, label: `Zone ${key}`, value: null, masked: true });
+export const missing = (key: string): DataPoint => zone(key, `Zone ${key}`, null);
 export const byMonth = (values: (number | null)[], changes: Partial<DataResult> = {}): DataResult =>
   resultOf({
     grouping: { kind: 'time', unit: 'month' },

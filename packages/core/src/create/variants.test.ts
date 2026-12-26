@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from 'vitest';
 import { availableCharts, type ChartInput, chartRefusal, inputOf, prepareCharts } from '../charts/index.ts';
-import { byMonth, groups, masked, resultOf } from '../charts/testing/index.ts';
+import { byMonth, groups, missing, resultOf } from '../charts/testing/index.ts';
 import type { Template } from '../layout/index.ts';
 import {
   type Block,
@@ -266,20 +266,9 @@ test('nine categories: never a donut', () => {
   ]);
 });
 test('wholly masked: gone if optional, else a protected figure', () => {
-  const input = inputOf(resultOf({ points: [masked('a'), masked('b')], total: null, totalMasked: true }));
+  const input = inputOf(resultOf({ points: [], total: null, totalMasked: true }));
   expect(settled(share(true), input)).toEqual([]);
   expect(settled(share(false), input)).toMatchObject([{ id: 'main-1', type: 'kpi', kind: 'figure' }]);
-});
-test('a total that would give the only masked value is not made a figure', () => {
-  const input = inputOf(resultOf({ points: [masked('a')], total: 3 }));
-  expect(settled(share(false), input)).toMatchObject([{ type: 'chart' }]);
-  expect(settled(share(true), input)).toEqual([]);
-});
-test('one masked part: bars, which do not give it away', () => {
-  const input = inputOf(resultOf({ points: [...groups(60, 40), masked('c')], total: 103 }));
-  const [block] = settled(share(false), input);
-  expect(block?.type === 'chart' && ['donut', 'stacked-bar-100', 'waffle'].includes(block.kind)).toBe(false);
-  expect(block?.type).toBe('chart');
 });
 test('without an answer, or with a single group', () => {
   expect(settled(share(true), null)).toEqual([]);
@@ -399,7 +388,7 @@ test.each([
   expect(requestsIn(variant.definition)[1]).toHaveProperty(own);
   for (const result of [
     resultOf({ points: groups(240), total: 240 }),
-    resultOf({ points: [masked('a'), masked('b')], total: 240 }),
+    resultOf({ points: [missing('a'), missing('b')], total: 240 }),
   ])
     expect(settled(variant, inputOf(result)).at(-1)).toMatchObject({ id: 'main-1', type: 'chart' });
 });
@@ -416,7 +405,7 @@ test('a masked result has no map, not even that of a place', () => {
   ];
   const zones = ['S1', 'S2'].map((code) => ({ code, name: code, rings }));
   const options = { ...inputOf(resultOf()).options, highlight: 'S1' };
-  const input = inputOf(resultOf({ points: ['S1', 'S2'].map(masked), total: 240 }), {
+  const input = inputOf(resultOf({ points: [], total: null, totalMasked: true }), {
     ...{ shapes: { zoning: 'sector', zones }, options },
   });
   expect(settled(variant, input)).toEqual([]);
@@ -488,7 +477,7 @@ test('with a threshold, a page has one grouping, two conditions, and nothing of 
 });
 test('a chart that has nothing to draw does not repeat the figure beside it', () => {
   const variant = first([want('hero', 'figure'), want('main', 'chart', { question: 'what-share' })]);
-  const hidden = inputOf(resultOf({ points: [masked('a'), masked('b')], total: 12 }));
+  const hidden = inputOf(resultOf({ points: [missing('a'), missing('b')], total: 12 }));
   expect(settled(variant, hidden).map(({ type }) => type)).toEqual(['kpi', 'chart']);
 });
 test('a page about change always has its curve, which a threshold refuses over a single month', () => {

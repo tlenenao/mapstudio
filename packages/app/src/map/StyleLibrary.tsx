@@ -118,21 +118,23 @@ function SaveForm({
       <fieldset className={choices.group}>
         <legend className={choices.label}>{say.save.groups}</legend>
         <p className={choices.note}>{say.save.groupsHelp}</p>
-        {groups === 'failed' && <p role="note">{say.save.groupsNotLoaded}</p>}
-        {Array.isArray(groups) && groups.length === 0 && <p>{say.save.noGroups}</p>}
-        {Array.isArray(groups) &&
-          groups.map(({ id, title }) => (
-            <label key={id} className={choices.check}>
-              <input
-                type="checkbox"
-                checked={chosen.includes(id)}
-                onChange={({ target }) =>
-                  setChosen(target.checked ? [...chosen, id] : chosen.filter((one) => one !== id))
-                }
-              />
-              {title || say.save.untitled}
-            </label>
-          ))}
+        <div className={styles.groups}>
+          {groups === 'failed' && <p role="note">{say.save.groupsNotLoaded}</p>}
+          {Array.isArray(groups) && groups.length === 0 && <p>{say.save.noGroups}</p>}
+          {Array.isArray(groups) &&
+            groups.map(({ id, title }) => (
+              <label key={id} className={choices.check}>
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(id)}
+                  onChange={({ target }) =>
+                    setChosen(target.checked ? [...chosen, id] : chosen.filter((one) => one !== id))
+                  }
+                />
+                {title || say.save.untitled}
+              </label>
+            ))}
+        </div>
       </fieldset>
       {problem && (
         <p className={styles.alert} role="alert">
@@ -321,7 +323,8 @@ export function StyleLibrary({
           )}
         </>
       )}
-      {layer?.style ? (
+      {/* Under the lists, and not before them: they would push it away. */}
+      {!items && !problem ? null : layer?.style ? (
         <>
           {items &&
             (isSaving ? (

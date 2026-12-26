@@ -73,6 +73,15 @@ export const indicatorSchema = z.strictObject({
         labelField: fieldSchema.optional(),
         // When its values are the entities of a zoning.
         zoning: idSchema.nullable().default(null),
+        // All its values, in the order to show them. Needed to group by it with a threshold.
+        values: z
+          .array(z.strictObject({ code: z.string().min(1).max(200), label: z.string().min(1).max(120) }))
+          .min(1)
+          .max(50)
+          .refine((values) => new Set(values.map(({ code }) => code.trim())).size === values.length, {
+            error: 'duplicate value',
+          })
+          .optional(),
       }),
     )
     .max(100)

@@ -6,7 +6,7 @@ import { nameOf } from '../editor/announce.ts';
 
 /** What tells the name of a block. */
 export type Names = {
-  settings: Pick<AppSettings, 'indicators'>;
+  settings: Pick<AppSettings, 'indicators' | 'thresholds'>;
   // The indicators that the blocks name and that are no longer offered, as for the panels.
   versions?: ReadonlyMap<string, VersionState>;
 };

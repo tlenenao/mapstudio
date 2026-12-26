@@ -10,19 +10,10 @@ import {
   svgNodeSchema,
 } from '../schema/index.ts';
 import { SKINS, themeOf } from '../theme/index.ts';
+import * as charts from './index.ts';
 import { inputOf } from './registry.ts';
 import { describeTable, fitTable, renderTable, type TableDecor, type TableView, tableOf } from './table.ts';
-import {
-  byMonth,
-  contextOf,
-  faults,
-  groups,
-  masked,
-  nodesOf,
-  read,
-  resultOf,
-  textsOf,
-} from './testing/index.ts';
+import { byMonth, contextOf, faults, groups, nodesOf, read, resultOf, textsOf } from './testing/index.ts';
 
 const NONE: TableDecor = { bars: false, arrows: false, heat: false, sparkline: false };
 const ALL: TableDecor = { bars: true, arrows: true, heat: true, sparkline: true };
@@ -116,32 +107,10 @@ test('bars start from zero, on both sides of it when some values are negative', 
   const [up, down] = barsOf(100, -50);
   expect((down?.x ?? 0) + (down?.width ?? 0)).toBeCloseTo(up?.x ?? 0, 2);
 });
-test('a protected row is hatched, read as such, and shapes nothing', () => {
-  const points = [...groups(50, 20), masked('A'), masked('B')];
-  const view = tableOf(inputOf(resultOf({ points, compare: 'previous-year' })), ALL);
-  expect(view.rows.at(-1)).toEqual({ cells: ['Zone B', null, null], masked: true });
-  const drawing = renderTable(view, contextOf(90, 60));
-  expect(textsOf(drawing)).toContain('Donnée protégée');
-  expect(faults(drawing, 90, 60)).toEqual([]);
-  expect(describeTable('', view)).toContain('Zone A : Réparations Donnée protégée');
-  // The groups would give a masked total away.
-  const total = tableOf(inputOf(resultOf({ total: null, totalMasked: true })), ALL);
-  expect(JSON.stringify(total)).not.toMatch(/51|45|37/);
-  const beside = tableOf(
-    inputOf(resultOf(), { others: [resultOf({ points: [masked('Z04')], total: null })] }),
-    NONE,
-  );
+test('a protected indicator beside another is said to be so', () => {
+  const others = [resultOf({ points: [], total: null, totalMasked: true })];
+  const beside = tableOf(inputOf(resultOf(), { others }), NONE);
   expect(beside.rows[0]?.cells).toEqual(['Indigo', '51', 'protégé']);
-});
-test('a protected comparison is not a missing one', () => {
-  const [a, b, c] = groups(10, 20, 30) as [DataPoint, DataPoint, DataPoint];
-  const points = [
-    { ...a, previous: 8 },
-    { ...b, previousMasked: true as const },
-    { ...c, previous: null },
-  ];
-  const view = tableOf(inputOf(resultOf({ points, compare: 'previous-year' })), ALL);
-  expect(view.rows.map(({ cells }) => cells[2])).toEqual(['+25\u202f%', 'protégé', 'n.\u00a0d.']);
 });
 test('a change has an arrow, a word, and a colour that follows the direction', () => {
   const points = groups(12, 8, 10).map((point) => ({ ...point, previous: 10 }));
@@ -271,10 +240,9 @@ test('two long names never read the same', () => {
     expect(faults(drawing, width, 60)).toEqual([]);
   }
 });
-test('small lines: their scale is said, and so are protected months', () => {
+test('small lines: their scale is said, and a line without a value is not drawn', () => {
   const [a, b, c] = ['G0', 'G1', 'G2'] as [string, string, string];
-  const at = (key: string, value: number | null): DataPoint =>
-    value === null ? { ...masked(key), label: key } : { key, label: key, value };
+  const at = (key: string, value: number | null): DataPoint => ({ key, label: key, value });
   const timed = (changes: Partial<DataResult> = {}) =>
     resultOf({
       points: groups(6, 9, 4),
@@ -287,47 +255,15 @@ test('small lines: their scale is said, and so are protected months', () => {
       ...changes,
     });
   const view = tableOf(inputOf(timed()), { ...NONE, sparkline: true });
-  expect(view.rows.map(({ cells }) => cells[2])).toEqual([
-    'de 1 à 4',
-    'de 1 à 4 (Donnée protégée)',
-    'protégé',
-  ]);
-  // Every month protected: none is given.
-  const none = tableOf(inputOf(timed({ series: [], seriesMasked: true })), { ...NONE, sparkline: true });
-  expect(none.rows.map(({ cells }) => cells[2])).toEqual(['protégé', 'protégé', 'protégé']);
+  expect(view.rows.map(({ cells }) => cells[2])).toEqual(['de 1 à 4', 'de 1 à 4', null]);
   const drawing = renderTable(view, contextOf(90, 60));
-  expect(textsOf(drawing)).toEqual(
-    expect.arrayContaining(['Tendance : échelle propre à chaque ligne', 'Donnée protégée', 'protégé']),
-  );
+  expect(textsOf(drawing)).toContain('Tendance : échelle propre à chaque ligne');
   expect(faults(drawing, 90, 60)).toEqual([]);
-  const plain = timed({ points: groups(6) });
-  expect(
-    textsOf(renderTable(tableOf(inputOf(plain), { ...NONE, sparkline: true }), contextOf(90, 60))),
-  ).not.toContain('Donnée protégée');
-  // Months would add up to what is masked: that of all the groups, or of one.
-  const total = tableOf(inputOf(timed({ total: null, totalMasked: true })), { ...NONE, sparkline: true });
-  expect(total.columns.map(({ kind }) => kind)).not.toContain('spark');
-  expect(total.rows.some(({ spark }) => spark)).toBe(false);
-  const one = timed({ points: [...groups(6), { ...masked(b) }] });
-  expect(tableOf(inputOf(one), { ...NONE, sparkline: true }).rows[1]).toEqual({
-    cells: ['Zone G1', null, null],
-    masked: true,
-  });
 });
-test('a masked total hides the figures that add up to it, in every indicator', () => {
+test('a protected total hides the figures that add up to it', () => {
   const beside = second(named('A', 'B'), { total: null, totalMasked: true });
   const view = tableOf(inputOf(resultOf({ points: named('A', 'B') }), { others: [beside] }), NONE);
   expect(view.rows.map(({ cells }) => cells[2])).toEqual(['protégé', 'protégé']);
-  const points = named('A', 'B').map((point) => ({ ...point, previous: 7 }));
-  const before = resultOf({
-    points,
-    compare: 'previous-year',
-    previousTotal: null,
-    previousTotalMasked: true,
-  });
-  const changes = tableOf(inputOf(before), ALL);
-  expect(changes.rows.map(({ cells }) => cells[2])).toEqual(['protégé', 'protégé']);
-  expect(changes.rows.some(({ change }) => change)).toBe(false);
 });
 test('a head is written smaller rather than cut, and never without its unit', () => {
   const headed = (name: string, width: number) => {
@@ -381,4 +317,11 @@ test.each([400, 700])('the ten digits of the font have one width, weight %d', (w
   const widths = digitsOf(weight);
   expect(widths[0]).toBeGreaterThan(300);
   expect(new Set(widths).size).toBe(1);
+});
+
+test('a table without any total or group to show says that it is protected, not that it is empty', async () => {
+  const given = inputOf(resultOf({ points: [], total: null, totalMasked: true }));
+  await charts.loadTable();
+  expect(textsOf(charts.renderTable(given, NONE, contextOf(90, 60))).join(' ')).toBe('Donnée protégée');
+  expect(charts.describeTable('Zones', given, NONE)).toBe('Tableau « Zones ». Donnée protégée.');
 });

@@ -10,12 +10,13 @@ import {
 } from '@mapstudio/core';
 import { REPAIRS } from '@mapstudio/data/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { masked, resultOf } from '../../../core/src/charts/testing/index.ts';
+import { resultOf } from '../../../core/src/charts/testing/index.ts';
 import { dataBlock } from '../blocks/data-blocks.ts';
 import type { BlockData } from '../data/bindings.ts';
 import { definitionOf, textBlock } from '../editor/testing.ts';
 import { ready } from '../page/testing.ts';
 import { type ListTools, stableIds } from './apply.ts';
+import type { Names } from './names.ts';
 import {
   changesOf,
   createLook,
@@ -31,7 +32,14 @@ beforeAll(() => prepareCharts(['bar', 'line']));
 
 const SUBJECT = { id: 'workshop', name: 'Réparations', icon: null } as Subject;
 const tools = {
-  settings: { indicators: [REPAIRS], subjects: [SUBJECT], zonings: [], skins: [], timeZone: 'UTC' },
+  settings: {
+    indicators: [REPAIRS],
+    subjects: [SUBJECT],
+    zonings: [],
+    skins: [],
+    timeZone: 'UTC',
+    thresholds: [],
+  },
   entities: new Map(),
   facts: new Map(),
   settle: ({ definition }: Variant) => definition,
@@ -87,17 +95,16 @@ describe('the steps', () => {
   });
 });
 
-const single = resultOf({ total: 1240, points: [{ key: 'A', label: 'A', value: 1237 }, masked('B')] });
 const hidden = resultOf({ total: null, totalMasked: true, points: [] });
 
 describe('what changes', () => {
   const after = proposal(YEAR, ADD, REMOVE)(base, tools);
-  const change = (from: DataResult, to: DataResult) =>
+  const change = (from: DataResult, to: DataResult, names: Names = tools) =>
     changesOf(
       base,
       after,
       { before: new Map([['kpi-1', ready(from)]]), after: new Map([['kpi-1', ready(to)]]) },
-      tools,
+      names,
     );
   it('is named: added, changed, removed', () => {
     const { shown, removed } = marksOf(base, after);
@@ -117,18 +124,21 @@ describe('what changes', () => {
       { value: { after: 'Non disponible' } },
     ]);
   });
-  it('gives no value when one side is protected, nor when one masked group could be deduced', () => {
+  it('gives no value of a layer with a threshold: its difference would tell a small number', () => {
+    // Of the catalogue only: no indicator of the page has a threshold.
+    const thresholds = [{ layer: REPAIRS.source.layerUrl, threshold: 11 }];
+    const names = { settings: { ...tools.settings, thresholds } };
     for (const [from, to] of [
       [hidden, resultOf({ total: 1240 })],
       [resultOf({ total: 1240 }), hidden],
-      [hidden, hidden],
-      [resultOf({ total: 1300 }), single],
-      [single, resultOf({ total: 1300 })],
+      [resultOf({ total: 1240 }), resultOf({ total: 1237 })],
     ] as const) {
-      const changes = change(from, to);
+      const changes = change(from, to, names);
       expect(changes).toMatchObject([{ block: 'kpi-1', value: null }]);
-      expect(JSON.stringify(changes)).not.toMatch(/12|13/);
+      expect(JSON.stringify(changes)).not.toMatch(/12/);
     }
+    const unread = { settings: { ...tools.settings, indicators: [] } };
+    expect(change(resultOf({ total: 9 }), resultOf({ total: 8 }), unread)).toMatchObject([{ value: null }]);
   });
   it('says nothing of data that are not there', () => {
     const results = new Map<string, BlockData>([['kpi-1', { status: 'loading' }]]);

@@ -29,7 +29,12 @@ const never = new AbortController().signal;
 const refuse = async () => {
   throw new Error('the check is anonymous');
 };
-const setup = { tokens: { freshToken: refuse, refresh: refuse }, trustedUrls: [], zonings: [] };
+const setup = {
+  tokens: { freshToken: refuse, refresh: refuse },
+  trustedUrls: [],
+  zonings: [],
+  thresholds: () => [],
+};
 
 /** The same figure, from the rows that have a value. Null when they do not all come. */
 async function fromRows({ url, field, kind }) {

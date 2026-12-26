@@ -61,18 +61,11 @@ const name = (text: string): FactValue => ({ kind: 'name', text });
 const period = (key: string): FactValue => ({ kind: 'period', key });
 const sum = (values: readonly number[]) => values.reduce((a, b) => a + b, 0);
 
-// The total minus the others would give the only masked value.
-const hidesTotal = ({ totalMasked, points }: DataResult) =>
-  totalMasked || points.filter(({ masked }) => masked).length === 1;
-// `result` and `trend` are cut in two ways: each could give what the other masks. A total may be that of a masked
-// period, or give it by subtraction; the last periods may be the total, or the one before, that is masked.
-const totalOf = ({ result, trend }: FactInput): number | null =>
-  hidesTotal(result) || trend?.totalMasked || trend?.points.some(({ masked }) => masked)
-    ? null
-    : result.total;
-// A comparison without a value may be a masked one.
+// `result` and `trend` are cut in two ways: each could give what the other protects.
+const totalOf = ({ result, trend }: FactInput): number | null => (trend?.totalMasked ? null : result.total);
+// A comparison without a value may be a protected one.
 const seriesOf = ({ result, trend }: FactInput): DataResult | null =>
-  hidesTotal(result) || result.previousTotal === null ? null : trend;
+  result.totalMasked || result.previousTotal === null ? null : trend;
 
 // As the page writes them: two values that are written the same are equal. Writing is slow, so not when they are
 // too far apart: by one unit of the last decimal, or by a thousandth for the huge ones, in scientific notation.
@@ -120,7 +113,7 @@ function gapFrom(input: FactInput): Found | null {
   const { result, reference, self } = input;
   if (self !== null || !reference || !comparable(result, reference.result)) return null;
   const total = totalOf(input);
-  const base = hidesTotal(reference.result) ? null : reference.result.total;
+  const base = reference.result.total;
   const gap = total !== null && base !== null && differenceOf(total, base, result);
   if (!gap) return null;
   return {
@@ -132,10 +125,13 @@ function gapFrom(input: FactInput): Found | null {
   };
 }
 
+// Several groups share one value: a larger one would only be a longer one, and it has no single name.
+const isGrouped = ({ points }: DataResult) => points.some(({ members }) => members);
+
 const MONTHS = { year: 12, quarter: 3, month: 1 };
 // The periods that are over and that the period asked for does not cut, in order. The value may be unknown.
 function periodsOf(series: DataResult | null) {
-  if (series?.grouping.kind !== 'time' || series.totalMasked) return [];
+  if (series?.grouping.kind !== 'time' || series.totalMasked || isGrouped(series)) return [];
   const length = MONTHS[series.grouping.unit];
   // The day in the last time zone to reach it: the one of the data is not known here.
   const today = Temporal.Instant.from(series.source.queriedAt)
@@ -218,9 +214,9 @@ function recordFrom(input: FactInput): Found | null {
   };
 }
 
-// The groups of a dimension, the largest first. Null: one of them is masked or missing.
+// The groups of a dimension, the largest first. Null: one of them is missing.
 function categoriesOf(result: DataResult): { all: Known[]; named: Known[]; breakdown: FactValue } | null {
-  if (result.grouping.kind !== 'dimension' || result.totalMasked) return null;
+  if (result.grouping.kind !== 'dimension' || result.totalMasked || isGrouped(result)) return null;
   const marks = marksOf(result);
   const all = marks.flatMap(({ key, label, value }) => (value === null ? [] : [{ key, label, value }]));
   if (all.length < marks.length) return null;
@@ -270,7 +266,7 @@ function shareOf({ key, value }: Known, result: DataResult, total: number): Fact
   const marks = marksOf(result);
   const whole = total - sum(marks.map((mark) => mark.value ?? 0)) <= total * 1e-9;
   const drawn = whole && share(MAX_PARTS)({ result }).length === 0;
-  const parts = drawn ? chartPartsOf(marks, total) : null;
+  const parts = drawn ? chartPartsOf(marks) : null;
   const tenths = parts?.[marks.findIndex((mark) => mark.key === key)]?.tenths ?? 0;
   // 0 or 100 would be said of a share that is only near.
   return tenths > 0 && tenths < 1000 ? number(tenths / 10, '%', 1) : percent(value, total);
@@ -283,7 +279,7 @@ function shareFrom(input: FactInput): Found | null {
   const { others, unknown, same } = parts;
   const asLarge = (value: number | undefined) =>
     value !== undefined && (value > largest.value || same(value, largest.value));
-  // What is not known may be of any category. It is never masked here: nothing is said then.
+  // What is not known may be of any category. Nothing is said then.
   if (asLarge(unknown)) return null;
   return {
     about: '',

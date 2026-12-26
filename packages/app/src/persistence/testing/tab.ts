@@ -12,6 +12,16 @@ export async function settle(rounds = 40): Promise<void> {
   for (let round = 0; round < rounds; round++) await new Promise((resolve) => setImmediate(resolve));
 }
 
+/** A storage that answers at once, for what a page leaves. */
+export function createNotes(): Storage {
+  const held = new Map<string, string>();
+  return {
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => void held.set(key, value),
+    removeItem: (key: string) => void held.delete(key),
+  } as Storage;
+}
+
 export function changeOf(patches: JsonPatch[], label = 'modifier'): Change {
   const author = { kind: 'person', name: 'demo' } as const;
   return { id: crypto.randomUUID(), at: new Date().toISOString(), author, label, patches, inverse: [] };
@@ -69,6 +79,9 @@ export function openTab(
         claim: alive(drafts.claim),
         read: alive(drafts.read),
         write: alive(drafts.write),
+        leave: (draft) => {
+          if (!dead) drafts.leave(draft);
+        },
         erase: alive(drafts.erase),
         strip: alive(drafts.strip),
       },

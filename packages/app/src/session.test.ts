@@ -177,6 +177,8 @@ test('the settings are asked with the token, renewed once when the service refus
   expect(tokens).toEqual([
     expect.stringMatching(/^Bearer access-/),
     expect.stringMatching(/^Bearer access-/),
+    // Read again for the page.
+    tokens[1],
   ]);
   expect(tokens[0]).not.toBe(tokens[1]);
   refusals = 2;
@@ -253,6 +255,36 @@ test('a data client that did not load can be asked again', async () => {
   await expect(session.openData()).rejects.toThrow();
   vi.doUnmock('./data/open.ts');
   expect((await session.openData()).settings.timeZone).toBe('Etc/UTC');
+});
+test('each opening reads the thresholds again, in the same cache, and none opens on the old ones', async () => {
+  const { openSession, started } = await opened();
+  const publish = (...thresholds: { layer: string; threshold: number }[]) => {
+    service['/api/settings'] = () =>
+      Response.json({ ...SETTINGS, thresholds, trustedUrls: [], publicUrls: [], timeZone: 'Etc/UTC' });
+  };
+  const at = (threshold: number, layer = REPAIRS.source.layerUrl) => ({ layer, threshold });
+  const session = await openSession(started);
+  // Published between the sign-in and the first page.
+  publish(at(5));
+  const data = await session.openData();
+  expect(data.settings.thresholds).toEqual([at(5)]);
+  const changed = vi.fn();
+  const stop = data.subscribe(changed);
+  publish(at(11));
+  expect(await session.openData()).toBe(data);
+  expect(data.settings.thresholds).toEqual([at(11)]);
+  expect(changed).toHaveBeenCalledTimes(1);
+  // For the export: whether one went up, or is new.
+  expect(await data.renew()).toBe(false);
+  expect(changed).toHaveBeenCalledTimes(1);
+  publish(at(5));
+  expect(await data.renew()).toBe(false);
+  publish(at(5), at(3, 'https://portal.example/rest/services/New/FeatureServer/0'));
+  expect(await data.renew()).toBe(true);
+  service['/api/settings'] = () => new Response(null, { status: 503 });
+  await expect(session.openData()).rejects.toThrow('503');
+  await expect(data.renew()).rejects.toThrow('503');
+  stop();
 });
 test('a lost session keeps its results: the page and its work stay', async () => {
   const { openSession, started } = await opened();

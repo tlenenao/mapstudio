@@ -279,6 +279,7 @@ test.describe('an indicator', () => {
     await tabTo(page, radios.first());
     await page.keyboard.press('Space');
     await type('Seuil', '5');
+    await says(page, 'Un autre indicateur lit cette couche : il sera protégé aussi.');
     await expect(button(page, 'Publier la version 1')).toHaveCount(0);
     await tabTo(page, button(page, 'Essayer l’indicateur'));
     await page.keyboard.press('Enter');
@@ -434,6 +435,15 @@ test.describe('an indicator', () => {
     await expect(page.getByRole('textbox', { name: 'Nom du regroupement' }).last()).toHaveValue(
       'Type de panne',
     );
+    // The values of a grouping are a list inside the list: each has its own button, and its own items.
+    const first = page.getByRole('group', { name: 'Regroupement 1' });
+    const last = page.getByRole('group', { name: 'Regroupement 2' });
+    for (const grouping of [first, last]) {
+      await grouping.getByRole('button', { name: 'Ajouter une valeur' }).click();
+      await expect(grouping.getByRole('textbox', { name: 'Valeur dans la couche' })).toBeFocused();
+    }
+    await last.getByRole('button', { name: 'Enlever : Valeur 1' }).click();
+    await expect(last.getByRole('button', { name: 'Ajouter une valeur' })).toBeFocused();
   });
 });
 
@@ -805,6 +815,29 @@ test.describe('the policies of the layers', () => {
     await page.getByRole('link', { name: 'Gérer les politiques des couches' }).click();
     await expect(page.getByRole('tab')).toHaveText(['Politiques des couches']);
     await says(page, /^Aucune politique pour l’instant/);
+  });
+  test('an indicator that is retired, or lowered since, is still to be signed for', async ({
+    page,
+    portal,
+  }) => {
+    const version = (id: string, name: string, disclosureThreshold: number | null, retired = false) => ({
+      ...{ content: { ...REPAIRS, id, name, disclosureThreshold }, retired },
+    });
+    portal.versions = [
+      version('repairs', 'Réparations', 7),
+      version('repairs', 'Réparations', 11),
+      version('old', 'Anciennes pannes', 5, true),
+    ];
+    await page.goto('/admin');
+    await signIn(page);
+    await press(page, 'Créer une politique');
+    await field(page, 'Adresse de la couche').fill(LAYER);
+    await says(page, /^Couche lue/);
+    await press(page, 'Ajouter un accord');
+    await page.getByRole('group', { name: 'Accord 1' }).getByRole('combobox', { name: 'Indicateur' }).click();
+    for (const name of ['Réparations (seuil 11)', 'Anciennes pannes (seuil 5)'])
+      await expect(page.getByRole('option', { name, exact: true })).toHaveCount(1);
+    await expect(page.getByRole('option', { name: /seuil 7/ })).toHaveCount(0);
   });
   test('its fields come from the layer, each limit is asked for, and it is published', async ({
     page,

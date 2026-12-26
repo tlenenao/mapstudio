@@ -35,7 +35,6 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     );
     const seeing = Promise.all([...items].map(async (item) => [item, await seeMap(item, isFresh)] as const));
     const [{ policies, indicators, isWhole }, seen] = await Promise.all([
-      // The version that the page reads still hides its small numbers, whatever was published since.
       catalogue.protection(indicatorsOf(definition.pages), log),
       seeing,
     ]);

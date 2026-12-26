@@ -43,7 +43,20 @@ export type RefusalReason =
   | 'others-not-computable'
   | 'split-not-computable'
   | 'spread-not-computable'
-  | 'not-normalisable';
+  | 'not-normalisable'
+  // A page asks more of a layer with a threshold than what `disclosure/page.ts` allows.
+  | 'protected-period'
+  | 'protected-entity'
+  | 'protected-split'
+  | 'protected-reference'
+  | 'protected-grouping'
+  | 'protected-list'
+  | 'protected-measure'
+  | 'protected-conditions'
+  | 'protected-compare'
+  | 'protected-fields'
+  | 'protected-mixed'
+  | 'protected-request';
 
 export type Term = 'value' | 'numerator' | 'denominator';
 export type PlannedQuery = {
@@ -99,6 +112,13 @@ function termsOf(measure: Measure): { term: Term; measure: SimpleMeasure }[] {
   ];
 }
 const measured = (measure: SimpleMeasure) => (measure.kind === 'count' ? [] : [measure.field]);
+
+/** The rows that a measure counts, as it is written in a query. */
+export const conditionOf = ({ where }: Pick<Indicator, 'where'>, measure: SimpleMeasure): string =>
+  [where, measure.where, measure.kind === 'count' ? '' : `${measure.field} IS NOT NULL`]
+    .filter(Boolean)
+    .map((one) => `(${one})`)
+    .join(' AND ');
 
 /**
  * The code comes from a definition: it is not trusted. Null: it cannot be a value of the field. Codes are compared
@@ -172,13 +192,29 @@ function previousToDate(
 export const entityOf = (request: DataRequest, scope: DataScope): Entity | null =>
   request.entity === undefined ? scope.entity : request.entity;
 
-/** Plans the queries that give an indicator, without sending any. `except`: everything but this entity. */
+/** The days that a request reads. `notStarted`: none of them has come. */
+export function rangesOf({ date, disclosureThreshold }: Indicator, request: DataRequest, scope: DataScope) {
+  const asked = resolvePeriod(request.period ?? scope.period, scope.today);
+  // Nothing goes beyond today, so that a total and a curve of one page always agree. With a threshold, not even to
+  // today: the same page, read twice in a day, would give the rows of the hours between.
+  const last = disclosureThreshold === null ? scope.today : addDays(scope.today, -1);
+  const underWay = date !== null && asked.to > last;
+  const compared = (kind: 'previous-period' | 'previous-year') =>
+    underWay ? previousToDate(asked, kind, last) : previousRange(asked, kind);
+  return {
+    period: underWay ? { from: asked.from, to: last } : asked,
+    previous: request.compare === 'none' ? null : compared(request.compare),
+    underWay,
+    notStarted: date !== null && asked.from > last,
+  };
+}
+
+/** Plans the queries that give an indicator, without sending any. */
 export function planRequest(
   indicator: Indicator,
   request: DataRequest,
   layer: LayerCapabilities,
   scope: DataScope,
-  except: Entity | null = null,
 ): Plan {
   const { groupBy, splitBy, compare } = request;
   const { date } = indicator;
@@ -193,9 +229,8 @@ export function planRequest(
   if (dimension && dimension.field === split?.field) return refuse('split-not-computable');
   const fieldOf = (one: Entity | null) =>
     one && Object.hasOwn(indicator.entityFields, one.level) ? indicator.entityFields[one.level] : undefined;
-  const [entityField, exceptField] = [fieldOf(entity), fieldOf(except)];
-  if ((entity && entityField === undefined) || (except && exceptField === undefined))
-    return refuse('unknown-zoning');
+  const entityField = fieldOf(entity);
+  if (entity && entityField === undefined) return refuse('unknown-zoning');
   // Without a date, both series of a comparison would be the same: "stable" would be false.
   if (!date && (groupBy.kind === 'time' || splitBy?.kind === 'time' || compare !== 'none'))
     return refuse('no-date-field');
@@ -209,21 +244,17 @@ export function planRequest(
   const terms = termsOf(indicator.measure);
   const used = [
     ...terms.flatMap(({ measure }) => measured(measure)),
-    ...[
-      date?.field,
-      entityField,
-      exceptField,
-      ...[dimension, split].flatMap((by) => [by?.field, by?.labelField]),
-    ].filter((field) => field !== undefined),
+    ...[date?.field, entityField, ...[dimension, split].flatMap((by) => [by?.field, by?.labelField])].filter(
+      (field) => field !== undefined,
+    ),
   ];
   if (!used.every((field) => layer.fields.has(field))) return refuse('unknown-field');
 
-  const conditionOn = (one: Entity | null, field: string | undefined) =>
-    one && field !== undefined ? entityCondition(field, layer.fields.get(field), one.code) : '';
-  const [ofEntity, ofExcept] = [conditionOn(entity, entityField), conditionOn(except, exceptField)];
-  if (ofEntity === null || ofExcept === null) return refuse('unknown-zoning');
-  // Without the first part, the rows without a code would be left out too.
-  const elsewhere = ofExcept && `${exceptField} IS NULL OR ${ofExcept.replace(' = ', ' <> ')}`;
+  const ofEntity =
+    entity && entityField !== undefined
+      ? entityCondition(entityField, layer.fields.get(entityField), entity.code)
+      : '';
+  if (ofEntity === null) return refuse('unknown-zoning');
 
   const dateType = date ? layer.fields.get(date.field) : undefined;
   // A field of days has no time zone, whatever the precision declared by the indicator.
@@ -243,13 +274,15 @@ export function planRequest(
   const during = ({ from, to }: DayRange) =>
     date ? `${date.field} >= ${bound(from)} AND ${date.field} < ${bound(addDays(to, 1))}` : '';
   const whereOf = (measure: SimpleMeasure, range: DayRange) =>
-    [indicator.where, measure.where, ofEntity, elsewhere, during(range)]
+    [indicator.where, measure.where, ofEntity, during(range)]
       .filter(Boolean)
       .map((condition) => `(${condition})`)
       .join(' AND ') || '1=1';
 
+  // With a threshold, groups are put together: the percentiles of a layer cannot be.
+  const isWhole = layer.percentiles && (indicator.disclosureThreshold === null || groupBy.kind === 'none');
   const needsRows = (measure: SimpleMeasure, spread: boolean) =>
-    !layer.statistics || ((spread || measure.kind === 'percentile') && !layer.percentiles);
+    !layer.statistics || ((spread || measure.kind === 'percentile') && !isWhole);
 
   /** `crossed`: by both groupings at once. */
   function partsBy(crossed: boolean, measure: SimpleMeasure, range: DayRange, spread: boolean): Part[] {
@@ -322,16 +355,10 @@ export function planRequest(
     };
   }
 
-  const asked = resolvePeriod(request.period ?? scope.period, scope.today);
-  if (date && asked.from > scope.today) return refuse('period-not-started');
-  // Nothing goes beyond today, so that a total and a curve of one page always agree.
-  const underWay = date !== null && asked.to > scope.today;
-  const period = underWay ? { from: asked.from, to: scope.today } : asked;
+  const { period, previous, underWay, notStarted } = rangesOf(indicator, request, scope);
+  if (notStarted) return refuse('period-not-started');
   if (splitBy?.kind === 'time' && bucketsOf(period, splitBy.unit).length > MAX_SERIES)
     return refuse('split-not-computable');
-  const compared = (kind: 'previous-period' | 'previous-year') =>
-    underWay ? previousToDate(asked, kind, scope.today) : previousRange(asked, kind);
-  const previous = compare === 'none' ? null : compared(compare);
   const planned = (series: PlannedQuery['series'], range: DayRange) =>
     terms.flatMap(({ term, measure }) => {
       const spread = request.spread && series === 'current';
