@@ -82,7 +82,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
-      - run: pnpm exec playwright install --with-deps chromium
+      # Not `--with-deps`: the machine has the libraries, and the fonts of the system are slow to come and not used.
+      - run: pnpm exec playwright install chromium
       # With the SDK of the maps, to weigh it and to see that no screen loads it at first. It stays on this machine.
       - if: matrix.part == 1
         run: pnpm exec vite build packages/app

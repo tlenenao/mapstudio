@@ -9,7 +9,10 @@ import {
   type DataResult,
   DEFAULT_THEME,
   frozenLayoutOf,
+  type LayerFacts,
+  neutralLayer,
   newDefinition,
+  newMapBlock,
   plainText,
 } from '@mapstudio/core';
 import { LOCATED } from '@mapstudio/data/testing';
@@ -347,6 +350,72 @@ test('says what the page could not show, and composes the rest of it', async ({ 
   expect(answer.problems).toContainEqual({ block: 'body-side', kind: 'too-long', detail: '' });
   expect(answer.problems).toContainEqual({ block: 'body-main', kind: 'missing-glyph', detail: '漢' });
   expect(wordsIn(answer.document, 'body-main')).toContain('Atelier');
+});
+test('draws the images that come with the page, and says which one did not come', async ({ page }) => {
+  const image = (asset: string, y: number): Block => ({
+    ...{ id: `image-${asset}`, type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+    placement: { mode: 'free', rect: { x: 20, y, width: 20, height: 20 }, rotation: 0, z: 0 },
+  });
+  const base64 = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(400, 400);
+    const pen = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
+    pen.fillStyle = '#b4470f';
+    pen.fillRect(0, 0, 400, 400);
+    return new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer()).toBase64();
+  });
+  const rect = { x: 0, y: 0, width: 10, height: 10, fill: '#0f47b4' };
+  const drawing = {
+    ...{ tag: 'svg', attributes: { viewBox: '0 0 10 10' } },
+    children: [{ tag: 'rect', attributes: rect, children: [] }],
+  } as const;
+  const answer = await composed(page, {
+    ...requestOf(image('logo', 20), image('sign', 60), image('gone', 100)),
+    images: [
+      { id: 'logo', type: 'image/png', base64 },
+      { id: 'sign', drawing: structuredClone(drawing) as never },
+    ],
+  });
+  expect(answer.problems.map(({ block, kind }) => [block, kind])).toEqual([['image-gone', 'error']]);
+  // The page is still the one that was composed.
+  expect(await paintAt(page, 30, 30)).toBe('rgb(180, 71, 15)');
+  expect(await paintAt(page, 30, 70)).toBe('rgb(15, 71, 180)');
+});
+test('says where each map is and what filters it, for whoever prints them', async ({ page }) => {
+  const map = (id: string, y: number, changes: Partial<BlockOf<'map'>> = {}): Block => ({
+    ...newMapBlock(
+      id,
+      { mode: 'free', rect: { x: 20, y, width: 100, height: 75 }, rotation: 0, z: 1 },
+      'a'.repeat(32),
+    ),
+    ...changes,
+  });
+  const url = 'https://layers.example/arcgis/rest/services/zones/FeatureServer/0';
+  const filters = [{ field: 'CODE', test: { is: 'entity' as const } }];
+  const request = requestOf(
+    map('auto', 20, { layers: [{ ...neutralLayer('zones', url), filters }] }),
+    map('fixed', 110, { extent: { x: 5, y: 6, wkid: 3857, scale: 1000 } }),
+  );
+  request.definition.parameters.entity = { level: 'zone', code: "Z'2" };
+  const facts: LayerFacts = {
+    ...{ key: 'zones', url, title: 'Zones', geometry: 'polygon', nameField: null, sublayers: null },
+    ...{ fields: [{ name: 'code', alias: 'Code', kind: 'text' }], problem: null },
+  };
+  const seen = { layers: [{ facts, original: null }], attributions: ['Atelier'], home: null };
+  const area = { xmin: 0, ymin: 0, xmax: 1000, ymax: 1000, wkid: 3857 };
+  const answer = await composed(page, {
+    ...request,
+    maps: { seen: ['auto', 'fixed'].map((block) => ({ block, ...seen })), place: { area, shapes: null } },
+  });
+  expect(answer.problems).toEqual([]);
+  const [auto, fixed] = answer.maps ?? [];
+  expect(auto).toMatchObject({ block: 'auto', filters: [{ layer: 'zones', sql: "(code = 'Z''2')" }] });
+  // The whole entity, on what the credits leave of the block.
+  expect(auto?.extent).toMatchObject({ x: 500, y: 500, wkid: 3857 });
+  expect(auto?.extent?.scale).toBeGreaterThan(1_000_000 / 75);
+  expect(fixed).toEqual({ block: 'fixed', extent: null, filters: [] });
+  const drawn = answer.document.pages[0]?.blocks.find(({ id }) => id === 'auto');
+  expect(drawn?.rect.height).toBeLessThanOrEqual(75);
 });
 test('uses the lines saved with the page while its text is the same', async ({ page }) => {
   const request = requestOf(text('body', 'main', 'Texte de l’auteur'));

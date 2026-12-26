@@ -15,11 +15,11 @@ import { createJobs, type Grants } from './jobs/store.ts';
 import { notify } from './notifications/store.ts';
 
 /** Every table where a row belongs to a person goes with a transfer, and is named here: a test looks for the others. */
-export const TRANSFERRED = ['definitions', 'map_styles', 'files', 'assets'] as const;
+export const TRANSFERRED = ['definitions', 'models', 'map_styles', 'files', 'assets'] as const;
 /** Those that stay. An entry of the catalogue belongs to the organisation, whoever wrote it. */
 export const LEFT = ['catalogue_entries'];
 
-const KINDS = ['definitions', 'styles', 'assets', 'files'] as const;
+const KINDS = ['definitions', 'styles', 'assets', 'files', 'models'] as const;
 
 export async function remember(database: Kysely<Database>, { username }: User): Promise<void> {
   await database
@@ -50,7 +50,8 @@ async function countsOf(db: Kysely<Database>, owner: string, now: Date): Promise
       (select count(*)::int from definitions where owner = ${owner}) as definitions,
       (select count(distinct id)::int from map_styles where owner = ${owner}) as styles,
       (select count(*)::int from assets where owner = ${owner}) as assets,
-      (select count(*)::int from files where owner = ${owner} and ${isKept(now)}) as files`.execute(db);
+      (select count(*)::int from files where owner = ${owner} and ${isKept(now)}) as files,
+      (select count(*)::int from models where owner = ${owner}) as models`.execute(db);
   return transferCountsSchema.parse(rows[0]);
 }
 
@@ -115,7 +116,7 @@ export function transferRoutes(
       const sizeOf = (table: (typeof TRANSFERRED)[number]) => given.get(table)?.size ?? 0;
       const counts: TransferCounts = {
         ...{ definitions: sizeOf('definitions'), styles: sizeOf('map_styles') },
-        ...{ assets: sizeOf('assets'), files: sizeOf('files') },
+        ...{ assets: sizeOf('assets'), files: sizeOf('files'), models: sizeOf('models') },
       };
       if (KINDS.some((kind) => counts[kind] !== told[kind])) throw new ApiFailure('conflict');
       if (KINDS.some((kind) => counts[kind] > 0)) {

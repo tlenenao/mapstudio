@@ -32,7 +32,9 @@ async function see({ item, itemData }: Client, id: string, signal: AbortSignal):
   const isNotShown = (error: unknown) =>
     error instanceof DataError && ['denied', 'query', 'unexpected'].includes(error.code);
   try {
-    return await seeWebMap({ ask, now: () => performance.now(), isNotShown }, id);
+    // Only the service compares them: as long as its own.
+    const mark = () => '-'.repeat(11);
+    return await seeWebMap({ ask, now: () => performance.now(), isNotShown, mark }, id);
   } catch (error) {
     if (error instanceof WebMapError && error.code === 'MAP_TOO_LARGE') return null;
     throw error;

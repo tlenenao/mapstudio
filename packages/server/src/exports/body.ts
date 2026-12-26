@@ -1,5 +1,6 @@
 import { IncomingMessage } from 'node:http';
-import { ApiFailure } from '../failure.ts';
+import { type ExportOutput, type PrintTemplate, printTemplatesSchema } from '@mapstudio/core';
+import { ApiFailure, parse } from '../failure.ts';
 
 // Two bodies of 40 MB must fit in the 300 MB of the service (scripts/pdf-checks/run.mjs measures it). Fastify holds a
 // body twice while it joins its pieces, and one accent makes a text of 80 MB of it.
@@ -123,4 +124,28 @@ export function memberOf(body: Buffer, name: string): Buffer {
   }
   if (!found) throw new ApiFailure('invalid');
   return found;
+}
+
+// Of all the pages. A heavy map has a template of 50,000 letters, and four of the heaviest (`MAX_TEMPLATE`) fit.
+const MAX_PRINTS = 8.5 * 1024 * 1024;
+/** What a request says (`outline`), and apart what its maps were printed from: the renderer has nothing to do with it. */
+export function withPrints(body: Buffer): { asked: unknown; prints: PrintTemplate[] | null } {
+  const asked = outline(body);
+  if (typeof asked !== 'object' || asked === null || !('prints' in asked)) return { asked, prints: null };
+  const { prints: _, ...others } = asked;
+  // Read again as they are: `outline` shortens the long texts.
+  const written = memberOf(body, 'prints');
+  if (written.length > MAX_PRINTS) throw new ApiFailure('too-large');
+  return { asked: others, prints: parse(printTemplatesSchema, JSON.parse(written.toString())) };
+}
+
+/** For the renderer. The document as it was received: the very bytes that are kept. */
+export async function* askFor(
+  output: ExportOutput,
+  document: AsyncIterable<Uint8Array>,
+  block?: string,
+): AsyncGenerator<Uint8Array> {
+  yield Buffer.from(`{"output":"${output}",${block === undefined ? '' : `"block":"${block}",`}"document":`);
+  yield* document;
+  yield Buffer.from('}');
 }

@@ -253,6 +253,7 @@ export async function composePages(
     wheres: new Map(all.flatMap(({ wheres }) => [...wheres])),
     decors: new Map(all.flatMap(({ decors }) => [...(decors ?? [])])),
     maps: input.maps,
+    results: input.results,
   };
   partsOf.set(composition, parts);
   return composition;
