@@ -1,0 +1,88 @@
+H1 Guide de MapStudio
+P D’abord, créer une infographie
+Figure Un signe plus
+H2 1. Commencez
+P Dans la bibliothèque, appuyez sur « Nouvelle infographie ».
+Figure Une ampoule
+H2 2. Choisissez un sujet
+P Un sujet rassemble des chiffres qui vont ensemble. Un clic sur son nom suffit.
+Figure Un repère de lieu
+H2 3. Dites où et quand
+P Le lieu et la période sont déjà remplis. Changez-les si besoin, puis appuyez sur « Suivant ».
+Figure Une feuille
+H2 4. Choisissez le support
+P Une feuille à imprimer, une image ou une diapositive : cliquez sur le format voulu.
+Figure Une coche
+H2 5. Choisissez un point de départ
+P Comparez les pages proposées, puis appuyez sur « Choisir ». L’infographie s’ouvre, prête à être retouchée.
+H2 Partir de rien
+P Dans la bibliothèque, « Page vide » ouvre une page blanche dans le format choisi à côté.
+H2 Dans ce document
+P 2 · Retoucher la page
+P 3 · Ajouter une carte
+P 4 · Exporter
+P Page 1 sur 4
+
+H1 Retoucher la page
+P Tout se change, et tout se défait
+Figure Une loupe
+H2 1. Sélectionnez un bloc
+P Cliquez dessus : ses réglages s’affichent à côté de la page. Échap le désélectionne.
+Figure Un crayon
+H2 2. Corrigez un texte
+P Double-cliquez sur le texte, écrivez, puis cliquez ailleurs.
+Figure Deux flèches
+H2 3. Déplacez un bloc
+P Faites-le glisser, ou utilisez les flèches du clavier. Avec Ctrl, les flèches changent sa taille.
+Figure Des blocs
+H2 4. Ajoutez ou retirez
+P Sous « Insérer », choisissez par exemple « Texte ». Pour un « Graphique », choisissez aussi ce qu’il montre. Suppr retire le bloc sélectionné.
+Figure Un retour en arrière
+H2 5. Revenez en arrière
+P Ctrl+Z annule la dernière action, Ctrl+Maj+Z la rétablit.
+H2 Changer toute la page
+P Quand aucun bloc n’est sélectionné, choisissez le « Gabarit », le « Format » ou l’« Habillage ». Ctrl+0 montre la page entière.
+P « Ajouter une page » : une infographie a quatre pages au plus.
+P Page 2 sur 4
+
+H1 Ajouter une carte
+P Depuis les cartes de votre Portal
+Figure Une carte
+H2 1. Insérez la carte
+P Sous « Insérer », appuyez sur « Carte ». Cherchez une carte par un mot, ou prenez « Carte vierge ».
+Figure Une boussole
+H2 2. Cadrez-la
+P Sélectionnez-la et appuyez sur « Déplacer la carte ». Faites-la glisser, puis appuyez sur « Finir le déplacement ».
+Figure Des couches
+H2 3. Choisissez les couches
+P Sous « Couches », l’œil montre ou cache une couche. Cochez « Modifier la liste des couches » pour en ajouter.
+Figure Une palette
+H2 4. Donnez-lui un style
+P Prenez un « Champ à montrer », puis une des « Suggestions » : elles suivent les couleurs de la page.
+Figure Un œil
+H2 5. Décrivez-la
+P Écrivez un « Texte alternatif » : il dit ce que montre la carte aux personnes qui ne la voient pas.
+H2 Bon à savoir
+P Une page porte quatre cartes au plus. Votre carte du Portal ne change pas : vos réglages restent dans l’infographie.
+P Page 3 sur 4
+
+H1 Exporter
+P Un fichier à imprimer, à envoyer ou à publier
+Figure Un œil
+H2 1. Regardez avant
+P « Aperçu… » montre la page comme elle sera imprimée, cartes comprises.
+Figure Une feuille
+H2 2. Choisissez le fichier
+P Appuyez sur « Exporter… ». Un PDF contient toutes les pages. Un PNG ou un SVG contient la page affichée.
+Figure Une liste cochée
+H2 3. Corrigez si besoin
+P Sous « À corriger avant l’export », « Sélectionner » mène au bloc à revoir.
+Figure Une flèche vers le bas
+H2 4. Lancez l’export
+P Appuyez sur « Exporter ». Vos modifications sont enregistrées, puis le fichier se télécharge.
+Figure Un groupe de personnes
+H2 5. Partagez
+P Dans la bibliothèque, « Partager » donne l’infographie à lire à un groupe du Portal.
+H2 Pour tous les lecteurs
+P Le PDF accessible convient aux lecteurs d’écran. Pour un imprimeur, choisissez le PDF en quatre encres.
+P Page 4 sur 4

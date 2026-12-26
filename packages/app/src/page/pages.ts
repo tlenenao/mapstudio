@@ -81,7 +81,9 @@ const isToRetry = ({ definition, problems, written }: Composition) =>
   }) ||
   definition.pages.some(({ blocks }) => blocks.some((block) => isAutoText(block) && !written.has(block.id)));
 
-/** In the middle of the margin, under the grid. */
+// Millimetres at the edge of a sheet, that a printer may cut.
+const EDGE = 5;
+/** In the middle of the margin, under the grid, or a little higher. */
 async function folioOn(
   { layout: { grid } }: Composition,
   // Whole: no block of any page has the name of this one.
@@ -96,9 +98,10 @@ async function folioOn(
   const width = sheet - 2 * grid.margin;
   const paragraphs = await measurer.freeze({ text, role, width, theme, body: grid.body });
   const height = Math.min(heightOf(paragraphs), grid.margin);
+  const fromEdge = Math.min(EDGE + height, grid.margin);
   return {
     ...{ id, rotation: 0, alt: null },
-    rect: { x: grid.margin, y: bottom - (grid.margin + height) / 2, width, height },
+    rect: { x: grid.margin, y: bottom - Math.max((grid.margin + height) / 2, fromEdge), width, height },
     content: { kind: 'text', paragraphs: [...paragraphs] },
   };
 }
