@@ -6,8 +6,6 @@ import PrintParameters from '@arcgis/core/rest/support/PrintParameters.js';
 import PrintTemplate from '@arcgis/core/rest/support/PrintTemplate.js';
 import type MapView from '@arcgis/core/views/MapView.js';
 import { MapError, type MapErrorCode, mapError, NOT_ASKED, statusOf } from './errors.ts';
-import { limitOf } from './layers.ts';
-import { rescaled } from './pictures.ts';
 import { isOfFormat, isWhole, type PrintFormat, pixelsOf, readable, sizeOf, unpacked } from './print-size.ts';
 import { renewCredentials } from './session.ts';
 import { type MapState, plainAddress } from './state.ts';
@@ -66,12 +64,8 @@ function parametersOf(map: OpenMap, { widthMm, heightMm, dpi, format }: PrintReq
 }
 
 /** What the SDK cannot be asked: no background, and no legend at all. */
-function finished(written: string, ratio: number): string {
-  // The symbols of the view have the scales of its own zoom.
-  const paper = rescaled(written, (scale, isFarthest) =>
-    Number((scale / limitOf(ratio, isFarthest)).toPrecision(9)),
-  );
-  const { mapOptions, layoutOptions: _, ...map } = paper as { mapOptions?: object; layoutOptions?: object };
+function finished(written: string): string {
+  const { mapOptions, layoutOptions: _, ...map } = JSON.parse(written);
   return JSON.stringify({ ...map, mapOptions: { ...mapOptions, background: { color: [0, 0, 0, 0] } } });
 }
 
@@ -96,10 +90,7 @@ async function run(map: OpenMap, request: PrintRequest, signal: AbortSignal) {
   const { url } = request;
   const service = await getPrintCache(url, { signal });
   const { parameters, state } = await writtenFor(map, request, service);
-  parameters.Web_Map_as_JSON = finished(
-    String(parameters.Web_Map_as_JSON),
-    viewOf(map).scale / map.extent().scale,
-  );
+  parameters.Web_Map_as_JSON = finished(String(parameters.Web_Map_as_JSON));
   signal.throwIfAborted();
   let value: unknown;
   if ((await getMode(url)) === 'sync')

@@ -12,6 +12,7 @@ import {
 } from '../schema/renderer.ts';
 import { MAX_CATEGORIES } from '../schema/style.ts';
 import { cleanRenderer } from '../style/clean.ts';
+import { isShownAt } from './ground.ts';
 import type { LayerFacts } from './layer.ts';
 
 /** What an `image` draws, in millimetres. */
@@ -284,11 +285,6 @@ function variableGroups(
   });
 }
 
-const isWithin = (
-  scale: number | null,
-  { min, max }: { min?: number | null | undefined; max?: number | null | undefined },
-) => scale === null || (scale >= (min ?? 0) && scale <= (max ?? Number.POSITIVE_INFINITY));
-
 type ClassBreaks = Extract<DrawnRenderer, { type: 'classBreaks' }>;
 type Swatch = { label: string; symbol: AnySymbol };
 function classesOf({ classBreakInfos, minValue }: ClassBreaks, { whole, center }: Context): Swatch[] {
@@ -332,7 +328,7 @@ function categoriesOf(renderer: Extract<DrawnRenderer, { type: 'uniqueValue' }>)
 function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
   const { facts, opaque, theme, scale } = context;
   const isDrawn = ({ symbol }: { symbol: AnySymbol }) =>
-    symbol.type !== 'picture' || !symbol.scales || isWithin(scale, symbol.scales);
+    symbol.type !== 'picture' || !symbol.scales || scale === null || isShownAt(scale, symbol.scales);
   if (renderer.type === 'heatmap') {
     const stops = renderer.colorStops.map(({ ratio, color }) => ({ value: ratio, draws: color }));
     const { field, legendOptions } = renderer;
@@ -511,7 +507,7 @@ export function legendOf(
   if (visible === false || opacity === 0 || facts.problem) return null;
   const spec = style?.spec ?? null;
   const scales = spec?.scales ?? facts.scales;
-  if (scales && !isWithin(scale, scales)) return null;
+  if (scales && scale !== null && !isShownAt(scale, scales)) return null;
   const layer = clean(facts.title) || clean(facts.key);
   const renderer = style?.renderer ?? readRenderer(original);
   // A symbol that nothing draws: one of our own would tell a colour that the map does not have.

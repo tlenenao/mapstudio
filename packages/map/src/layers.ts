@@ -5,7 +5,7 @@ import Portal from '@arcgis/core/portal/Portal.js';
 import { fromJSON } from '@arcgis/core/renderers/support/jsonUtils.js';
 import WebMap from '@arcgis/core/WebMap.js';
 import type { LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
-import { isLayerAddress, rendererSchema, sameExactAddress } from '@mapstudio/core';
+import { isLayerAddress, rangeOf, rendererSchema, sameExactAddress } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import {
   type AnyLayer,
@@ -17,15 +17,9 @@ import {
   type Original,
   printFactsOf,
 } from './facts.ts';
-import { rescaled, withPictures } from './pictures.ts';
+import { decidedAt, withPictures } from './pictures.ts';
 import { onAnswer, tell } from './session.ts';
 import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './state.ts';
-
-/**
- * The range of a symbol on a view. At its limit it is shown, whatever the rounding.
- * ponytail: the graphics card counts the zoom by steps of up to 1 %, so it is shown a little beyond it on the screen.
- */
-export const limitOf = (scale: number, isFarthest: boolean) => scale * (isFarthest ? 1.01 : 0.99);
 
 /** A map of the SDK with the settings of a state. The web map is never saved. */
 export type Sheet = {
@@ -37,9 +31,9 @@ export type Sheet = {
   prepare(state: MapState, signal: AbortSignal, silent: AbortSignal): Promise<() => void>;
   /**
    * The ranges of scales are those of the paper, and a view has another scale at another zoom. `ratio`: from the first
-   * to the second.
+   * to the second. `scale`: of the paper.
    */
-  fit(ratio: number): void;
+  fit(ratio: number, scale: number): void;
   /** The layers that the view could not draw. */
   failed: Map<unknown, unknown>;
   facts(): LayerFacts[];
@@ -156,6 +150,9 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   // Of the paper: closest, then farthest. 0: no limit.
   const ranges = new Map<AnyLayer, [number, number]>();
   let ratio = 1;
+  // Its scale. Null before the first `fit`.
+  let paper: number | null = null;
+  const decided = new WeakMap<AnyLayer, { text: string; renderer: AnyLayer['renderer'] }>();
   let backgroundError: unknown = null;
   let applied: MapState = {
     ...first,
@@ -171,7 +168,6 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       ...{ minScale: layer.minScale ?? 0, maxScale: layer.maxScale ?? 0, place },
       ...{ filter: layer.definitionExpression ?? null, renderer: layer.renderer ?? null },
     });
-    draw(layer, undefined);
   }
   async function loadAll(layers: AnyLayer[], signal: AbortSignal): Promise<void> {
     const ended = await Promise.allSettled(layers.map((layer) => layer.load({ signal })));
@@ -228,20 +224,23 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     const read = wanted && rendererSchema.safeParse(wanted);
     const good = read?.success && hasFields(layer, read.data);
     if (wanted && !good) broken.add(layer.id);
-    layer.renderer = good ? (fromJSON(read.data) as never) : (fitted(original) ?? null);
+    layer.renderer = good ? (fromJSON(read.data) as never) : (fitted(layer, original) ?? null);
   }
-  const hasScales = ({ renderer }: Original) =>
-    /"m(in|ax)Scale":[1-9]/.test(JSON.stringify(renderer?.toJSON()) ?? '');
-  /** Its symbols have ranges of scales too. */
-  function fitted(original: Original): AnyLayer['renderer'] {
-    if (!hasScales(original)) return original.renderer;
-    const json = JSON.stringify(original.renderer?.toJSON());
-    return fromJSON(rescaled(json, (scale, isFarthest) => limitOf(scale * ratio, isFarthest))) as never;
+  /** The drawing of the web map or of the service, whose symbols may have ranges of scales too. */
+  function fitted(layer: AnyLayer, { renderer }: Original): AnyLayer['renderer'] {
+    const json = JSON.stringify(renderer?.toJSON());
+    if (paper === null || !/"m(in|ax)Scale":[1-9]/.test(json ?? '')) return renderer;
+    const text = decidedAt(json, paper);
+    const last = decided.get(layer);
+    // The same one is not drawn again.
+    const next = last?.text === text ? last : { text, renderer: fromJSON(JSON.parse(text)) as never };
+    decided.set(layer, next);
+    return next.renderer;
   }
   function setRange(layer: AnyLayer): void {
     const [closest, farthest] = ranges.get(layer) ?? [0, 0];
-    // At its limit, a layer is shown, whatever the rounding.
-    const wanted = { maxScale: closest * ratio * (1 - 1e-6), minScale: farthest * ratio * (1 + 1e-6) };
+    const { min, max } = rangeOf({ min: closest, max: farthest || null });
+    const wanted = { maxScale: min * ratio, minScale: farthest ? max * ratio : 0 };
     // Not without need: tiles have limits of their own.
     if (closest || farthest || layer.maxScale || layer.minScale) Object.assign(layer, wanted);
   }
@@ -446,17 +445,19 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
 
   return {
     ...{ map, prepare, failed, written, bases: basesOf },
-    fit(next) {
-      if (next === ratio) return;
-      ratio = next;
+    fit(next, scale) {
+      if (next !== ratio) {
+        ratio = next;
+        for (const layer of ranges.keys()) setRange(layer);
+      }
+      if (scale === paper) return;
+      paper = scale;
       for (const layer of ranges.keys()) {
-        setRange(layer);
         const original = originals.get(layer);
-        if (original && hasScales(original))
-          draw(
-            layer,
-            applied.layers.find((setting) => layerOf(setting) === layer),
-          );
+        if (layer.type !== 'feature' || !original) continue;
+        // Not in the place of a style.
+        const isOriginal = layer.renderer === (decided.get(layer)?.renderer ?? original.renderer);
+        if (isOriginal) layer.renderer = fitted(layer, original) ?? null;
       }
     },
     facts() {

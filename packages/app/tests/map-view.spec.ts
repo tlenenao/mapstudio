@@ -4,6 +4,7 @@ import { crc32 } from 'node:zlib';
 import { PORTAL } from '@mapstudio/auth/testing';
 import {
   DEFAULT_THEME,
+  groundFactor,
   type LayerSetting,
   legendOf,
   neutralLayer,
@@ -774,6 +775,7 @@ test('a symbol out of its scales is neither drawn nor told, at any zoom of the p
   const fill = { type: 'CIMSolidFill', enable: true, color: [...RED, 255] };
   const symbol = { type: 'CIMPolygonSymbol', symbolLayers: [fill] };
   const facts = { ...neutralLayer('zones', zones), title: 'Zones', geometry: 'polygon', fields: [] };
+  let webmap = '';
   for (const [scales, isShown] of [
     [{}, true],
     [{ minScale: 50_000 }, false],
@@ -785,7 +787,7 @@ test('a symbol out of its scales is neither drawn nor told, at any zoom of the p
   ] as const) {
     const renderer = { type: 'simple', symbol: { type: 'CIMSymbolReference', ...scales, symbol } };
     const layer = { ...ZONES_LAYER, layerDefinition: { drawingInfo: { renderer } } };
-    const webmap = maps.addWebMap(JSON.stringify(scales), { operationalLayers: [layer] });
+    webmap = maps.addWebMap(JSON.stringify(scales), { operationalLayers: [layer] });
     for (const element of [1, 0.5, 1.5]) {
       await view.frame(180, 120, { element });
       expect(await view.open({ ...STATE, webmap, extent: CLOSE, basemap: NO_BASEMAP })).toBe('done');
@@ -804,6 +806,57 @@ test('a symbol out of its scales is neither drawn nor told, at any zoom of the p
       expect({ ...scales, element, ...seen }).toEqual({ ...scales, element, ...wanted });
     }
   }
+  // The open map follows a new scale, there and back.
+  for (const [scale, isShown] of [
+    [200_000, false],
+    [400_000, true],
+    [600_000, false],
+  ] as const) {
+    const state = { ...STATE, webmap, extent: { ...CLOSE, scale }, basemap: NO_BASEMAP };
+    expect(await view.update(state)).toEqual(['done']);
+    expect((await shareOf(page, RED)) > 0.05).toBe(isShown);
+  }
+});
+// `TRIALS=200`: longer, for a change of the rule.
+const TRIALS = Number(process.env.TRIALS ?? 9);
+test('at its very limit, a symbol is drawn when the legend tells it, at any size', async ({ page, maps }) => {
+  test.setTimeout(60_000 + TRIALS * 4000);
+  const view = await begin(page);
+  const symbolLayers = [{ type: 'CIMSolidFill', enable: true, color: [...RED, 255] }];
+  const symbol = { type: 'CIMPolygonSymbol', symbolLayers };
+  const facts = { ...neutralLayer('zones', zones), title: 'Zones', geometry: 'polygon', fields: [] };
+  const wrong: unknown[] = [];
+  let seed = 11;
+  const random = (from: number, to: number) => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return from + ((to - from) * seed) / 2_147_483_647;
+  };
+  for (let i = 0; i < TRIALS; i++) {
+    const scale = Math.round(random(20_000, 700_000));
+    const [width, element] = [Math.round(random(60, 180)), random(0.4, 1.6)];
+    const beside = [1, 1.001, 0.999][i % 3] as number;
+    const limits = i % 2 ? { minScale: scale * beside } : { maxScale: scale / beside };
+    const renderer = { type: 'simple', symbol: { type: 'CIMSymbolReference', ...limits, symbol } };
+    const layer = { ...ZONES_LAYER, layerDefinition: { drawingInfo: { renderer } } };
+    const webmap = maps.addWebMap(`Limit ${i}`, { operationalLayers: [layer] });
+    await view.frame(width, 80, { element });
+    const extent = { ...CLOSE, scale };
+    const end = await view.open({ ...STATE, webmap, extent, widthMm: width, basemap: NO_BASEMAP });
+    const factor = groundFactor(extent);
+    const told = legendOf(
+      {
+        ...{ setting: neutralLayer('zones', zones), facts: facts as never },
+        original: await view.original('zones'),
+      },
+      DEFAULT_THEME,
+      (scale * factor) / factor,
+      () => ({ width: 1, height: 1, href: '' }),
+    );
+    const isDrawn = (await shareOf(page, RED)) > 0.05;
+    if (end !== 'done' || isDrawn !== beside >= 1 || isDrawn !== (told !== null))
+      wrong.push({ end, scale, width, element, limits, isDrawn, isTold: told !== null });
+  }
+  expect(wrong).toEqual([]);
 });
 test('a file that sets a trap runs nothing, asks nothing, and does not hold the map', async ({
   page,

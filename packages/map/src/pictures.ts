@@ -6,7 +6,7 @@ import { convertToCIMSymbol } from '@arcgis/core/symbols/support/cimConversionUt
 import { getCIMSymbolSize, scaleCIMSymbolTo } from '@arcgis/core/symbols/support/cimSymbolUtils.js';
 import { fromJSON } from '@arcgis/core/symbols/support/jsonUtils.js';
 import { renderPreviewHTML } from '@arcgis/core/symbols/support/symbolUtils.js';
-import { MAX_PICTURE_SIDE, PICTURE_DOTS, type SymbolPicture } from '@mapstudio/core';
+import { isShownAt, MAX_PICTURE_SIDE, PICTURE_DOTS, type SymbolPicture } from '@mapstudio/core';
 import { outlineOf } from './outline.ts';
 
 type Json = Record<string, unknown>;
@@ -66,14 +66,18 @@ function scalesOf({ type, minScale, maxScale }: Json): Scales | null {
   const [min, max] = [limit(maxScale), limit(minScale)];
   return type === 'CIMSymbolReference' && (min || max) ? { min, max } : null;
 }
-/** The drawing of a layer, once the scales of its symbols are changed. */
-export const rescaled = (json: string, change: (scale: number, isFarthest: boolean) => number): Json =>
-  JSON.parse(json, (_, value) => {
-    const scales = isObject(value) ? scalesOf(value) : null;
-    if (!scales) return value;
-    const { min, max } = scales;
-    return { ...value, minScale: max ? change(max, true) : 0, maxScale: min ? change(min, false) : 0 };
-  });
+/**
+ * `renderer` with each symbol always drawn, or never, as the paper of this scale asks. The graphics card would judge a
+ * range by steps of up to 1 %, and a print service in its own way.
+ */
+export const decidedAt = (renderer: string, scale: number): string =>
+  JSON.stringify(
+    JSON.parse(renderer, (_, value) => {
+      const scales = isObject(value) ? scalesOf(value) : null;
+      // Never: closer than 1:1 only.
+      return scales ? { ...value, minScale: isShownAt(scale, scales) ? 0 : 1, maxScale: 0 } : value;
+    }),
+  );
 /** `width` and `height`: on the map, in points. */
 async function read(json: Json, signal: AbortSignal): Promise<Ready> {
   // Beside its place on the map, a picture would be beside its label too.

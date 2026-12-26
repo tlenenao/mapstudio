@@ -178,7 +178,7 @@ const sizeOf = ({ width, height }: MapView) => `${width} ${height}`;
 const ratioOf = (extent: MapExtent, widthMm: number, { width }: MapView) =>
   viewScale({ ...extent, scale: 1 }, widthMm, width);
 function go(view: MapView, sheet: Sheet, extent: MapExtent, { rotation, widthMm }: MapState): void {
-  sheet.fit(ratioOf(extent, widthMm, view));
+  sheet.fit(ratioOf(extent, widthMm, view), extent.scale);
   const { x, y } = extent;
   const targetGeometry = new Point({ x, y, spatialReference: view.spatialReference });
   const scale = viewScale(extent, widthMm, view.width);
@@ -329,6 +329,7 @@ export async function openMap(
     if (!moved) return;
     shown = { ...shown, x: center.x, y: center.y, scale: nominal };
     applied = { ...applied, extent: shown };
+    live.sheet.fit(ratioOf(shown, applied.widthMm, live.view), nominal);
     onMove?.(shown);
   }
   function listen(): void {
