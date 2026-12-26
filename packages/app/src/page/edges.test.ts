@@ -13,14 +13,14 @@ import { expect, test } from 'vitest';
 import { resultOf } from '../../../core/src/charts/testing/index.ts';
 import { bleedOf } from './bleed.ts';
 import { contentOf } from './content.ts';
-import { stopsAtEdge } from './edges.ts';
+import { stopsAtEdge } from './stops.ts';
 import { fakeMeasurer, ready } from './testing.ts';
 
 // A page of 210 by 297.
 const FORMAT = 'a4-portrait';
 const RED = '#ff0000';
 const blockOf = (rect: Rect, content: ComputedBlock['content'], rotation = 0): ComputedBlock => ({
-  ...{ id: 'one', rect, rotation, alt: null, content },
+  ...{ id: 'one', rect, rotation, alt: null, group: null, content },
 });
 const plain = (x: number, y: number, width: number, height: number, rotation = 0) =>
   blockOf({ x, y, width, height }, { kind: 'shape', shape: 'rectangle', fill: RED }, rotation);
@@ -68,7 +68,16 @@ test('a line goes on by its ends', () => {
 });
 
 const kpi: BlockOf<'kpi'> = {
-  ...{ id: 'k', type: 'kpi', kind: 'figure', target: null, label: null, mode: 'auto', alt: null },
+  ...{
+    id: 'k',
+    type: 'kpi',
+    kind: 'figure',
+    target: null,
+    label: null,
+    mode: 'auto',
+    alt: null,
+    group: null,
+  },
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   data: {
     from: 'catalogue',
@@ -187,6 +196,22 @@ test.each<[boolean, string, Rect]>([
 ])('a map cannot grow: %s that it stops there when it %s', (expected, _label, rect) => {
   expect(bleedOf(blockOf(rect, MAP), FORMAT, 3)).toEqual([]);
   expect(stopsAtEdge(blockOf(rect, MAP), FORMAT, 3)).toBe(expected);
+});
+test.each<[boolean, number, Rect]>([
+  [true, 5, { x: 0, y: 100, width: 120, height: 40 }],
+  [true, -1, { x: -2, y: 100, width: 120, height: 40 }],
+  [true, 45, { x: 187, y: 100, width: 20, height: 20 }],
+  // Its top crosses the page within the bleed, its corners being further.
+  [true, 0.3, { x: -10, y: -1, width: 230, height: 40 }],
+  // Beyond the bleed, or away from the edge.
+  [false, 5, { x: -6, y: 100, width: 120, height: 40 }],
+  [false, 5, { x: 20, y: 100, width: 120, height: 40 }],
+  // A ribbon across a corner of the page.
+  [false, 45, { x: 130, y: 30, width: 120, height: 10 }],
+])('%j: a plain area turned askew cannot go on, by %d degrees', (expected, rotation, rect) => {
+  const block = { ...plain(0, 0, 0, 0), rect, rotation };
+  expect(bleedOf(block, FORMAT, 3)).toEqual([]);
+  expect(stopsAtEdge(block, FORMAT, 3)).toBe(expected);
 });
 test('a text has no background: nothing stops at the edge', () => {
   const text = blockOf({ x: 0, y: 0, width: 40, height: 20 }, { kind: 'text', paragraphs: [] });

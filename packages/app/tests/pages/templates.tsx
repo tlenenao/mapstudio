@@ -122,7 +122,7 @@ const words: Partial<Record<TextRole, [string, string]>> = {
 };
 const text = (id: string, role: TextRole, isLong: boolean): Block => {
   const run = (words: string) => [{ text: words }];
-  const base = { id, mode: 'locked', alt: null, type: 'text', role } as const;
+  const base = { id, mode: 'locked', alt: null, group: null, type: 'text', role } as const;
   const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
   if (role !== 'takeaways')
     return {
@@ -159,7 +159,7 @@ function contentOf({ template, content, added }: Shown): {
     const rank = counts.get(kind) ?? 0;
     counts.set(kind, rank + 1);
     const id = `${kind}-${rank + 1}`;
-    const base = { id, mode: 'auto', alt: null } as const;
+    const base = { id, mode: 'auto', alt: null, group: null } as const;
     const slot = (added && OWN_SLOT[kind]) ?? 'main';
     const placement = { mode: 'grid', slot, order: blocks.length, span: null } as const;
     const data = (indicator: string) =>

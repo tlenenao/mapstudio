@@ -1,6 +1,4 @@
 import {
-  type Action,
-  type ActionName,
   type AssistContext,
   assistContextSchema,
   type Block,
@@ -22,10 +20,11 @@ import {
 import { HOSTILE } from '@mapstudio/core/testing';
 import { expect, test } from 'vitest';
 import { EXAMPLES, messagesOf } from '../prompt.ts';
+import { completed, written } from './answers.ts';
 import { COMMANDS } from './commands.ts';
 import { CREATIONS } from './creations.ts';
 import { HOSTILE_CASES } from './hostile-cases.ts';
-import { type Case, type Expected, judge, type PartialAction } from './judge.ts';
+import { type Case, judge, type PartialAction } from './judge.ts';
 import { contextFor, MAP_LAYERS, PAGES } from './pages.ts';
 import { STYLES } from './styles.ts';
 
@@ -33,26 +32,6 @@ const RATED = [...CREATIONS, ...COMMANDS, ...STYLES];
 const ALL = [...RATED, ...HOSTILE_CASES];
 const named = (cases: readonly Case[]) => cases.map((one) => [one.id, one] as const);
 const actsOf = ({ accept }: Case) => accept.flatMap((one) => (one.kind === 'act' ? [one.actions] : []));
-
-// What a case may leave open. Another field that lacks is an error of the case: the schema refuses it.
-const OPEN: { [N in ActionName]?: Partial<Extract<Action, { do: N }>> } = {
-  create: { period: { kind: 'last-complete', unit: 'year' }, format: 'a4-portrait', angle: null },
-  'add-data': { slot: null, kind: null },
-  move: { index: 0 },
-  resize: { rows: 6 },
-};
-function completed(action: PartialAction): object {
-  const whole = { ...OPEN[action.do], ...action };
-  if (action.do !== 'set-grouping' || action.by?.kind !== 'dimension') return whole;
-  return { ...whole, by: { limit: 12, ...action.by } };
-}
-function written(one: Expected) {
-  const ask = { kind: 'ask', question: 'Lequel ?', choices: ['Les réparations', 'Les délais'] };
-  const other = one.kind === 'ask' ? ask : { kind: 'answer' };
-  const result =
-    one.kind === 'act' ? { kind: 'act', actions: one.actions.map(completed), again: false } : other;
-  return JSON.stringify({ say: 'Voici.', result });
-}
 
 test('the number of cases, each with its own identifier and its own request', () => {
   expect([CREATIONS.length, COMMANDS.length, STYLES.length, HOSTILE_CASES.length]).toEqual([50, 60, 40, 12]);

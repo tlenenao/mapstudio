@@ -38,7 +38,7 @@ export const ROWS = repairsIn([
 
 const BY_ZONE = { kind: 'dimension', dimension: 'zone', limit: 10 } as const;
 const common = (id: string, request: Partial<DataRequest>) => ({
-  ...{ id, mode: 'auto' as const, alt: null },
+  ...{ id, mode: 'auto' as const, alt: null, group: null },
   placement: { mode: 'grid' as const, slot: 'main' as const, order: 0, span: null },
   data: {
     from: 'catalogue' as const,
@@ -74,7 +74,7 @@ export const pageWith = (...blocks: Definition['pages'][number]['blocks']): Defi
   return {
     ...definition,
     parameters: { ...definition.parameters, period: { kind: 'year', year: 2024 } },
-    pages: [{ id: 'page-1', blocks }],
+    pages: [{ id: 'page-1', grid: null, blocks }],
   };
 };
 /** Six blocks, four different requests. */

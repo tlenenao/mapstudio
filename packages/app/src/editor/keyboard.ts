@@ -5,6 +5,7 @@ import { texts } from '../texts.ts';
 import { blockOf, nameOf, placeOf } from './announce.ts';
 import { alone } from './pages.ts';
 import {
+  clampFree,
   clampSpan,
   moveFreeBlock,
   pageWith,
@@ -16,9 +17,16 @@ import {
 import type { EditorStore } from './store.ts';
 
 export type ZoomTo = 'fit' | 'actual' | 'in' | 'out';
+/** Of a detached block, but the first one. Their code comes on demand: see free.ts. */
+export type FreeCommand =
+  | { kind: 'detach' }
+  | { kind: 'attach' }
+  | { kind: 'turn'; by: number }
+  | { kind: 'stack'; to: 'front' | 'back' | 'forward' | 'backward' }
+  | { kind: 'resize'; dx: number; dy: number };
 export type Command =
+  | Exclude<FreeCommand, { kind: 'detach' }>
   | { kind: 'move'; dx: number; dy: number; far: boolean }
-  | { kind: 'resize'; dx: number; dy: number }
   | { kind: 'delete' }
   | { kind: 'deselect' }
   | { kind: 'undo' }
@@ -46,9 +54,15 @@ export function commandOf(
   event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'repeat'>,
 ): Command | null {
   const { key, code, shiftKey } = event;
-  if (event.altKey) return null;
   const arrow = ARROWS.get(key);
-  if (event.ctrlKey || event.metaKey) {
+  const isCtrl = event.ctrlKey || event.metaKey;
+  if (event.altKey && shiftKey && arrow?.dx) return { kind: 'turn', by: arrow.dx * (isCtrl ? 15 : 1) };
+  // A French keyboard writes the brackets with AltGr, which is Ctrl and Alt.
+  const up = key === ']' || (!event.altKey && code === 'BracketRight');
+  if (isCtrl && (up || key === '[' || (!event.altKey && code === 'BracketLeft')))
+    return { kind: 'stack', to: shiftKey ? (up ? 'front' : 'back') : up ? 'forward' : 'backward' };
+  if (event.altKey) return null;
+  if (isCtrl) {
     if (arrow) return { kind: 'resize', ...arrow };
     // Caps lock changes the letter.
     const letter = key.toLowerCase();
@@ -67,6 +81,10 @@ export type CommandContext = {
   store: EditorStore;
   // The last page shown: that of the current definition may still be on its way.
   shown: Pick<Composition, 'definition' | 'layout'>;
+  /** Null until it is loaded: a page without a detached block has no use for it. */
+  free?: Pick<typeof import('./free.ts'), 'runFree'> | null;
+  /** For several blocks. Null out of the advanced mode, where one alone is selected. */
+  many?: Pick<typeof import('./many.ts'), 'runMany' | 'removedText'> | null;
   announce: (text: string) => void;
   // Null: no block is left, the page takes the focus.
   focus: (id: string | null) => void;
@@ -74,7 +92,7 @@ export type CommandContext = {
 
 export function runCommand(
   command: Exclude<Command, { kind: 'zoom' }>,
-  { store, shown, announce, focus }: CommandContext,
+  { store, shown, free, many, announce, focus }: CommandContext,
 ): void {
   const { history, page, selection, readOnly, isHeld, change, undo, redo, select } = store.getState();
   const { definition } = history;
@@ -130,20 +148,29 @@ export function runCommand(
   }
   const block = id === undefined ? undefined : blockOf(definition, id);
   if (!block) return;
+  const isMany = selection.length > 1;
 
   if (command.kind === 'delete') {
     change(actions.remove, (draft) => removeBlocks(draft, selection));
-    sayAndGoOn(says.removed(nameOf(block)));
+    sayAndGoOn((isMany && many?.removedText(selection.length)) || says.removed(nameOf(block)));
+    return;
+  }
+  if (isMany) {
+    many?.runMany(command, { store, announce });
     return;
   }
   const { placement } = block;
+  if (command.kind !== 'move' && (command.kind !== 'resize' || placement.mode === 'free')) {
+    free?.runFree(command, { store, announce, layout: shown.layout });
+    return;
+  }
   const { dx, dy } = command;
   if (command.kind === 'move') {
     if (placement.mode === 'grid') {
       change(actions.move, (draft) => stepBlock(draft, block.id, dx + dy > 0 ? 1 : -1));
     } else {
       const step = command.far ? 10 : 1;
-      const { x, y } = placement.rect;
+      const { x, y } = clampFree(definition, placement.rect);
       change(
         actions.move,
         (draft) => moveFreeBlock(draft, block.id, x + dx * step, y + dy * step),

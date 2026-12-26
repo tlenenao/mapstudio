@@ -96,7 +96,7 @@ const mapWith = (style: NonNullable<BlockOf<'map'>['layers'][number]['style']> |
 });
 const pageOf = (map: BlockOf<'map'>) => ({
   ...newDefinition('page-1'),
-  pages: [{ id: 'page-1', blocks: [map] }],
+  pages: [{ id: 'page-1', grid: null, blocks: [map] }],
 });
 const settings = (page: Page) => page.getByRole('complementary', { name: 'Réglages' });
 const button = (page: Page, name: string) => settings(page).getByRole('button', { name, exact: true });
@@ -171,7 +171,7 @@ test('a style that is kept, then taken after a reload by another map: the same d
 test('a style of the library goes to a map of the second page', async ({ page, service, library }) => {
   library.styles = [{ style: styleOf(), mine: true, owner: 'demo' }];
   const definition = pageOf(mapWith(null));
-  definition.pages.unshift({ id: 'page-0', blocks: [] });
+  definition.pages.unshift({ id: 'page-0', grid: null, blocks: [] });
   service.seed(ID, definition);
   await page.goto(`/e/${ID}`);
   await signIn(page);

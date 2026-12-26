@@ -50,7 +50,9 @@ type Figures = Pick<ComposeRequest, 'results'> & { entityName: string | null };
 
 /** The indicators that the blocks name, each at its exact version. */
 export const refsOf = (definition: Definition): Set<string> =>
-  new Set(asksIn(definition, new Map()).flatMap(({ asks }) => asks.map(({ ref }) => ref)));
+  new Set(
+    asksIn(definition, new Map()).flatMap(({ asks }) => asks.flatMap(({ ref, own }) => (own ? [] : [ref]))),
+  );
 const asksIn = (definition: Definition, indicators: ReadonlyMap<string, Indicator>) =>
   definition.pages
     .flatMap(({ blocks }) => blocks)
@@ -82,12 +84,12 @@ export async function readFigures(definition: Definition, deps: ReadDeps): Promi
   const blocks = asksIn(definition, indicators);
   const verdicts = judgePage(
     blocks.map(({ block, asks }) =>
-      asks.map(({ role, indicator, request, period, entity }) => {
+      asks.map(({ role, indicator, request, period, entity, own: isOwn }) => {
         if (!indicator) throw new BlockFailed(block.id, 'unknown-indicator');
         const own = role === 'reference' && indicator.references.find(({ id }) => id === request.reference);
         const { layerUrl } = (own || indicator).source ?? indicator.source;
         if (!isTrusted(layerUrl)) throw new BlockFailed(block.id, 'untrusted-server');
-        return { role, indicator, request: { ...request, period, entity } };
+        return { role, indicator, own: isOwn, request: { ...request, period, entity } };
       }),
     ),
     page,

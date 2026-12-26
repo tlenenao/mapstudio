@@ -49,6 +49,10 @@ const topics = {
     'Page',
     'Un clic choisit un bloc, les flèches le déplacent et Suppr le supprime. Ctrl+0 ajuste la page à la fenêtre, Échap désélectionne le bloc.',
   ],
+  many: [
+    'Plusieurs blocs',
+    'Pour en choisir plusieurs, tirez un cadre autour, ou cliquez sur chacun en tenant Maj. Au clavier, appuyez sur Espace en tenant Maj, sur chaque bloc.',
+  ],
   undo: ['Annuler et rétablir', 'Ctrl+Z annule le dernier changement, Ctrl+Maj+Z le rétablit.'],
   export: [
     'Exporter',
@@ -70,6 +74,10 @@ const topics = {
   text: [
     'Texte',
     'Un double-clic sur le bloc l’ouvre pour l’écrire. Un texte automatique suit les données tant que vous ne le changez pas.',
+  ],
+  placement: [
+    'Position sur la page',
+    'Un bloc détaché de la grille se pose, s’agrandit et tourne avec ses poignées, sans gêner les autres. Ctrl+] l’avance d’un rang, Ctrl+[ le recule, Ctrl+Alt+Maj+→ le tourne de 15°.',
   ],
   kpi: [
     'Chiffre clé',

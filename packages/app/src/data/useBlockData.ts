@@ -115,7 +115,10 @@ const onVisibility = (changed: () => void) => {
 
 const refsIn = (definition: Definition) =>
   dataBlocksOf(definition).flatMap(({ data }) =>
-    data.from === 'catalogue' ? [data.request.indicator, ...data.request.with] : [],
+    // That of a statistic of the author is in the block. What it adds is in the catalogue.
+    data.from === 'table'
+      ? []
+      : [...(data.from === 'own' ? [] : [data.request.indicator]), ...data.request.with],
   );
 
 // Another opening, or an export, may have read them again.
@@ -201,14 +204,17 @@ const verdictsOf = (
 ) =>
   judgePage(
     asks.map((some) =>
-      some.flatMap(({ ref, indicator, request, period, entity }) =>
-        indicator ? [{ ref, indicator, request: { ...request, period, entity } }] : [],
+      some.flatMap(({ ref, indicator, request, period, entity, own }) =>
+        indicator ? [{ ref, indicator, own, request: { ...request, period, entity } }] : [],
       ),
     ),
     scope,
     thresholds,
   );
-export type Protection = Extract<keyof typeof texts.data.refusals, `protected-${string}`>;
+export type Protection = Extract<
+  keyof typeof texts.data.refusals,
+  `protected-${string}` | 'filter-not-computable'
+>;
 /** Of a page that is not shown yet: the blocks that its thresholds would refuse, and why. */
 export function protectedIn(
   definition: Definition,
@@ -397,7 +403,13 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
       const zones = zonesOf(i);
       if (!main?.request.splitBy || 2 * zones > MAX_SHAPES || 12 * zones <= MAX_SHAPES) return null;
       const { splitBy, groupBy: _, ...request } = main.request;
-      const alone = { ...request, ...neutralRequest(), groupBy: splitBy, compare: 'none' as const };
+      const alone = {
+        ...request,
+        ...neutralRequest(),
+        groupBy: splitBy,
+        compare: 'none' as const,
+        filter: request.filter,
+      };
       return queryOf(asked.indexOf(main), undefined, alone);
     }),
   );

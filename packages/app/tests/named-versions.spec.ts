@@ -10,7 +10,7 @@ const ID = '00000000-0000-4000-8000-000000000001';
 function saying(text: string): Definition {
   const definition = newDefinition('page-1');
   pageOf(definition).blocks.push({
-    ...{ id: 'title', type: 'text', role: 'title', mode: 'locked', alt: null },
+    ...{ id: 'title', type: 'text', role: 'title', mode: 'locked', alt: null, group: null },
     text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
     placement: { mode: 'grid', slot: 'banner', order: 0, span: null },
   });

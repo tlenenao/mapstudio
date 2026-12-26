@@ -39,6 +39,8 @@ function seed(service: FakeService, changes: object = {}): void {
       ...dataBlock('kpi', `block-${i}`, indicator),
       placement: {
         mode: 'free',
+        slot: null,
+        density: null,
         rect: { x: 15, y: 15 + 50 * i, width: 90, height: 40 },
         ...{ rotation: 0, z: i },
       },
@@ -279,12 +281,20 @@ test('the image that someone else put in the page is read through it', async ({ 
   const logo: Block = {
     id: 'logo',
     mode: 'locked',
+    group: null,
     type: 'image',
     asset,
     crop: { x: 0, y: 0, width: 1, height: 1 },
     tone: 'original',
     alt: 'Emblème de l’atelier',
-    placement: { mode: 'free', rect: { x: 120, y: 15, width: 60, height: 30 }, rotation: 0, z: 9 },
+    placement: {
+      mode: 'free',
+      slot: null,
+      density: null,
+      rect: { x: 120, y: 15, width: 60, height: 30 },
+      rotation: 0,
+      z: 9,
+    },
   };
   pageOf(service.find(ID).definition).blocks.push(logo);
   await open(page);

@@ -18,6 +18,7 @@ const placed = (id: string, order: number, slot: 'hero' | 'main' = 'main') =>
     id,
     mode: 'auto',
     alt: 'Réparations',
+    group: null,
     placement: { mode: 'grid', slot, order, span: null },
   }) as const;
 const data = (indicator: string) =>
@@ -45,7 +46,7 @@ it.each(SKINS.map(({ id }) => `${id}@1`))('%s passes the checks of the page', as
   ];
   const definition = newDefinition('page-1');
   definition.parameters.theme = skin;
-  definition.pages = [{ id: 'page-1', blocks }];
+  definition.pages = [{ id: 'page-1', grid: null, blocks }];
   const results = new Map(blocks.map(({ id }) => [id, resultOf()]));
   const shown = new Map([...results].map(([id, result]) => [id, ready(result)]));
   const { document, layout } = await compose(

@@ -13,13 +13,13 @@ import { blocksNaming, fixedTexts } from './fixed.ts';
 
 const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
 const words = (text: string, mode: 'auto' | 'locked' = 'locked', role: 'title' | 'body' = 'body'): Block => ({
-  ...{ id: 'text', type: 'text', role, mode, alt: null, placement },
+  ...{ id: 'text', type: 'text', role, mode, alt: null, group: null, placement },
   text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
 });
 const page = (...blocks: Block[]): Definition => ({
   ...newDefinition('page-1'),
   title: { mode: 'locked', text: 'Vélos' },
-  pages: [{ id: 'page-1', blocks }],
+  pages: [{ id: 'page-1', grid: null, blocks }],
 });
 
 test('the texts that hold a figure, or the name of the entity whatever its case and accents', () => {
@@ -53,7 +53,7 @@ test('the title of a legend and the address of a code', () => {
       ...map,
       layers: [{ ...layer, style: { spec, renderer: { type: 'simple', symbol: null }, edited: false } }],
     } as never,
-    { ...{ id: 'qr', type: 'qr', mode: 'locked', alt: null, placement }, url },
+    { ...{ id: 'qr', type: 'qr', mode: 'locked', alt: null, group: null, placement }, url },
   );
   expect(fixedTexts(definition, ['Cobalt', 'Émeraude'])).toEqual(['Vélos de Cobalt', url]);
   // The figures of its writing are none.
@@ -71,7 +71,7 @@ test('the title of the file, but not the texts that the page writes by itself', 
 });
 test('what is written around the figures too: titles, labels, annotations, the note, the tables', () => {
   const chart: Block = {
-    ...{ id: 'chart', type: 'chart', kind: 'bar', mode: 'auto', placement },
+    ...{ id: 'chart', type: 'chart', kind: 'bar', mode: 'auto', group: null, placement },
     ...{ alt: 'Alternative 1', title: 'Titre 2' },
     data: {
       from: 'catalogue',
@@ -84,7 +84,7 @@ test('what is written around the figures too: titles, labels, annotations, the n
     },
   };
   const table: Block = {
-    ...{ id: 'table', type: 'table', mode: 'auto', alt: null, title: null, placement },
+    ...{ id: 'table', type: 'table', mode: 'auto', alt: null, group: null, title: null, placement },
     data: { from: 'table', table: 'typed', columns: [0] },
     decor: { bars: false, arrows: false, heat: false, sparkline: false },
   };

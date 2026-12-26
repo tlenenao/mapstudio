@@ -277,12 +277,19 @@ const text = (
   slot: 'banner' | 'side' | 'main',
   words: string | null,
 ): Block => ({
-  ...{ id: `${role}-${slot}`, type: 'text', role, alt: null, mode: words === null ? 'auto' : 'locked' },
+  ...{
+    id: `${role}-${slot}`,
+    type: 'text',
+    role,
+    alt: null,
+    group: null,
+    mode: words === null ? 'auto' : 'locked',
+  },
   placement: { mode: 'grid', slot, order: 0, span: null },
   text: words === null ? [] : [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
 });
 const requestOf = (...blocks: Block[]): ComposeRequest => ({
-  definition: { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] },
+  definition: { ...newDefinition('page-1'), pages: [{ id: 'page-1', grid: null, blocks }] },
   ...{ layout: null, theme: DEFAULT_THEME, timeZone: 'Europe/Berlin', results: [] },
   metadata: { author: 'Zoé Exemple', date: '2026-01-15T09:00:00.000Z', revision: 3 },
   about: { indicators: [], subjects: [], entityName: null, licences: [], defaultLicence: null },
@@ -353,9 +360,24 @@ test('says what the page could not show, and composes the rest of it', async ({ 
 });
 test('draws the images that come with the page, and says which one did not come', async ({ page }) => {
   const image = (asset: string, y: number): Block => ({
-    ...{ id: `image-${asset}`, type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+    ...{
+      id: `image-${asset}`,
+      type: 'image',
+      asset,
+      alt: 'Emblème',
+      group: null,
+      mode: 'locked',
+      tone: 'original',
+    },
     crop: { x: 0, y: 0, width: 1, height: 1 },
-    placement: { mode: 'free', rect: { x: 20, y, width: 20, height: 20 }, rotation: 0, z: 0 },
+    placement: {
+      mode: 'free',
+      slot: null,
+      density: null,
+      rect: { x: 20, y, width: 20, height: 20 },
+      rotation: 0,
+      z: 0,
+    },
   });
   const base64 = await page.evaluate(async () => {
     const canvas = new OffscreenCanvas(400, 400);
@@ -385,7 +407,14 @@ test('says where each map is and what filters it, for whoever prints them', asyn
   const map = (id: string, y: number, changes: Partial<BlockOf<'map'>> = {}): Block => ({
     ...newMapBlock(
       id,
-      { mode: 'free', rect: { x: 20, y, width: 100, height: 75 }, rotation: 0, z: 1 },
+      {
+        mode: 'free',
+        slot: null,
+        density: null,
+        rect: { x: 20, y, width: 100, height: 75 },
+        rotation: 0,
+        z: 1,
+      },
       'a'.repeat(32),
     ),
     ...changes,

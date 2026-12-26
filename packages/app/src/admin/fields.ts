@@ -28,6 +28,8 @@ export type Label = {
   invalid?: string;
   isLong?: boolean;
   options?: Readonly<Record<string, string>>;
+  /** Those of the options that nothing computes yet: offered only where one is already the answer. */
+  later?: readonly string[];
   /** Null, and its contrary. */
   none?: string;
   some?: string;

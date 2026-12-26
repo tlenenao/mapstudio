@@ -306,6 +306,8 @@ export const texts = {
     noFacts: 'Des données n’ont pas pu être lues. Vous pouvez écrire ce texte vous-même.',
     toAutomatic: 'Revenir au texte automatique',
     side: 'Réglages',
+    advanced: 'Avancé',
+    many: (count: number) => `${count} blocs sélectionnés`,
     sources: 'Sources',
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
@@ -584,6 +586,9 @@ export const texts = {
       'spread-not-computable': 'La dispersion ne peut pas être calculée ici. Retirez-la de la demande.',
       'not-normalisable':
         'Cette valeur ne peut pas être rapportée à ce dénominateur. Choisissez une entité, ou un regroupement par entité.',
+      'filter-not-computable':
+        'Un des indicateurs de ce bloc n’a pas le critère du filtre. Changez le filtre, ou retirez cet indicateur.',
+      'not-computable': 'Cette demande ne peut pas encore être calculée.',
       // Of a source with a threshold: what to take away.
       'protected-period': `${GUARDED} une seule période pour toute la page. Donnez à ce bloc la période de la page.`,
       'protected-entity': `${GUARDED} un seul territoire pour toute la page. Donnez à ce bloc celui de la page.`,
@@ -591,7 +596,7 @@ export const texts = {
       'protected-reference': `${GUARDED} pas de référence. Retirez celle de ce bloc.`,
       'protected-grouping': `${GUARDED} un seul regroupement pour toute la page. Prenez ici celui du premier bloc, ou retirez l’un des deux.`,
       'protected-list': `${GUARDED} seulement les regroupements dont la liste est connue d’avance. Choisissez-en un autre, ou demandez cette liste à la personne qui gère MapStudio.`,
-      'protected-measure': `${GUARDED} cet indicateur compte des valeurs différentes, et non des cas. Retirez-le de la page.`,
+      'protected-measure': `${GUARDED} ni valeurs différentes, ni minimum, ni maximum, ni écart type. Retirez cet indicateur de la page.`,
       'protected-conditions': `${GUARDED} trop d’indicateurs différents sur la page. Retirez celui-ci, ou un autre.`,
       'protected-compare': `${GUARDED} une seule comparaison pour toute la page, entre deux périodes de même forme. Retirez celle de ce bloc.`,
       'protected-fields': `${GUARDED} une seule date et un seul découpage. Cet indicateur en a d’autres : retirez-le de la page.`,

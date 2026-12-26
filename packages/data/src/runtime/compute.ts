@@ -45,8 +45,10 @@ const unexpected = () => new DataError('unexpected');
 export function columnsOf({ shape, measure, groupFields, spread }: PlannedQuery): string[] {
   const fields = groupFields.map(({ field }) => field);
   if (shape === 'rows') return [...new Set(measure.kind === 'count' ? fields : [...fields, measure.field])];
-  const statistics = { count: [], distinct: [], sum: ['c', 's'], mean: ['c', 's'], percentile: ['c', 'p'] };
-  const names = ['n', ...statistics[measure.kind], ...(spread ? Object.keys(SPREAD) : [])];
+  const statistics: Partial<Record<SimpleMeasure['kind'], string[]>> = {
+    ...{ sum: ['c', 's'], mean: ['c', 's'], percentile: ['c', 'p'] },
+  };
+  const names = ['n', ...(statistics[measure.kind] ?? []), ...(spread ? Object.keys(SPREAD) : [])];
   // The layer would answer with one value for two columns.
   if (fields.some((field) => names.includes(field.toLowerCase()))) throw unexpected();
   return [...new Set([...fields, ...names])];
@@ -164,6 +166,11 @@ function resultOf(tally: Tally, measure: SimpleMeasure): number | null {
       return tally.c === 0 ? null : tally.s / tally.c;
     case 'percentile':
       return tally.p !== undefined ? tally.p : percentileOf(tally.values, measure.percentile);
+    // Refused by the plan.
+    case 'min':
+    case 'max':
+    case 'stddev':
+      throw unexpected();
   }
 }
 function spreadOf({ c, spread, values }: Tally): Pick<DataPoint, 'spread'> {

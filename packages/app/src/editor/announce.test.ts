@@ -7,11 +7,12 @@ const data = {
   from: 'catalogue',
   request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
 } as const;
-const { id, mode, alt, placement } = textBlock('k', 'main', 1);
+const { id, mode, alt, group, placement } = textBlock('k', 'main', 1);
 const kpi = (label: string | null): Block => ({
   id,
   mode,
   alt,
+  group,
   placement,
   type: 'kpi',
   kind: 'figure',

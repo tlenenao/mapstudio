@@ -46,7 +46,7 @@ const page = (...maps: Changes[]): Definition => {
     layers,
     ...(from && { basemap: { source: from, opacity: 1, grey: false } }),
   }));
-  return { ...definition, pages: [{ id: 'page-1', blocks }] };
+  return { ...definition, pages: [{ id: 'page-1', grid: null, blocks }] };
 };
 const PROTECTED = [{ url: REPAIRS, indicator: 'pannes', name: 'Pannes', threshold: 5 }];
 const rules = (changes: Partial<Rules> = {}): Rules => ({

@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { type Definition, dataResultSchema, type Indicator } from '@mapstudio/core';
+import { type Block, type Definition, dataResultSchema, type Indicator } from '@mapstudio/core';
 import { LOCATED } from '@mapstudio/data/testing';
 import { afterEach, expect, test, vi } from 'vitest';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import {
   ADDED,
   chart,
@@ -76,6 +77,16 @@ test('an indicator of the block with a threshold is judged with the whole page',
   expect(await failureOf(read(page, { indicators }))).toEqual({
     ...{ failure: 'source', block: 'months', code: 'protected-grouping' },
   });
+});
+test('a statistic of the author is never read, nor is the page made without it', async () => {
+  const layers = served();
+  const own = { ...kpi('own'), data: ownData('own', { source: LOCATED.source }) } as Block;
+  expect(await failureOf(read(pageWith(own)))).toEqual({
+    ...{ failure: 'source', block: 'own', code: 'protected-request' },
+  });
+  expect(layers.queries()).toEqual([]);
+  // Beside others, it stops them all.
+  expect(await failureOf(read(pageWith(kpi('total'), own)))).toMatchObject({ block: 'own' });
 });
 test('a token refused once is renewed, and the query sent again', async () => {
   const layers = layersOf();

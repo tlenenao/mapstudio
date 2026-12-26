@@ -235,7 +235,7 @@ describe('contrast', () => {
   test('a pictogram in a pale colour', () => {
     const theme = { ...DEFAULT_THEME, colors: { ...DEFAULT_THEME.colors, primary: '#ffe600' } };
     const icon = (tint: 'primary' | 'text'): Block => ({
-      ...{ id: 'icon', type: 'pictogram', mode: 'auto', alt: null, icon: 'wrench', tint },
+      ...{ id: 'icon', type: 'pictogram', mode: 'auto', alt: null, group: null, icon: 'wrench', tint },
       placement: inSlot('side'),
     });
     expect(found(input([icon('primary')], { theme }), 'contrast')).toHaveLength(1);
@@ -490,13 +490,21 @@ describe('content', () => {
     expect(found(page('Un atelier'), 'missing-alt')).toEqual([]);
     expect(found(page(null), 'missing-alt')).toMatchObject([{ block: 'image' }]);
     // Nothing is chosen yet; a shape is a decoration.
-    const empty = { ...imageBlock('image', inSlot('side')), alt: null, asset: null };
+    const empty = { ...imageBlock('image', inSlot('side')), alt: null, group: null, asset: null };
     expect(found(input([empty, shapeBlock('shape', inSlot('side'))]), 'missing-alt')).toEqual([]);
   });
   test('a long table, on paper only', () => {
     const page = (count: number, format: FormatId = 'a4-portrait') => {
       const table: Block = {
-        ...{ id: 'table', type: 'table', mode: 'auto', alt: 'Prix', title: null, placement: inSlot('main') },
+        ...{
+          id: 'table',
+          type: 'table',
+          mode: 'auto',
+          alt: 'Prix',
+          group: null,
+          title: null,
+          placement: inSlot('main'),
+        },
         data: { from: 'table', table: 'prices', columns: [0] },
         decor: { bars: false, arrows: false, heat: false, sparkline: false },
       };
@@ -621,7 +629,11 @@ test.each(FIXABLE)('the proposed fix of %s removes it', (rule, page) => {
 
 test.each(FIXABLE)('on the second page, %s is found and fixed there only', (_, alone) => {
   const { definition, document } = alone;
-  const first = { id: 'page-0', blocks: [kpiBlock('c', inSlot('hero')), kpiBlock('d', inSlot('hero', 1))] };
+  const first = {
+    id: 'page-0',
+    grid: null,
+    blocks: [kpiBlock('c', inSlot('hero')), kpiBlock('d', inSlot('hero', 1))],
+  };
   const page = {
     ...{ ...alone, page: 1 },
     definition: { ...definition, pages: [first, ...definition.pages] },

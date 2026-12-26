@@ -11,6 +11,7 @@ import {
   type Fact,
   type Indicator,
   MAP_ACTION_NAMES,
+  neutralOptions,
   type Period,
   pageOf,
   parseDefinition,
@@ -83,7 +84,7 @@ const at = <T extends Block>(block: T, slot: 'hero' | 'main' | 'side', order: nu
 const typed: Block = {
   ...dataBlock('chart', 'typed-1', REPAIRS),
   ...{ type: 'chart', kind: 'bar', title: 'Saisi' },
-  options: { highlight: null, annotations: [], target: null, multiples: false, icon: null },
+  options: neutralOptions(),
   data: { from: 'table', table: 'table-1', label: 0, value: 1, previous: null, with: [] },
 } as Block;
 const base = parseDefinition({
@@ -756,8 +757,8 @@ describe('with several pages', () => {
     ...base,
     pages: [
       base.pages[0],
-      { id: 'page-2', blocks: [at(dataBlock('chart', 'second-1', REPAIRS), 'main', 0)] },
-      { id: 'page-3', blocks: [textBlock('third-1', 'banner', 0)] },
+      { id: 'page-2', grid: null, blocks: [at(dataBlock('chart', 'second-1', REPAIRS), 'main', 0)] },
+      { id: 'page-3', grid: null, blocks: [textBlock('third-1', 'banner', 0)] },
     ],
   });
   const onSecond = toolsOf({ page: 1 });

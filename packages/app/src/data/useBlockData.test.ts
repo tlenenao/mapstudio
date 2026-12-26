@@ -13,6 +13,7 @@ import { type DataClient, DataError, type DataScope, type Frame } from '@mapstud
 import { PARTS, REPAIRS, SETTINGS, WAIT_TIME, ZONES } from '@mapstudio/data/testing';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { ready } from '../page/testing.ts';
 import { ApiFailure } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
@@ -104,6 +105,7 @@ describe('in a page', async () => {
       mode: 'auto',
       placement: { mode: 'grid', slot: 'main', order: 0, span: null },
       alt: null,
+      group: null,
       ...{ label: null, kind: 'figure', target: null },
       data: {
         from: 'catalogue',
@@ -560,6 +562,16 @@ describe('in a page', async () => {
       await tab.expectShown(total(7));
       expect(signals.map((signal) => signal?.aborted)).toEqual([false, true, false]);
     });
+    test('a filter that the second indicator does not have refuses the block: nothing is counted without it', async () => {
+      const filter = {
+        match: 'all',
+        groups: [{ match: 'all', conditions: [{ op: 'not-empty', dimension: 'outcome' }] }],
+      };
+      tab.settings.indicators[1] = { ...PARTS, dimensions: [] };
+      tab.show(page(REPAIRS, 2024, { with: ['parts@1'], filter }));
+      await tab.expectShown({ status: 'error', message: texts.data.refusals['filter-not-computable'] });
+      expect(tab.run).not.toHaveBeenCalled();
+    });
     test('another indicator that the settings do not offer is read at its exact version', async () => {
       const older = { ...PARTS, version: 7 };
       tab.service.mockImplementation(async () => Response.json({ content: older, retired: false }));
@@ -592,12 +604,25 @@ describe('in a page', async () => {
       // What the whole page asks goes with the only request.
       expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
     });
+    test('a statistic of the author is refused, whatever it says, and nothing is asked for it', async () => {
+      const definition = both({}, {}, (block) => ({
+        ...block,
+        data: ownData('b', { source: REPAIRS.source }),
+      }));
+      tab.show(definition);
+      await tab.expectShown(total(240));
+      expect(tab.all().get('b')).toEqual({
+        ...{ status: 'error', isLasting: true },
+        message: texts.data.refusals['protected-request'],
+      });
+      expect(tab.run).toHaveBeenCalledTimes(1);
+    });
     test('the pages of a document are judged together, as one', async () => {
       const definition = both(zone, month);
       const [first, second] = pageOf(definition).blocks;
       definition.pages = [
-        { id: 'p', blocks: [first as never] },
-        { id: 'q', blocks: [second as never] },
+        { id: 'p', grid: null, blocks: [first as never] },
+        { id: 'q', grid: null, blocks: [second as never] },
       ];
       tab.show(definition);
       await tab.expectShown(total(240));
@@ -609,7 +634,7 @@ describe('in a page', async () => {
       // The same question on two pages is one request.
       definition.pages = [
         definition.pages[0] as never,
-        { id: 'q', blocks: [{ ...first, id: 'b' } as never] },
+        { id: 'q', grid: null, blocks: [{ ...first, id: 'b' } as never] },
       ];
       tab.show({ ...definition });
       await vi.waitFor(() => expect(tab.all().get('b')).toMatchObject(total(240)));

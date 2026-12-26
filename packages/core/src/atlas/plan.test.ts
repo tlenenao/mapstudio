@@ -1,10 +1,12 @@
 import { expect, test } from 'vitest';
 import { thresholdsOf } from '../disclosure/threshold.ts';
 import { type DataRequest, neutralRequest, newDefinition } from '../schema/index.ts';
+import { ownData } from '../schema/testing/own.ts';
 import {
   type AtlasEntity,
   type AtlasOptions,
   type AtlasPage,
+  AtlasProtected,
   MAX_VOLUME_PAGES,
   planAtlas as planOf,
   undrawnIn,
@@ -188,6 +190,7 @@ const reading = (request: Partial<DataRequest>) => ({
   pages: [
     {
       id: 'page-1',
+      grid: null,
       blocks: [
         {
           ...{ id: 'chart', type: 'chart' },
@@ -232,6 +235,13 @@ test('data that have a threshold on any of several pages: no atlas either', () =
   };
   expect(plan(null)).toHaveLength(1);
   expect(() => plan(5)).toThrow('threshold');
+});
+test('a statistic of the author: no atlas, whatever the threshold that it says', () => {
+  const page = reading({});
+  const [{ blocks }] = page.pages as [(typeof page.pages)[number]];
+  const own = { ...page, pages: [{ ...page.pages[0], blocks: [{ ...blocks[0], data: ownData('chart') }] }] };
+  const plan = () => planOf({ definition: own as never, catalogue }, entities(3), none, capacity);
+  expect(plan).toThrow(AtlasProtected);
 });
 test('no atlas of a layer that another indicator of the catalogue protects', () => {
   const guarded = { ...indicatorOf('secret', 5), source: indicatorOf('repairs').source };
@@ -304,6 +314,6 @@ test('one printed figure, one rank, and then the order of the names', () => {
 test('one page is repeated: a second one, even empty, is told', () => {
   const definition = newDefinition('page-1');
   expect(undrawnIn(definition)).toBeNull();
-  definition.pages.push({ id: 'page-2', blocks: [] });
+  definition.pages.push({ id: 'page-2', grid: null, blocks: [] });
   expect(undrawnIn(definition)).toBe('pages');
 });

@@ -548,6 +548,43 @@ describe('refusals', () => {
       [{ ...REPAIRS, date: { field: 'outcome', precision: 'day', finest: 'day' } }, alone, layer, scope],
     ],
     ['a time zone of an unknown name', 'unknown-time-zone', [REPAIRS, alone, unknown, scope]],
+    // Never the figure of all the rows in the place of that of a few.
+    [
+      'a filter',
+      'not-computable',
+      [
+        REPAIRS,
+        {
+          ...alone,
+          filter: {
+            match: 'all',
+            groups: [{ match: 'all', conditions: [{ op: 'empty', dimension: 'zone' }] }],
+          },
+        },
+        layer,
+        scope,
+      ],
+    ],
+    ...(['min', 'max', 'stddev'] as const).map((kind): [string, string, Parameters<typeof planRequest>] => [
+      kind,
+      'not-computable',
+      [measured({ kind, field: 'parts' }), alone, layer, scope],
+    ]),
+    [
+      'a rate of a maximum',
+      'not-computable',
+      [
+        measured({
+          kind: 'rate',
+          numerator: { kind: 'max', field: 'parts' },
+          denominator: { kind: 'count' },
+          per: 1,
+        }),
+        alone,
+        layer,
+        scope,
+      ],
+    ],
   ])('%s', (_, reason, args) => {
     expect(planRequest(...args)).toEqual({ kind: 'refused', reason });
   });

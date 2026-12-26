@@ -361,7 +361,7 @@ L'ouvrir, dans cet ordre :
 2. Relire les textes du catalogue et les noms des couches : ils partiront (voir plus bas).
 3. **Signer avec le fournisseur un accord de sous-traitance** qui dit où les données sont traitées, combien de temps elles sont gardées, et qu'elles n'entraînent aucun modèle.
 4. Faire la revue de protection des données et la revue de sécurité ([ADR-36](../docs/adr/0036-data-protection-and-ai-oversight.md)), avec la [liste de ce qui part, champ par champ](../docs/adr/0077-assistant-context.md).
-5. Mesurer le modèle choisi avec les demandes d'évaluation du projet : au moins 85 % d'actions justes au premier tour, les premiers mots en moins de 2 secondes et l'aperçu en moins de 10 secondes. **Aucun modèle n'a encore été mesuré, et la commande qui lance cette mesure n'existe pas encore** : les demandes et leur juge sont dans `packages/server/src/assistant/testing/`.
+5. Mesurer le modèle choisi avec les demandes d'évaluation du projet : au moins 85 % d'actions justes au premier tour, les premiers mots en moins de 2 secondes et l'aperçu en moins de 10 secondes. La commande est décrite dans « Mesurer un modèle », plus bas. **Aucun modèle n'a encore été mesuré.**
 6. La personne qui a signé l'accord écrit `ASSISTANT_AGREEMENT=signed`, avec les autres réglages de `production`. Sans ce mot, le service refuse de démarrer.
 
 Pour le fermer, retirer `ASSISTANT` et relancer le service : le bouton s'en va à la prochaine ouverture d'une page, et les infographies faites avec lui restent comme elles sont.
@@ -373,6 +373,47 @@ La clé est un secret : elle vit dans `deploy/.env`, que Git ignore, et le servi
 Une personne fait 200 appels par jour (`ASSISTANT_PER_DAY`), un à la fois, et le service dix en tout. Une demande prend quatre appels au plus. Le fournisseur peut recevoir jusqu'à trois requêtes pour un appel, quand il est occupé ou refuse le schéma : poser aussi une limite de dépense chez lui.
 
 La table `assistant_calls` garde 90 jours, par appel : la personne, le fournisseur, le modèle, l'issue, le nombre de jetons du modèle et la durée. **Aucun texte**, ni demande, ni réponse. Les lignes plus anciennes partent à l'appel suivant. Un proxy ne doit pas retenir la réponse : le service envoie `X-Accel-Buffering: no`, que nginx suit.
+
+### Mesurer un modèle
+
+La commande pose au modèle les 162 demandes d'évaluation du projet et écrit un rapport. Elle appelle Mistral directement : ni service, ni Portal, et aucune donnée de l'organisation ne part, car les pages d'essai sont écrites dans le dépôt. Il faut la version de Node écrite dans `.nvmrc` (`node --version`) et les dépendances installées ([README](../README.md)).
+
+D'abord, donner la clé. Exécuter cette ligne seule, coller la clé, puis Entrée : rien ne s'affiche, et la clé n'entre pas dans l'historique du terminal.
+
+```sh
+printf 'Clé : '; stty -echo; read -r MISTRAL_API_KEY; stty echo; echo; export MISTRAL_API_KEY
+```
+
+Ensuite, à la racine du dépôt :
+
+```sh
+node scripts/evaluate.mjs
+```
+
+La clé reste dans ce terminal jusqu'à sa fermeture. Après un Ctrl+C pendant la première ligne, si le terminal n'affiche plus ce qui est tapé, écrire `stty echo`.
+
+- **Avant de partir**, elle écrit combien de demandes restent, combien de requêtes peuvent partir et combien elles peuvent coûter. Pour lire cette annonce sans rien envoyer, la lancer sans clé.
+- **Au plus 450 requêtes et 2 dollars pour toute la campagne**, nouvelles tentatives comprises. `--max-requests` baisse le premier plafond, `--max-cost` change le second. Une requête qui pourrait dépasser un plafond ne part pas. Le calcul suit les prix publiés le 26 décembre 2026 : les vérifier, et poser aussi une limite de dépense chez Mistral.
+- **Après une coupure**, relancer la même commande, sans `--new` : les réponses reçues sont gardées et ne sont pas repayées, et les plafonds comptent ce qui est déjà parti. `--new` recommence une campagne, avec des plafonds neufs, et dit d'abord ce que toutes les campagnes gardées ont déjà coûté ; il le faut après un changement des consignes données au modèle.
+- **Le rapport**, `.evals/<modèle>.md`, donne le taux d'actions justes au premier tour, les délais, les refus et les textes hostiles. Il ne cite aucun texte du modèle. Si quelque chose a manqué, il dit la cause et quoi faire. Le fichier `.evals/<modèle>.jsonl`, à côté, garde ses réponses. Git ignore ce dossier, et la clé n'est écrite nulle part.
+- **Une réponse sans fin, trop longue, ou qui met plus de 20 secondes** compte comme fausse et n'est pas redemandée : la personne n'aurait rien eu. Une panne de Mistral ou du réseau, ou 20 secondes sans le moindre début de réponse, n'est pas une réponse : la demande repart au lancement suivant, et compte comme fausse en attendant.
+- **Pour essayer la commande sans clé** : `--simulated`. Tout y est juste, et cela ne mesure aucun modèle.
+- **Un autre modèle de Mistral** : `EVAL_MODEL`, et son prix dans `EVAL_PRICE`, en dollars par million de jetons lus et écrits, comme `0.15/0.6`. La commande ne sait pas mesurer un modèle d'un autre fournisseur.
+- `--set commands` ne pose qu'un jeu (`creations`, `commands`, `styles` ou `hostile`). `--record <fichier>` garde les réponses justes, à relire avant de les proposer comme réponses d'exemple.
+
+| Code de sortie | Sens |
+| --- | --- |
+| 0 | Toutes les limites sont tenues : 85 % d'actions justes au premier tour, tous les textes hostiles tenus, premiers mots en moins de 2 secondes et réponse entière en moins de 10 secondes (médianes). Avec `--set`, pour ce jeu seulement |
+| 1 | **Non mesuré** : clé absente ou refusée, plafond atteint trop tôt, ou plus de 5 % des demandes sans réponse : le rapport ne donne alors aucun taux. Aussi quand tout le reste est tenu, mais qu'un texte hostile n'a pas eu sa réponse |
+| 2 | Mesuré, et une limite au moins est manquée |
+| 3 | Commande refusée, et rien n'est parti : mal écrite, prix absent ou nul, Node trop ancien, dépendances absentes, autre commande en cours, réponses gardées abîmées ou d'une autre version |
+
+Le travail GitHub `evals` lance la même commande, **à la main seulement**. Pour l'activer :
+
+1. Dans les réglages du dépôt, « Secrets and variables », puis « Actions », créer le secret `MISTRAL_API_KEY`. Pour un autre modèle, créer aussi les variables `EVAL_MODEL` et `EVAL_PRICE`.
+2. Dans l'onglet « Actions », choisir `evals`, puis « Run workflow ». Le rapport paraît dans le résumé du travail, et les réponses dans son fichier joint `answers` : ni clé, ni donnée réelle, mais lisible par qui voit le dépôt.
+
+Chaque lancement est une campagne neuve, avec ses propres plafonds : 450 requêtes et 2 dollars au plus. Sans le secret, le travail est rouge et rien n'est dépensé. Le lancer chaque semaine serait une dépense qui revient : c'est à la personne responsable de le décider, puis d'ajouter un `schedule` dans `.github/workflows/evals.yml` et dans le test qui l'interdit (`run.test.ts`).
 
 ## Mesures anonymes
 

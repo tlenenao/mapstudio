@@ -18,11 +18,20 @@ const themed = (theme: string, ...blocks: Block[]): Definition => {
   return {
     ...definition,
     parameters: { ...definition.parameters, theme },
-    pages: [{ id: 'page-1', blocks }],
+    pages: [{ id: 'page-1', grid: null, blocks }],
   };
 };
 const chart = (id: string, indicator: string, slot: SlotId, order = 0): Block => ({
-  ...{ id, type: 'chart', kind: 'bar', mode: 'auto', alt: null, title: null, options: neutralOptions() },
+  ...{
+    id,
+    type: 'chart',
+    kind: 'bar',
+    mode: 'auto',
+    alt: null,
+    group: null,
+    title: null,
+    options: neutralOptions(),
+  },
   data: {
     from: 'catalogue',
     request: { ...neutralRequest(), indicator, groupBy: { kind: 'none' }, compare: 'none' },
@@ -72,6 +81,7 @@ test('one indicator has one colour in all the pages', () => {
   const definition = themed('editorial@1', chart('a', 'repairs@1', 'main'));
   definition.pages.push({
     id: 'page-2',
+    grid: null,
     blocks: [chart('b', 'delay@1', 'main'), chart('c', 'repairs@1', 'main', 1)],
   });
   const results = ranked(definition, new Map(['a', 'b', 'c'].map((id) => [id, shown])));

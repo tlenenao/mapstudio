@@ -1,6 +1,6 @@
 import { GRID_TEMPLATE, layoutPage, pageOf } from '@mapstudio/core';
 import { describe, expect, it } from 'vitest';
-import { blockOf } from './announce.ts';
+import { blockOf, placeOf } from './announce.ts';
 import { type CommandContext, commandOf, runCommand } from './keyboard.ts';
 import { createEditorStore } from './store.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
@@ -42,6 +42,15 @@ describe('commandOf', () => {
     ['0', { ...ctrl, code: 'Numpad0' }, { kind: 'zoom', to: 'fit' }],
     // On that keyboard, the minus sign is on the key 6.
     ['-', { ...ctrl, code: 'Digit6' }, { kind: 'zoom', to: 'out' }],
+    ['ArrowRight', { altKey: true, shiftKey: true }, { kind: 'turn', by: 1 }],
+    ['ArrowLeft', { ...ctrl, altKey: true, shiftKey: true }, { kind: 'turn', by: -15 }],
+    [']', ctrl, { kind: 'stack', to: 'forward' }],
+    ['[', ctrl, { kind: 'stack', to: 'backward' }],
+    ['}', { ...ctrl, shiftKey: true, code: 'BracketRight' }, { kind: 'stack', to: 'front' }],
+    ['{', { ...ctrl, shiftKey: true, code: 'BracketLeft' }, { kind: 'stack', to: 'back' }],
+    // With AltGr, or by its place, on a French keyboard.
+    [']', { ...ctrl, altKey: true, code: 'Minus' }, { kind: 'stack', to: 'forward' }],
+    ['$', { ...ctrl, code: 'BracketRight' }, { kind: 'stack', to: 'forward' }],
   ])('%s with %o gives %o', (key, options, expected) => {
     expect(press(key, options)).toEqual(expected);
   });
@@ -53,6 +62,8 @@ describe('commandOf', () => {
     // AltGr is Ctrl and Alt on Windows; Alt and an arrow go back in the history of the browser.
     ['à', { ...ctrl, altKey: true, code: 'Digit0' }],
     ['ArrowLeft', { altKey: true }],
+    ['ArrowUp', { altKey: true, shiftKey: true }],
+    [']', {}],
     // Held down, it would empty the page.
     ['Delete', { repeat: true }],
     ['constructor', ctrl],
@@ -112,6 +123,18 @@ describe('runCommand', () => {
     run('ArrowDown', { shiftKey: true });
     expect(placement()).toMatchObject({ rect: { x: 12, y: 20 } });
     expect(store.getState().history.past).toHaveLength(1);
+  });
+  it('moves a block placed on a larger page from where it is seen', () => {
+    const { run, store, placement, said } = setup('f');
+    store.getState().change('x', (draft) => {
+      const block = blockOf(draft, 'f');
+      if (block?.placement.mode === 'free') block.placement.rect.x = 340;
+    });
+    run('ArrowLeft');
+    expect(placement()).toMatchObject({ rect: { x: 189, y: 10 } });
+    store.getState().undo();
+    expect(placeOf(store.getState().history.definition, 'f')).toContain('190');
+    expect(said).toHaveLength(1);
   });
   it('resizes from the size on the page, or from the size asked for when the page is late', () => {
     const { run, said, placement } = setup('a');

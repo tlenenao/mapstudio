@@ -47,7 +47,7 @@ export const newMapBlock = (
   placement: Placement,
   webmap: string | null = null,
 ): BlockOf<'map'> => ({
-  ...{ id, type: 'map', mode: 'locked', alt: null, placement, webmap, extent: 'auto' },
+  ...{ id, type: 'map', mode: 'locked', alt: null, group: null, placement, webmap, extent: 'auto' },
   ...{ rotation: 0, projection: 'web-map', link: null, layers: [] },
   basemap: { source: neutralBasemap(webmap), opacity: 1, grey: false },
   decor: { legend: 'below', scaleBar: true, north: false, locator: false },
