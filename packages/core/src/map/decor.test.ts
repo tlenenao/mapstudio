@@ -59,7 +59,7 @@ test.each(Object.keys(TYPES))('%s: clean in every skin, below and beside', (type
 });
 test('nothing asked, nothing drawn', () => {
   expect(drawDecor(inputOf({ legends: [legendFor(LIMITS_10_20_40)] }))).toEqual({
-    ...{ frame: { x: 0, y: 0, width: 120, height: 90 }, decor: null, overflow: false },
+    ...{ frame: { x: 0, y: 0, width: 120, height: 90 }, decor: null, boxes: [], overflow: false },
   });
 });
 test('three layers: the names go from the top one to the bottom one', () => {
@@ -69,6 +69,19 @@ test('three layers: the names go from the top one to the bottom one', () => {
     const titles = textsOf(decor).filter((text) => /bas|milieu|haut/.test(text));
     expect(titles).toEqual(['haut', 'milieu', 'bas']);
   }
+});
+test('it says where it draws, and not the map between', () => {
+  const extent = { ...EXTENT, x: 2000, y: EXTENT.y + 1000, scale: 25_000 };
+  const { boxes, frame } = drawn({
+    legends: [legendFor(LIMITS_10_20_40)],
+    decor: { ...NOTHING, legend: 'below', scaleBar: true },
+    insets: [{ extent, width: 80, height: 40 }],
+  });
+  expect(boxes).toHaveLength(3);
+  const [inset, scale, legend] = boxes;
+  expect(inset?.width).toBeCloseTo(20);
+  expect((scale?.y ?? 0) + (scale?.height ?? 0)).toBeLessThan(frame.height);
+  expect(legend?.y).toBeGreaterThan(frame.height);
 });
 test('two layers with the same title have their names', () => {
   const one = legendFor(LIMITS_10_20_40);

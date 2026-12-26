@@ -27,6 +27,9 @@ const screen = (id: FormatId, width: number, height: number): Format => ({
   height: convert(height, 'px', 'mm'),
 });
 
+/** In a PDF for a printer: the width of the band around the bleed that holds the crop marks, in millimetres. */
+export const MARKS = 7;
+
 // Sizes in millimetres. Screen formats are defined in CSS pixels.
 export const FORMATS: Record<FormatId, Format> = {
   'a4-portrait': print('a4-portrait', 210, 297),

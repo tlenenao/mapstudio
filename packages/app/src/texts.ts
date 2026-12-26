@@ -481,6 +481,7 @@ export const texts = {
     blockTitle: 'Exporter un bloc',
     ofBlock: (name: string) => `Le bloc « ${name} » seul, en SVG, à sa taille et avec son texte.`,
     open: 'Exporter…',
+    preview: 'Aperçu…',
     notLoaded: 'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
     title: 'Exporter la page',
     output: 'Fichier',

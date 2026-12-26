@@ -180,7 +180,8 @@ export function PageView({
       style={{
         width: px(sheetWidth),
         height: px(sheetHeight),
-        background: printing ? undefined : document.theme.colors.background,
+        // With `under`, the band of the marks stays without the colour of the page.
+        background: printing || under ? undefined : document.theme.colors.background,
         color: document.theme.colors.text,
       }}
     >
