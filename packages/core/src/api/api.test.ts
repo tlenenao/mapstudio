@@ -158,6 +158,12 @@ test('the other messages accept what they describe, and nothing more', () => {
       thresholds: [
         { layer: 'https://portal.example/server/rest/services/Repairs/MapServer/0', threshold: 5 },
       ],
+      protectedLayers: [
+        {
+          url: 'https://portal.example/server/rest/services/Repairs/MapServer/0',
+          ...{ indicator: 'repairs', name: 'Réparations', threshold: 5 },
+        },
+      ],
       rights: ['indicators'],
       assistant: { provider: 'simulated' },
       jobs: false,

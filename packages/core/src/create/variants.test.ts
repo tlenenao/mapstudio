@@ -291,11 +291,37 @@ test('figures, tables and curves', () => {
   const all = (input: ChartInput) => new Map([1, 2, 3, 4, 5].map((i) => [`main-${i}`, input]));
   const typesOf = (input: ChartInput) =>
     dataOf(settle(variant, all(input))).map(({ id, type }) => `${id} ${type}`);
-  // The curve has a period of its own.
-  expect(typesOf(empty)).toEqual(['main-1 kpi', 'main-3 kpi', 'main-5 chart']);
+  // The first figure is not written twice, and the curve has a period of its own.
+  expect(typesOf(empty)).toEqual(['main-1 kpi', 'main-3 table', 'main-5 chart']);
   expect(typesOf(full)).toEqual(['main-1 kpi', 'main-2 kpi', 'main-3 table', 'main-4 table', 'main-5 chart']);
   const curve = dataOf(settle(variant, all(inputOf(byMonth([3, 4, 5]))))).at(-1);
   expect(curve).toMatchObject({ kind: 'line' });
+});
+test('a single place among others is drawn in a form that its data allow', () => {
+  const variant = first([want('hero', 'figure'), want('main', 'chart', { question: 'against' })], {
+    entity: SECTOR,
+  });
+  const input = inputOf(resultOf({ points: groups(240), total: 240 }));
+  // As when the forms were not loaded yet: this one needs a comparison.
+  for (const block of blocksOf(variant.definition)) if (block.type === 'chart') block.kind = 'grouped-bar';
+  expect(chartRefusal('grouped-bar', input)).not.toBeNull();
+  const chart = settled(variant, input).at(-1);
+  expect(chart).toMatchObject({ type: 'chart' });
+  expect(chart?.type === 'chart' && chartRefusal(chart.kind, input)).toBeNull();
+});
+test('a map without contours does not repeat the bars beside it', () => {
+  const variant = first([
+    want('hero', 'figure'),
+    want('main', 'chart', { question: 'against' }),
+    want('side', 'map', { question: 'where', optional: true }),
+  ]);
+  const input = inputOf(resultOf());
+  expect(dataOf(variant.definition).map(({ id }) => id)).toEqual(['hero-1', 'main-1', 'side-1']);
+  const definition = settle(variant, new Map(['hero-1', 'main-1', 'side-1'].map((id) => [id, input])));
+  expect(dataOf(definition).map(({ id }) => id)).toEqual(['hero-1', 'main-1']);
+  // Alone, it stays.
+  const alone = first([want('hero', 'figure'), want('side', 'map', { question: 'where', optional: true })]);
+  expect(dataOf(settle(alone, new Map([['side-1', input]]))).at(-1)).toMatchObject({ id: 'side-1' });
 });
 test('settling changes neither the variant nor its requests, and the page stays valid', () => {
   for (const choice of CHOICES)
@@ -310,10 +336,14 @@ test('settling changes neither the variant nor its requests, and the page stays 
         for (const block of blocksOf(definition)) {
           if (block.type !== 'chart' || block.data.from !== 'catalogue') continue;
           if (chartRefusal(block.kind, inputOf(result)) === null) continue;
-          // Only a required one, whose total would be that of another place or period.
-          const { entity, period } = block.data.request;
+          // Only a required one, whose total would be that of another place or period, or is already there.
+          const { entity, period, indicator } = block.data.request;
+          const isThere = blocksOf(definition).some(
+            (one) =>
+              one.type === 'kpi' && one.data.from === 'catalogue' && one.data.request.indicator === indicator,
+          );
           expect(variant.wants[block.id]?.optional).toBe(false);
-          expect(entity === null || period !== undefined).toBe(true);
+          expect(entity === null || period !== undefined || isThere).toBe(true);
         }
       }
       expect(JSON.stringify(variant)).toBe(before);
@@ -409,4 +439,56 @@ test('never two pages with the same data, nor one inside another', () => {
   // A single figure is another page, but not twice.
   expect(anglesWith({ change: [hero, curve], figure: [hero] })).toEqual(['change', 'figure']);
   expect(anglesWith({ change: [hero], figure: [hero] })).toEqual(['change']);
+});
+
+test('with a threshold, a page has one grouping, two conditions, and nothing of its own', () => {
+  const protectedOnes = CATALOGUE.indicators.map((one, i) => ({
+    ...{ ...one, disclosureThreshold: 5 },
+    ...(i % 2 === 0 && { where: `kind = ${i}` }),
+  }));
+  const layerOf = new Map(
+    protectedOnes.map(({ id, version, source }) => [`${id}@${version}`, source.layerUrl]),
+  );
+  const year = { kind: 'last-complete', unit: 'year' } as const;
+  let charts = 0;
+  for (const choice of CHOICES.flatMap((one) => [one, { ...one, period: year }]))
+    for (const { definition } of variantsOf(choice, { ...CATALOGUE, indicators: protectedOnes })) {
+      const groups = new Map<string, Set<string>>();
+      const conditions = new Map<string, Set<string>>();
+      for (const request of requestsIn(definition)) {
+        expect(request).toMatchObject({ splitBy: null, reference: null });
+        expect(request).not.toHaveProperty('period');
+        expect(request).not.toHaveProperty('entity');
+        const layer = layerOf.get(request.indicator) as string;
+        const { measure, where } =
+          protectedOnes.find(({ id }) => request.indicator.startsWith(`${id}@`)) ?? {};
+        const field = measure && 'field' in measure ? measure.field : '';
+        const add = (all: Map<string, Set<string>>, one: string) =>
+          all.set(layer, new Set([...(all.get(layer) ?? []), one]));
+        if (where || field) add(conditions, `${where} ${field}`);
+        if (request.groupBy.kind === 'none') continue;
+        charts++;
+        add(groups, JSON.stringify({ ...request.groupBy, limit: 0 }));
+      }
+      for (const { size } of groups.values()) expect(size).toBe(1);
+      for (const { size } of conditions.values()) expect(size).toBeLessThanOrEqual(2);
+    }
+  expect(charts).toBeGreaterThan(0);
+});
+test('a chart that has nothing to draw does not repeat the figure beside it', () => {
+  const variant = first([want('hero', 'figure'), want('main', 'chart', { question: 'what-share' })]);
+  const hidden = inputOf(resultOf({ points: [missing('a'), missing('b')], total: 12 }));
+  expect(settled(variant, hidden).map(({ type }) => type)).toEqual(['kpi', 'chart']);
+});
+test('a page about change always has its curve, which a threshold refuses over a single month', () => {
+  const month = { kind: 'last-complete', unit: 'month' } as const;
+  const curves = [null, 5].flatMap((disclosureThreshold) => {
+    const indicators = CATALOGUE.indicators.map((one) => ({ ...one, disclosureThreshold }));
+    return CHOICES.flatMap((choice) =>
+      variantsOf({ ...choice, period: month }, { ...CATALOGUE, indicators })
+        .filter(({ angle }) => angle === 'change')
+        .map(({ definition }) => requestsIn(definition).some(({ groupBy }) => groupBy.kind === 'time')),
+    );
+  });
+  expect(new Set(curves)).toEqual(new Set([true]));
 });

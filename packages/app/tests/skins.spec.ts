@@ -235,10 +235,7 @@ test('a page made before the skins says that it keeps its own', async ({ page, p
 test('a new page takes the first skin', async ({ page, service }) => {
   await page.goto('/');
   await signIn(page);
-  await page
-    .getByRole('button', { name: /Nouvelle infographie|Créer/ })
-    .first()
-    .click();
+  await page.getByRole('button', { name: 'Page vide' }).click();
   await expect(page).toHaveURL(/\/e\/[0-9a-f-]{36}$/);
   const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
   expect(service.find(id).definition.parameters.theme).toBe('editorial@1');

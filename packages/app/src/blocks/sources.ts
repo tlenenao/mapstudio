@@ -8,19 +8,27 @@ function dayOf(moments: readonly string[], timeZone: string): string {
   return day.replace(/^1 /, '1er ');
 }
 
+/** Of a table typed on the page: the day itself, in no zone. */
+export const typedDay = ({ source }: Pick<DataResult, 'source'>): string => dayOf([source.queriedAt], 'UTC');
+
 /**
  * The text of an automatic block of sources: a line for each label, with the date of its data, never fresher than it is.
  * `mentions`: what holds for all of them.
  */
 export function sourcesText(
-  results: readonly Pick<DataResult, 'source' | 'provisional'>[],
+  results: readonly Pick<DataResult, 'source' | 'provisional' | 'typed'>[],
   timeZone: string,
   mentions: readonly string[] = [],
 ): RichText {
   const line = (texts: readonly string[]): RichText[number] => ({
     ...{ kind: 'body', align: 'left', runs: texts.map((text) => ({ text })) },
   });
-  const entries = [...Map.groupBy(results, ({ source }) => source.label)].map(([label, them]) => {
+  // The same table read by several blocks is one line.
+  const typed = new Set(
+    results.flatMap((one) => (one.typed ? texts.sources.typed(one.source.label, typedDay(one)) : [])),
+  );
+  const read = results.filter((one) => !one.typed);
+  const asked = [...Map.groupBy(read, ({ source }) => source.label)].map(([label, them]) => {
     const cited = them.map(({ source }) => source);
     const updates = cited.flatMap(({ updatedAt }) => updatedAt ?? []);
     const { updated, queried } = texts.sources;
@@ -34,6 +42,7 @@ export function sourcesText(
           ),
         );
   });
+  const entries = [...asked, ...typed];
   if (entries.length === 0) return [];
   const last = [
     ...(results.some(({ provisional }) => provisional) ? [texts.blocks.mentions.provisional] : []),

@@ -2,7 +2,8 @@ import { DEFAULT_THEME, type Definition, type PageTheme, pageOf, SKINS, themeOf 
 import { type BlockData, isData } from './data/bindings.ts';
 import { slotAfterSlot } from './page/compose.ts';
 
-const FALLBACK = 'editorial@1';
+/** That of a new page, and of one whose skin is gone. */
+export const FIRST_SKIN = 'editorial@1';
 const built = new Map<string, PageTheme>();
 /** The same object for the same reference. Null: no such skin. */
 export function skinTheme(ref: string): PageTheme | null {
@@ -14,7 +15,7 @@ export function skinTheme(ref: string): PageTheme | null {
 /** `unknown`: the skin of the definition is gone, and another one is shown. The definition keeps its reference. */
 export function pageThemeOf({ parameters }: Definition): { theme: PageTheme; unknown: boolean } {
   const theme = skinTheme(parameters.theme);
-  return { theme: theme ?? (skinTheme(FALLBACK) as PageTheme), unknown: theme === null };
+  return { theme: theme ?? (skinTheme(FIRST_SKIN) as PageTheme), unknown: theme === null };
 }
 
 /** The data of the page, each with the rank of its indicator: one indicator, one colour. */

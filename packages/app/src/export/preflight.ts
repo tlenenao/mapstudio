@@ -134,9 +134,6 @@ export function preflight(
     const { id, type } = block;
     const content = drawn.get(id);
     if (!content || reported.has(id)) return [];
-    const isTyped = block.type === 'table' && block.data.from === 'table';
-    // The page only shows a frame with its name.
-    if (isTyped) return [{ block: id, kind: 'not-drawn', detail: '' }];
     if (type !== 'map') return [];
     return content.kind === 'map' && content.files[file] !== null
       ? []
@@ -153,10 +150,7 @@ export function preflight(
   // Otherwise, the file is called by its main title.
   const needsTitle = definition.title.mode === 'auto';
   const isTold = ({ block, kind }: BlockProblem) =>
-    // A block that is not drawn yet is to be removed: nothing else to say.
-    [...problems, ...undrawn].some(
-      (other) => other.block === block && [kind, 'not-drawn'].includes(other.kind),
-    );
+    [...problems, ...undrawn].some((other) => other.block === block && other.kind === kind);
   // What is around a map belongs to it, and is told once with it.
   const owners = new Map(pageOf(definition).blocks.map(({ id }) => [decorIdOf(id), id]));
   const ofSheet = [

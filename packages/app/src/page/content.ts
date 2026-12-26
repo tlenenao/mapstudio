@@ -22,6 +22,7 @@ import {
   type SvgNode,
   type TextRole,
 } from '@mapstudio/core';
+import { typedDay } from '../blocks/sources.ts';
 import { type BlockData, type DataBlock, inputIn, isData, type Loaded, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
@@ -76,11 +77,12 @@ function titleOf(block: DataBlock, { name, grouping }: DataResult): string {
 
 /** What must be said beside the values. */
 function mentionsOf({ type }: DataBlock, { result, others, reference, shapes }: Loaded): string {
-  const { provisional, against } = texts.blocks.mentions;
+  const { provisional, against, typed } = texts.blocks.mentions;
   const isProvisional = [result, ...others, reference].some((one) => one?.provisional);
   // A map draws them, without a value.
   const left = shapes ? 0 : Math.max(...[result, ...others].map(({ uncodedZones = 0 }) => uncodedZones));
   return [
+    result.typed ? typed(typedDay(result)) : '',
     isProvisional ? provisional : '',
     left > 0 ? texts.entities.withoutCode(left).replace(/\.$/, '') : '',
     // The forms of chart that compare draw it. Not the others: beside their groups, it could give a hidden one away.

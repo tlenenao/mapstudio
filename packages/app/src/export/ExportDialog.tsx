@@ -14,7 +14,7 @@ import { blockOf, nameOf } from '../editor/announce.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
 import { ApiFailure, type FailureCode } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
-import { causeOf } from '../save/cause.ts';
+import { causeOf } from '../save/cause.tsx';
 import { isGone } from '../save/status.ts';
 import { texts } from '../texts.ts';
 import styles from './export.module.css';
@@ -36,7 +36,6 @@ const OUTPUTS = (['pdf', 'pdf-accessible', 'pdf-printer', 'png', 'svg'] satisfie
 // For the causes that another reading does not solve.
 const ADVICE: Partial<Record<string, string>> = {
   [texts.data.unknownIndicator]: say.problems.unknownIndicator,
-  [texts.data.typedTable]: say.problems.typedTable,
   [texts.data.errors.token]: say.problems.token,
   [texts.data.errors.denied]: say.problems.denied,
   [texts.data.refusals['unknown-entity']]: say.problems.unknownEntity,
@@ -75,8 +74,6 @@ function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
       return say.problems.remotePicture;
     case 'map-overlap':
       return say.problems.mapOverlap;
-    case 'not-drawn':
-      return say.problems.notDrawn;
     case 'no-data':
       return say.problems.noData;
     case 'no-bleed':
@@ -179,6 +176,7 @@ export default function ExportDialog({
   composition,
   settled,
   saving,
+  renew,
   block,
   opener,
   onFocus,
@@ -191,6 +189,8 @@ export default function ExportDialog({
   settled: () => Promise<Composition>;
   /** The page is saved first: the service refuses a revision that it does not have. */
   saving: Pick<Saving, 'getView' | 'subscribe' | 'flush' | 'exportFile'>;
+  /** Reads the thresholds again. True: one went up, and the page is no longer the one that was looked at. */
+  renew: (() => Promise<boolean>) | undefined;
   /** This one alone, in SVG and at its size. */
   block?: string | undefined;
   /** The button that opens it. Without it, the closing gives the focus back to what had it. */
@@ -320,6 +320,14 @@ export default function ExportDialog({
     setMessage('');
     setFailure('');
     try {
+      const isRaised = await renew?.().catch(({ code }) => (code === 'session-lost' ? code : 'unread'));
+      if (stop.signal.aborted) return;
+      if (isRaised === 'session-lost') {
+        const view = saving.getView();
+        return end(stop, { failed: isSaved(view) ? FAILURES.unauthenticated : whyNotSaved(view) });
+      }
+      if (isRaised === 'unread') return end(stop, { failed: say.thresholdsUnread });
+      if (isRaised) return end(stop, { failed: say.raised });
       let page: Composition;
       // Again when it has changed meanwhile: the file and its revision are those of one page.
       for (;;) {

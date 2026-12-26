@@ -68,19 +68,24 @@ const readerSchema = z.object({
   id: z.unknown().optional(),
   name: z.unknown().optional(),
   references: z.unknown().optional(),
-  disclosureThreshold: z.int().nullable(),
+  disclosureThreshold: z.unknown().optional(),
 });
+const writtenSchema = z.int().min(1);
+// More rows than any layer has. No signature reaches it either: nothing is shown until a person corrects it.
+const CLOSED = Number.MAX_SAFE_INTEGER;
 /**
  * What decides the protected layers, for the figures and for the maps. `contents`: of every published version of every
  * indicator, offered or not. Only what counts here is read: a version that nothing else can read protects its layer
- * all the same. A threshold whose layer cannot be read may be that of any layer.
+ * all the same. A threshold whose layer cannot be read may be that of any layer, and one that cannot be read itself
+ * closes its layer.
  */
 export const readersOf = (contents: readonly unknown[]) =>
   contents.flatMap((content) => {
     const { data } = readerSchema.safeParse(content);
     if (!data) return [];
     const { data: link } = linkSchema.safeParse(data);
-    if (!link && data.disclosureThreshold === null) return [];
+    const { disclosureThreshold: written } = data;
+    if (!link && (written ?? null) === null) return [];
     const links = Array.isArray(data.references) ? data.references : [];
     const [id, name] = [data.id, data.name].map((one) => (typeof one === 'string' ? one : '')) as [
       string,
@@ -88,6 +93,7 @@ export const readersOf = (contents: readonly unknown[]) =>
     ];
     return {
       ...data,
+      disclosureThreshold: written === null ? null : (writtenSchema.safeParse(written).data ?? CLOSED),
       id,
       name,
       source: link?.source ?? { layerUrl: '' },

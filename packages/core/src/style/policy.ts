@@ -46,7 +46,13 @@ export const layerPolicySchema = z.strictObject({
 export type LayerPolicy = z.infer<typeof layerPolicySchema>;
 
 // A layer that this indicator reads while it hides the numbers under its threshold.
-export type ProtectedLayer = { url: string; indicator: string; name: string; threshold: number };
+export const protectedLayerSchema = z.strictObject({
+  url: z.string(),
+  indicator: z.string(),
+  name: z.string(),
+  threshold: z.int(),
+});
+export type ProtectedLayer = z.infer<typeof protectedLayerSchema>;
 
 type Reader = Pick<Indicator, 'id' | 'name' | 'disclosureThreshold'> & {
   source: { layerUrl: string };
@@ -56,6 +62,7 @@ type Reader = Pick<Indicator, 'id' | 'name' | 'disclosureThreshold'> & {
  * The layers whose rows an indicator reads while it hides its small numbers. Every version counts: see `readersOf`.
  * An indicator without a threshold has one for its figures when it is compared to a protected layer: the map of its
  * own layer then follows the same rule. It is the one to sign for, unless the layer has as much by itself.
+ * Of the versions of an indicator, the one that hides the most of a layer is the one to sign for.
  */
 export function protectedLayers(indicators: readonly Reader[]): ProtectedLayer[] {
   const raised = withPageThreshold(
@@ -69,13 +76,16 @@ export function protectedLayers(indicators: readonly Reader[]): ProtectedLayer[]
   const highest = new Map<string, number>();
   for (const { own, urls } of all)
     for (const url of urls) highest.set(layerId(url), Math.max(highest.get(layerId(url)) ?? 0, own));
-  return all.flatMap(({ id, name, own, shared, urls }) => {
+  const found = new Map<string, ProtectedLayer>();
+  for (const { id: indicator, name, own, shared, urls } of all) {
     const isLinked = new Set(urls.map(layerId)).size > 1;
-    return urls.flatMap((url) => {
+    for (const url of urls) {
       const threshold = isLinked && (highest.get(layerId(url)) ?? 0) < shared ? shared : own;
-      return threshold > 0 ? [{ url, indicator: id, name, threshold }] : [];
-    });
-  });
+      const key = JSON.stringify([indicator, url]);
+      if (threshold > (found.get(key)?.threshold ?? 0)) found.set(key, { url, indicator, name, threshold });
+    }
+  }
+  return [...found.values()];
 }
 
 /** A signature that no longer opens what it was given for. */

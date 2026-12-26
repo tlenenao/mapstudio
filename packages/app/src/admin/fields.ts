@@ -31,6 +31,8 @@ export type Label = {
   /** Null, and its contrary. */
   none?: string;
   some?: string;
+  /** Said of a list that is asked for and has nothing: it forbids everything. */
+  empty?: string;
   /** Of the question inside a group: the number, or the kind of a union. Then the help of the number. */
   inner?: string;
   amount?: string;

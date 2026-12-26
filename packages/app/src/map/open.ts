@@ -10,7 +10,7 @@ export { MapSettings } from './MapSettings.tsx';
 export { placeOf } from './place.ts';
 export { mayReopen, warningsOf } from './warnings.ts';
 
-export type MapSession = Pick<DataSession, 'auth' | 'portalUrl' | 'settings' | 'data'>;
+export type MapSession = Pick<DataSession, 'auth' | 'portalUrl' | 'settings' | 'data' | 'renew'>;
 export type Maps = typeof import('@mapstudio/map');
 // Told by its code only: the message of the browser may hold an address.
 const failure = (code: MapProblem) => Object.assign(new Error(code), { code });
@@ -30,6 +30,7 @@ export async function mapsOf(
   return maps;
 }
 
+export type OpenMaps = ReturnType<typeof openPageMaps>;
 /** The maps of one page, until `close`. */
 export function openPageMaps(session: MapSession) {
   let started: Promise<Maps> | null = null;
@@ -55,6 +56,9 @@ export function openPageMaps(session: MapSession) {
   });
   return {
     live,
+    calm,
+    /** The SDK, once it has started. */
+    start,
     close(): void {
       stopListening();
       live.close();

@@ -5,17 +5,18 @@ import styles from './Dialog.module.css';
 export function Dialog({
   title,
   isOpen,
+  isWide = false,
   onClose,
   children,
   actions,
-  isWide = false,
 }: {
   title: string;
   isOpen: boolean;
+  /** For what has columns. */
+  isWide?: boolean;
   onClose: () => void;
   children: ReactNode;
   actions: ReactNode;
-  isWide?: boolean;
 }): ReactNode {
   return (
     <ModalOverlay

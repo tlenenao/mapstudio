@@ -49,8 +49,8 @@ export type DataClientDeps = {
   // The portal and its federated servers, from the configuration. Any other server is asked without a token.
   trustedUrls: readonly string[];
   now: () => number;
-  // Of the whole catalogue: they hold for whatever is asked here, that of a page or not.
-  thresholds: readonly LayerThreshold[];
+  // Of the whole catalogue: they hold for whatever is asked here, that of a page or not. Read at each question.
+  thresholds: () => readonly LayerThreshold[];
   // Those of the configuration. Without them nothing is normalised, only everything is a reference, and no entity
   // is looked for.
   zonings?: readonly Zoning[];
@@ -666,7 +666,7 @@ export function createDataClient({
       guarded(signal, async (stop) => {
         const [raised = received] = withPageThreshold(
           [{ indicator: received, spread: request.spread }],
-          thresholds,
+          thresholds(),
         );
         const isFree = raised.disclosureThreshold === null;
         const judged = isFree ? null : admit(frame, { indicator: raised, request }, scope);
@@ -735,7 +735,7 @@ export function createDataClient({
     reference: (asked, received, scope, signal) =>
       guarded(signal, async (stop) => {
         if (received.reference === null) return null;
-        const [indicator = asked] = withPageThreshold([{ indicator: asked, spread: false }], thresholds);
+        const [indicator = asked] = withPageThreshold([{ indicator: asked, spread: false }], thresholds());
         // The rest of a wider entity is a number that the page does not show.
         if (indicator.disclosureThreshold !== null) throw new DataError('refused', 'protected-reference');
         const request: DataRequest = { ...forReference(received), reference: null, normaliseBy: null };

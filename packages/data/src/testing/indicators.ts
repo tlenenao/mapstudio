@@ -90,6 +90,7 @@ export const SETTINGS: AppSettings = {
   skins: [],
   policies: [],
   thresholds: [],
+  protectedLayers: [],
   zonings: [],
   licences: [],
   defaultLicence: null,

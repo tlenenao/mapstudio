@@ -12,7 +12,7 @@ import {
 import type { Locator, Page } from '@playwright/test';
 import { texts } from '../src/texts.ts';
 import { test } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -36,9 +36,9 @@ const advised = (page: Page) => settings(page).getByRole('list', { name: 'Formes
 const title = (page: Page, name: string) => page.getByRole('heading', { level: 2, name });
 async function choose(page: Page, label: string, option: string) {
   await settings(page)
-    .getByRole('button', { name: new RegExp(`${label}$`) })
+    .getByRole('combobox', { name: new RegExp(`${label}$`) })
     .click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await listbox(page).getByRole('option', { name: option, exact: true }).click();
 }
 async function open(page: Page) {
   await page.goto(`/e/${ID}`);
@@ -173,7 +173,7 @@ test('another form keeps the data and the options, and asks for nothing', async 
   await ask(page, 'Comment ça évolue ?', 'Courbe');
   await button(page, 'Ajouter un événement').click();
   // The next step is to fill it, from a list of the points.
-  await expect(settings(page).getByRole('button', { name: /Emplacement$/ })).toBeFocused();
+  await expect(settings(page).getByRole('combobox', { name: /Emplacement$/ })).toBeFocused();
   await field(page, 'Texte du repère').fill('Fête');
   await expect(sheet(page).getByText('Fête').first()).toBeVisible();
   await settings(page).getByText('Autres formes', { exact: true }).click();
@@ -199,16 +199,16 @@ test('one element is put forward from the list, or from the chart', async ({ pag
   await open(page);
   await ask(page, 'Qui est devant ?', 'Barres');
   await choose(page, 'Mettre en avant', 'Cobalt');
-  const chosen = settings(page).getByRole('button', { name: /Mettre en avant$/ });
-  await expect(chosen).toContainText('Cobalt');
+  const chosen = settings(page).getByRole('combobox', { name: /Mettre en avant$/ });
+  await expect(chosen.locator('option:checked')).toHaveText('Cobalt');
   const bar = drawing(page, /^Graphique en barres/).getByText('Indigo', { exact: true });
   const box = await bar.boundingBox();
   if (!box) throw new Error('no label');
   await page.mouse.dblclick(box.x + box.width + 40, box.y + box.height / 2);
-  await expect(chosen).toContainText('Indigo');
+  await expect(chosen.locator('option:checked')).toHaveText('Indigo');
   // The same one again: nothing is put forward any more.
   await page.mouse.dblclick(box.x + box.width + 40, box.y + box.height / 2);
-  await expect(chosen).toContainText('Rien');
+  await expect(chosen.locator('option:checked')).toHaveText('Rien');
 });
 test('the whole path with the keyboard, and back to the page', async ({ page }) => {
   await open(page);
@@ -335,7 +335,7 @@ test('another question keeps the period and the territory of the block', async (
   await choose(page, 'Découpage', 'Secteur');
   const sector = settings(page).getByRole('combobox', { name: 'Secteur' });
   await sector.fill('nor');
-  await page.getByRole('option').click();
+  await listbox(page).getByRole('option').click();
   const bars = drawing(page, /^Graphique en barres/);
   await expect(bars.getByText('Cobalt', { exact: true })).toHaveCount(0);
   await expect(bars.getByText('29', { exact: true })).toBeVisible();
@@ -378,24 +378,26 @@ test('a part of a bar or of a ring is put forward from the chart', async ({ page
   await ask(page, 'Quelle part ?', 'Barre empilée à 100 %');
   // Few enough parts for a ring.
   await field(page, 'Nombre de groupes, « Autres » compris').fill('4');
-  const chosen = settings(page).getByRole('button', { name: /Mettre en avant$/ });
+  const now = settings(page)
+    .getByRole('combobox', { name: /Mettre en avant$/ })
+    .locator('option:checked');
   for (const [name, x, y] of [
     ['Barre empilée à 100 %', 0.1, 0.5],
     ['Anneau', 0.5, 0.5],
   ] as const) {
     if (name === 'Anneau') await form(page, name).click();
     await expect(form(page, name)).toHaveAttribute('aria-pressed', 'true');
-    await expect(chosen).toContainText('Rien');
+    await expect(now).toHaveText('Rien');
     // Somewhere on the drawing there is a part: its place depends on the legend.
     const box = await page.locator('[data-frame]').first().boundingBox();
     if (!box) throw new Error('no block');
     await expect(async () => {
-      for (let i = 1; i < 20 && (await chosen.innerText()).includes('Rien'); i++)
+      for (let i = 1; i < 20 && (await now.innerText()) === 'Rien'; i++)
         await page.mouse.dblclick(
           box.x + box.width * (name === 'Anneau' ? i / 20 : x),
           box.y + box.height * (name === 'Anneau' ? y : i / 20),
         );
-      await expect(chosen).not.toContainText('Rien', { timeout: 1000 });
+      await expect(now).not.toHaveText('Rien', { timeout: 1000 });
     }).toPass();
     await choose(page, 'Mettre en avant', 'Rien');
   }

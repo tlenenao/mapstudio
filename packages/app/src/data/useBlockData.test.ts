@@ -169,7 +169,12 @@ describe('in a page', async () => {
     const service = vi.fn(async (_path: string, _init?: RequestInit) => unknown());
     vi.stubGlobal('fetch', service);
     const session = {
-      ...openData(auth, { portalUrl: 'https://portal.example/portal', clientId: 'x' }, settings),
+      ...openData(
+        auth,
+        { portalUrl: 'https://portal.example/portal', clientId: 'x' },
+        settings,
+        async () => settings,
+      ),
       data: { fingerprint, run, reference, shapes } as unknown as DataClient,
     };
     const root = createRoot(node(1, { ownerDocument: doc }) as unknown as Element);
@@ -602,6 +607,30 @@ describe('in a page', async () => {
       expect(tab.run.mock.calls.map(([one]) => one.disclosureThreshold)).toEqual([11]);
       expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
     });
+    test('a table typed on the page is not judged, and takes nothing from the rule of the others', async () => {
+      const definition = both(zone, month);
+      definition.tables.push({
+        ...{ id: 't', name: 'Visites', source: 'Comptage', date: '2026-01-10' },
+        columns: [
+          { name: 'Mois', kind: 'text' },
+          { name: 'Visites', kind: 'number' },
+        ],
+        rows: [['Janvier', 2]],
+      });
+      const { blocks } = pageOf(definition);
+      const data = { from: 'table', table: 't', label: 0, value: 1, previous: null, with: [] };
+      // First of the page: its grouping is not that of the page.
+      blocks.unshift(Object.assign(structuredClone(blocks[0] as (typeof blocks)[number]), { id: 't', data }));
+      tab.show(definition);
+      await tab.expectShown(total(240));
+      expect(tab.all().get('t')).toMatchObject({
+        status: 'ready',
+        loaded: { result: { total: 2, typed: true } },
+      });
+      expect(tab.all().get('b')).toMatchObject({ message: texts.data.refusals['protected-grouping'] });
+      expect(tab.run).toHaveBeenCalledTimes(1);
+      expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
+    });
     test('of several pages, only the first is shown, judged and asked', async () => {
       const [first, second] = [pageOf(page(REPAIRS, 2024, zone)), pageOf(page(REPAIRS, 2024, month))];
       const other = { ...second, id: 'q', blocks: second.blocks.map((block) => ({ ...block, id: 'b' })) };
@@ -844,17 +873,21 @@ describe('in a page', async () => {
       expect(tab.shapes).not.toHaveBeenCalled();
     });
   });
-  test('a typed table is not asked to the service: the block says that it cannot be shown yet', async () => {
+  test('a table typed on the page is shown, and nothing is asked to the service', async () => {
     const definition = page(REPAIRS, 2024);
+    definition.tables.push({
+      ...{ id: 't', name: 'Visites', source: 'Comptage', date: '2026-01-10' },
+      columns: [
+        { name: 'Atelier', kind: 'text' },
+        { name: 'Visites', kind: 'number' },
+      ],
+      rows: [['Nord', 1234.5]],
+    });
     Object.assign(pageOf(definition).blocks[0] ?? {}, {
       data: { from: 'table', table: 't', label: 0, value: 1, previous: null, with: [] },
     });
     tab.show(definition);
-    await tab.expectShown({
-      status: 'error',
-      message: 'Ce tableau ne peut pas encore être affiché.',
-      isLasting: true,
-    });
+    await tab.expectShown(total(1234.5));
     expect([tab.fingerprint.mock.calls, tab.run.mock.calls]).toEqual([[], []]);
   });
   test('the day is that of the configured time zone, and follows midnight on return to the tab', async () => {

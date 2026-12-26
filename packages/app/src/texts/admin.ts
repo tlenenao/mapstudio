@@ -12,6 +12,13 @@ const sorts = {
     empty: 'Aucun indicateur pour l’instant.',
     creating: 'Nouvel indicateur',
   },
+  'layer-policy': {
+    tab: 'Politiques des couches',
+    create: 'Créer une politique',
+    empty:
+      'Aucune politique pour l’instant : chaque couche accepte tous les styles, sauf celles dont un indicateur masque les petits nombres.',
+    creating: 'Nouvelle politique',
+  },
 };
 const list = (names: readonly string[]) => names.join(', ');
 
@@ -24,7 +31,7 @@ export const texts = {
     'Aucune projection n’est choisie pour les cartes schématiques : chacune garde celle de sa couche. La personne qui installe MapStudio peut en choisir une dans les réglages du déploiement.',
   noAccess: {
     title: 'Vous n’avez pas accès à cet écran',
-    text: 'Il sert à publier les sujets et les indicateurs. Demandez ce droit à la personne qui gère MapStudio.',
+    text: 'Il sert à publier les sujets, les indicateurs et les politiques des couches. Demandez ce droit à la personne qui gère MapStudio.',
   },
   sorts,
   retry: 'Réessayer',

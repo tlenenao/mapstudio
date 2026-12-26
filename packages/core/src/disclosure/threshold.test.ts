@@ -88,8 +88,21 @@ test('a threshold whose layer cannot be read may be that of any layer', () => {
   for (const source of [undefined, null, 'x', { url: LAYER }])
     expect(applied({ id: 'repairs', source, disclosureThreshold: 11 })).toBe(11);
   // What is no threshold changes nothing.
-  for (const disclosureThreshold of [null, 'beaucoup', undefined])
+  for (const disclosureThreshold of [null, undefined])
     expect(applied({ id: 'repairs', disclosureThreshold })).toBe(5);
+});
+test('a threshold that cannot be read closes its layer', () => {
+  const source = { layerUrl: OTHER };
+  for (const disclosureThreshold of ['5', 'beaucoup', undefined, 5.5, 0, -3, [5], {}]) {
+    const published = thresholdsOf([at(LAYER, 5), { id: 'broken', source, disclosureThreshold }]);
+    const [other, layer] = [OTHER, LAYER].map(
+      (url) => withPageThreshold([plain(at(url, null))], published)[0]?.disclosureThreshold,
+    );
+    expect(other, JSON.stringify(disclosureThreshold)).toBeGreaterThan(1e9);
+    expect(layer).toBe(5);
+  }
+  const [any] = withPageThreshold([plain(at(LAYER, 5))], thresholdsOf([{ disclosureThreshold: '5' }]));
+  expect(any?.disclosureThreshold).toBeGreaterThan(1e9);
 });
 
 test('the thresholds of the catalogue: every version counts, and what cannot be read otherwise', () => {

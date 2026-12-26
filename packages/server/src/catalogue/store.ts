@@ -5,6 +5,7 @@ import {
   catalogueContentSchemas,
   type Indicator,
   type LayerPolicy,
+  protectedLayers,
   readersOf,
   sameExactAddress,
   thresholdsOf,
@@ -61,7 +62,8 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       .selectFrom('catalogue_entries')
       .select(
         sql<unknown>`jsonb_build_object('id', id, 'name', content->'name', 'source', content->'source', 'references',
-          coalesce(content->'references', '[]'), 'disclosureThreshold', content->'disclosureThreshold')`.as(
+          coalesce(content->'references', '[]')) || case when content ? 'disclosureThreshold'
+          then jsonb_build_object('disclosureThreshold', content->'disclosureThreshold') else '{}' end`.as(
           'content',
         ),
       )
@@ -122,6 +124,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
         skins: of('skin'),
         policies: of('layer-policy'),
         thresholds: thresholdsOf(versions),
+        protectedLayers: protectedLayers(readersOf(versions)),
       };
     },
 

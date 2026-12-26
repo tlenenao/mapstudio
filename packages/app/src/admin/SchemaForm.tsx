@@ -203,6 +203,40 @@ function Typed({
   );
 }
 
+// What was typed while the choices were not there is one a line.
+const linesOf = (value: unknown): readonly string[] =>
+  (typeof value === 'string' ? value.split('\n') : listOf(value)).flatMap((line) =>
+    typeof line === 'string' && line.trim() ? line.trim() : [],
+  );
+/** Some of the choices, each with its box. */
+function Several({
+  value,
+  onChange,
+  options,
+}: Pick<ControlProps, 'value' | 'onChange'> & { options: readonly Choice[] }) {
+  const chosen = linesOf(value);
+  // Of another layer, or gone from this one: it stays, and is seen.
+  const absent = chosen.filter((one) => !options.some((option) => option.value === one));
+  return [...options, ...absent.map((one) => ({ value: one, label: say.absent(one) }))].map((option) => (
+    <label key={option.value} className={styles.choice}>
+      <input
+        type="checkbox"
+        checked={chosen.includes(option.value)}
+        onChange={({ target }) =>
+          onChange(target.checked ? [...chosen, option.value] : chosen.filter((one) => one !== option.value))
+        }
+      />
+      {option.label}
+    </label>
+  ));
+}
+/** The choices of the items of a list. Undefined: they are typed. */
+function optionsOf(item: Field, words: Words): readonly Choice[] | undefined {
+  if (item.type !== 'choice') return words.choices?.[item.path];
+  const { options } = words.labels[item.path] ?? NO_LABEL;
+  return item.options.map((value) => ({ value, label: options?.[value] ?? value }));
+}
+
 /** Null or a value: two radio buttons, and none chosen for the person. */
 function Nullable({ field, at, value, onChange, words, title }: ControlProps & { title: string }) {
   const label = words.labels[field.path] ?? NO_LABEL;
@@ -211,10 +245,15 @@ function Nullable({ field, at, value, onChange, words, title }: ControlProps & {
   const kept = useRef<unknown>(undefined);
   const isSome = value !== undefined && value !== null;
   const isNumber = field.type === 'number';
+  const several = field.type === 'list' ? optionsOf(field.item, words) : undefined;
+  const first = isNumber ? '' : field.type === 'list' ? [] : {};
+  const [, ofLine] =
+    (field.type === 'list' && Object.entries(words.errors).find(([path]) => path.startsWith(`${at}/`))) || [];
+  const isTyped = isNumber || (field.type === 'list' && !several);
   const choose = (next: boolean) => {
     if (next === isSome && value !== undefined) return;
     if (isSome) kept.current = value;
-    onChange(next ? (kept.current ?? (isNumber ? '' : {})) : null);
+    onChange(next ? (kept.current ?? first) : null);
   };
   const radio = (text: string | undefined, isChecked: boolean, isValue: boolean) => (
     <label className={styles.choice}>
@@ -223,24 +262,34 @@ function Nullable({ field, at, value, onChange, words, title }: ControlProps & {
     </label>
   );
   return (
-    <Group label={title} help={label.help} error={isSome ? undefined : words.errors[at]}>
+    <Group
+      label={title}
+      help={label.help}
+      error={isSome && isTyped ? undefined : (words.errors[at] ?? ofLine)}
+    >
       {radio(label.some, isSome, true)}
       {isSome && (
         <div className={styles.inner}>
-          {isNumber ? (
+          {isTyped ? (
             <Typed
               field={{ ...field, isOptional: false }}
               value={value}
               onChange={onChange}
-              label={{ label: label.inner ?? '', help: label.amount ?? '' }}
+              label={{
+                ...{ label: label.inner ?? '', help: label.amount ?? '' },
+                ...(label.isLong ? { isLong: true } : {}),
+              }}
               title={label.inner ?? ''}
-              error={words.errors[at]}
+              error={words.errors[at] ?? ofLine}
             />
+          ) : several ? (
+            <Several value={value} onChange={onChange} options={several} />
           ) : (
             field.type === 'object' && (
               <Fields fields={field.fields} at={at} value={value} onChange={onChange} words={words} />
             )
           )}
+          {label.empty && <p role="status">{linesOf(value).length === 0 && label.empty}</p>}
         </div>
       )}
       {radio(label.none, value === null, false)}
@@ -361,6 +410,7 @@ function Control(props: ControlProps): ReactNode {
         </Group>
       );
     case 'list': {
+      if (field.isNullable) return <Nullable {...all} />;
       if (field.item.type === 'object') return <List {...all} item={field.item} />;
       const [, ofItem] = Object.entries(words.errors).find(([path]) => path.startsWith(`${at}/`)) ?? [];
       return <Typed {...all} error={error ?? ofItem} />;

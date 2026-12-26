@@ -1,4 +1,4 @@
-import type { ChartKind, ChartOptions, DataResult, SvgNode } from '../schema/index.ts';
+import type { ChartKind, ChartOptions, DataResult, SvgNode, TypedTable } from '../schema/index.ts';
 import type { Pen } from './draw.ts';
 
 export type Question =
@@ -61,7 +61,11 @@ export type ChartInput = {
   shapes: ZoneShapes | null;
   icon: Icon | null;
   options: ChartOptions;
+  // What a table shows instead of `result`: the cells typed on the page.
+  typed?: TypedCells;
 };
+/** `shown`: the ranks of the columns, in their order. */
+export type TypedCells = Pick<TypedTable, 'columns' | 'rows'> & { shown: readonly number[] };
 
 export type Box = { x: number; y: number; width: number; height: number };
 export type Drawn = {

@@ -145,11 +145,32 @@ describeWithDatabase('the catalogue', () => {
     await retire(dataManager, retired.id, 1);
     // Written by another version of the service, and nothing but its threshold can be read.
     await insert('indicator', `i-${randomUUID()}`, 1, { ...reading(old), disclosureThreshold: 7 });
-    const { thresholds } = await settings(reader);
+    const { thresholds, protectedLayers } = await settings(reader);
     const found = [lowered, gone, far, old].map(
       (layer) => thresholds.find((one: { layer: string }) => one.layer === layer)?.threshold,
     );
     expect(found).toEqual([11, 5, 5, 7]);
+    // For the maps, with the indicator to sign for.
+    expect(protectedLayers).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({ url: lowered, indicator: first.id, threshold: 11 }),
+        expect.objectContaining({ url: gone, indicator: retired.id, threshold: 5 }),
+      ]),
+    );
+  });
+  test('a threshold that cannot be read closes its layer, for the figures and for the maps', async () => {
+    for (const written of [{ disclosureThreshold: '5' }, {}]) {
+      const layerUrl = `https://server.example/arcgis/rest/services/${randomUUID()}/MapServer/0`;
+      const id = `i-${randomUUID()}`;
+      const { disclosureThreshold: _, ...content } = REPAIRS;
+      await insert('indicator', id, 1, { ...content, ...written, id, source: { layerUrl, label: 'Suivi' } });
+      const { thresholds, protectedLayers } = await settings(reader);
+      const threshold = expect.toSatisfy((found: number) => found > 1e9);
+      expect(thresholds).toContainEqual({ layer: layerUrl, threshold });
+      expect(protectedLayers).toContainEqual(
+        expect.objectContaining({ url: layerUrl, indicator: id, threshold }),
+      );
+    }
   });
   test('without groups in the settings, nobody has a right', async () => {
     const own = startService(database, { config: { ...config, adminGroupId: null, dataGroupId: null } });
@@ -376,11 +397,11 @@ describeWithDatabase('the catalogue', () => {
     const content = alone(5);
     const { id, source } = content;
     await insert('indicator', id, 1, content);
-    // What is no threshold changes nothing.
-    await insert('indicator', id, 2, { source, disclosureThreshold: 'beaucoup' });
-    expect(await appliedTo(content)).toBe(5);
-    await insert('indicator', id, 3, { source, disclosureThreshold: 11 });
+    await insert('indicator', id, 2, { source, disclosureThreshold: 11 });
     expect(await appliedTo(content)).toBe(11);
+    // One that is no number closes the layer.
+    await insert('indicator', id, 3, { source, disclosureThreshold: 'beaucoup' });
+    expect(await appliedTo(content)).toBeGreaterThan(1e9);
   });
   test('without its layer, the threshold of a version that cannot be read holds for every layer', async () => {
     const content = alone(5);

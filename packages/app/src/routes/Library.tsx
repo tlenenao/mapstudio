@@ -6,7 +6,7 @@ import { keepFocus } from '../focus.ts';
 import { Item, linkOf, nameOf } from '../library/Item.tsx';
 import { addressOf, placeOf, Tabs } from '../library/Tabs.tsx';
 import { codeOf, createApiClient, mayBeCreated } from '../persistence/api.ts';
-import { causeOf } from '../save/cause.ts';
+import { problemOf as failureOf } from '../save/cause.tsx';
 import { makeOnce } from '../save/making.ts';
 import { useNow } from '../save/moment.ts';
 import type { Session } from '../session.ts';
@@ -24,13 +24,11 @@ const TYPING_MS = 250;
 type Message = { text: string; tone: 'info' | 'error'; action?: ReactNode };
 type Shown = { scope: string; search: string; items: readonly DefinitionSummary[]; hasMore: boolean };
 
+/** With what only a copy may meet: no room for its images. */
 function problemOf(error: unknown, textOf: (cause: string) => string, action?: ReactNode) {
   const code = codeOf(error);
-  if (code === 'asset-quota' || code === 'asset-count') return { text: textOf(say.noRoom), action };
-  if (code !== 'unauthenticated') return { text: textOf(causeOf(code)), action };
-  // Nothing to lose here: loading the page again leads to the sign-in.
-  const signIn = <Button onPress={() => location.reload()}>{texts.session.signIn}</Button>;
-  return { text: texts.session.failures['session-lost'], action: signIn };
+  const isFull = code === 'asset-quota' || code === 'asset-count';
+  return isFull ? { text: textOf(say.noRoom), action } : failureOf(error, textOf, action);
 }
 
 /** Read from the service each time, and kept nowhere else. */
@@ -49,6 +47,9 @@ export default function Library({
   shownNow.current = shown;
   // Those of the bin, out of the list at once. They keep their place in it, for who changes their mind.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  // The link says what the person finds there.
+  const [indicators, policies] = [rights.includes('indicators'), rights.includes('settings')];
+  const managed = indicators && policies ? 'all' : indicators ? 'indicators' : policies && 'policies';
   const [message, setMessage] = useState<Message & { count: number }>({ text: '', tone: 'info', count: 0 });
   // Apart from `message`: a reading says nothing about the actions, nor they about it.
   const [unread, setUnread] = useState<(Omit<Message, 'tone'> & { turn: number }) | null>(null);
@@ -234,6 +235,9 @@ export default function Library({
         </Banner>
       )}
       <div className={styles.create}>
+        <Button variant="primary" onPress={() => navigate('/new')}>
+          {say.create}
+        </Button>
         {/* Native: the one of `ui` weighs a third of what this screen may load. */}
         <label className={styles.field}>
           {say.format}
@@ -245,10 +249,8 @@ export default function Library({
             ))}
           </select>
         </label>
-        <Button variant="primary" onPress={() => void create()}>
-          {say.create}
-        </Button>
-        {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
+        <Button onPress={() => void create()}>{say.blank}</Button>
+        {managed && <Link href="/admin">{say.manage[managed]}</Link>}
       </div>
       <Tabs scope={scope} search={search} />
       <label className={styles.field}>

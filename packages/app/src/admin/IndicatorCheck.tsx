@@ -3,13 +3,14 @@ import {
   type DataRequest,
   describeKpi,
   type Indicator,
+  isLayerAddress,
   neutralRequest,
   sameLayer,
   type TimeUnit,
 } from '@mapstudio/core';
 import type { LayerCapabilities } from '@mapstudio/data';
 import { Banner, Button } from '@mapstudio/ui';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import type { DataSession } from '../data/open.ts';
 import { messageOf, todayIn } from '../data/useBlockData.ts';
 import { texts } from '../texts/admin.ts';
@@ -17,6 +18,7 @@ import { labels } from '../texts/admin-labels.ts';
 import type { Entry } from './api.ts';
 import { EntryForm, type FormProps } from './EntryForm.tsx';
 import { own } from './fields.ts';
+import { choicesOf, type Layer, LayerState, useLayer } from './LayerFields.tsx';
 import { type Choice, focusAnswer } from './SchemaForm.tsx';
 
 /** The shortest whole period for which the data mean something. */
@@ -40,91 +42,6 @@ async function tryIndicator({ data, settings }: DataSession, indicator: Indicato
   } catch (error) {
     throw new Error(messageOf(error));
   }
-}
-
-const TYPES: Readonly<Record<string, keyof typeof texts.layer.types>> = {
-  esriFieldTypeSmallInteger: 'number',
-  esriFieldTypeInteger: 'number',
-  esriFieldTypeBigInteger: 'number',
-  esriFieldTypeSingle: 'number',
-  esriFieldTypeDouble: 'number',
-  esriFieldTypeDate: 'date',
-  esriFieldTypeDateOnly: 'date',
-  esriFieldTypeString: 'text',
-};
-const typeOf = (type: string) => (Object.hasOwn(TYPES, type) ? TYPES[type] : undefined) ?? 'other';
-type Kind = ReturnType<typeof typeOf>;
-/** The fields of a layer as choices. `only`: those of one type. */
-export const choicesOf = (fields: LayerCapabilities['fields'], only?: Kind): Choice[] =>
-  [...fields]
-    .filter(([, type]) => only === undefined || typeOf(type) === only)
-    .map(([value, type]) => ({ value, label: texts.layer.field(value, texts.layer.types[typeOf(type)]) }));
-
-type Layer =
-  | { status: 'waiting' | 'reading' | 'unnumbered' }
-  | { status: 'ready'; fields: LayerCapabilities['fields'] }
-  | { status: 'failed'; problem: string };
-const ADDRESS = /^https?:\/\/[^\s?#@\\]+$/;
-const LAYER = /\/\d+\/?$/;
-const PAUSE_MS = 500;
-
-/** The fields of the layer at this address, once the person stops typing it. */
-function useLayer({ data }: DataSession, address: unknown): [Layer, () => void] {
-  const typed = typeof address === 'string' ? address.trim() : '';
-  const isAddress = ADDRESS.test(typed);
-  const url = isAddress && LAYER.test(typed) ? typed : null;
-  const [turn, setTurn] = useState(0);
-  const [read, setRead] = useState<{ url: string; turn: number; layer: Layer } | null>(null);
-  // The lists give way to text fields when the layer does not answer: the keyboard must not lose its place.
-  const place = useRef<string | null>(null);
-  useEffect(() => {
-    if (read && place.current && document.activeElement === document.body) focusAnswer(place.current);
-  }, [read]);
-  useEffect(() => {
-    if (url === null) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const settle = (layer: Layer) => {
-      if (signal.aborted) return;
-      place.current = document.activeElement?.closest('[data-at]')?.getAttribute('data-at') ?? null;
-      setRead({ url, turn, layer });
-    };
-    const timer = setTimeout(() => {
-      data.describe(url, signal).then(
-        ({ fields }) => settle({ status: 'ready', fields }),
-        (error) => settle({ status: 'failed', problem: messageOf(error) }),
-      );
-    }, PAUSE_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [data, url, turn]);
-  const layer: Layer =
-    url === null
-      ? { status: isAddress ? 'unnumbered' : 'waiting' }
-      : read?.url === url && read.turn === turn
-        ? read.layer
-        : { status: 'reading' };
-  const retry = () => {
-    setTurn(turn + 1);
-    // The button goes away.
-    focusAnswer('/source/layerUrl');
-  };
-  return [layer, retry];
-}
-function LayerState({ layer, onRetry }: { layer: Layer; onRetry: () => void }): ReactNode {
-  if (layer.status === 'failed')
-    return (
-      <Banner tone="warning" action={<Button onPress={onRetry}>{texts.retry}</Button>}>
-        {texts.layer.failed(layer.problem)}
-      </Banner>
-    );
-  return (
-    <p role="status">
-      {layer.status === 'ready' ? texts.layer.ready(layer.fields.size) : texts.layer[layer.status]}
-    </p>
-  );
 }
 
 const MEASURES = ['measure', 'measure.numerator', 'measure.denominator'];
@@ -152,7 +69,7 @@ function layerChoices(layer: Layer, measure: unknown): Record<string, readonly C
 export function IndicatorForm({ data, ...props }: FormProps & { data: DataSession }): ReactNode {
   const { api, edited } = props;
   const { draft } = edited;
-  const [layer, retry] = useLayer(data, own(own(draft, 'source'), 'layerUrl'));
+  const [layer, retry] = useLayer(data, own(own(draft, 'source'), 'layerUrl'), '/source/layerUrl');
   const [subjects, setSubjects] = useState<readonly Entry<'subject'>[] | 'reading' | 'failed'>('reading');
   const readSubjects = useCallback(
     () =>
@@ -172,7 +89,7 @@ export function IndicatorForm({ data, ...props }: FormProps & { data: DataSessio
   // A text while it is typed.
   const isProtected = Number(own(draft, 'disclosureThreshold')) > 0;
   const touched =
-    isProtected && typeof url === 'string' && LAYER.test(url.trim())
+    isProtected && typeof url === 'string' && isLayerAddress(url.trim())
       ? data.settings.indicators.filter(
           ({ id, source, references }) =>
             id !== own(draft, 'id') &&

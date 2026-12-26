@@ -13,6 +13,7 @@ import {
   type Zoning,
 } from '@mapstudio/core';
 import {
+  type DataClient,
   DataError,
   type DataScope,
   type Dated,
@@ -43,6 +44,18 @@ export function messageOf(error: unknown): string {
   if (!(error instanceof DataError)) return errors.unexpected;
   return error.reason ? refusals[error.reason] : errors[error.code];
 }
+
+// On demand: few pages have tables typed on them.
+const TYPED: Query<Pick<typeof import('./typed.ts'), 'typedOf'>> = {
+  ...{ queryKey: ['typed'], staleTime: Number.POSITIVE_INFINITY, gcTime: Number.POSITIVE_INFINITY },
+  queryFn: () =>
+    import('./typed.ts').then(
+      ({ typedOf }) => ({ typedOf }),
+      () => {
+        throw new DataError('unreachable');
+      },
+    ),
+};
 
 /** What is asked cannot be computed: the same question has the same answer. */
 const isLasting = (error: unknown) => error instanceof DataError && error.code === 'refused';
@@ -112,6 +125,10 @@ export const todayIn = (timeZone: string): Temporal.PlainDate =>
 
 const dataBlocksOf = (definition: Definition) => pageOf(definition).blocks.filter(isData);
 
+// Another opening, or an export, may have read them again.
+const useThresholds = ({ subscribe, settings }: DataSession) =>
+  useSyncExternalStore(subscribe, () => settings.thresholds);
+
 /** `retired`: the whole indicator is no longer offered. */
 type Version = { indicator: Indicator; retired: boolean };
 const VERSION_TIMEOUT_MS = 10_000;
@@ -141,6 +158,7 @@ export type VersionState =
   | ({ status: 'ready'; isRaised: boolean } & Version);
 /** By reference, the indicators that the blocks name, each at its exact version. */
 export function useVersions(session: DataSession, definition: Definition): ReadonlyMap<string, VersionState> {
+  const thresholds = useThresholds(session);
   const refs = dataBlocksOf(definition).flatMap(({ data }) =>
     data.from === 'catalogue' ? [data.request.indicator, ...data.request.with] : [],
   );
@@ -170,7 +188,7 @@ export function useVersions(session: DataSession, definition: Definition): Reado
       const { data, error } = read[i] ?? {};
       if (data) {
         const asked = [{ indicator: data.indicator, spread: false }];
-        const [applied] = withPageThreshold(asked, session.settings.thresholds);
+        const [applied] = withPageThreshold(asked, thresholds);
         return [ref, { status: 'ready', ...data, isRaised: applied !== data.indicator }];
       }
       if (data === null)
@@ -253,6 +271,12 @@ function contoursOf(
   return { zoning, isAround: block.kind === 'locator-map' };
 }
 
+export const fingerprintQuery = (data: DataClient, indicator: Dated) => ({
+  queryKey: ['fingerprint', indicator],
+  queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
+  staleTime: FINGERPRINT_MS,
+});
+
 /** By identifier of block. The same session for the life of the component. */
 export function useBlockData(session: DataSession, definition: Definition): Results {
   const { settings, data } = session;
@@ -262,16 +286,9 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   const versions = useVersions(session, definition);
   const blocks = dataBlocksOf(definition);
   const page = { ...definition.parameters, today, timeZone };
-  const { asked, refused } = judgedIn(blocks, definition, versions, page, settings.thresholds);
+  const { asked, refused } = judgedIn(blocks, definition, versions, page, useThresholds(session));
 
-  const printOf = (indicator: Dated | undefined) =>
-    indicator
-      ? {
-          queryKey: ['fingerprint', indicator],
-          queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
-          staleTime: FINGERPRINT_MS,
-        }
-      : null;
+  const printOf = (indicator: Dated | undefined) => (indicator ? fingerprintQuery(data, indicator) : null);
   const layers = asked.map(layerOf);
   // Of the block, then of its reference.
   const prints = useShared(session, [
@@ -383,6 +400,8 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     }),
   );
 
+  const [typing] = useShared(session, [blocks.some(({ data }) => data.from === 'table') ? TYPED : null]);
+
   // A tab that stays visible: one screen must not show two states of a layer. What is asked is the key, not the
   // definition, which changes at each edit. One renewal on its way serves the next questions too.
   const question = hashKey(asked.map(({ request, period, entity }) => [request, period, entity]));
@@ -413,8 +432,15 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   };
   const now = blocks.map((block, i): [string, BlockData, string, boolean?] => {
     const { id, data } = block;
-    if (data.from === 'table')
-      return [id, { status: 'error', message: texts.data.typedTable, isLasting: true }, ''];
+    if (data.from === 'table') {
+      const loaded = typing?.data?.typedOf(block, definition);
+      if (loaded) return [id, { status: 'ready', loaded }, loaded.result.indicator];
+      return [
+        id,
+        typing?.error ? { status: 'error', message: messageOf(typing.error) } : { status: 'loading' },
+        '',
+      ];
+    }
     const refusal = refused.get(id);
     if (refusal) return [id, { status: 'error', message: refusal, isLasting: true }, ''];
     if (rooms.get(id) === 'none')

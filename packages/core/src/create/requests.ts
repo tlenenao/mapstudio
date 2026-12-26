@@ -1,10 +1,12 @@
 import type { Question } from '../charts/index.ts';
+import { withPageThreshold } from '../disclosure/threshold.ts';
 import {
   type ChartKind,
   type DataRequest,
   type Definition,
   type GroupBy,
   type Indicator,
+  type Measure,
   neutralRequest,
   type Period,
   type SplitBy,
@@ -32,7 +34,7 @@ export function monthsOf(period: Period): number {
 /** The indicators of a subject that have data for this entity and this period, with what can group or compare them. */
 export function usableOf(
   { subject, entity, period }: Omit<Choice, 'format'>,
-  { indicators, zonings }: Pick<Catalogue, 'indicators' | 'zonings'>,
+  { indicators, zonings, thresholds }: Pick<Catalogue, 'indicators' | 'zonings' | 'thresholds'>,
 ): Indicator[] {
   const above = new Set<string>();
   const parentOf = (level: string) => zonings.find(({ id }) => id === level)?.parent?.zoning;
@@ -41,7 +43,11 @@ export function usableOf(
     above.add(level);
     level = parentOf(level);
   }
-  return indicators
+  const raised = withPageThreshold(
+    indicators.map((indicator) => ({ indicator, spread: false })),
+    thresholds,
+  );
+  return raised
     .filter(
       (indicator) =>
         indicator.subject === subject &&
@@ -185,12 +191,57 @@ export const isAmongPeers = (
   entity !== null &&
   dimensions.some(({ id, zoning }) => id === groupBy.dimension && zoning === entity.level);
 
-/** The request of a question on a page: what differs from its parameters is written in it. */
+const termsOf = (measure: Measure) =>
+  measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure];
+/** What the blocks of a page ask, together, of a layer with a threshold. */
+export type Frame = { groups: string | null; fields: string; conditions: ReadonlySet<string> };
+const MAX_CONDITIONS = 2;
+/**
+ * The frame once this request is in it. Null: the page would ask too much. Two groupings, or a third condition,
+ * could give by subtraction what the threshold hides.
+ */
+export function framed(
+  frame: Frame | undefined,
+  { groupBy }: DataRequest,
+  { date, dimensions, entityFields, measure, where }: Indicator,
+  entity: Choice['entity'],
+): Frame | null {
+  const by = groupBy.kind === 'dimension' && dimensions.find(({ id }) => id === groupBy.dimension);
+  const groups = by ? `${by.field} ${by.zoning}` : groupBy.kind === 'time' ? groupBy.unit : null;
+  const fields = JSON.stringify([date?.field, date?.precision, entity && entityFields[entity.level]]);
+  const conditions = new Set(frame?.conditions);
+  for (const term of termsOf(measure)) {
+    const parts = [where, term.where, term.kind === 'count' ? '' : term.field];
+    if (parts.some(Boolean)) conditions.add(JSON.stringify(parts));
+  }
+  if (conditions.size > MAX_CONDITIONS || (frame && frame.fields !== fields)) return null;
+  if (groups && frame?.groups && groups !== frame.groups) return null;
+  return { groups: groups ?? frame?.groups ?? null, fields, conditions };
+}
+
+// The year before would share days with this period.
+const isOverYear = (period: Period): boolean =>
+  period.kind === 'between'
+    ? Temporal.PlainDate.compare(Temporal.PlainDate.from(period.from).add({ years: 1 }), period.to) <= 0
+    : monthsOf(period) > 12;
+
+/**
+ * The request of a question on a page: what differs from its parameters is written in it. With a threshold, nothing
+ * differs: the period and the entity of the page, by a list that everyone knows, no reference, and no
+ * comparison that would count a day twice.
+ */
 export function askFor(
   question: Question,
-  indicator: Indicator,
+  asked: Indicator,
   { period, entity }: Pick<Choice, 'period' | 'entity'>,
 ): DataRequest | null {
+  const isProtected = asked.disclosureThreshold !== null;
+  if (isProtected && termsOf(asked.measure).some(({ kind }) => kind === 'distinct')) return null;
+  const isListed = ({ zoning }: Indicator['dimensions'][number]) =>
+    zoning !== null && zoning !== entity?.level;
+  const indicator = isProtected
+    ? { ...asked, references: [], dimensions: asked.dimensions.filter(isListed) }
+    : asked;
   const first = requestFor(question, null, indicator);
   const isPeers = first !== null && isAmongPeers(first, indicator, entity);
   // Peers are in several entities of the levels above: only everything is above them all.
@@ -200,10 +251,11 @@ export function askFor(
   const { groupBy, splitBy } = request;
   const time = [groupBy, splitBy].find((by) => by?.kind === 'time');
   const own = time?.kind === 'time' ? periodOf(time.unit, period) : {};
-  if (!own) return null;
+  if (!own || (isProtected && (splitBy || own.period))) return null;
   if (splitBy?.kind === 'time' && monthsOf(own.period ?? period) > MAX_SERIES * MONTHS[splitBy.unit])
     return null;
-  return { ...request, ...own, ...(isPeers ? { entity: null } : {}) };
+  const compare = isProtected && isOverYear(period) ? 'none' : request.compare;
+  return { ...request, compare, ...own, ...(isPeers ? { entity: null } : {}) };
 }
 
 /** Those of the blocks of every page, each once, in their order. */

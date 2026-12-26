@@ -62,7 +62,7 @@ afterEach(() => {
 });
 const client = (thresholds: readonly LayerThreshold[] = []) =>
   createDataClient({
-    thresholds,
+    thresholds: () => thresholds,
     tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
     trustedUrls: [],
     now: () => 0,

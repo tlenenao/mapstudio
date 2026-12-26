@@ -19,7 +19,7 @@ import { PageView } from '../page/PageView.tsx';
 import { useComposition } from '../page/useComposition.ts';
 import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
 import type { SaveView } from '../persistence/useSync.ts';
-import { causeOf } from '../save/cause.ts';
+import { causeOf } from '../save/cause.tsx';
 import { copyFailure, makeOnce } from '../save/making.ts';
 import { readerTexts as say } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
@@ -192,6 +192,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
           <ExportDialog
             {...{ composition, saving, opener }}
             settled={composer.settled}
+            renew={data.renew}
             onSelect={select}
             onClose={() => setExportDialog(null)}
           />

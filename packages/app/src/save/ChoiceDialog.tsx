@@ -3,7 +3,7 @@ import { type ReactNode, useRef, useState } from 'react';
 import { codeOf, mayBeCreated } from '../persistence/api.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
-import { causeOf } from './cause.ts';
+import { causeOf } from './cause.tsx';
 
 const say = texts.save;
 

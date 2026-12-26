@@ -72,6 +72,8 @@ const loadChartPanel = async (): Promise<Panel> => {
   return { ...panel, choices: { ...choices, ...options } };
 };
 const loadObjects = () => import('./ObjectPanel.tsx');
+// The tables typed on the page: their dialog, and the settings of the blocks that show them.
+const loadTables = () => import('../import/TablePanel.tsx');
 const loadPagePanel = () => import('../panel/PagePanel.tsx');
 
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
@@ -135,6 +137,8 @@ export function SidePanel({
   // Without the forms of chart, which many pages never need.
   useEffect(() => void loadPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
+  // The dialog of the tables. `edited`: one of the page.
+  const [tables, setTables] = useState<{ edited: string | null } | null>(null);
   // Asked for: the text alternative of the block selected.
   const [describe, setDescribe] = useState(0);
   // The next step after an insertion is the first field of the new block.
@@ -170,10 +174,10 @@ export function SidePanel({
       } catch {
         // Over a limit of the definition.
         announce(texts.blocks.notInserted);
-        return;
+        return false;
       }
       const block = blockOf(store.getState().history.definition, id);
-      if (!block) return;
+      if (!block) return false;
       setChoosing(null);
       select([id]);
       // The next step after a text is to write it.
@@ -183,6 +187,7 @@ export function SidePanel({
         write(id);
       } else inserted.current = true;
       announce(says.inserted(nameOf(block)));
+      return true;
     },
     [store, announce],
   );
@@ -194,6 +199,7 @@ export function SidePanel({
         setChoosing({ type, selected: store.getState().selection[0] });
         return;
       }
+      if (type === 'table') return setTables({ edited: null });
       const [indicator] = indicators;
       if (isObject(type)) {
         const { definition } = store.getState().history;
@@ -221,6 +227,7 @@ export function SidePanel({
         groups={{
           [families.data]: [
             ...(indicators.length > 0 ? DATA : []),
+            'table' as const,
             ...(session && WITH_MAPS ? (['map'] as const) : []),
           ],
           [families.written]: [
@@ -315,6 +322,20 @@ export function SidePanel({
         )}
       </OnDemand>,
     );
+  const typedPanel = (block: DataBlock, table: string) =>
+    section(
+      block.id,
+      texts.blocks[block.type],
+      <OnDemand load={loadTables} notLoaded={texts.blocks.notLoaded}>
+        {({ TypedPanel }) => (
+          <TypedPanel
+            {...{ block, definition, edit }}
+            data={results.get(block.id) ?? null}
+            onOpen={() => setTables({ edited: table })}
+          />
+        )}
+      </OnDemand>,
+    );
   const picker = () =>
     section(
       'question',
@@ -354,13 +375,13 @@ export function SidePanel({
         )}
       </OnDemand>,
     );
-  const mapPanel = (block: BlockOf<'map'>) =>
+  const mapPanel = (session: MapSession, block: BlockOf<'map'>) =>
     section(
       block.id,
       texts.blocks.map,
       maps ? (
         <maps.MapSettings
-          {...{ live: maps.live, store, block, announce }}
+          {...{ maps, session, store, block, announce }}
           onPick={() => {
             inserted.current = true;
             setChoosing({ type: 'map', selected, into: block.id });
@@ -497,8 +518,28 @@ export function SidePanel({
       {isChoosing && choosing.type === 'map' && session && mapPicker(session, choosing.into)}
       {isChoosing && choosing.type === 'qr' && newQr()}
       {!readOnly && !isChoosing && !block && pagePanel()}
-      {!readOnly && !isChoosing && isData(block) && panelOf(block)}
-      {!readOnly && !isChoosing && session && block?.type === 'map' && mapPanel(block)}
+      {!readOnly &&
+        !isChoosing &&
+        isData(block) &&
+        (block.data.from === 'table' ? typedPanel(block, block.data.table) : panelOf(block))}
+      {tables && !readOnly && (
+        <OnDemand load={loadTables} notLoaded={texts.blocks.notLoaded}>
+          {({ ImportDialog, blockOfTable }) => (
+            <ImportDialog
+              store={store}
+              edited={tables.edited}
+              onAdd={(table, form) =>
+                add((draft, id) => {
+                  if (!draft.tables.some((one) => one.id === table.id)) draft.tables.push(table);
+                  insertData(draft, blockOfTable(form, id, table), crypto.randomUUID());
+                })
+              }
+              onClose={() => setTables(null)}
+            />
+          )}
+        </OnDemand>
+      )}
+      {!readOnly && !isChoosing && session && block?.type === 'map' && mapPanel(session, block)}
       {!readOnly && !isChoosing && session && isObjectBlock(block) && objectPanel(block, session.auth)}
     </aside>
   );

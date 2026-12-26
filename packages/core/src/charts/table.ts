@@ -1,4 +1,5 @@
 import { type BlockOf, contrastRatio, type DataResult, type SvgNode } from '../schema/index.ts';
+import { viewOfTable } from '../tables/view.ts';
 import {
   bar,
   clean,
@@ -50,6 +51,7 @@ const write = (value: number, { decimals, unit }: DataResult) =>
 
 /** The groups of the result, one on each row, with its other indicators beside. */
 export function tableOf(input: ChartInput, decor: TableDecor): TableView {
+  if (input.typed) return viewOfTable(input.typed, decor);
   const { result, others } = input;
   const { grouping, additivity, direction, unit, series, split } = result;
   const marks = marksOf(result);

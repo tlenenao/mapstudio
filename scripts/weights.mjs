@@ -43,6 +43,15 @@ const budgets = [
     ],
   },
   { screen: 'editor', limit: 350, modules: editor },
+  // With the choice of an entity, and its last step, which draws real pages.
+  {
+    screen: 'creation',
+    limit: 270,
+    modules: [
+      ...['index.html', 'src/create/Create.tsx', 'src/create/VariantStep.tsx', 'src/data/open.ts'],
+      ...['src/data/EntityPicker.tsx', 'src/page/auto-text.ts', basicCharts],
+    ],
+  },
   // On demand, but not free: every chart is chosen there. It has the basic charts too.
   { screen: 'editor, with the choice of a chart', limit: 350, modules: [...editor, basicCharts, choices] },
   // Only told: few pages ask for them.
@@ -100,9 +109,20 @@ const budgets = [
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.
   {
-    screen: 'admin, a form open',
+    screen: 'admin, an indicator open',
     limit: 200,
-    modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+    modules: [
+      ...['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+      'src/admin/IndicatorCheck.tsx',
+    ],
+  },
+  {
+    screen: 'admin, the policy of a layer open',
+    limit: 200,
+    modules: [
+      ...['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+      'src/admin/PoliciesTab.tsx',
+    ],
   },
   // Once the page has a map, without the SDK, which comes after it.
   {
@@ -124,6 +144,20 @@ const budgets = [
     limit: 12,
     modules: ['src/page/maps.ts'],
     with: [...editor, basicCharts, choices, 'src/map/open.ts'],
+  },
+  // Once a map is selected.
+  {
+    screen: 'map panel',
+    limit: 45,
+    modules: ['src/map/MapPanel.tsx'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts'],
+  },
+  // Once a table is typed or read from a file, or selected.
+  {
+    screen: 'tables typed on the page',
+    limit: 30,
+    modules: ['src/import/TablePanel.tsx', 'src/data/typed.ts'],
+    with: [...editor, basicCharts, choices],
   },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];

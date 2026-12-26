@@ -2,6 +2,7 @@ import {
   type Action,
   type AppSettings,
   adviseCharts,
+  askFor,
   type BlockOf,
   type ChartKind,
   type Definition,
@@ -18,14 +19,14 @@ import type { BlockData } from '../data/useBlockData.ts';
 import { labels } from '../texts/assistant.ts';
 import { suggestions as words } from '../texts/suggestions.ts';
 import { texts } from '../texts.ts';
-import { type Names, named } from './apply.ts';
+import { type Names, named } from './names.ts';
 
 export type Suggestion = { label: string; actions: readonly Action[] };
 export type SuggestInput = {
   definition: Definition;
   selection: readonly string[];
   results: ReadonlyMap<string, BlockData>;
-  settings: Pick<AppSettings, 'subjects' | 'indicators' | 'zonings'>;
+  settings: Pick<AppSettings, 'subjects' | 'indicators' | 'zonings' | 'thresholds'>;
   versions?: Names['versions'];
   canApply: (action: Action) => boolean;
   /** The short key of the entity of the page, `context.page.entity`. Without it, no page is composed for one. */
@@ -142,7 +143,11 @@ export function suggestionsFor({
     const about = { subject: choice?.subject as string, entity: entity && entityKey };
     return { label: words.create(angle), actions: [{ do: 'create', ...about, period, format, angle }] };
   });
-  const usable = choice && !blocks.some((block) => 'data' in block) ? usableOf(choice, settings) : [];
+  // With a threshold, some measures have no figure that may be shown.
+  const usable =
+    choice && !blocks.some((block) => 'data' in block)
+      ? usableOf(choice, settings).filter((one) => askFor('how-much', one, choice) !== null)
+      : [];
   const additions = usable.map(
     (one): Suggestion => ({
       label: labels.addData('kpi', one.name, null),

@@ -22,7 +22,7 @@ import type { Page } from '@playwright/test';
 import { dataBlock } from '../src/blocks/data-blocks.ts';
 import { texts } from '../src/texts.ts';
 import { test } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { type Portal, signIn } from './portal.ts';
 
 const GROUPED = /zones regroupées/;
@@ -171,7 +171,7 @@ test('another entity: never its figures over the contours of the one before', as
   portal.before = (_url, params) => (params.returnGeometry === 'true' ? late.promise : undefined);
   const list = (name: string) => settings(page).getByRole('combobox', { name });
   await list('Secteur').fill('Sud');
-  await page.getByRole('option', { name: 'Sud' }).click();
+  await listbox(page).getByRole('option', { name: 'Sud' }).click();
   await expect.poll(() => figures(portal).some(({ where = '' }) => where.includes("'S2'"))).toBe(true);
   await expect(sheet(page).getByText('Ochre').first()).toBeAttached();
   await expect(sheet(page).getByText('Indigo')).toHaveCount(0);
@@ -232,9 +232,9 @@ test('« Où ? »: from the question to a map, to bars, and back without undoing
   await expectAccessible(page);
   const ask = async (question: string) => {
     await settings(page)
-      .getByRole('button', { name: /Question$/ })
+      .getByRole('combobox', { name: /Question$/ })
       .click();
-    await page.getByRole('option', { name: question, exact: true }).click();
+    await listbox(page).getByRole('option', { name: question, exact: true }).click();
   };
   await ask('Qui est devant ?');
   const bars = map(page, /^Graphique en barres\. /);
@@ -278,13 +278,13 @@ for (const count of [300, 800])
     await expectAccessible(page);
     await select(page);
     const limit = settings(page).getByRole('textbox', { name: 'Nombre de groupes, « Autres » compris' });
-    const question = settings(page).getByRole('button', { name: /Question$/ });
+    const question = settings(page).getByRole('combobox', { name: /Question$/ });
     await expect(question).toBeVisible();
     await expect(limit).toHaveCount(0);
     // The picture of a form, not one of its zones.
     expect(await form(page, 'Carte schématique').locator('path').count()).toBeLessThan(5);
     await question.click();
-    await page.getByRole('option', { name: 'Qui est devant ?', exact: true }).click();
+    await listbox(page).getByRole('option', { name: 'Qui est devant ?', exact: true }).click();
     await expect(limit).toHaveValue('50');
     await expect(map(page, /^Graphique en barres\. .* 49.valeurs\. .*Autres : /)).toBeVisible();
   });
@@ -305,9 +305,9 @@ test('bars that become a map, with slow contours: a wait, and never a lack', asy
   };
   await select(page);
   await settings(page)
-    .getByRole('button', { name: /Question$/ })
+    .getByRole('combobox', { name: /Question$/ })
     .click();
-  await page.getByRole('option', { name: 'Où ?', exact: true }).click();
+  await listbox(page).getByRole('option', { name: 'Où ?', exact: true }).click();
   await expect.poll(() => isAsked).toBe(true);
   await expect(map(page, /^Graphique en barres\. /)).toHaveCount(0);
   await expect(page.getByText(/contour des zones/)).toHaveCount(0);
@@ -347,7 +347,11 @@ test('one small map for each series of 2,000 zones: refused at once, without rea
   await expect(map(page, /^Carte schématique\. .* 2.?000.valeurs\./)).toBeVisible();
   expect(figures(portal).length).toBeGreaterThan(0);
   expect(JSON.stringify(figures(portal))).not.toContain('outcome');
-  await expect(settings(page).getByRole('button', { name: /Second regroupement$/ })).toContainText('Issue');
+  await expect(
+    settings(page)
+      .getByRole('combobox', { name: /Second regroupement$/ })
+      .locator('option:checked'),
+  ).toHaveText('Issue');
 });
 test('a map of one zone, before it is chosen: the setting that it names is there', async ({
   page,
@@ -358,9 +362,9 @@ test('a map of one zone, before it is chosen: the setting that it names is there
   await expect(map(page, /Il faut choisir l’entité à montrer/)).toBeVisible();
   await select(page);
   await settings(page)
-    .getByRole('button', { name: /Mettre en avant$/ })
+    .getByRole('combobox', { name: /Mettre en avant$/ })
     .click();
-  await page.getByRole('option', { name: 'Indigo', exact: true }).click();
+  await listbox(page).getByRole('option', { name: 'Indigo', exact: true }).click();
   await expect(map(page, /Indigo, parmi \d zones\.$/)).toBeVisible();
 });
 test('contours that failed: the setting that the map of one zone names is there', async ({
@@ -376,7 +380,7 @@ test('contours that failed: the setting that the map of one zone names is there'
   await expect(
     form(page, 'Carte de situation').getByRole('button', { name: 'Carte de situation' }),
   ).toHaveAccessibleDescription(/Mettre en avant/);
-  await expect(settings(page).getByRole('button', { name: /Mettre en avant$/ })).toBeVisible();
+  await expect(settings(page).getByRole('combobox', { name: /Mettre en avant$/ })).toBeVisible();
 });
 test('too many zones: a sentence, and no part of a map', async ({ page, portal, service }) => {
   portal.tables[ZONES.source.layerUrl] = Array.from({ length: 2001 }, (_, i) => ({

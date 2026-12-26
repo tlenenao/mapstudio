@@ -1,0 +1,115 @@
+.panel,
+.group {
+  display: grid;
+  gap: var(--ms-space-3);
+  min-width: 0;
+
+  & h3,
+  & h4 {
+    margin: 0;
+    font-size: var(--ms-text-body);
+  }
+  & details {
+    display: grid;
+  }
+  & details > :not(summary) {
+    margin-top: var(--ms-space-2);
+  }
+  & summary {
+    min-height: 1.75rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  & summary:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: 2px;
+  }
+}
+.alert {
+  display: grid;
+  gap: var(--ms-space-2);
+  padding: var(--ms-space-2);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-warning);
+  color: var(--ms-color-on-warning);
+}
+.fixes,
+.colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-2);
+}
+.numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: var(--ms-space-2);
+}
+.check {
+  display: flex;
+  gap: var(--ms-space-2);
+  align-items: center;
+  min-height: 1.75rem;
+}
+.color {
+  display: grid;
+  gap: var(--ms-space-1);
+  font-size: var(--ms-text-small);
+
+  & input {
+    width: 3rem;
+    height: 1.75rem;
+  }
+}
+.histogram {
+  /* Room for half a cursor at each end. */
+  padding: 0 12px;
+
+  & svg {
+    display: block;
+    width: 100%;
+  }
+}
+.scale {
+  position: relative;
+  height: 24px;
+}
+.cursor {
+  position: absolute;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  cursor: ew-resize;
+  touch-action: none;
+
+  &::before {
+    position: absolute;
+    inset: 2px 7px;
+    border: 1px solid var(--ms-color-surface);
+    border-radius: var(--ms-radius);
+    background: var(--ms-color-primary);
+    content: "";
+  }
+  &:focus-visible {
+    z-index: 1;
+    outline: 2px solid var(--ms-color-focus);
+  }
+}
+.filters {
+  display: grid;
+  gap: var(--ms-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: flex;
+    gap: var(--ms-space-2);
+    align-items: center;
+    justify-content: space-between;
+  }
+  & span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

@@ -81,7 +81,7 @@ async function leakOf(
     return Response.json(body);
   });
   const client = createDataClient({
-    thresholds: published,
+    thresholds: () => published,
     tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
     trustedUrls: [],
     now: () => 0,

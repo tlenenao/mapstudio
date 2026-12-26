@@ -73,9 +73,22 @@ test('the menu and the versions work with the keyboard alone, and load on demand
   expect(loaded('VersionsPanel')).toBe(false);
   expect(await small(page.getByRole('menuitem'))).toEqual([]);
   await expectAccessible(page);
+  // One item: the arrows and its letter come back to it.
+  for (const key of ['ArrowDown', 'ArrowUp', 'End', 'v']) {
+    await page.keyboard.press(key);
+    await expect(item).toBeFocused();
+  }
   await page.keyboard.press('Escape');
   await expect(item).toHaveCount(0);
   await expect(opener).toBeFocused();
+  // Its button closes it too, and so does a press elsewhere.
+  for (const elsewhere of [opener, page.getByRole('heading', { name: 'Éditeur' })]) {
+    await opener.click();
+    await expect(item).toBeVisible();
+    await elsewhere.click();
+    await expect(item).toHaveCount(0);
+  }
+  await opener.focus();
 
   await page.keyboard.press('Enter');
   await expect(item).toBeFocused();

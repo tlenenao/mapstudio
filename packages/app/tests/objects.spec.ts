@@ -1,7 +1,7 @@
 import { type Block, type ExportRequest, exportRequestSchema, newDefinition } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
 import { type Images, test as served } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -41,12 +41,8 @@ async function insertQr(page: Page, url: string) {
   await button(page, 'Ajouter le QR code').click();
 }
 async function choose(page: Page, label: string, option: string) {
-  // Not the button of the menu, which may have the same name.
-  await page
-    .locator('[aria-haspopup=listbox]')
-    .and(page.getByRole('button', { name: new RegExp(`${label}$`) }))
-    .click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await page.getByRole('combobox', { name: new RegExp(`${label}$`) }).click();
+  await listbox(page).getByRole('option', { name: option, exact: true }).click();
 }
 async function give(page: Page, name: string, mimeType: string, content: string | Buffer) {
   const buffer = Buffer.from(content);

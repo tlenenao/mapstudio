@@ -31,6 +31,7 @@ const settings = {
   subjects: ['repairs', 'stock', 'members'].map((id) => subjectOf(id)),
   indicators: INDICATORS,
   zonings: ZONINGS,
+  thresholds: [],
 };
 const indicator = (id: string): Indicator => {
   const found = INDICATORS.find((one) => one.id === id);
@@ -290,7 +291,7 @@ test('an indicator without data for this entity is not suggested', () => {
 });
 
 test('an empty catalogue: nothing', () => {
-  const empty = { subjects: [], indicators: [], zonings: [] };
+  const empty = { subjects: [], indicators: [], zonings: [], thresholds: [] };
   expect(suggest(page([], { subject: 'repairs' }), { settings: empty })).toEqual([]);
   expect(suggest(page([]), { settings: empty })).toEqual([]);
   expect(suggest(page([], { subject: 'gone' }))).toEqual([]);

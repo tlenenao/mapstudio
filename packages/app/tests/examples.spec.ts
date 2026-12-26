@@ -8,7 +8,7 @@ for (const { id, name } of EXAMPLES) {
     await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
     // A text is there twice: what is drawn, and what is copied.
     const sources = page.locator('[data-block="sources"]');
-    await expect(sources).toContainText('Source : Données imaginaires (données du 5 janvier 2026).');
+    await expect(sources).toContainText('Source : Données imaginaires (donnée saisie, 5 janvier 2026).');
     const found = await page.evaluate(() => (window as unknown as { found: Found }).found);
     expect(found.problems).toEqual([]);
     expect(found.exports).toEqual([]);
