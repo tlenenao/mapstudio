@@ -4,6 +4,7 @@ import {
   convert,
   type Definition,
   FORMATS,
+  followed,
   pageOf,
   type Rect,
   type RichText,
@@ -33,7 +34,7 @@ import type { DataSession } from '../data/open.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import type PrintPreviewComponent from '../export/PrintPreview.tsx';
 import type { PageMaps } from '../map/useMaps.ts';
-import { type Composition, decorIdOf, followed } from '../page/compose.ts';
+import { type Composition, decorIdOf } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import type { Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';

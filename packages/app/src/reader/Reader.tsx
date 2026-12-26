@@ -3,6 +3,7 @@ import {
   type DefinitionRecord,
   type ExportRequest,
   FORMATS,
+  followed,
   pageOf,
   prepareBlocks,
 } from '@mapstudio/core';
@@ -15,7 +16,6 @@ import { blockOf } from '../editor/announce.ts';
 import { createEditorStore } from '../editor/store.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import { useMaps } from '../map/useMaps.ts';
-import { followed } from '../page/compose.ts';
 import { PageView } from '../page/PageView.tsx';
 import { useComposition } from '../page/useComposition.ts';
 import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';

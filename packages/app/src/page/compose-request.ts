@@ -2,6 +2,7 @@ import {
   type ComposeRequest,
   type ComposeResponse,
   type ComputedDocument,
+  followed,
   frozenLayoutOf,
   pageOf,
 } from '@mapstudio/core';
@@ -11,6 +12,8 @@ import { createMeasurer } from '../text/freeze.ts';
 import { ranked } from '../theme.ts';
 import type { About } from './auto-text.ts';
 import { compose } from './compose.ts';
+import { overlaps } from './map-files.ts';
+import type { SeenMap } from './maps.ts';
 import type { ObjectSource } from './objects.ts';
 
 /** Those that came with the page. `again`: something came, the page is to be composed once more. */
@@ -27,10 +30,17 @@ function sourceOf(images: ComposeRequest['images'], again: () => void): ObjectSo
   };
 }
 
+// What only the print of a map judges: it was judged with the template.
+const JUDGED = {
+  ...{ background: [], written: '' },
+  print: { rotation: 0, layers: [], basemap: { raster: false, grey: false } },
+} satisfies Partial<SeenMap>;
+
 /** Composes a page as the editor does, without anything of the editor. The renderer adds the thumbnail. */
 export async function composeRequest(request: ComposeRequest): Promise<Omit<ComposeResponse, 'thumbnail'>> {
   const { definition: asked, theme, timeZone, metadata, isList = false } = request;
   const { indicators, ...about } = request.about;
+  const { entity } = asked.parameters;
   const results = new Map(
     request.results.map(({ block, shapes, ...loaded }): [string, BlockData] => [
       block,
@@ -58,6 +68,12 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
       ...{ definition: asked, theme, timeZone, metadata, objects, isList },
       results: ranked(asked, results),
       about: { ...about, versions },
+      ...(request.maps && {
+        maps: new Map(
+          request.maps.seen.map(({ block, ...seen }): [string, SeenMap] => [block, { ...seen, ...JUDGED }]),
+        ),
+        place: entity && { entity, status: 'ready' as const, ...request.maps.place },
+      }),
     };
     const measurer = await createMeasurer(host, request.layout);
     const pictures = new Set(pageOf(asked).blocks.flatMap(({ id, type }) => (type === 'image' ? [id] : [])));
@@ -70,11 +86,24 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
     }
     const { definition, page, problems } = composition;
     const composed: ComputedDocument = composition.document;
+    const { blocks } = pageOf(asked);
+    const maps = blocks.flatMap((block) => {
+      if (block.type !== 'map') return [];
+      const extent =
+        followed(block, blocks).extent === 'auto' ? (composition.shows?.get(block.id) ?? null) : null;
+      const filters = Object.entries(composition.wheres.get(block.id) ?? {});
+      return [{ block: block.id, extent, filters: filters.map(([layer, sql]) => ({ layer, sql })) }];
+    });
     return {
       definition: { ...definition, pages: [page] },
       document: composed,
       layout: frozenLayoutOf(composed, definition),
-      problems: problems.map(({ block, kind, detail }) => ({ block, kind, detail })),
+      problems: [...problems, ...(request.maps ? overlaps(composition) : [])].map(
+        ({ block, kind, detail }) => ({
+          ...{ block, kind, detail },
+        }),
+      ),
+      ...(request.maps && { maps }),
     };
   } finally {
     host.remove();

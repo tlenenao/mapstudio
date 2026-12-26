@@ -2,6 +2,7 @@ import {
   type BlockOf,
   type ComputedDocument,
   type ExportOutput,
+  followed,
   pageOf,
   type Rect,
   withMapFiles,
@@ -9,8 +10,8 @@ import {
 import type { OpenMap, printMap } from '@mapstudio/map';
 import { nameOf } from '../editor/announce.ts';
 import { fileOf } from '../export/preflight.ts';
-import { type BlockProblem, type Composition, decorIdOf, followed } from '../page/compose.ts';
-import { covers, layersOf, partOf, shapeOf } from '../page/layers.ts';
+import type { BlockProblem, Composition } from '../page/compose.ts';
+import { mapsIn, overlaps } from '../page/map-files.ts';
 import { type MapProblem, mapTexts } from '../texts/map.ts';
 import { printTexts } from '../texts/print.ts';
 import { type CheckSettings, mapProblems, pageProblems } from './checks.ts';
@@ -40,33 +41,6 @@ export type KeptPrints = Map<string, { key: string | null; bytes: Uint8Array; tr
 export type Printed = { document: ComputedDocument } | { failed: Failed } | { late: true };
 type Outcome = { bytes: Uint8Array } | Exclude<Printed, { document: unknown }>;
 const LATE = { late: true } as const;
-
-const mapsOf = ({ definition }: Composition) =>
-  pageOf(definition).blocks.filter(({ type }) => type === 'map');
-/** What lies over a map and under a later one: the file could not show it. */
-function overlaps(composition: Composition): BlockProblem[] {
-  const maps = mapsOf(composition);
-  // As they will be.
-  const type = 'application/pdf' as const;
-  const files = new Map(maps.map(({ id }) => [id, { id, type, base64: '' }]));
-  const [page] = withMapFiles(composition.document, files).pages;
-  if (!page) return [];
-  const found: BlockProblem[] = [];
-  const isMap = new Set(maps.map(({ id }) => id));
-  const mapOf = new Map(maps.map(({ id }) => [decorIdOf(id), id]));
-  for (const id of layersOf(page).conflicts)
-    if (!mapOf.has(id)) found.push({ block: id, kind: 'map-overlap', detail: '' });
-  // What is around a map is over all of them in the file. It draws in a few places of its block only.
-  for (const [i, block] of page.blocks.entries()) {
-    const map = mapOf.get(block.id);
-    if (map === undefined) continue;
-    const boxes = composition.decors?.get(map) ?? [{ ...block.rect, x: 0, y: 0 }];
-    const later = page.blocks.slice(i + 1).filter(({ id }) => isMap.has(id));
-    if (boxes.some((box) => later.some((other) => covers(partOf(block, box), shapeOf(other)))))
-      found.push({ block: map, kind: 'map-overlap', detail: printTexts.around });
-  }
-  return found;
-}
 
 /** Runs this in the first of the places that is free. */
 function inTurn<T>(locks: Pick<LockManager, 'request'>, signal: AbortSignal, work: () => Promise<T>) {
@@ -208,7 +182,7 @@ export function createPrints({
     ): Promise<Printed> {
       const format = fileOf(output);
       const type = format === 'pdf' ? 'application/pdf' : 'image/svg+xml';
-      const ids = new Set(mapsOf(composition).map(({ id }) => id));
+      const ids = new Set(mapsIn(composition).map(({ id }) => id));
       const maps = composition.document.pages.flatMap(({ blocks }) => blocks.filter(({ id }) => ids.has(id)));
       const files = new Map<string, ComputedDocument['files'][number]>();
       const weights = new Map<string, number>();
@@ -225,7 +199,7 @@ export function createPrints({
       const total = heaviest.reduce((sum, [, weight]) => sum + weight, 0);
       if (total <= HEAVIEST_TOGETHER) return { document: withMapFiles(composition.document, files) };
       const names = heaviest.slice(0, 2).map(([id, weight]) => {
-        const block = mapsOf(composition).find((one) => one.id === id);
+        const block = mapsIn(composition).find((one) => one.id === id);
         return printTexts.weight(block ? nameOf(block) : '', weight);
       });
       const detail = printTexts.tooHeavyTogether(total, HEAVIEST_TOGETHER, names.join(', '));

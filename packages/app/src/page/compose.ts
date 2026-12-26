@@ -15,6 +15,7 @@ import {
   type FontFamily,
   type FrozenParagraph,
   figureProblem,
+  followed,
   type Grid,
   hiddenAnnotations,
   layoutPage,
@@ -86,12 +87,6 @@ export type ComposeInput = {
   // The current day there, for the filters of the maps. Absent: that of the metadata.
   today?: string;
 };
-/** A map that takes the extent of another one, with it. */
-export function followed(block: BlockOf<'map'>, blocks: readonly Block[]): BlockOf<'map'> {
-  const { link } = block;
-  const source = link?.as === 'same' ? blocks.find(({ id }) => id === link.block) : undefined;
-  return source?.type === 'map' ? { ...block, extent: source.extent } : block;
-}
 /** What is drawn around a map follows it, as a block of its own. */
 export const decorIdOf = (map: string): string => `${map}-decor`;
 export type BlockProblem = {
@@ -159,6 +154,8 @@ export type Composition = {
   isWaiting: boolean;
   // What the maps show, by block. Null: that of the web map. Absent: not known yet.
   extents: ReadonlyMap<string, MapExtent | null>;
+  // The same ones, each with that of its web map.
+  shows?: ReadonlyMap<string, MapExtent | null>;
   // The filters of their layers, as their services read them.
   wheres: ReadonlyMap<string, Record<string, string>>;
   // Where what is around each map draws something, in the block of the map. Absent: perhaps everywhere.
@@ -468,6 +465,7 @@ export async function compose(
     computed.push({ block, shown: old && same(old, next) ? old : next, problem });
   };
   const extents = new Map<string, MapExtent | null>();
+  const shows = new Map<string, MapExtent | null>();
   const wheres = new Map<string, Record<string, string>>();
   const decors = new Map<string, readonly Rect[]>();
   const ofMaps: BlockProblem[] = [];
@@ -498,6 +496,7 @@ export async function compose(
     if (!map) continue;
     composed.set(block.id, map);
     if (map.extent !== undefined) extents.set(block.id, map.extent);
+    shows.set(block.id, map.shows);
     wheres.set(block.id, map.where);
     decors.set(block.id, map.boxes);
   }
@@ -629,7 +628,7 @@ export async function compose(
     facts: now.facts,
     written: now.texts,
     isWaiting,
-    ...{ extents, wheres, decors, maps },
+    ...{ extents, shows, wheres, decors, maps },
   };
 }
 
