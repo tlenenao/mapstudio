@@ -1,4 +1,5 @@
 import {
+  isMissing,
   type JobPlan,
   MAX_SERIES_A_DAY,
   type Series,
@@ -46,6 +47,10 @@ export const seenDefinition = sql<
 >`(select d.id from definitions d join series s on s.id = series_id
   where d.id = definition_id and d.owner = s.owner and d.deleted_at is null)`;
 
+/** Its job is over, and did not come to this page. */
+const isStopped = sql`(series_items.state = 'waiting'
+  and coalesce(jobs.state not in ('prepared', 'queued', 'running'), true))`;
+
 export type SeriesStore = ReturnType<typeof createSeries>;
 export function createSeries({
   catalogue,
@@ -82,8 +87,20 @@ export function createSeries({
   const itemsOf = (id: string) =>
     database
       .selectFrom('series_items')
-      .select(['n', 'code', 'name', 'state', 'failure', 'problems', seenDefinition.as('definition')])
-      .select(sql<boolean>`thumbnail is not null`.as('hasThumbnail'))
+      .leftJoin('jobs', 'jobs.id', 'job_id')
+      .select(['n', 'code', 'name', 'problems', seenDefinition.as('definition')])
+      .select([
+        sql<SeriesItem['state']>`case when ${isStopped} then 'stopped' else series_items.state end`.as(
+          'state',
+        ),
+        sql<SeriesItem['failure']>`case when ${isStopped} then jobs.failure else series_items.failure end`.as(
+          'failure',
+        ),
+        sql<boolean>`thumbnail is not null`.as('hasThumbnail'),
+        sql<boolean>`exists (select from definitions d where d.id = definition_id and d.revision > 1)`.as(
+          'isChanged',
+        ),
+      ])
       .where('series_id', '=', id);
 
   return {
@@ -128,15 +145,20 @@ export function createSeries({
       return row.thumbnail;
     },
 
-    /** The job that makes one page again. Never over an infographic that is there: its author may have changed it. */
-    async retry(owner: string, id: string, n: number): Promise<{ plan: JobPlan; title: string }> {
+    /**
+     * The job that makes one page again, or all those that are missing. Never over an infographic that is there: its
+     * author may have changed it.
+     */
+    async retry(owner: string, id: string, n: number | null): Promise<{ plan: JobPlan; title: string }> {
       const { title, source, revision, level } = await rowOf(owner, id);
-      const item = await itemsOf(id).where('n', '=', n).executeTakeFirst();
-      if (!item) throw new ApiFailure('not-found');
-      if (item.definition !== null) throw new ApiFailure('in-use');
+      const items = await itemsOf(id).orderBy('n').execute();
+      const asked = items.filter((item) => (n === null ? isMissing(item) : item.n === n));
+      if (n !== null && asked.length === 0) throw new ApiFailure('not-found');
+      const codes = asked.filter(({ definition }) => definition === null).map(({ code }) => code);
+      if (codes.length === 0) throw new ApiFailure('in-use');
       const plan: JobPlan = {
         ...{ kind: 'series', definition: source, revision, level },
-        ...{ codes: [item.code], retry: { series: id, n } },
+        ...{ codes, retry: { series: id } },
       };
       return { plan, title };
     },

@@ -7,8 +7,11 @@ export const MAX_SERIES_A_DAY = 3;
 /** Its board, with the pictures of its pages. The infographics stay. */
 export const SERIES_DAYS = 90;
 
-/** `waiting`: not made, perhaps because the job was cancelled. `review`: made, and to be looked at. */
-export const seriesStateSchema = z.enum(['waiting', 'ready', 'review', 'failed']);
+/**
+ * `waiting`: its job goes on. `stopped`: its job ended before this page. `ready`: nothing to tell when it was made, its
+ * maps not checked. `review`: made, and to be looked at.
+ */
+export const seriesStateSchema = z.enum(['waiting', 'stopped', 'ready', 'review', 'failed']);
 export type SeriesState = z.infer<typeof seriesStateSchema>;
 
 export const seriesProblemSchema = z.strictObject({
@@ -26,12 +29,17 @@ export const seriesItemSchema = z.strictObject({
   state: seriesStateSchema,
   // Its infographic. Null: not made, or deleted since.
   definition: uuidSchema.nullable(),
-  // Of a failed one. `no-data`: its data have nothing about it.
+  // Of a failed one: `no-data`, its data have nothing about it. Of a stopped one: that of its job, null if cancelled.
   failure: z.enum([...jobFailureSchema.options, 'no-data']).nullable(),
   problems: z.array(seriesProblemSchema),
   hasThumbnail: z.boolean(),
+  // Its infographic was saved since: the rest is what it was when it was made.
+  isChanged: z.boolean(),
 });
 export type SeriesItem = z.infer<typeof seriesItemSchema>;
+/** Not made, and it may come: the series keeps its definition, so that some reasons would only come back. */
+export const isMissing = ({ state, failure }: Pick<SeriesItem, 'state' | 'failure'>): boolean =>
+  state === 'stopped' || (state === 'failed' && failure !== 'page' && failure !== 'too-many-rows');
 
 /** `id`: also that of the job that makes it. */
 export const seriesSchema = z.strictObject({

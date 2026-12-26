@@ -8,8 +8,8 @@ export type SeriesClient = {
   read(id: string): Promise<Series>;
   /** The picture of a page that was made. */
   thumbnail(id: string, n: number, signal: AbortSignal): Promise<Blob>;
-  /** A job that makes this page again, once its author agrees. Rejects with `in-use` when it is there. */
-  retry(id: string, n: number): Promise<JobCreated>;
+  /** A job that makes this page again, or all those that are missing. Rejects with `in-use` when they are there. */
+  retry(id: string, n: number | 'all'): Promise<JobCreated>;
 };
 
 /** `request`: that of `createRequest`. Rejects with an `ApiFailure` only. */
@@ -32,6 +32,7 @@ export function createSeriesClient(request: SignedRequest): SeriesClient {
         throw new ApiFailure('offline');
       });
     },
-    retry: async (id, n) => createdIn(await request('POST', `${at(id)}/items/${n}/retry`)),
+    retry: async (id, n) =>
+      createdIn(await request('POST', `${at(id)}${n === 'all' ? '' : `/items/${n}`}/retry`)),
   };
 }

@@ -93,7 +93,7 @@ export const seriesKind =
       // Before any layer is asked. A small count hidden on one page could be found again with the others: see `planAtlas`.
       await requireUnprotected();
       if (!known) base = await begin(base);
-      if (plan.retry) await reset(plan.retry.n);
+      if (plan.retry) await reset();
       const { entity } = base.parameters;
       const name = entity && (await namesOf(entity.level, own, deps)).get(entity.code);
       const naming = name === undefined || name === null ? [] : blocksNaming(base, name);
@@ -228,7 +228,7 @@ export const seriesKind =
       });
     }
     /** Once for this job, even if it starts again. Not over an infographic that came back from the bin meanwhile. */
-    const reset = (n: number) =>
+    const reset = () =>
       database
         .updateTable('series_items')
         .set({
@@ -236,7 +236,7 @@ export const seriesKind =
           ...{ problems: '[]', thumbnail: null },
         })
         .where('series_id', '=', id)
-        .where('n', '=', n)
+        .where('code', 'in', plan.codes)
         .where('job_id', '<>', job)
         .where(seenDefinition, 'is', null)
         .execute();

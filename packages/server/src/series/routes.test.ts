@@ -36,11 +36,11 @@ describeWithDatabase('the routes of a series', () => {
         items: [
           {
             ...{ n: 1, name: 'Amber', state: 'ready', definition, failure: null, problems: [] },
-            hasThumbnail: true,
+            ...{ hasThumbnail: true, isChanged: false },
           },
           {
             ...{ n: 2, name: 'Basil', state: 'failed', definition: null, failure: 'no-data', problems: [] },
-            hasThumbnail: false,
+            ...{ hasThumbnail: false, isChanged: false },
           },
         ],
       },
@@ -60,6 +60,7 @@ describeWithDatabase('the routes of a series', () => {
       ['GET', `/api/series/${id}`],
       ['GET', picture],
       ['POST', `/api/series/${id}/items/2/retry`],
+      ['POST', `/api/series/${id}/retry`],
     ] as const)
       expect(await basil(method, url), url).toMatchObject(none);
     for (const n of ['2', '3', '0', 'x'])
@@ -82,7 +83,7 @@ describeWithDatabase('the routes of a series', () => {
         ...{ author: 'amber', total: 1 },
         plan: {
           ...{ kind: 'series', definition: source, revision: 1, level: 'zone', codes: ['Z02'] },
-          retry: { series: id, n: 2 },
+          retry: { series: id },
         },
       },
     ]);
@@ -92,6 +93,45 @@ describeWithDatabase('the routes of a series', () => {
     await amber('DELETE', `/api/definitions/${definition}`);
     expect((await amber('GET', `/api/series/${id}`)).body.items[0]).toMatchObject({ definition: null });
     expect((await retry(1)).status).toBe(201);
+  });
+  test('a job that is over leaves the pages that it did not make: said with its reason, and made again together', async () => {
+    const { id, definition } = await made();
+    const job = randomUUID();
+    await sql`insert into series_items (series_id, n, code, name, state, job_id, failure) values
+      (${id}::uuid, 3, 'Z03', 'Cobalt', 'waiting', ${job}::uuid, null),
+      (${id}::uuid, 4, 'Z04', 'Doré', 'waiting', ${job}::uuid, null),
+      (${id}::uuid, 5, 'Z05', 'Émeraude', 'failed', ${job}::uuid, 'too-many-rows')`.execute(database);
+    await sql`insert into jobs (id, author, kind, title, state, plan, total, run, beat_at, created_at, started_at)
+      values (${job}::uuid, 'amber', 'series', 'Vélos', 'running', '{}', 5, ${job}::uuid, now(), now(), now())`.execute(
+      database,
+    );
+    const items = async () => (await amber('GET', `/api/series/${id}`)).body.items;
+    const told = async () => (await items())[2];
+    expect(await told()).toMatchObject({ state: 'waiting', failure: null });
+    const end = (state: string, failure: string | null) =>
+      sql`update jobs set state = ${state}, failure = ${failure}, run = null, beat_at = null, ended_at = now()`.execute(
+        database,
+      );
+    await end('cancelled', null);
+    expect(await told()).toMatchObject({ state: 'stopped', failure: null });
+    await end('failed', 'session');
+    expect(await told()).toMatchObject({ state: 'stopped', failure: 'session' });
+    // The infographic of the first page is in the bin: its author put it there.
+    await amber('DELETE', `/api/definitions/${definition}`);
+    // The last one would fail again in the same way.
+    expect((await amber('POST', `/api/series/${id}/retry`)).status).toBe(201);
+    const { rows } = await pool.query("select total, plan from jobs where state = 'prepared'");
+    expect(rows).toMatchObject([{ total: 3, plan: { codes: ['Z02', 'Z03', 'Z04'], retry: { series: id } } }]);
+    await pool.query('delete from jobs; delete from series_items where n between 2 and 4');
+    expect(await amber('POST', `/api/series/${id}/retry`)).toMatchObject({
+      status: 409,
+      body: { error: 'in-use' },
+    });
+  });
+  test('an infographic changed since its series says so', async () => {
+    const { id, definition } = await made();
+    await pool.query('update definitions set revision = 2 where id = $1', [definition]);
+    expect((await amber('GET', `/api/series/${id}`)).body.items[0]).toMatchObject({ isChanged: true });
   });
   test('the exports that are left today are told', async () => {
     const { id, definition } = await made();
@@ -127,7 +167,7 @@ describeWithDatabase('the routes of a series', () => {
     const definition = idOf(await open(amber));
     const ask = (changes = {}) => amber('POST', '/api/jobs', { ...seriesOf(definition), ...changes });
     const { id } = await made('basil');
-    expect(await ask({ retry: { series: id, n: 1 } })).toMatchObject({ status: 400 });
+    expect(await ask({ retry: { series: id } })).toMatchObject({ status: 400 });
     for (let i = 0; i < 3; i++) await made('amber', new Date(service.clock.now - i));
     expect(await ask()).toMatchObject({ status: 429, body: { error: 'series-quota' } });
     // A page made again does not count.

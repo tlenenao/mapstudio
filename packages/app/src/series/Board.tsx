@@ -1,4 +1,4 @@
-import { SERIES_DAYS, type Series, type SeriesItem } from '@mapstudio/core';
+import { isMissing, SERIES_DAYS, type Series, type SeriesItem } from '@mapstudio/core';
 import { Banner, Button, type Card, CardGrid } from '@mapstudio/ui';
 import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -13,7 +13,7 @@ import { dateOf } from '../save/moment.ts';
 import type { Session } from '../session.ts';
 import { seriesTexts } from '../texts/series.ts';
 import { texts } from '../texts.ts';
-import { toldOf } from './advice.ts';
+import { toldOf, whyStopped } from './advice.ts';
 import type { ExportAllProps } from './ExportAll.tsx';
 import { markSeen, readSeen } from './seen.ts';
 import styles from './series.module.css';
@@ -33,6 +33,7 @@ function Thumbnail({
 }): ReactNode {
   const { n, hasThumbnail } = item;
   const [url, setUrl] = useState<string | null>(null);
+  const [isUnread, setIsUnread] = useState(false);
   useEffect(() => {
     if (!hasThumbnail) return;
     const stop = new AbortController();
@@ -44,15 +45,19 @@ function Thumbnail({
         setUrl(made);
       },
       // Its name and its state are there without it.
-      () => {},
+      () => !stop.signal.aborted && setIsUnread(true),
     );
     return () => {
       stop.abort();
       if (made) URL.revokeObjectURL(made);
       setUrl(null);
+      setIsUnread(false);
     };
   }, [client, series, n, hasThumbnail]);
-  if (!url) return <div className={styles.blank}>{say.noPicture}</div>;
+  if (!url) {
+    const why = isUnread ? say.pictureUnread : say.pictureComing;
+    return <div className={styles.blank}>{hasThumbnail ? why : say.noPicture}</div>;
+  }
   return <img className={styles.picture} src={url} alt={say.named(item.name, stateOf(item))} />;
 }
 
@@ -71,8 +76,9 @@ export default function Board({ id, session }: { id: string; session: Session })
   const [isReview, setIsReview] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [seen, setSeen] = useState(() => readSeen(id));
-  const [retried, setRetried] = useState<number | null>(null);
+  const [retried, setRetried] = useState<number | 'all' | null>(null);
   const [ExportAll, setExportAll] = useState<ComponentType<ExportAllProps> | null>(null);
+  const [isOpening, setIsOpening] = useState(false);
   const [message, setMessage] = useState('');
 
   // The job that fills it, whichever it is: its own, or that of a page made again.
@@ -158,6 +164,10 @@ export default function Board({ id, session }: { id: string; session: Session })
   const review = items.filter(({ state, definition }) => state === 'review' && definition);
   const shown = isReview ? review : items;
   const picked = items.filter(({ n, definition }) => definition && chosen.has(`${n}`));
+  const hidden = picked.filter((item) => !shown.includes(item)).length;
+  const missing = items.filter((item) => !item.definition && isMissing(item));
+  const mayRetry = hasJobs && !isRunning;
+  const stopped = whyStopped(items);
   const cards = shown.map((item): Card => {
     const { n, name, definition } = item;
     const state = stateOf(item);
@@ -168,20 +178,19 @@ export default function Board({ id, session }: { id: string; session: Session })
           <Thumbnail key={definition} client={client} series={id} item={item} />
           <strong>{name}</strong>
           <span className={styles[item.state]}>{state}</span>
+          {definition && item.isChanged && <span className={styles.seen}>{say.changed}</span>}
           {definition && seen.has(definition) && <span className={styles.seen}>{say.seen}</span>}
-          {definition || item.state === 'failed'
-            ? toldOf(item).map((told) => (
-                <span key={told} className={styles.told}>
-                  {told}
-                </span>
-              ))
-            : null}
+          {toldOf(item).map((told) => (
+            <span key={told} className={styles.told}>
+              {told}
+            </span>
+          ))}
           {definition && (
             <Button aria-label={say.openOne(name)} onPress={() => open(definition)}>
               {say.open}
             </Button>
           )}
-          {!definition && hasJobs && !isRunning && (
+          {!definition && mayRetry && (isMissing(item) || item.state !== 'failed') && (
             <Button aria-label={say.retryOne(name)} onPress={() => setRetried(n)}>
               {say.retry}
             </Button>
@@ -192,10 +201,13 @@ export default function Board({ id, session }: { id: string; session: Session })
   });
   const openExport = () => {
     setMessage('');
-    import('./ExportAll.tsx').then(
-      (loaded) => setExportAll(() => loaded.default),
-      () => setMessage(say.notLoaded),
-    );
+    setIsOpening(true);
+    import('./ExportAll.tsx')
+      .then(
+        (loaded) => setExportAll(() => loaded.default),
+        () => setMessage(say.notLoaded),
+      )
+      .finally(() => setIsOpening(false));
   };
   return (
     <main className={styles.board}>
@@ -224,11 +236,15 @@ export default function Board({ id, session }: { id: string; session: Session })
           {say.all}
         </Button>
         <Button onPress={() => setChosen(new Set())}>{say.none}</Button>
-        <Button variant="primary" isDisabled={picked.length === 0} onPress={openExport}>
-          {say.export}
+        <Button variant="primary" isDisabled={picked.length === 0 || isOpening} onPress={openExport}>
+          {hidden > 0 ? say.exportHidden(hidden) : say.export}
         </Button>
-        <span role="status">{say.chosen(picked.length)}</span>
+        <span role="status">{isOpening ? say.opening : say.chosen(picked.length)}</span>
+        {mayRetry && missing.length > 1 && (
+          <Button onPress={() => setRetried('all')}>{say.retryAll(missing.length)}</Button>
+        )}
       </div>
+      {stopped && !isRunning && <Banner tone="warning">{stopped}</Banner>}
       {message && <Banner tone="error">{message}</Banner>}
       <p className={styles.help}>
         {say.keys} {say.maps}
@@ -251,6 +267,8 @@ export default function Board({ id, session }: { id: string; session: Session })
       {ExportAll && (
         <ExportAll
           {...{ session, client, series, items: picked }}
+          // Not to be made, nor counted, a second time.
+          onDone={(n) => setChosen((all) => all.difference(new Set([`${n}`])))}
           onClose={() => {
             setExportAll(null);
             again();

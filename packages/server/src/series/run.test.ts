@@ -300,7 +300,7 @@ describeWithDatabase('the series of an infographic', () => {
     expect([plan, title]).toEqual([
       {
         ...{ kind: 'series', definition, revision: 1, level: 'zone', codes: ['Z02'] },
-        retry: { series: run.id, n: 2 },
+        retry: { series: run.id },
       },
       'Vélos',
     ]);
@@ -494,6 +494,26 @@ describeWithDatabase('the series of an infographic', () => {
     expect(await board(run.id)).toMatchObject([
       { state: 'review', problems: [{ block: 'emblem', kind: 'lost-image', detail: '' }] },
     ]);
+  });
+  test('all the pages that a job left are made by the next one, and only them', async () => {
+    const run = runOf(await stored(model()), ['Z01', 'Z02', 'Z03']);
+    compose = async (code) => {
+      if (code === 'Z01') return {};
+      await vi.waitFor(async () => expect(await born()).toHaveLength(1));
+      await pool.query(
+        `update jobs set state = 'cancelled', run = null, beat_at = null, ended_at = now() where state = 'running'`,
+      );
+      return {};
+    };
+    expect(await failureOf(play(deps())(run))).not.toBe('no error');
+    const [first] = await board(run.id);
+    expect(await statesOf(run.id)).toEqual(['ready', 'stopped', 'stopped']);
+    compose = () => ({});
+    const { plan } = await series.retry('amber', run.id, null);
+    expect(await play(deps())({ ...run, id: randomUUID(), plan })).toEqual({});
+    expect(await statesOf(run.id)).toEqual(['ready', 'ready', 'ready']);
+    expect((await board(run.id))[0]).toEqual(first);
+    expect(await born()).toHaveLength(3);
   });
   test('a page made again while the first one comes back from the bin: the first one stays', async () => {
     const run = runOf(await stored(model()), ['Z01', 'Z02']);

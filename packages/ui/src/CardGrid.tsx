@@ -49,6 +49,8 @@ export function CardGrid({
         selectedKeys={chosen}
         disabledKeys={items.flatMap(({ id, isChoosable }) => (isChoosable ? [] : [id]))}
         disabledBehavior="selection"
+        // The choice of thirty cards is not lost with one key.
+        escapeKeyBehavior="none"
         onSelectionChange={(keys) =>
           onChoose(
             keys === 'all'
@@ -59,7 +61,10 @@ export function CardGrid({
       >
         {items.map((item) => (
           <GridListItem key={item.id} id={item.id} textValue={item.label} className={`${styles.card}`}>
-            {item.isChoosable && <Checkbox slot="selection" className={`${styles.box}`} />}
+            {/* Not a stop of Tab: Space on the card does the same. */}
+            {item.isChoosable && (
+              <Checkbox slot="selection" className={`${styles.box}`} excludeFromTabOrder />
+            )}
             {item.content}
           </GridListItem>
         ))}

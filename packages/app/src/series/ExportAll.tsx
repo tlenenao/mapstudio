@@ -149,9 +149,11 @@ function Opened({ data, api, id, onEnd, fileName }: Omit<OneProps, 'record'> & {
     let isMounted = true;
     api.read(id).then(
       (read) => isMounted && setRecord(read),
-      (error) =>
-        isMounted &&
-        end.current(new NotExported(say.notOpened, ['unauthenticated', 'offline'].includes(codeOf(error)))),
+      (error) => {
+        const code = codeOf(error);
+        const isLast = ['unauthenticated', 'offline'].includes(code);
+        if (isMounted) end.current(new NotExported(code === 'not-found' ? say.gone : say.notOpened, isLast));
+      },
     );
     // For the reading, the drawing and the export together. Once told, this one goes and its export with it.
     const timer = setTimeout(() => end.current(new NotExported(say.tooLong)), LONGEST_MS);
@@ -169,12 +171,21 @@ export type ExportAllProps = {
   series: Series;
   /** Those that are chosen, and there. */
   items: readonly SeriesItem[];
+  /** The file of this page is there. */
+  onDone: (n: number) => void;
   onClose: () => void;
 };
 type Result = { n: number; name: string; failure: string | null };
 
 /** One PDF after the other, by the export of one infographic: this page stays open. */
-export default function ExportAll({ session, client, series, items, onClose }: ExportAllProps): ReactNode {
+export default function ExportAll({
+  session,
+  client,
+  series,
+  items,
+  onDone,
+  onClose,
+}: ExportAllProps): ReactNode {
   // The choice as it was made: the board goes on under the dialog.
   const [chosen] = useState(items);
   const [opened, setOpened] = useState<{ data: DataSession; api: ApiClient; left: number } | null>(null);
@@ -211,8 +222,17 @@ export default function ExportAll({ session, client, series, items, onClose }: E
       setResults((all) =>
         all.some((one) => one.n === n) ? all : [...all, { n, name, failure: failure?.message ?? null }],
       );
+      if (!failure) onDone(n);
       if (failure?.isLast) setIsStopped(true);
     };
+  // What there is no file of, when it ends: those after the last one that was tried, those above the quota too.
+  const untried = chosen.slice(results.length);
+  useEffect(() => {
+    if (!isRunning) return;
+    const ask = (event: Event) => event.preventDefault();
+    addEventListener('beforeunload', ask);
+    return () => removeEventListener('beforeunload', ask);
+  }, [isRunning]);
   const again = () => {
     setFailed(false);
     setTurn((count) => count + 1);
@@ -222,10 +242,13 @@ export default function ExportAll({ session, client, series, items, onClose }: E
       title={say.title}
       isOpen
       isWide
-      onClose={onClose}
+      // Escape does not throw away what is being made: the button stops it, and what was done is told.
+      onClose={() => !isRunning && onClose()}
       actions={
         <>
-          <Button onPress={onClose}>{isRunning ? say.stop : say.close}</Button>
+          <Button onPress={isRunning ? () => setIsStopped(true) : onClose}>
+            {isRunning ? say.stop : say.close}
+          </Button>
           {failed ? (
             <Button variant="primary" onPress={again}>
               {seriesTexts.board.again}
@@ -266,13 +289,15 @@ export default function ExportAll({ session, client, series, items, onClose }: E
             <progress aria-label={say.progress} max={those.length} value={results.length} />
           </>
         )}
-        {results.length > 0 && (
+        {(results.length > 0 || isEnded) && (
           <ul aria-label={say.results}>
             {results.map(({ n, name, failure }) => (
               <li key={n}>{say.result(name, failure ?? say.done)}</li>
             ))}
+            {isEnded && untried.map(({ n, name }) => <li key={n}>{say.result(name, say.notYet)}</li>)}
           </ul>
         )}
+        {isEnded && done < chosen.length && <p>{say.kept}</p>}
         {isRunning && opened && next.definition && (
           <Opened
             key={next.n}

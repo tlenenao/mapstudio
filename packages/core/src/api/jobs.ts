@@ -88,8 +88,8 @@ export const jobPlanSchema = request(
       ...{ kind: z.literal('series'), definition: uuidSchema, revision: revisionSchema },
       level: idSchema,
       codes: codesOf(MAX_SERIES_ENTITIES),
-      // Of one page of a series that is there: only the service writes it.
-      retry: z.strictObject({ series: uuidSchema, n: z.int().min(1) }).optional(),
+      // The board that is there, whose pages of `codes` are made again: only the service writes it.
+      retry: z.strictObject({ series: uuidSchema }).optional(),
     }),
     // One page for each entity, in one PDF. Neither a name nor a figure: the job reads them, with its own token.
     z.strictObject({

@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { idOf } from '../definitions/routes.ts';
 import { ApiFailure, parse } from '../failure.ts';
@@ -20,10 +20,15 @@ export function seriesRoutes(app: FastifyInstance, series: SeriesStore, prepare:
       .header('Cross-Origin-Resource-Policy', 'same-origin')
       .send(await series.thumbnail(user.username, id, n));
   });
-  app.post('/series/:id/items/:n/retry', async ({ user, params }, reply) => {
-    const { id, n } = parse(itemSchema, params, 'not-found');
+  const retry = async ({ user }: FastifyRequest, reply: FastifyReply, id: string, n: number | null) => {
     if (!prepare) throw new ApiFailure('jobs-off');
     const { plan, title } = await series.retry(user.username, id, n);
     return prepare(reply, user.username, plan, title);
+  };
+  app.post('/series/:id/items/:n/retry', async (request, reply) => {
+    const { id, n } = parse(itemSchema, request.params, 'not-found');
+    return retry(request, reply, id, n);
   });
+  // All those that are missing, with one agreement.
+  app.post('/series/:id/retry', async (request, reply) => retry(request, reply, idOf(request), null));
 }

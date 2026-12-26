@@ -61,6 +61,7 @@
   font-size: var(--ms-text-small);
 }
 .waiting,
+.stopped,
 .ready,
 .review,
 .failed {
@@ -69,7 +70,8 @@
   border-radius: var(--ms-radius);
   font-size: var(--ms-text-small);
 }
-.waiting {
+.waiting,
+.stopped {
   background: var(--ms-color-hover);
 }
 .ready {

@@ -135,7 +135,7 @@ test('the board fills as the pages come, and says what each one is worth', async
 
   series.board.items[0] = ready(1, 'Ambre');
   jobs.job = { ...jobs.job, done: 1 };
-  await expect(page.getByRole('img', { name: 'Ambre, prête' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Ambre, prête à la création' })).toBeVisible();
   await expect(page.getByText('1 sur 6 infographies faites.')).toBeVisible();
 
   const problems = [
@@ -145,7 +145,7 @@ test('the board fills as the pages come, and says what each one is worth', async
   series.board.items = [
     ...[ready(1, 'Ambre'), { ...ready(2, 'Bleuet'), state: 'review' as const, problems }],
     ...[ready(3, 'Cobalt'), { ...waiting(4, 'Doré'), state: 'failed' as const, failure: 'no-data' as const }],
-    ...[ready(5, 'Émeraude'), ready(6, 'Fauve')],
+    ...[{ ...ready(5, 'Émeraude'), isChanged: true }, ready(6, 'Fauve')],
   ];
   jobs.end({ state: 'done', done: 6 });
   await expect(page.getByRole('img', { name: 'Bleuet, à revoir' })).toBeVisible();
@@ -153,6 +153,8 @@ test('the board fills as the pages come, and says what each one is worth', async
   await expect(card(page, 'Bleuet')).toContainText('nomme l’entité de l’infographie d’origine');
   await expect(card(page, 'Doré')).toContainText('rien sur cette entité');
   await expect(card(page, 'Doré').getByRole('checkbox')).toHaveCount(0);
+  await expect(card(page, 'Émeraude')).toContainText('Modifiée depuis sa création');
+  await expect(card(page, 'Ambre')).not.toContainText('Modifiée');
   await expect(button(page, 'Relancer Doré')).toBeVisible();
   await expect(grid(page).getByRole('img')).toHaveCount(5);
   await expectAccessible(page);
@@ -204,6 +206,64 @@ test('with the keyboard: the arrows, Space, Enter; what was opened is marked', a
   await expect(card(page, 'Bleuet')).toContainText('Déjà regardée');
   await expect(card(page, 'Ambre')).not.toContainText('Déjà regardée');
 });
+test('a filter does not hide what is chosen in silence, and Escape does not lose it', async ({
+  page,
+  series,
+}) => {
+  series.board.items = [ready(1, 'Ambre'), { ...ready(2, 'Bleuet'), state: 'review' }];
+  await openBoard(page);
+  await button(page, 'Tout choisir').click();
+  await page.getByRole('checkbox', { name: 'À revoir seulement (1)' }).check();
+  await expect(button(page, 'Exporter la sélection, dont 1 cachée par le filtre')).toBeVisible();
+  await card(page, 'Bleuet').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('2 infographies choisies')).toBeVisible();
+});
+test('a series that was stopped says why, and all that is missing is made with one agreement', async ({
+  page,
+  jobs,
+  series,
+}) => {
+  const stopped = (n: number, name: string) => ({
+    ...waiting(n, name),
+    ...{ state: 'stopped' as const, failure: 'session' as const },
+  });
+  const heavy = { state: 'failed' as const, failure: 'too-many-rows' as const };
+  series.board.items = [
+    ...[ready(1, 'Ambre'), stopped(2, 'Bleuet'), stopped(3, 'Cobalt'), { ...waiting(4, 'Doré'), ...heavy }],
+    { ...ready(5, 'Émeraude'), definition: null, hasThumbnail: false },
+  ];
+  await openBoard(page);
+  await expect(page.getByText('Série arrêtée avant la fin : 2 pages n’ont pas été faites.')).toBeVisible();
+  await expect(card(page, 'Bleuet, arrêtée avant cette page')).toBeVisible();
+  // It would fail in the same way.
+  await expect(button(page, 'Relancer Doré')).toHaveCount(0);
+  await expect(card(page, 'Émeraude')).toContainText('dans votre corbeille');
+  await expectAccessible(page);
+  await button(page, 'Relancer les 2 manquantes').click();
+  await agree(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(series.retried).toEqual(['all']);
+  await expect(page.getByText('Série arrêtée avant la fin')).toHaveCount(0);
+  series.board.items[1] = ready(2, 'Bleuet');
+  series.board.items[2] = ready(3, 'Cobalt');
+  jobs.end({ state: 'done', done: 2, total: 2 });
+  await expect(page.getByText('3 sur 5 infographies faites.')).toBeVisible();
+});
+test('a picture that comes, or does not, is told', async ({ page, series }) => {
+  series.board.items = [ready(1, 'Ambre'), ready(2, 'Bleuet')];
+  const held = Promise.withResolvers<void>();
+  await page.route('**/api/series/*/items/*/thumbnail', async (route) => {
+    if (route.request().url().includes('/items/2/')) return route.abort();
+    await held.promise;
+    return route.fallback();
+  });
+  await openBoard(page);
+  await expect(card(page, 'Ambre')).toContainText('Vignette en cours de lecture');
+  await expect(card(page, 'Bleuet')).toContainText('Vignette non lue');
+  held.resolve();
+  await expect(page.getByRole('img', { name: 'Ambre, prête à la création' })).toBeVisible();
+});
 test('a page that failed is made again, and comes on the board', async ({ page, jobs, series }) => {
   series.board.items = [ready(1, 'Ambre'), { ...waiting(2, 'Bleuet'), state: 'failed', failure: 'source' }];
   await openBoard(page);
@@ -214,7 +274,7 @@ test('a page that failed is made again, and comes on the board', async ({ page, 
   await expect(button(page, 'Relancer Bleuet')).toHaveCount(0);
   series.board.items[1] = ready(2, 'Bleuet');
   jobs.end({ state: 'done', done: 1, total: 1 });
-  await expect(page.getByRole('img', { name: 'Bleuet, prête' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Bleuet, prête à la création' })).toBeVisible();
 });
 test.describe('the export of what is chosen', () => {
   const NAMES = ['Ambre', 'Bleuet', 'Cobalt'];
@@ -247,7 +307,11 @@ test.describe('the export of what is chosen', () => {
     await expectAccessible(page);
     await button(page, 'Exporter 2 fichiers').click();
     await expect(all(page)).toContainText('Terminé : 2 sur 2 fichiers faits.', { timeout: 60_000 });
-    await expect(all(page).getByRole('listitem')).toHaveText(['Ambre : exportée', 'Bleuet : exportée']);
+    await expect(all(page).getByRole('listitem')).toHaveText([
+      'Ambre : exportée',
+      'Bleuet : exportée',
+      'Cobalt : pas encore exportée',
+    ]);
     expect(asked).toEqual([madeId(1), madeId(2)]);
     expect(sent.map(({ output, document }) => [output, document.title])).toEqual([
       ['pdf', 'Vélos — Ambre'],
@@ -257,6 +321,10 @@ test.describe('the export of what is chosen', () => {
       .poll(() => files)
       .toEqual(['Ambre - Vélos par secteur.pdf', 'Bleuet - Vélos par secteur.pdf']);
     await expectAccessible(page);
+    // Only the one that is missing stays chosen.
+    await button(page, 'Fermer').last().click();
+    await expect(page.getByText('1 infographie choisie')).toBeVisible();
+    await expect(card(page, 'Cobalt').getByRole('checkbox')).toBeChecked();
   });
   test('one that fails does not hold the others; the quota stops them', async ({ page, series, service }) => {
     seedAll(service, series);
@@ -274,8 +342,44 @@ test.describe('the export of what is chosen', () => {
     await expect(all(page)).toContainText('L’export s’est arrêté avant la fin. Terminé : 0 sur 3', {
       timeout: 60_000,
     });
-    await expect(all(page).getByRole('listitem')).toHaveCount(2);
+    await expect(all(page).getByRole('listitem')).toHaveText([
+      /^Ambre : MapStudio n’a pas pu/,
+      /^Bleuet : Vous avez fait tous les exports/,
+      'Cobalt : pas encore exportée',
+    ]);
     expect(count).toBe(2);
+    await button(page, 'Fermer').last().click();
+    await expect(page.getByText('3 infographies choisies')).toBeVisible();
+  });
+  test('Escape does not close it, leaving asks first, and stopping tells what was done', async ({
+    page,
+    series,
+    service,
+  }) => {
+    seedAll(service, series);
+    let count = 0;
+    const held = Promise.withResolvers<void>();
+    await page.route('**/api/definitions/*/exports', async (route) => {
+      if (++count > 1) await held.promise;
+      return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' }).catch(() => {});
+    });
+    const asks = () => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    await openBoard(page);
+    await button(page, 'Tout choisir').click();
+    await button(page, 'Exporter la sélection').click();
+    expect(await asks()).toBe(false);
+    await button(page, 'Exporter 3 fichiers').click();
+    await expect.poll(() => count, { timeout: 60_000 }).toBe(2);
+    await page.keyboard.press('Escape');
+    await expect(all(page)).toContainText('Export 2 sur 3');
+    expect(await asks()).toBe(true);
+    await button(page, 'Arrêter').click();
+    await expect(all(page)).toContainText('L’export s’est arrêté avant la fin. Terminé : 1 sur 3');
+    expect(await asks()).toBe(false);
+    held.resolve();
+    await button(page, 'Fermer').last().click();
+    await expect(page.getByText('2 infographies choisies')).toBeVisible();
+    await expect(card(page, 'Ambre').getByRole('checkbox')).not.toBeChecked();
   });
   test('none left today: nothing to start', async ({ page, series, service }) => {
     seedAll(service, series);
@@ -283,14 +387,14 @@ test.describe('the export of what is chosen', () => {
     await openBoard(page);
     await button(page, 'Tout choisir').click();
     await button(page, 'Exporter la sélection').click();
-    await expect(all(page)).toContainText('Vous avez atteint votre nombre d’exports du jour.');
+    await expect(all(page)).toContainText('Il ne vous reste aucun export aujourd’hui.');
     await expect(all(page).getByRole('button')).toHaveText(['Fermer']);
   });
 });
 test('a board that is gone says so', async ({ page, series }) => {
   await page.goto('/s/30000000-0000-4000-8000-000000000009');
   await signIn(page);
-  await expect(page.getByRole('alert')).toContainText('n’existe pas, ou plus');
+  await expect(page.getByRole('alert')).toContainText('n’existe plus, ou appartient à une autre personne');
   await expectAccessible(page);
   expect(series.pictures).toEqual([]);
 });

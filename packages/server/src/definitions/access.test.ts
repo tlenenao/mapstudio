@@ -88,6 +88,7 @@ const ELSEWHERE = [
   'GET /api/series/:id',
   'GET /api/series/:id/items/:n/thumbnail',
   'POST /api/series/:id/items/:n/retry',
+  'POST /api/series/:id/retry',
   // The skins of the person, and their copy for everyone: catalogue.test.ts.
   'POST /api/skins',
   'DELETE /api/skins/:id',
