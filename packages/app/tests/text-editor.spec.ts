@@ -60,6 +60,22 @@ test('saves what was typed, and freezes it with its typography', async ({ page }
   expect(await frozenOf(page)).toBe('Bilan\u00a0: 12\u202f%');
 });
 
+test('the focus is taken once: whoever leaves at once is not brought back', async ({ page }) => {
+  await start(page, [one('Bilan')]);
+  await page.evaluate(() => {
+    // Before the next task: as a key pressed as soon as the text has the focus.
+    const leave = ({ target }: FocusEvent) => {
+      if (!(target as HTMLElement).isContentEditable) return;
+      document.removeEventListener('focusin', leave);
+      queueMicrotask(() => document.querySelector('button')?.focus());
+    };
+    document.addEventListener('focusin', leave);
+  });
+  await tool(page, 'Modifier').click();
+  await expect(box(page)).toBeVisible();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 250)));
+  await expect(box(page)).not.toBeFocused();
+});
 test('opened then left without a change, emits nothing and gives the focus back', async ({ page }) => {
   // Runs that the editor would write otherwise.
   const text = [one('', { runs: [{ text: 'a', bold: false }, { text: 'b' }] }), one('c', { kind: 'bullet' })];

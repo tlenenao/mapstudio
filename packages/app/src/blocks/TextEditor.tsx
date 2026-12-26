@@ -355,8 +355,9 @@ export default function TextEditor({
   useLayoutEffect(() => {
     const before = document.activeElement;
     const region = tools.current?.parentElement;
+    // It has placed the cursor. It would take the focus again a task later, from whoever went elsewhere meanwhile.
+    editor.options.autofocus = false;
     editor.mount(host.current as HTMLDivElement);
-    // `autofocus` comes a task later: the keys typed meanwhile would be lost.
     editor.view.focus();
     return () => {
       // Not when the person already went elsewhere.
