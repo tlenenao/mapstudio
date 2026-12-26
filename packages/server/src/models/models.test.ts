@@ -385,6 +385,11 @@ describeWithDatabase('the models', () => {
     expect((await sql`select from models`.execute(database)).rows).toEqual([]);
     // In a page of theirs, it is.
     expect((await made(withImages('Un', [secret]), {}, boss)).id).toBeTruthy();
+    // Nor through a copy of theirs: it no longer names the image.
+    const { body: copy } = await boss('POST', `${trap}/copy`);
+    const { body: model } = await boss('POST', '/api/models', bodyFor(`/api/definitions/${copy.id}`));
+    const { definition } = (await boss('GET', `/api/models/${model.id}`)).body;
+    expect(pageOf(definition).blocks[0]).toMatchObject({ type: 'image', asset: null });
   });
   test('only the images of the last version are read', async () => {
     const [old, kept] = [await add('amber', 'old'), await add('amber', 'kept')];

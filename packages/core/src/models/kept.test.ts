@@ -105,12 +105,57 @@ const every = (): Definition => {
   };
 };
 
-// Neither read on the page nor written for it: a name for the service, a formula (see model.test.ts), a font.
+// Neither read on the page nor written for it: an address, a formula (see model.test.ts), a font.
 const TECHNICAL = [
-  'pages[].blocks[]<map>.layers[].key',
   'pages[].blocks[]<map>.layers[].url',
   'pages[].blocks[]<map>.layers[].labels|1.font',
   'pages[].blocks[]<map>.layers[].labels|1.text<arcade>.expression',
+];
+// Identifiers, references, names of fields, dates and colours. `block`: of any kind.
+const PATTERNED = [
+  'block.asset',
+  'block.basemap.source<item>.item',
+  'block.data<catalogue>.request.entity.level',
+  'block.data<catalogue>.request.groupBy<dimension>.dimension',
+  'block.data<catalogue>.request.indicator',
+  'block.data<catalogue>.request.normaliseBy',
+  'block.data<catalogue>.request.period<between>.from',
+  'block.data<catalogue>.request.period<between>.to',
+  'block.data<catalogue>.request.reference',
+  'block.data<catalogue>.request.splitBy<dimension>.dimension',
+  'block.data<catalogue>.request.with[]',
+  'block.data<table>.table',
+  'block.icon',
+  'block.id',
+  'block.layers[].filters[].field',
+  'block.layers[].filters[].test<period>.period<between>.from',
+  'block.layers[].filters[].test<period>.period<between>.to',
+  'block.layers[].labels|1.color',
+  'block.layers[].labels|1.halo.color',
+  'block.layers[].labels|1.text<field>.field',
+  'block.layers[].style.from',
+  'block.layers[].style.spec.field',
+  'block.layers[].style.spec.normalise.field',
+  'block.layers[].style.spec.outline.color',
+  'block.layers[].style.spec.palette<custom>.colors[]',
+  'block.layers[].style.spec.second',
+  'block.link.block',
+  'block.options.icon',
+  'block.paint<gradient>.from',
+  'block.paint<gradient>.to',
+  'block.paint<pattern>.color',
+  'block.paint<solid>.color',
+  'block.webmap',
+  'mentions.licence',
+  'pages[].id',
+  'parameters.entity.level',
+  'parameters.period<between>.from',
+  'parameters.period<between>.to',
+  'parameters.subject',
+  'parameters.theme',
+  'tables[].date',
+  'tables[].id',
+  'template.ref',
 ];
 type Inner = {
   type: string;
@@ -122,19 +167,22 @@ type Inner = {
 } & Record<'element' | 'innerType' | 'out' | 'valueType', z.ZodType>;
 const defOf = (schema: z.ZodType) => schema._zod.def as unknown as Inner;
 type Leaf = { path: string; set?: (text: string) => void };
-/** The free texts of a schema: a string without a pattern of its own. With a value, those that it fills. */
+const isFree = ({ format, checks }: Inner) =>
+  format === 'url' || !(format || checks?.some((one) => one._zod.def.check === 'string_format'));
+/** The texts of a schema that are free, or not: those with a pattern of their own. With a value, those that it fills. */
 function* free(
   schema: z.ZodType,
   path: string,
   held?: { value: unknown; set: (value: unknown) => void },
+  wanted = true,
 ): Generator<Leaf> {
   const def = defOf(schema);
   if (held && (held.value === null || held.value === undefined)) return;
   // The drawing is written again whole, with a symbol of the page: see below.
   if (path.endsWith('.renderer')) return;
   if (def.type === 'string') {
+    if (isFree(def) !== wanted) return;
     const isUrl = def.format === 'url';
-    if (!isUrl && (def.format || def.checks?.some((one) => one._zod.def.check === 'string_format'))) return;
     yield {
       path,
       ...(held && { set: (text) => held.set(isUrl ? `https://${text.split(' ')[0]}.example/` : text) }),
@@ -148,18 +196,23 @@ function* free(
           inside[key] = value;
         },
       };
-      yield* free(one, `${path}${path && '.'}${key}`, place);
+      yield* free(one, `${path}${path && '.'}${key}`, place, wanted);
     }
   } else if (def.type === 'array') {
-    if (!held) yield* free(def.element, `${path}[]`);
+    if (!held) yield* free(def.element, `${path}[]`, undefined, wanted);
     else
       for (const [i, value] of (held.value as unknown[]).entries())
-        yield* free(def.element, `${path}[]`, {
-          value,
-          set: (next) => {
-            (held.value as unknown[])[i] = next;
+        yield* free(
+          def.element,
+          `${path}[]`,
+          {
+            value,
+            set: (next) => {
+              (held.value as unknown[])[i] = next;
+            },
           },
-        });
+          wanted,
+        );
   } else if (def.type === 'union') {
     for (const [i, option] of (def.options ?? []).entries()) {
       if (held && !option.safeParse(held.value).success) continue;
@@ -167,10 +220,11 @@ function* free(
       const said = Object.values(inside.shape ?? {}).flatMap((one) =>
         defOf(one).type === 'literal' ? (defOf(one).values ?? []) : [],
       );
-      yield* free(option, said.length > 0 ? `${path}<${said}>` : `${path}|${i}`, held);
+      yield* free(option, said.length > 0 ? `${path}<${said}>` : `${path}|${i}`, held, wanted);
     }
-  } else if (def.type === 'nullable' || def.type === 'optional') yield* free(def.innerType, path, held);
-  else if (def.type === 'pipe') yield* free(def.out, path, held);
+  } else if (def.type === 'nullable' || def.type === 'optional')
+    yield* free(def.innerType, path, held, wanted);
+  else if (def.type === 'pipe') yield* free(def.out, path, held, wanted);
   else if (!['literal', 'enum', 'number', 'boolean', 'null', 'tuple'].includes(def.type))
     throw new Error(`${path}: ${def.type}`);
 }
@@ -201,6 +255,12 @@ test('each free text of the schema is tried here: a new one has to be', () => {
   expect(all.filter((path) => !tried.has(path))).toEqual([]);
   expect([...free(symbolSchema, '')]).toEqual([]);
 });
+test('a text with a pattern is named here: a pattern may let a sentence through', () => {
+  const patterned = [...free(definitionSchema, '', undefined, false)].map(({ path }) => path);
+  expect(
+    [...new Set(patterned.map((path) => path.replace(/^pages\[\]\.blocks\[\]<\w+>/, 'block')))].sort(),
+  ).toEqual(PATTERNED);
+});
 test('a free text is removed, or shown to the person', () => {
   const { model, left } = survivorsOf('');
   const shown = keptTexts(model, null).map(({ text }) => text);
@@ -214,6 +274,7 @@ test('with a figure, few are left, and each is told as such', () => {
   );
   expect(left.map(([, path]) => path).sort()).toEqual([
     'mentions.note',
+    'pages[].blocks[]<map>.layers[].key',
     'pages[].blocks[]<map>.layers[].style.spec.unit',
     'pages[].blocks[]<text>.text[].runs[].text',
     'tables[].columns[].name',
