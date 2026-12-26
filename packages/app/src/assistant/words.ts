@@ -1,6 +1,7 @@
 import { type Entity, type Fact, fillHoles, plainText } from '@mapstudio/core';
 import { panel as say } from '../texts/assistant.ts';
 
+const sentencesOf = (text: string) => text.split(/\n|(?<=[.!?…]) /u);
 /**
  * What the model says, as plain text. A figure is only written in a sentence of ours: elsewhere, its words could make
  * it false. `isProven`: every sentence is one of ours. Otherwise the screen says that nobody checked it.
@@ -22,12 +23,27 @@ export function spoken(text: string, facts: ReadonlyMap<string, Fact>): { text: 
   return { text: lines.join('\n'), isProven };
 }
 
-/** The words of an answer. Without a fact of the page they would only be the opinion of a model: ours take their place. */
-export function answered(text: string, facts: ReadonlyMap<string, Fact>): ReturnType<typeof spoken> {
-  const sentences = text.split(/\n|(?<=[.!?…]) /u);
-  return sentences.some((sentence) => spoken(sentence, facts).isProven)
-    ? spoken(text, facts)
-    : { text: say.noFact, isProven: true };
+const provenIn = (text: string, facts: ReadonlyMap<string, Fact>) =>
+  sentencesOf(text).filter((sentence) => spoken(sentence, facts).isProven);
+/** The facts whose figures `spoken` shows. */
+export const citedIn = (text: string, facts: ReadonlyMap<string, Fact>): readonly Fact[] => {
+  const keys = provenIn(text, facts).flatMap((sentence) =>
+    [...sentence.matchAll(/\{([^{}.]*)\./g)].map(([, key = '']) => key),
+  );
+  return [...new Set(keys)].flatMap((key) => facts.get(key) ?? []);
+};
+
+/**
+ * The words of an answer. Without a fact of the page they would only be the opinion of a model: ours take their place.
+ * `isEarly`: the model answered before the data of the page were there.
+ */
+export function answered(
+  text: string,
+  facts: ReadonlyMap<string, Fact>,
+  isEarly = false,
+): ReturnType<typeof spoken> {
+  if (provenIn(text, facts).length > 0) return spoken(text, facts);
+  return { text: isEarly ? say.early : say.noFact, isProven: true };
 }
 
 const MAX_ENTITIES = 20;

@@ -1,7 +1,7 @@
 import type { Fact } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { panel as say } from '../texts/assistant.ts';
-import { answered, entitiesNamed, spoken } from './words.ts';
+import { answered, citedIn, entitiesNamed, spoken } from './words.ts';
 
 const fact: Fact = {
   ...{ id: 'change:repairs@1', kind: 'change', indicator: 'repairs@1', word: 'up', sense: 'neutral' },
@@ -42,6 +42,14 @@ test('an answer says a fact of the page, or that there is none', () => {
     [shape, new Map()],
   ] as const)
     expect(answered(text, known)).toEqual({ text: say.noFact, isProven: true });
+});
+test('before the data of the page, an answer does not say that they lack something', () => {
+  expect(answered('C’est un record absolu.', new Map(), true)).toEqual({ text: say.early, isProven: true });
+});
+test('the facts that are told are those of the sentences of ours', () => {
+  const shape = '{f1.subject} : {f1.direction} de {f1.change} {f1.compared}';
+  expect(citedIn(`Voilà. ${shape}`, facts)).toEqual([fact]);
+  expect(citedIn('Enfin {f1.change} de moins.', facts)).toEqual([]);
 });
 test('the marks of a language stay signs', () => {
   const { text } = spoken('<img onerror=x> **gras** [lien](https://a.example)', facts);

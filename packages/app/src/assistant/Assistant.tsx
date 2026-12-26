@@ -29,16 +29,18 @@ import styles from './assistant.module.css';
 import { createAsk } from './client.ts';
 import type { OpenedMaps } from './map-pictures.ts';
 import { Proposal, type Ready } from './Proposal.tsx';
-import { createLook, isLoading, type Shown, stepsOf } from './preview.ts';
+import { createLook, hasChanged, isLoading, NOT_YET, type Shown, stepsOf } from './preview.ts';
 import { suggestionsFor } from './suggest.ts';
 import { createConversation, type Keys, type Talk } from './turns.ts';
-import { answered, entitiesNamed, spoken } from './words.ts';
+import { useFacts } from './useFacts.ts';
+import { answered, citedIn, entitiesNamed, spoken } from './words.ts';
 
 // The limit of the service.
 const MAX_REQUEST = 1000;
 // The lists of entities are read once for the session. A slow one serves the next request.
 const ENTITIES_MS = 2000;
 const PAGE_ENTITY = 'page';
+const NO_FACT: ReadonlyMap<string, Fact> = new Map();
 /** Of the page with maps only: null for the others, or when it does not come. */
 const loadKit = () => import('./open-maps.ts').catch(() => null);
 const tooLate = () => new Promise<[]>((resolve) => setTimeout(() => resolve([]), ENTITIES_MS));
@@ -49,16 +51,27 @@ type Asked = {
   idOf: ListTools['idOf'];
   names: Map<string, string>;
   styles: Map<string, MapStyle>;
+  // The last look came before the data of the page. Written before the answer to it, which draws the panel again.
+  isEarly: boolean;
 };
 const newAsked = (): Asked => ({
   id: crypto.randomUUID(),
   idOf: stableIds(() => crypto.randomUUID()),
   names: new Map(),
   styles: new Map(),
+  isEarly: false,
 });
 const keyOf = ({ level, code }: Entity) => JSON.stringify([level, code]);
 /** The page after the first actions, which the next turn looks at. */
 type Begun = { actions: readonly Action[]; keys: Keys; onReady: (ready: Ready) => void };
+
+/** The only way to show words of the model: what nobody checked says so. */
+const Words = ({ isProven, children }: { isProven: boolean; children: ReactNode }) => (
+  <>
+    {children}
+    {!isProven && <p className={styles.note}>{say.unproven}</p>}
+  </>
+);
 
 /** Beside the page, instead of its settings: a request, then what the assistant proposes. */
 export function Assistant({
@@ -142,7 +155,7 @@ export function Assistant({
   }, [auth, conversation]);
 
   const factsOf = async ({ definition, results, versions }: Ready): Promise<readonly Fact[]> => {
-    if (isLoading(definition, results)) return [];
+    if (isLoading(definition, results)) return NOT_YET;
     const { autoTexts } = await import('../page/auto-text.ts');
     const shown = pageOf(definition).blocks.filter(isData);
     return autoTexts(definition, shown, results, { versions, subjects: settings.subjects }).facts;
@@ -200,15 +213,17 @@ export function Assistant({
           shown: shown.then(async (ready) => ({ ...ready, facts: await factsOf(ready) })),
         };
       },
-      contextOf: ({ definition, facts }) =>
-        contextOf({
+      contextOf: ({ definition, facts }) => {
+        mine.isEarly = facts === NOT_YET;
+        return contextOf({
           ...{ definition, facts, request, settings, entities },
           selection: store.getState().selection,
           can: APPLIED,
           templates: TEMPLATES,
           kinds: availableCharts(),
           ...(mapKit && seen.size > 0 && { maps: mapKit.mapsInput(seen, settings, styles) }),
-        }),
+        });
+      },
     });
     void conversation.tell(request, look);
   };
@@ -275,10 +290,18 @@ export function Assistant({
     if (here === document.body || (isShown && !side.current?.contains(here))) focusField();
   }, [talk, isShown]);
 
+  const facts = talk && 'keys' in talk ? talk.keys.facts : NO_FACT;
+  const written = (talk && 'say' in talk && talk.say) || '';
+  const asks = (talk && 'question' in talk && talk.question) || '';
   const read = talk?.status === 'answered' ? answered : spoken;
-  const said = talk && 'say' in talk && talk.say ? read(talk.say, talk.keys.facts) : null;
-  const question =
-    talk && 'question' in talk && talk.question ? spoken(talk.question, talk.keys.facts).text : null;
+  const said = written ? read(written, facts, asked.isEarly) : null;
+  const question = asks ? spoken(asks, facts) : null;
+  // A figure stays that of the page when it was told: beside another one, it says so.
+  const cited = useMemo(() => citedIn(`${written}\n${asks}`, facts), [written, asks, facts]);
+  const isCited = cited.length > 0 && !isShown;
+  const isArriving = isCited && isLoading(definition, results);
+  const current = useFacts({ definition, results, versions }, factsOf, isCited && !isArriving);
+  const stale = isArriving ? say.arriving : isCited && current && hasChanged(cited, current) && say.changed;
   return (
     <>
       <div ref={setStage} className={styles.stage} />
@@ -317,8 +340,10 @@ export function Assistant({
         {/* Not announced: only the whole sentence is. */}
         {isThinking && said && (
           <div className={styles.words}>
-            <p>{said.text}</p>
-            <p className={styles.note}>{say.unproven}</p>
+            {/* Until its end, a sentence of ours may still become another one. */}
+            <Words isProven={false}>
+              <p>{said.text}</p>
+            </Words>
           </div>
         )}
         {/* Always there: a region added with its words may not be announced. */}
@@ -326,17 +351,19 @@ export function Assistant({
           {applied}
           {isThinking && say.thinking}
           {!isThinking && said && (
-            <>
+            <Words isProven={said.isProven}>
               <p>{said.text}</p>
-              {!said.isProven && <p className={styles.note}>{say.unproven}</p>}
-            </>
+            </Words>
           )}
           {talk?.status === 'proposed' && talk.isIncomplete && <p>{say.incomplete}</p>}
           {question && (
-            <p>
-              {talk?.status === 'proposed' && say.asksNext} {question}
-            </p>
+            <Words isProven={question.isProven}>
+              <p>
+                {talk?.status === 'proposed' && say.asksNext} {question.text}
+              </p>
+            </Words>
           )}
+          {stale && <p>{stale}</p>}
           {talk?.status === 'fallback' && (
             <p>
               {say.failures[talk.reason]} {suggestions.length > 0 && say.instead}
@@ -344,19 +371,23 @@ export function Assistant({
           )}
         </div>
         {talk?.status === 'asked' && (
-          <div className={styles.buttons}>
-            {talk.choices.map((choice, i) => (
-              <Button
-                key={i}
-                onPress={() => {
-                  setWords(choice);
-                  send(choice);
-                }}
-              >
-                {choice}
-              </Button>
-            ))}
-          </div>
+          <section aria-label={say.choices} className={styles.words}>
+            <Words isProven={false}>
+              <div className={styles.buttons}>
+                {talk.choices.map((choice, i) => (
+                  <Button
+                    key={i}
+                    onPress={() => {
+                      setWords(choice);
+                      send(choice);
+                    }}
+                  >
+                    {choice}
+                  </Button>
+                ))}
+              </div>
+            </Words>
+          </section>
         )}
         {suggestions.length > 0 && (
           <div className={styles.buttons}>
@@ -370,7 +401,19 @@ export function Assistant({
         {proposal && tools && stage && (
           <Proposal
             key={asked.id}
-            {...{ session, store, base, tools, definitionId, metadata, stage, readOnly, opened, factsOf }}
+            {...{
+              session,
+              store,
+              base,
+              tools,
+              definitionId,
+              metadata,
+              stage,
+              readOnly,
+              opened,
+              factsOf,
+              cited,
+            }}
             actions={proposal.actions}
             entityName={(entity) => asked.names.get(keyOf(entity)) ?? entityName ?? entity.code}
             isWhole={!isThinking}

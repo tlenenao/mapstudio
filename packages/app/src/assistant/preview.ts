@@ -58,11 +58,17 @@ export function stepsOf(
 }
 
 const saidBy = ({ id, word, values }: Fact) => JSON.stringify([id, word, values]);
-/** Whether a text that these steps write holds a fact that is not one of `facts`, those of the page they make. */
-export const isOutdated = (steps: readonly Step[], facts: readonly Fact[]): boolean => {
+/** Whether one of the facts that were `told` is not one of `facts`, those of the page beside it. */
+export const hasChanged = (told: readonly Fact[], facts: readonly Fact[]): boolean => {
   const current = new Set(facts.map(saidBy));
-  return steps.filter(isApplied).some((step) => step.facts?.some((fact) => !current.has(saidBy(fact))));
+  return told.some((fact) => !current.has(saidBy(fact)));
 };
+/** The same for the texts that these steps write. */
+export const isOutdated = (steps: readonly Step[], facts: readonly Fact[]): boolean =>
+  hasChanged(
+    steps.filter(isApplied).flatMap((step) => step.facts ?? []),
+    facts,
+  );
 
 export type Marks = {
   // By identifier of block, on the page that is proposed.
@@ -144,6 +150,8 @@ export const settledOf = (variant: Variant, results: Results): Definition =>
   );
 
 export const LOOK_MS = 10_000;
+/** The facts of a page whose data are not there: not the same as a page that has none. */
+export const NOT_YET: readonly Fact[] = [];
 export type Shown = { definition: Definition; facts: readonly Fact[] };
 /**
  * The context of the page for the next turn. `change`: the page with these actions, and the same once its data are
@@ -156,7 +164,7 @@ export const createLook =
   }): Look =>
   async (actions, keys) => {
     const { definition, shown } = deps.change(actions, keys);
-    const without: Shown = { definition, facts: [] };
+    const without: Shown = { definition, facts: NOT_YET };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Shown>((resolve) => {
       timer = setTimeout(() => resolve(without), LOOK_MS);

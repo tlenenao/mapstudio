@@ -78,6 +78,10 @@ export const panel = {
   close: 'Fermer l’assistant',
   unproven: 'Phrase de l’assistant, non vérifiée.',
   noFact: 'Les données de la page ne le disent pas.',
+  early: 'Les données de la page n’étaient pas encore arrivées. Redemandez dans un instant.',
+  changed: 'Les données ont changé depuis : cette phrase ne parle pas de la page affichée.',
+  arriving: 'Les données de la page arrivent : cette phrase parle de celles d’avant.',
+  choices: 'Réponses proposées',
   lasting: 'Ce texte ne changera pas avec les données.',
   outdated:
     'Un texte cite un chiffre que la page proposée ne donne pas. Retirez ce texte, ou refaites votre demande.',

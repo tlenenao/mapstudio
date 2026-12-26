@@ -100,6 +100,78 @@ test('a question: a sentence of the page or ours, and nothing changes', async ({
   expect(JSON.stringify(service.find(ID).definition)).toBe(before);
 });
 
+test('a question of the model and its choices say that nobody checked them', async ({ page, assistant }) => {
+  await open(page);
+  await openPanel(page);
+  const result = {
+    ...{ kind: 'ask', question: 'Tout s’effondre : je le mets en titre ?' },
+    choices: ['Oui, la chute est générale', 'Non'],
+  };
+  assistant.answers = [
+    ({ context }) => [{ text: JSON.stringify({ say: sentenceIn(context), result }) }],
+    ({ context }) => answer(sentenceIn(context)),
+  ];
+  await tell(page, 'un titre');
+  await expect(words(page)).toContainText(result.question);
+  await expect(words(page)).toContainText(say.unproven);
+  const choices = panel(page).getByRole('region', { name: say.choices });
+  await expect(choices.getByRole('button')).toHaveText(result.choices);
+  await expect(choices).toContainText(say.unproven);
+  await expectAccessible(page);
+  await choices.getByRole('button', { name: 'Non' }).click();
+  await expect(words(page)).toContainText(/\d/);
+  await expect(panel(page)).not.toContainText(say.unproven);
+});
+
+test('a figure that is no longer the one of the page says so', async ({ page, assistant }) => {
+  await open(page);
+  await openPanel(page);
+  const told = ({ context }: { context: AssistContext }) => answer(sentenceIn(context));
+  const in2023 = { do: 'set-period', target: 'page', period: { kind: 'year', year: 2023 } } as const;
+  assistant.answers = [told, ({ context }) => act(sentenceIn(context), [in2023]), told];
+  const title = page.locator('[data-block="title-1"]');
+  await expect(title).toContainText(/\d/);
+  const before = (await title.textContent()) ?? '';
+  await tell(page, 'que retenir ?');
+  await expect(words(page)).toContainText(/\d/);
+  await expect(panel(page)).not.toContainText(say.changed);
+  // Beside the page of another year.
+  await tell(page, 'en 2023');
+  await settled(page);
+  await expect(panel(page)).toContainText(say.changed);
+  await expectAccessible(page);
+  await button(page, 'Appliquer').click();
+  await expect(title).not.toHaveText(before);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect(title).toHaveText(before);
+  await tell(page, 'que retenir ?');
+  await expect(words(page)).toContainText(/\d/);
+  await expect(panel(page)).not.toContainText(say.changed);
+  // The page changes after the answer.
+  await page.getByRole('button', { name: /^Rétablir/ }).click();
+  await expect(words(page)).toContainText(say.changed);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect(words(page)).not.toContainText(say.changed);
+  await expect(words(page)).toContainText(/\d/);
+});
+
+test('while the data are on their way, the answer says so', async ({ page, portal, assistant }) => {
+  let free = () => {};
+  const gate = new Promise<void>((resolve) => {
+    free = resolve;
+  });
+  portal.before = (url) => (url.href.includes('/query') ? gate : undefined);
+  await open(page);
+  await openPanel(page);
+  assistant.answers = [answer('Les réparations sont là.'), answer('Les réparations sont là.')];
+  await tell(page, 'que retenir ?');
+  await expect(words(page)).toHaveText(say.early);
+  free();
+  await expect(page.locator('[data-block="kpi-1"]').first()).toContainText(/\d/);
+  await tell(page, 'que retenir ?');
+  await expect(words(page)).toHaveText(say.noFact);
+});
+
 test('protected data: no fact leaves, and no sentence comes back', async ({ page, portal, assistant }) => {
   portal.indicators = [{ ...LOCATED, disclosureThreshold: 1000 }];
   await open(page);

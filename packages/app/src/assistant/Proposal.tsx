@@ -14,7 +14,8 @@ import styles from './assistant.module.css';
 import type { OpenedMaps } from './map-pictures.ts';
 import { named } from './names.ts';
 import { Preview, useProposal } from './Preview.tsx';
-import { isApplied, isOutdated, stepsOf } from './preview.ts';
+import { hasChanged, isApplied, isOutdated, stepsOf } from './preview.ts';
+import { type FactsOf, useFacts } from './useFacts.ts';
 
 export type Ready = {
   definition: Definition;
@@ -37,6 +38,7 @@ export function Proposal({
   readOnly,
   opened,
   factsOf,
+  cited,
   isLed,
   onReady,
   onApplied,
@@ -57,7 +59,9 @@ export function Proposal({
   isWhole: boolean;
   readOnly: boolean;
   opened: OpenedMaps | null;
-  factsOf: (ready: Ready) => Promise<readonly Fact[]>;
+  factsOf: FactsOf;
+  /** Those that the assistant tells above. */
+  cited: readonly Fact[];
   /** Asked from the palette: « Appliquer » takes the focus from the field as soon as it can be pressed. */
   isLed: boolean;
   onReady: ((ready: Ready) => void) | undefined;
@@ -83,22 +87,8 @@ export function Proposal({
 
   // A text keeps its figures: they must be those of the page that is proposed, whatever was changed or left out.
   const holdsFacts = steps.some((step) => isApplied(step) && (step.facts?.length ?? 0) > 0);
-  const [found, setFound] = useState<{
-    of: Definition;
-    results: Ready['results'];
-    facts: readonly Fact[];
-  } | null>(null);
-  useEffect(() => {
-    if (!isReady || !holdsFacts) return;
-    let isLate = false;
-    factsOf({ definition, results, versions })
-      .catch(() => [])
-      .then((facts) => isLate || setFound({ of: definition, results, facts }));
-    return () => {
-      isLate = true;
-    };
-  }, [isReady, holdsFacts, definition, results, versions]);
-  const checked = found?.of === definition && found.results === results ? found.facts : null;
+  const needsFacts = isReady && (holdsFacts || cited.length > 0);
+  const checked = useFacts({ definition, results, versions }, factsOf, needsFacts);
   const isWrong = holdsFacts && checked !== null && isOutdated(steps, checked);
 
   // Only what has been drawn can be applied.
@@ -126,6 +116,7 @@ export function Proposal({
         <Preview {...{ session, proposed, definitionId, metadata, entityName, opened }} onReady={onDrawn} />,
         stage,
       )}
+      {checked && hasChanged(cited, checked) && <p>{say.changed}</p>}
       <ol className={styles.list}>
         {names.map((name, i) => {
           const step = steps[i];
