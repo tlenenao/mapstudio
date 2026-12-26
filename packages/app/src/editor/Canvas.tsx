@@ -31,8 +31,9 @@ import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import { questionOf } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
+import type PrintPreviewComponent from '../export/PrintPreview.tsx';
 import type { PageMaps } from '../map/useMaps.ts';
-import { type Composition, decorIdOf } from '../page/compose.ts';
+import { type Composition, decorIdOf, followed } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import type { Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
@@ -71,6 +72,7 @@ type Step = {
 // On demand: it weighs more than the page.
 const loadTextEditor = () => import('../blocks/TextEditor.tsx');
 const loadExportDialog = () => import('../export/ExportDialog.tsx');
+const loadPreview = () => import('../export/PrintPreview.tsx');
 
 function hide(marks: Element) {
   for (const mark of marks.children) (mark as HTMLElement).style.display = 'none';
@@ -541,6 +543,20 @@ export function Canvas({
     [store, announce, onExportLost, ExportDialog],
   );
 
+  const [PrintPreview, setPrintPreview] = useState<typeof PrintPreviewComponent | null>(null);
+  const openPreview = useCallback(() => {
+    // What is typed is not on the page yet.
+    store.getState().edit(null);
+    announce(texts.loading);
+    loadPreview().then(
+      (loaded) => {
+        setPrintPreview(() => loaded.default);
+        announce('');
+      },
+      () => announce(texts.export.notLoaded),
+    );
+  }, [store, announce]);
+
   const typed = TextEditor && editing;
   const invitation = composition.problems.some(({ kind }) => kind === 'error')
     ? texts.blocks.noFacts
@@ -626,8 +642,10 @@ export function Canvas({
       if (block?.type !== 'map') return null;
       return (
         <maps.LiveMap
-          {...{ live: maps.live, block, rect, alt, zoom }}
+          {...{ live: maps.live, rect, alt, zoom }}
+          block={followed(block, pageOf(definition).blocks)}
           extent={composition.extents.get(id)}
+          where={composition.wheres.get(id) ?? {}}
           background={composition.document.theme.colors.background}
           onDone={() => focus(id)}
         />
@@ -663,23 +681,27 @@ export function Canvas({
         {zoomButton('actual', 'Ctrl+1', percent.format(zoom))}
         {zoomButton('in', 'Ctrl++', '+')}
         {zoomButton('fit', 'Ctrl+0', '⤢')}
-        {saving && (
-          <div className={styles.end}>
-            {/* Of the block selected: the bar of the page is the one it has. */}
-            {alone !== undefined && (
-              <Button onPress={() => openExport(alone)}>{texts.export.openBlock}</Button>
-            )}
+        <div className={styles.end}>
+          <Button onPress={openPreview}>{texts.export.preview}</Button>
+          {/* Of the block selected: the bar of the page is the one it has. */}
+          {saving && alone !== undefined && (
+            <Button onPress={() => openExport(alone)}>{texts.export.openBlock}</Button>
+          )}
+          {saving && (
             <Button ref={opener} onPress={() => openExport()}>
               {texts.export.open}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </Toolbar>
     );
-  }, [run, zoomBy, zoom, saving, openExport, alone]);
+  }, [run, zoomBy, zoom, saving, openExport, openPreview, alone]);
   return (
     <>
       {toolbar}
+      {PrintPreview && (
+        <PrintPreview composition={composition} maps={maps} onClose={() => setPrintPreview(null)} />
+      )}
       {ExportDialog && saving && (
         <ExportDialog
           // Another choice starts again.
@@ -689,6 +711,12 @@ export function Canvas({
           settled={settled}
           saving={saving}
           renew={renew}
+          prints={maps?.prints}
+          onHide={
+            maps && !readOnly
+              ? (id, layer) => maps.hideLayer(store, id, layer, composition.maps?.get(id))
+              : undefined
+          }
           {...(exported === undefined && { opener })}
           // The bar of an open text would cover it.
           onFocus={() => store.getState().edit(null)}

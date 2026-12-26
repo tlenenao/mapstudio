@@ -31,6 +31,18 @@ export function shapeOf({
     half: [w / 2, h / 2],
   };
 }
+/** A part of a block, which turns with it. `box`: in the block. */
+export function partOf(block: Parameters<typeof shapeOf>[0], box: Rect): Shape {
+  const { center, axes } = shapeOf(block);
+  const [along, down] = axes;
+  const dx = box.x + (box.width - block.rect.width) / 2;
+  const dy = box.y + (box.height - block.rect.height) / 2;
+  return {
+    center: [center[0] + dx * along[0] + dy * down[0], center[1] + dx * along[1] + dy * down[1]],
+    axes,
+    half: [box.width / 2, box.height / 2],
+  };
+}
 const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1];
 const reach = ({ axes, half }: Shape, axis: Point) =>
   half[0] * Math.abs(dot(axes[0], axis)) + half[1] * Math.abs(dot(axes[1], axis));

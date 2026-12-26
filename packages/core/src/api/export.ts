@@ -45,7 +45,9 @@ export function exportWarningsOf(value: string | null): ExportWarning[] {
 }
 
 /** The problems of a page that let it be exported. Any other one: something is missing, or it would tell something false. */
-export const PAGE_WARNINGS = ['no-data', 'annotation', 'map-legend', 'missing-alt', 'no-bleed'] as const;
+export const PAGE_WARNINGS = [
+  ...(['no-data', 'annotation', 'map-legend', 'map-image', 'missing-alt', 'no-bleed'] as const),
+] as const;
 
 // Of the maps drawn in an accessible PDF. Two exports at once with 4 MB each take 949 of the 1536 MB of the renderer;
 // with 8 MB, 1431: see the `pdf` job.

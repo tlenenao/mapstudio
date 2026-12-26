@@ -171,6 +171,29 @@ test('a field, a suggestion: the map is styled, in one step of undo', async ({ p
   await poll(page, () => styleOf(service)).toBeNull();
 });
 
+test('a style chosen in the panel is the one of the exported file', async ({ page, service, maps }) => {
+  service.seed(ID, pageOf(block()));
+  await page.route('**/api/definitions/*/exports', (route) =>
+    route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' }),
+  );
+  await open(page);
+  await pick(page, 'Champ à montrer', 'Repairs per 100 bicycles');
+  await button(page, 'Classes de couleurs 1').click();
+  await expect(announced(page)).toHaveText('Style appliqué : Classes de couleurs 1', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Exporter…', exact: true }).click();
+  const file = page.waitForEvent('download', { timeout: 60_000 });
+  const dialog = page.getByRole('dialog', { name: 'Exporter la page' });
+  await dialog.getByRole('button', { name: 'Exporter', exact: true }).click();
+  await file;
+  const chosen = styleOf(service)?.renderer;
+  if (chosen?.type !== 'classBreaks') throw new Error('No classes');
+  const printed = maps.prints.at(-1)?.webMap.operationalLayers.find(({ id }) => id === 'zones');
+  const { renderer } = printed?.layerDefinition?.drawingInfo ?? {};
+  const classesOf = ({ classBreakInfos }: typeof chosen) =>
+    classBreakInfos.map(({ classMaxValue, symbol }) => [classMaxValue, symbol.color]);
+  expect(classesOf(renderer as typeof chosen)).toEqual(classesOf(chosen));
+});
+
 test('the eight types one after the other: each is drawn, without a setting that it does not use', async ({
   page,
   service,

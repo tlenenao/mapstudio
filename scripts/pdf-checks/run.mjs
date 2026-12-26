@@ -15,10 +15,11 @@ import { FORMATS, newDefinition, newMapBlock } from '../../packages/core/src/ind
 import { comparePictures, crossCheck } from './cross.mjs';
 import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, pictureOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
-import { fourMaps } from './four-maps.mjs';
+import { fourMaps as fourContours } from './four-maps.mjs';
 import { heaviestParts, joinDuring } from './join.mjs';
 import {
   crossesOf,
+  fourMaps,
   gapsOf,
   gradientMap,
   heavyMap,
@@ -594,7 +595,7 @@ try {
     'memory of the renderer, two pages with 8 MB of contours at once',
     '1536 MB, 20 s',
     async () => {
-      const request = fourMaps();
+      const request = fourContours();
       const seconds = Math.max(...(await Promise.all([composing(request), composing(request)])));
       const peak = peakOf('render');
       const figures = `${Math.round(peak)} MB, ${seconds.toFixed(1)} s`;
@@ -768,6 +769,24 @@ try {
     await check(`memory, two A3 for a printer with ${label} at once`, PRINTER_LIMITS, async () =>
       printing(await withMaps(heavy, ({ rect }) => heavyMap(rect, points, noise)), null),
     );
+  // What the page to export allows at most: four maps as large as an A3, each a picture of 300 dpi that weighs 6 MB.
+  const four = await withMaps(fourMaps(heavy), ({ rect }) => heavyMap(rect, 4961 * 3508, 2.07e6));
+  for (const output of ['pdf', 'png'])
+    await check(
+      `memory, two A3 ${output} with four maps of 6 MB at once`,
+      '300 and 1536 MB, 60 s',
+      async () => {
+        const answers = await twoAtOnce(four, output);
+        const [server, render] = ['server', 'render'].map((service) => Math.round(peakOf(service)));
+        const seconds = Math.max(...answers.map((answer) => answer.seconds));
+        const figures = `service ${server} MB, renderer ${render} MB, ${seconds.toFixed(1)} s`;
+        assert.ok(server < 300 && render < 1536 && seconds < 60, figures);
+        return figures;
+      },
+    );
+  await check('memory, two A3 for a printer with four maps of 6 MB at once', PRINTER_LIMITS, () =>
+    printing(four, null),
+  );
   // A joining takes the place of an export: there is never more than one beside it.
   await check(
     'memory, the heaviest files joined beside an A3 for a printer with 40 MB of maps',

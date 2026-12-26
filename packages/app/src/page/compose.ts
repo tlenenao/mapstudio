@@ -60,7 +60,7 @@ import {
   titleTop,
 } from './content.ts';
 import { layersOf } from './layers.ts';
-import type { EntityPlace, SeenMap } from './maps.ts';
+import type { ComposedMap, EntityPlace, SeenMap } from './maps.ts';
 import type { ObjectBlock, ObjectSource } from './objects.ts';
 
 export type { BlockData } from './content.ts';
@@ -81,7 +81,15 @@ export type ComposeInput = {
   maps?: ReadonlyMap<string, SeenMap> | undefined;
   // Null: not asked yet.
   place?: EntityPlace | null;
+  // The current day there, for the filters of the maps. Absent: that of the metadata.
+  today?: string;
 };
+/** A map that takes the extent of another one, with it. */
+export function followed(block: BlockOf<'map'>, blocks: readonly Block[]): BlockOf<'map'> {
+  const { link } = block;
+  const source = link?.as === 'same' ? blocks.find(({ id }) => id === link.block) : undefined;
+  return source?.type === 'map' ? { ...block, extent: source.extent } : block;
+}
 /** What is drawn around a map follows it, as a block of its own. */
 export const decorIdOf = (map: string): string => `${map}-decor`;
 export type BlockProblem = {
@@ -106,8 +114,14 @@ export type BlockProblem = {
     | 'map-overlap'
     // A layer of a map is not there, or not whole.
     | 'map-source'
+    // A field that the style or a filter of a layer reads is gone.
+    | 'map-fields'
     // A part of what is around a map finds no room.
     | 'map-legend'
+    // A print would lose a part of a map, or a policy refuses one of its layers.
+    | 'map-print'
+    // A part of a map is an image in the file.
+    | 'map-image'
     // Only for the PDF for a printer, from `preflight`: it touches the edge of the page and cannot go on in the bleed.
     | 'no-bleed'
     // Only for the accessible PDF, from `preflight`. The first two are of the page: their block is ''.
@@ -124,6 +138,8 @@ export type BlockProblem = {
   detail: string;
   // Of `error` and `partial`: another try would fail the same way.
   isLasting?: true;
+  // Of `map-print`: the key of a layer that can be hidden, which solves it.
+  layer?: string;
 };
 export type Composition = {
   // What was composed: the one of the editor may already be newer.
@@ -139,8 +155,14 @@ export type Composition = {
   written: AutoTexts['texts'];
   // They are those of before, until the next data are there.
   isWaiting: boolean;
-  // Of the automatic maps, by block. Null: that of the web map. Absent: not known yet.
+  // What the maps show, by block. Null: that of the web map. Absent: not known yet.
   extents: ReadonlyMap<string, MapExtent | null>;
+  // The filters of their layers, as their services read them.
+  wheres: ReadonlyMap<string, Record<string, string>>;
+  // Where what is around each map draws something, in the block of the map. Absent: perhaps everywhere.
+  decors?: ReadonlyMap<string, readonly Rect[]>;
+  // What the maps said of themselves when the page was composed.
+  maps?: ReadonlyMap<string, SeenMap> | undefined;
 };
 
 // A plain rectangle or line needs no drawing.
@@ -444,23 +466,45 @@ export async function compose(
     computed.push({ block, shown: old && same(old, next) ? old : next, problem });
   };
   const extents = new Map<string, MapExtent | null>();
+  const wheres = new Map<string, Record<string, string>>();
+  const decors = new Map<string, readonly Rect[]>();
   const ofMaps: BlockProblem[] = [];
+  const { entity, period } = definition.parameters;
+  const today =
+    input.today ?? Temporal.Instant.from(metadata.date).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+  const composed = new Map<string, ComposedMap>();
+  // A map needs the frames of its insets, and a map that takes the extent of another one needs that one.
+  const rankOf = ({ link }: BlockOf<'map'>) => (link ? { inset: 0, same: 2 }[link.as] : 1);
+  const inOrder = placed.flatMap((block) => (kit && block.type === 'map' ? [block] : []));
+  for (const block of inOrder.toSorted((a, b) => rankOf(a) - rankOf(b))) {
+    const seen = maps?.get(block.id);
+    const own = followed(block, written.blocks);
+    const source = own === block ? null : composed.get(block.link?.block ?? '')?.shows;
+    const insets = inOrder.flatMap(({ id, link, rotation }) => {
+      const inset = link?.as === 'inset' && link.block === block.id ? composed.get(id) : null;
+      return inset?.shows ? [{ ...inset.rect, extent: inset.shows, rotation }] : [];
+    });
+    const map = await kit?.composeMap(
+      source ? { ...own, extent: source } : own,
+      layout.rects[block.id] as Rect,
+      {
+        ...{ seen, entity, place, period, today, insets, theme, measurer },
+        body: bodyOf(definition, block.id, layout.grid),
+        credits: isCredited ? [] : (kit?.creditsOf([seen]) ?? []),
+      },
+    );
+    if (!map) continue;
+    composed.set(block.id, map);
+    if (map.extent !== undefined) extents.set(block.id, map.extent);
+    wheres.set(block.id, map.where);
+    decors.set(block.id, map.boxes);
+  }
   for (const block of placed) {
     const whole = layout.rects[block.id] as Rect;
     const body = bodyOf(definition, block.id, layout.grid);
-    const entity = definition.parameters.entity;
-    const seen = maps?.get(block.id);
-    const map =
-      block.type === 'map'
-        ? await kit?.composeMap(block, whole, {
-            ...{ seen, entity, place, theme, body, measurer },
-            credits: isCredited ? [] : (kit?.creditsOf([seen]) ?? []),
-          })
-        : undefined;
-    if (map) {
-      if (map.extent !== undefined) extents.set(block.id, map.extent);
-      ofMaps.push(...map.problems.map((problem) => ({ block: block.id, ...problem })));
-    } else if (block.type === 'map' && maps)
+    const map = composed.get(block.id);
+    if (map) ofMaps.push(...map.problems.map((problem) => ({ block: block.id, ...problem })));
+    else if (block.type === 'map' && maps)
       ofMaps.push({ block: block.id, kind: 'error', detail: texts.blocks.mapsNotLoaded });
     const rect = map ? map.rect : whole;
     const data = dataOf(block);
@@ -583,7 +627,7 @@ export async function compose(
     facts: now.facts,
     written: now.texts,
     isWaiting,
-    extents,
+    ...{ extents, wheres, decors, maps },
   };
 }
 
