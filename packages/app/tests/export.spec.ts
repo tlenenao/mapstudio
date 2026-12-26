@@ -152,7 +152,12 @@ test.describe('several pages', () => {
     await expect.poll(() => files).toEqual(['Bilan ateliers 2025.pdf', 'Bilan ateliers 2025-page-2.png']);
   });
   test('tell where each problem is, and lead there', async ({ page }) => {
-    await set(page, { problems: [problem('too-long'), problem('too-long', '', 'visits')] });
+    // As a composition of several pages tells them.
+    const problems = [
+      { ...problem('too-long'), page: 1 },
+      { ...problem('too-long', '', 'visits'), page: 2 },
+    ];
+    await set(page, { problems });
     const stops = dialog(page).getByRole('list', { name: 'À corriger avant l’export' });
     await expect(stops.getByRole('listitem')).toHaveText([
       /^Page 1\. Bloc Réparations : le texte est trop long/,
