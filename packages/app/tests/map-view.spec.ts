@@ -1084,6 +1084,29 @@ test('a layer says its group, and whether it is on by itself; the background say
   expect(await view.backdrop()).toEqual({ urls: [], isRaster: false, hasReference: false, tiled: [] });
 });
 
+test('the layers of a background in several parts are told one by one', async ({ page, maps }) => {
+  const view = await begin(page);
+  const part = (id: string) => ({
+    id,
+    layerDefinition: {
+      ...{ name: id, type: 'Feature Layer', geometryType: 'esriGeometryPolygon', objectIdField: 'OBJECTID' },
+      fields: [{ name: 'OBJECTID', type: 'esriFieldTypeOID' }],
+    },
+    featureSet: { geometryType: 'esriGeometryPolygon', features: [] },
+  });
+  const collection = {
+    ...{ id: 'parts', title: 'Parts', layerType: 'ArcGISFeatureLayer', visibility: true, opacity: 1 },
+    featureCollection: { layers: [part('one'), { ...part('two'), url: ADDRESSES.zones }] },
+  };
+  const webmap = maps.addWebMap('In parts', {
+    operationalLayers: [],
+    baseMap: { title: 'Parts', baseMapLayers: [collection] },
+  });
+  expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toBe('done');
+  // A protected layer is found by its address.
+  expect((await view.background()).map(({ url }) => url)).toContain(ADDRESSES.zones);
+});
+
 test('a blank map without a place goes to its first layer once it is added', async ({ page }) => {
   const view = await begin(page);
   const empty: MapState = { ...STATE, webmap: null, extent: null, layers: [] };
