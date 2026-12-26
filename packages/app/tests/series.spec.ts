@@ -48,7 +48,7 @@ const item = (page: Page) => page.getByRole('menuitem', { name: 'Créer une sér
 async function openMenu(page: Page) {
   await page.goto(`/e/${ID}`);
   await signIn(page);
-  await expect(page.getByRole('region', { name: 'Page' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Page', exact: true })).toBeVisible();
   await button(page, 'Actions').click();
   await expect(page.getByRole('menuitem', { name: 'Versions' })).toBeVisible();
 }
@@ -128,6 +128,7 @@ test('the board fills as the pages come, and says what each one is worth', async
   jobs.job = { ...running, done: 0, total: 6, series: SERIES };
   await openBoard(page);
   await expect(page.getByText('0 sur 6 infographies faites.')).toBeVisible();
+  await expect(page.getByText('Série demandée le 15 janvier 2026 à')).toBeVisible();
   await expect(card(page, 'Ambre, pas encore faite')).toBeVisible();
   // Not while a job runs: there is one at a time.
   await expect(button(page, 'Relancer Ambre')).toHaveCount(0);
@@ -194,6 +195,11 @@ test('with the keyboard: the arrows, Space, Enter; what was opened is marked', a
   await expect(card(page, 'Bleuet')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(madeId(2)));
+  // Back at once, then once the editor is there.
+  await page.goBack();
+  await expect(card(page, 'Bleuet')).toContainText('Déjà regardée');
+  await button(page, 'Ouvrir Bleuet').click();
+  await expect(page.getByRole('region', { name: 'Page', exact: true })).toBeVisible();
   await page.goBack();
   await expect(card(page, 'Bleuet')).toContainText('Déjà regardée');
   await expect(card(page, 'Ambre')).not.toContainText('Déjà regardée');

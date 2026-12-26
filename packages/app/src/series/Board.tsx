@@ -70,7 +70,7 @@ export default function Board({ id, session }: { id: string; session: Session })
   const again = useCallback(() => setTurn((count) => count + 1), []);
   const [isReview, setIsReview] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [seen] = useState(() => readSeen(id));
+  const [seen, setSeen] = useState(() => readSeen(id));
   const [retried, setRetried] = useState<number | null>(null);
   const [ExportAll, setExportAll] = useState<ComponentType<ExportAllProps> | null>(null);
   const [message, setMessage] = useState('');
@@ -117,6 +117,8 @@ export default function Board({ id, session }: { id: string; session: Session })
 
   const open = (definition: string) => {
     markSeen(id, definition);
+    // The person may be back before the editor has replaced this page.
+    setSeen(readSeen(id));
     navigate(`/e/${definition}`);
   };
   const retry = useMemo(

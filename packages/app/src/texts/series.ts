@@ -46,7 +46,7 @@ export const seriesTexts = {
     home: 'Bibliothèque',
     // `at`: the date alone.
     about: (at: string, days: number) =>
-      `Série du ${at}. Cette planche est gardée ${days} jours ; ses infographies restent dans votre bibliothèque.`,
+      `Série demandée ${at}. Cette planche est gardée ${days} jours ; ses infographies restent dans votre bibliothèque.`,
     grid: 'Infographies de la série',
     keys: 'Au clavier : les flèches passent d’une vignette à l’autre, Espace la choisit, Entrée l’ouvre.',
     maps: 'Les vignettes ne montrent pas les cartes.',
