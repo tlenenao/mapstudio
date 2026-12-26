@@ -346,24 +346,26 @@ test('a part of a bar or of a ring is put forward from the chart', async ({ page
   await ask(page, 'Quelle part ?', 'Barre empilée à 100 %');
   // Few enough parts for a ring.
   await field(page, 'Nombre de groupes, « Autres » compris').fill('4');
-  const chosen = settings(page).getByRole('combobox', { name: /Mettre en avant$/ });
+  const now = settings(page)
+    .getByRole('combobox', { name: /Mettre en avant$/ })
+    .locator('option:checked');
   for (const [name, x, y] of [
     ['Barre empilée à 100 %', 0.1, 0.5],
     ['Anneau', 0.5, 0.5],
   ] as const) {
     if (name === 'Anneau') await form(page, name).click();
     await expect(form(page, name)).toHaveAttribute('aria-pressed', 'true');
-    await expect(chosen.locator('option:checked')).toHaveText('Rien');
+    await expect(now).toHaveText('Rien');
     // Somewhere on the drawing there is a part: its place depends on the legend.
     const box = await page.locator('[data-frame]').first().boundingBox();
     if (!box) throw new Error('no block');
     await expect(async () => {
-      for (let i = 1; i < 20 && (await chosen.innerText()).includes('Rien'); i++)
+      for (let i = 1; i < 20 && (await now.innerText()) === 'Rien'; i++)
         await page.mouse.dblclick(
           box.x + box.width * (name === 'Anneau' ? i / 20 : x),
           box.y + box.height * (name === 'Anneau' ? y : i / 20),
         );
-      await expect(chosen).not.toContainText('Rien', { timeout: 1000 });
+      await expect(now).not.toHaveText('Rien', { timeout: 1000 });
     }).toPass();
     await choose(page, 'Mettre en avant', 'Rien');
   }
