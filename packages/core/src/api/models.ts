@@ -77,7 +77,9 @@ export const modelOriginSchema = z.strictObject({
 });
 export type ModelOrigin = z.infer<typeof modelOriginSchema>;
 /** As in the origin. The infographic itself changes as by any other act. `taken` before `version`: left aside, and not told again. */
-export const followModelSchema = z
-  .strictObject({ version: versionSchema, taken: versionSchema, answers: answersSchema })
-  .refine(({ version, taken }) => taken <= version, { path: ['taken'] });
+export const followModelSchema = request(
+  z
+    .strictObject({ version: versionSchema, taken: versionSchema, answers: answersSchema })
+    .refine(({ version, taken }) => taken <= version, { path: ['taken'] }),
+);
 export type FollowModel = z.infer<typeof followModelSchema>;

@@ -68,6 +68,7 @@ export const texts = {
       quota: 'MapStudio reçoit trop de demandes',
       recent: 'MapStudio doit être rechargé',
       refused: 'MapStudio a refusé la demande',
+      locked: 'cette page est ouverte ailleurs',
     },
     offline: (cause: string) => `Enregistré sur cet appareil. ${sentence(cause)}, nouvel essai automatique.`,
     sessionLost: 'Enregistré sur cet appareil. Votre session a expiré.',

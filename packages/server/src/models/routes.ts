@@ -8,7 +8,7 @@ import {
 } from '@mapstudio/core';
 import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
-import { idOf } from '../definitions/routes.ts';
+import { idOf, tabOf } from '../definitions/routes.ts';
 import { ApiFailure, parse } from '../failure.ts';
 import type { Judge } from '../maps/judge.ts';
 import type { createModels } from './store.ts';
@@ -69,7 +69,7 @@ export function modelRoutes(
   app.get('/definitions/:id/model', async (request) => models.origin(request.user, idOf(request)));
   app.put('/definitions/:id/model', async (request, reply) => {
     const id = idOf(request);
-    await models.follow(request.user, id, parse(followModelSchema, request.body));
+    await models.follow(request.user, id, tabOf(request), parse(followModelSchema, request.body));
     return reply.code(204).send();
   });
 }
