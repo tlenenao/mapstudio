@@ -68,6 +68,9 @@ const ELSEWHERE = [
   'DELETE /api/jobs/:id',
   'GET /api/notifications',
   'POST /api/notifications/read',
+  // The cookie of the job stands for the person: jobs/grants.test.ts.
+  'GET /api/jobs/:id/authorize',
+  'GET /api/jobs/return',
   // For the whole service.
   'GET /api/audit',
   'GET /api/ops',

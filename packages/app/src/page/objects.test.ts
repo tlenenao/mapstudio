@@ -34,6 +34,10 @@ async function pageOf(
 ) {
   const auth = {};
   const state = { asked: true, tries: 0, reads: 0 };
+  // The same one for the life of a screen.
+  const ask = () => {
+    state.asked = true;
+  };
   const show = async (blocks: Block[]): Promise<Composition> => {
     let page: Composition | null = null;
     for (let turn = 0; state.asked && turn < 20; turn++) {
@@ -45,9 +49,7 @@ async function pageOf(
           objects: {
             key: auth,
             tries: state.tries,
-            again: () => {
-              state.asked = true;
-            },
+            again: ask,
             read: (id) => {
               state.reads++;
               return read ? read(id) : Promise.reject(new Error('none'));

@@ -34,20 +34,19 @@ export type ObjectSource = {
   read(asset: string): Promise<Blob | SvgNode>;
   // What failed is asked for again when it changes, and only then.
   tries: number;
-  // Something came, or failed: the page is to be composed again.
+  // Something came, or failed: the page is to be composed again. The same function for the life of a screen.
   again(): void;
 };
 type Problem = Omit<BlockProblem, 'block'>;
 type Shown = { content: Content; file?: File; problem?: Problem };
 
-type Job<T> = { tries: number } & (
+// `screens`: who asked, with their `tries`. Two versions side by side show the same images.
+type Job<T> = { screens: Map<ObjectSource['again'], number> } & (
   | { state: 'waiting' }
   | { state: 'ready'; value: T }
   | { state: 'failed'; isLasting: boolean }
 );
 type Kept = {
-  // The newest one: what was asked for by another screen comes for this one.
-  source: ObjectSource;
   assets: Map<string, Job<Blob | SvgNode>>;
   images: Map<string, Job<{ file: File; density: number }>>;
   // By block: shown until the next one is there.
@@ -59,24 +58,32 @@ const MAX_IMAGES = 20;
 const MAX_KEPT = 24;
 // Of the drawings of a page together. The page has its own texts and charts beside them.
 const MAX_DRAWN_VALUES = 30_000;
-// A document that is not refreshed, or a page that is not the person's: another try changes nothing.
+// Another try changes nothing. Another screen may: a version put back names its images again.
 const LASTING = ['not-found', 'forbidden', 'invalid'];
 
 let files = 0;
 /** At once: what is there, or that it is asked for. */
-function ask<T>(jobs: Map<string, Job<T>>, key: string, held: Kept, make: () => Promise<T>): Job<T> {
-  const { tries } = held.source;
+function ask<T>(
+  jobs: Map<string, Job<T>>,
+  key: string,
+  source: ObjectSource,
+  make: () => Promise<T>,
+): Job<T> {
+  const { tries, again } = source;
   const old = jobs.get(key);
-  if (old && !(old.state === 'failed' && !old.isLasting && old.tries !== tries)) {
+  const asked = old?.screens.get(again);
+  const screens = new Map(old?.screens).set(again, tries);
+  if (old && !(old.state === 'failed' && (old.isLasting ? asked === undefined : asked !== tries))) {
+    old.screens = screens;
     // The last one used is the last one to go.
     jobs.delete(key);
     jobs.set(key, old);
     return old;
   }
-  const job: Job<T> = { tries, state: 'waiting' };
+  const job: Job<T> = { screens, state: 'waiting' };
   const end = (result: { state: 'ready'; value: T } | { state: 'failed'; isLasting: boolean }) => {
     Object.assign(job, result);
-    held.source.again();
+    for (const tell of job.screens.keys()) tell();
   };
   jobs.set(key, job);
   for (const first of jobs.keys()) {
@@ -177,8 +184,7 @@ async function image(
   });
   if (asset === null) return without('error', say.noImage, { isLasting: true });
   if (!source) return without('error', say.signedOut, { isLasting: true });
-  const held = keptFor(source);
-  const { assets, images, last } = held;
+  const { assets, images, last } = keptFor(source.key);
   const wait = (): Shown => {
     const before = last.get(id);
     return before
@@ -187,7 +193,7 @@ async function image(
   };
   const lost = (isLasting: boolean) =>
     isLasting ? without('error', say.goneImage, { isLasting }) : without('error', say.image);
-  const read = ask(assets, asset, held, () => source.read(asset));
+  const read = ask(assets, asset, source, () => source.read(asset));
   if (read.state === 'waiting') return wait();
   if (read.state === 'failed') return lost(read.isLasting);
   const { value } = read;
@@ -195,7 +201,7 @@ async function image(
   if (value instanceof Blob) {
     const color = tone === 'monochrome' ? theme.colors.primary : null;
     const key = [asset, ...Object.values(crop), rect.width, rect.height, color].join(' ');
-    const made = ask(images, key, held, async () => {
+    const made = ask(images, key, source, async () => {
       const pixels: Pixels = await imageFor(value, rect, crop, color);
       const { type, base64, density } = pixels;
       return { file: { id: `image-${++files}`, type, base64 }, density };
@@ -217,10 +223,9 @@ async function image(
   last.set(id, shown);
   return shown;
 }
-function keptFor(source: ObjectSource): Kept {
-  const found = kept.get(source.key) ?? { source, assets: new Map(), images: new Map(), last: new Map() };
-  found.source = source;
-  kept.set(source.key, found);
+function keptFor(key: object): Kept {
+  const found = kept.get(key) ?? { assets: new Map(), images: new Map(), last: new Map() };
+  kept.set(key, found);
   return found;
 }
 /** What is chosen, once it was read for the page. */
