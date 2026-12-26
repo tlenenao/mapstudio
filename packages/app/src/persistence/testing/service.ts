@@ -250,7 +250,10 @@ export function createFakeService() {
       edition.files.push(file);
       return [201, file];
     }
-    if (name === 'POST editions') return [201, freeze(id, body as FreezeRequest, query.get('id'))];
+    if (name === 'POST editions') {
+      const isKnown = editions.some((one) => one.id === query.get('id'));
+      return [isKnown ? 200 : 201, freeze(id, body as FreezeRequest, query.get('id'))];
+    }
     if (name === 'GET edition' || name === 'GET file') {
       const found = name === 'GET file' ? files.get(id) : editions.find((one) => one.id === id);
       if (!found) throw new Refusal(404, { error: 'not-found' });

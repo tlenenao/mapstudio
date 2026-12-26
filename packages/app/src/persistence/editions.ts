@@ -20,7 +20,8 @@ import { ApiFailure, mayBeCreated, type RequestOptions, type SignedRequest } fro
 const MAKE_MS = 180_000;
 const FILE_MS = 180_000;
 
-export type Made = { edition: EditionSummary; warnings: ExportWarning[] };
+/** `isKnown`: it was there before, made by an earlier try with the same content. */
+export type Made = { edition: EditionSummary; warnings: ExportWarning[]; isKnown: boolean };
 /** Nobody can tell whether the edition was made: only the person can look. */
 export class Unsure extends Error {
   override name = 'Unsure';
@@ -36,9 +37,9 @@ export type EditionsClient = {
   /** The pages as they were frozen. Null: they are not among its files. */
   document(edition: EditionSummary, signal: AbortSignal): Promise<ComputedDocument | null>;
   /**
-   * One edition at most, however often it is asked for the same page: each try has the identifier of the first one until
-   * an edition comes. Rejects with an `ApiFailure`, or `Unsure`. `last`: the newest one that the person sees, null
-   * without any; rejects with `Newer` when there is a newer one.
+   * One edition at most, however often it is asked for the same content: each try has the identifier of the first one
+   * until an edition comes. Other figures are another edition. Rejects with an `ApiFailure`, or `Unsure`. `last`: the
+   * newest one that the person sees, null without any; rejects with `Newer` when someone else made a newer one.
    */
   freeze(
     definition: string,
@@ -58,9 +59,16 @@ export type EditionsClient = {
   file(id: string, signal: AbortSignal): Promise<Blob>;
 };
 
-// By page, the edition that is asked for, until it is known to be there. For the tab: a dialog that was closed in doubt
-// and opened again asks for the same one.
+// By content, the edition that is asked for, until it is known to be there. For the tab: a dialog that was closed in
+// doubt and opened again asks for the same one.
 const asked = new Map<string, string>();
+/** All that is frozen, but the name and the moments when it was read: the same figures, read again, are the same. */
+async function contentOf(definition: string, { document, results }: FreezeRequest): Promise<string> {
+  const kept = [definition, document.metadata?.revision, document.pages, results];
+  const text = JSON.stringify(kept, (key, value) => (key === 'queriedAt' ? undefined : value));
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return new Uint8Array(hash).join();
+}
 
 /** `request`: that of `createRequest`. */
 export function createEditions(request: SignedRequest): EditionsClient {
@@ -94,20 +102,24 @@ export function createEditions(request: SignedRequest): EditionsClient {
       return get(`/api/files/${file}`, computedDocumentSchema, { signal: timed(signal, FILE_MS) });
     },
     async freeze(definition, body, signal, last) {
-      const page = `${definition} ${body.document.metadata?.revision}`;
-      const id = asked.get(page) ?? crypto.randomUUID();
-      asked.set(page, id);
+      const content = await contentOf(definition, body);
+      const id = asked.get(content) ?? crypto.randomUUID();
+      asked.set(content, id);
       if (last !== undefined) {
         const present = await list(definition);
         if (signal.aborted) throw new ApiFailure('offline');
-        if (present[0] && present[0].id !== last && !present.some((one) => one.id === id)) throw new Newer();
+        // Those that this tab asked for in doubt are not someone else's.
+        const mine = new Set(asked.values());
+        const newest = present.find((one) => one.id === last || !mine.has(one.id));
+        if (newest && newest.id !== last && !present.some((one) => one.id === id)) throw new Newer();
       }
       let made: Made;
       try {
         const path = `/api/definitions/${definition}/editions?id=${id}`;
         const response = await request('POST', path, { body, signal: timed(signal, MAKE_MS) });
         const warnings = exportWarningsOf(response.headers.get(EXPORT_WARNINGS_HEADER));
-        made = { edition: await read(response, editionSummarySchema), warnings };
+        const edition = await read(response, editionSummarySchema);
+        made = { edition, warnings, isKnown: response.status === 200 };
       } catch (error) {
         if (!mayBeCreated(error)) throw error;
         const present = await list(definition).catch(() => {
@@ -115,9 +127,9 @@ export function createEditions(request: SignedRequest): EditionsClient {
         });
         const edition = present.find((one) => one.id === id);
         if (!edition) throw error;
-        made = { edition, warnings: [] };
+        made = { edition, warnings: [], isKnown: false };
       }
-      asked.delete(page);
+      asked.delete(content);
       return made;
     },
     async pdf(edition) {

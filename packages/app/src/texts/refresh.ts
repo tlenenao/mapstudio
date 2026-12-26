@@ -70,6 +70,10 @@ export const refreshTexts = {
     hasFile
       ? `L’édition « ${name} » est figée, et son PDF est téléchargé.`
       : `L’édition « ${name} » est figée. Son PDF est gardé avec elle, mais n’a pas été téléchargé.`,
+  known: (name: string, hasFile: boolean) =>
+    `L’édition « ${name} » avait déjà été faite avec ces mêmes chiffres : aucune autre n’est ajoutée. ${
+      hasFile ? 'Son PDF est téléchargé.' : 'Son PDF est gardé avec elle, mais n’a pas été téléchargé.'
+    }`,
   unsure:
     'MapStudio n’a pas confirmé l’édition : elle existe peut-être déjà. Réessayez : elle ne sera pas faite deux fois.',
   conflict: 'L’infographie a été modifiée pendant ce temps : elle est calculée de nouveau. Relisez-la.',

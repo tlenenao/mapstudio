@@ -7,7 +7,7 @@ import {
   pageOf,
   type Refresh,
 } from '@mapstudio/core';
-import { type LayerRow, REPAIRS } from '@mapstudio/data/testing';
+import { type LayerRow, layerAnswer, REPAIRS } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
 import { addSources, dataBlock } from '../src/blocks/data-blocks.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
@@ -412,11 +412,54 @@ test('an answer that is lost, then pressed again: one edition', async ({ page, s
   await freeze(page);
   await expect(dialog(page).getByRole('alert')).toContainText('elle ne sera pas faite deux fois');
   service.fate = () => 'served';
-  // Closed, then opened again: still the same one.
+  // Closed, then opened again: still the same one, and it is not said to be new.
   await button(dialog(page), 'Fermer').click();
   await freeze(page);
-  await expect(page.getByText(/est figée/)).toBeVisible();
+  await expect(page.getByText(/avait déjà été faite avec ces mêmes chiffres/)).toBeVisible();
+  await expect(page.getByText(/est figée/)).toHaveCount(0);
   expect(service.editions).toHaveLength(2);
+});
+
+test('an answer that is lost, then other figures: another edition, with those of the page', async ({
+  page,
+  context,
+  service,
+}) => {
+  seed(service, 0, { total: 1240 });
+  await open(page);
+  await expect(changes(page)).toHaveText([/1.240 → 1.310/]);
+  let isDown = false;
+  service.fate = ({ name }) => {
+    isDown ||= name === 'POST editions';
+    return isDown ? 'lost' : 'served';
+  };
+  await freeze(page);
+  await expect(dialog(page).getByRole('alert')).toContainText('elle existe peut-être déjà');
+  service.fate = () => 'served';
+  await button(dialog(page), 'Fermer').click();
+  // Someone writes in the layer, and the person comes back to the tab.
+  await context.route(new RegExp(`${layer(0)}(/query)?(\\?|$)`), (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const search = request.method() === 'POST' ? (request.postData() ?? '') : url.search;
+    const isQuery = url.pathname.endsWith('/query');
+    const json = {
+      ...layerAnswer(rows(1500), Object.fromEntries(new URLSearchParams(search)), isQuery, {
+        maxRecordCount: 2000,
+      }),
+      ...(!isQuery && { editingInfo: { lastEditDate: Date.UTC(2025, 2, 15, 9, 1) } }),
+    };
+    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json });
+  });
+  await page.clock.setFixedTime(new Date('2025-03-15T09:05:00.000Z'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await expect(changes(page)).toHaveText([/1.240 → 1.500/]);
+  await button(page, 'Figer et exporter').click();
+  await dialog(page).getByRole('textbox').fill('Second');
+  await dialog(page).getByRole('button', { name: 'Figer et exporter' }).click();
+  await expect(page.getByText(/« Second » est figée/)).toBeVisible();
+  const totals = service.editions.map(({ results }) => results[0]?.result.total);
+  expect(totals).toEqual([1500, 1310, 1240]);
 });
 
 test('frozen in another tab meanwhile: it is said, and not made twice', async ({ page, service }) => {

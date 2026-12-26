@@ -41,6 +41,34 @@ test('pressed again under another name after a lost answer, it is still that one
   expect((await reopened.freeze(ID, again, signal)).edition.name).toBe('Janvier');
   expect(await editions.list(ID)).toHaveLength(1);
 });
+test('other figures after a lost answer are another edition, made then', async () => {
+  const { service, editions } = begin();
+  const figures = (total: number, queriedAt: string, name: string) => {
+    const document = { metadata: { revision: 1, date: queriedAt }, pages: [] };
+    const results = [{ block: 'a', result: { total, source: { label: 'Suivi', queriedAt } } }];
+    return { name, document, results } as never;
+  };
+  let isDown = false;
+  service.fate = ({ name }) => {
+    isDown ||= name === 'POST editions';
+    return isDown ? 'lost' : 'served';
+  };
+  const first = figures(1240, '2026-01-15T09:00:00.000Z', 'Premier');
+  await expect(editions.freeze(ID, first, signal, null)).rejects.toBeInstanceOf(Unsure);
+  service.fate = () => 'served';
+  // The one that was asked for here is not that of another tab.
+  const second = figures(1500, '2026-01-15T09:05:00.000Z', 'Second');
+  expect(await editions.freeze(ID, second, signal, null)).toMatchObject({
+    ...{ edition: { name: 'Second' }, isKnown: false },
+  });
+  expect((await editions.list(ID)).map(({ name }) => name)).toEqual(['Second', 'Premier']);
+  // The same figures as the first time, read again: that one, and it is said.
+  const again = figures(1240, '2026-01-15T09:10:00.000Z', 'Troisième');
+  expect(await editions.freeze(ID, again, signal)).toMatchObject({
+    ...{ edition: { name: 'Premier' }, isKnown: true },
+  });
+  expect(await editions.list(ID)).toHaveLength(2);
+});
 test('an answer that is lost is found by its identifier, not by its name', async () => {
   const { service, editions } = begin();
   await editions.freeze(ID, body, signal);

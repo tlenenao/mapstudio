@@ -253,6 +253,20 @@ test('what is worked out from the figures is compared as it is written', () => {
     'Réparations : 1 240 → 1 310',
   ]);
 });
+test('the same change of another block hides none', () => {
+  const one = (total: number) => only({ name: 'Ateliers', indicator: 'shops@1', total });
+  const { changes } = compare({
+    ...{ definition: holding({ a: 'chart', t: 'text' }), before: one(3), after: one(5), broken: NONE },
+    pages: {
+      before: showing({ t: ['Vélos en panne : 3'] }, 'text'),
+      after: showing({ t: ['Vélos en panne : 5'] }, 'text'),
+    },
+  });
+  expect(changes.map(({ block, from, to }) => [block, from, to])).toEqual([
+    ['a', '3', '5'],
+    ['t', '3', '5'],
+  ]);
+});
 test('the values of the year before are compared too', () => {
   const since = (previousTotal: number) => only({ compare: 'previous-year', previousTotal });
   expect(said(since(1000), since(1500))).toEqual(['Réparations, valeur de comparaison : 1 000 → 1 500']);

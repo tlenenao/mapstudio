@@ -211,20 +211,18 @@ export function compare({
       };
     });
 
-  const told = new Set(
-    found.flatMap(({ data }) => data.flatMap(({ from, to, bare = '' }) => [pairOf(from, to), bare])),
-  );
   const said = new Set<string>();
-  const changes = found.flatMap(({ block, data, words }) =>
-    [...data, ...words.filter(({ from, to }) => !told.has(pairOf(from, to)))].flatMap(
-      ({ name, from, to, figure }) => {
-        const line = JSON.stringify([name, from, to]);
-        if (from === to || said.has(line)) return [];
-        said.add(line);
-        return [{ block, name, from, to, figure }];
-      },
-    ),
-  );
+  const changes = found.flatMap(({ block, data, words }) => {
+    // By its own data only: another block may change from the same value to the same value.
+    const told = new Set(data.flatMap(({ from, to, bare = '' }) => [pairOf(from, to), bare]));
+    const all = [...data, ...words.filter(({ from, to }) => !told.has(pairOf(from, to)))];
+    return all.flatMap(({ name, from, to, figure }) => {
+      const line = JSON.stringify([name, from, to]);
+      if (from === to || said.has(line)) return [];
+      said.add(line);
+      return [{ block, name, from, to, figure }];
+    });
+  });
   return { changes, others: [...others], missed: [...missed] };
 }
 
