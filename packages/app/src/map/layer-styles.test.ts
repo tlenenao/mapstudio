@@ -26,20 +26,32 @@ const renderer: Renderer = {
 const style = { from: null, spec: neutralSpec('single'), renderer, edited: false };
 const keys = ({ layers }: BlockOf<'map'>) => layers.map(({ key }) => key);
 
-test('a setting never moves its layer over those above it', () => {
+test('a setting never moves its layer over those above it, which get none', () => {
   const map = block();
   changeLayer(map, FACTS, '1', (setting) => {
     setting.opacity = 0.5;
   });
-  expect(keys(map)).toEqual(['1', 'group', '3']);
-  expect(map.layers.slice(1)).toEqual([neutralLayer('group', null), neutralLayer('3', `${SERVICE}/3`)]);
+  expect(map.layers).toEqual([{ ...neutralLayer('1', `${SERVICE}/1`), opacity: 0.5 }]);
+  expect(names(layersNow(FACTS, map))).toEqual(['0', '1', 'group', '3']);
+  changeLayer(map, FACTS, '3', () => {});
   changeLayer(map, FACTS, '0', () => {});
-  expect(keys(map)).toEqual(['0', '1', 'group', '3']);
+  expect(keys(map)).toEqual(['0', '1', '3']);
   expect(map.layers[1]?.opacity).toBe(0.5);
   // The order of the author stays.
   map.layers.reverse();
   changeLayer(map, FACTS, '3', () => {});
-  expect(keys(map)).toEqual(['3', 'group', '1', '0']);
+  expect(keys(map)).toEqual(['3', '1', '0']);
+  const now = layersNow(FACTS, map);
+  expect(names(now)).toEqual(['3', '1', 'group', '0']);
+  // A new setting keeps every layer where it is.
+  changeLayer(map, now, 'group', () => {});
+  expect(names(layersNow(FACTS, map))).toEqual(['3', '1', 'group', '0']);
+});
+test('a layer that is moved writes nothing for those that it does not pass', () => {
+  const map = block();
+  moveLayer(map, FACTS, '0', 1);
+  expect(keys(map)).toEqual(['1', '0']);
+  expect(names(layersNow(FACTS, map))).toEqual(['1', '0', 'group', '3']);
 });
 test('a setting made for another address is not the one of this layer', () => {
   const map = block();
@@ -102,10 +114,9 @@ test('a layer moves among those of its group, and only its map says where it is'
   for (const to of [-1, 3, 0]) moveLayer(map, layersNow(facts, map), 'b', to);
   moveLayer(map, facts, 'nowhere', 0);
   expect(map.layers).toEqual(before);
-  // The one at the top needs no setting under it.
   const other = block();
   moveLayer(other, facts, 'b', 1);
-  expect(keys(other)).toEqual(['b', 'in-1', 'in-2', 'group']);
+  expect(keys(other)).toEqual(['b', 'group']);
 });
 
 test('a layer just added is there before the map draws it, and one just removed is not', () => {

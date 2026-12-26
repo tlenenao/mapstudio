@@ -155,8 +155,8 @@ test('a field, a suggestion: the map is styled, in one step of undo', async ({ p
   await button(page, 'Classes de couleurs 1').click();
   await expect(announced(page)).toHaveText('Style appliqué : Classes de couleurs 1', { timeout: 15_000 });
   await kept(page, service).toMatchObject({ type: 'classes', field: 'ratio' });
-  // The hidden layer over this one keeps its place.
-  expect(mapOf(service)?.layers.map(({ key }) => key)).toEqual(['zones', 'repairs']);
+  // The hidden layer over this one gets no setting.
+  expect(mapOf(service)?.layers.map(({ key }) => key)).toEqual(['zones']);
   await expect.poll(async () => (await map.screenshot()).equals(before)).toBe(false);
   await expect(button(page, 'Classes de couleurs 1')).toHaveAttribute('aria-pressed', 'true');
 
@@ -601,7 +601,8 @@ test('too many layers, or none of its fields to filter: the true reason is said'
     ...{ id: `l${i}`, title: `Layer ${i}`, url: i === 31 ? bare : ADDRESSES.zones },
     ...{ layerType: 'ArcGISFeatureLayer', visibility: i === 0, opacity: 1 },
   }));
-  service.seed(ID, pageOf(block({}, maps.addWebMap('Many', { operationalLayers }))));
+  const layers = operationalLayers.slice(1, 31).map(({ id }) => neutralLayer(id, ADDRESSES.zones));
+  service.seed(ID, pageOf(block({ layers }, maps.addWebMap('Many', { operationalLayers }))));
   await open(page);
   await pick(page, 'Couche', 'Layer 0');
   await button(page, /^Symbole unique/)

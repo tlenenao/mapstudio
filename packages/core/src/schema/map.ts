@@ -112,7 +112,8 @@ export const mapContentSchema = z.strictObject({
     opacity: z.number().min(0).max(1),
     grey: z.boolean(),
   }),
-  // From the bottom to the top. A layer of the web map that is not here is as in the web map, under the others.
+  // From the bottom to the top. A layer of the web map that is not here is as in the web map, at its
+  // place there: those that are here share the other places.
   layers: z
     .array(layerSettingSchema)
     .max(30)

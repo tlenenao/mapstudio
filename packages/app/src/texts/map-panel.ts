@@ -19,7 +19,7 @@ export const panelTexts = {
   otherField: 'Choisir un autre champ',
   full: 'Cette page contient trop d’éléments pour garder ce changement. Retirez un bloc, puis réessayez.',
   tooManyLayers:
-    'MapStudio garde les réglages de 30 couches au plus par carte, avec celles placées au-dessus. Choisissez une couche plus haute, ou retirez des couches de la carte dans le Portal.',
+    'MapStudio garde les réglages de 30 couches au plus par carte. Annulez un autre réglage, ou retirez une couche ajoutée.',
   dropped: 'Le style demandé n’a pas été appliqué : une autre action est venue avant la fin du calcul.',
   tooLong: (max: number) => `${max} caractères au plus.`,
   applied: (name: string) => `Style appliqué : ${name}`,
