@@ -234,6 +234,63 @@ test.describe('Tooltip', () => {
     await page.keyboard.press('Escape');
     await expect(tooltip).toBeHidden();
   });
+  test('waits under the pointer, stands over the button, and stays while the pointer goes to it', async ({
+    page,
+  }) => {
+    const tooltip = page.getByRole('tooltip');
+    const target = button(page, 'Annuler');
+    await page.mouse.move(1, 1);
+    await target.hover();
+    await page.waitForTimeout(700);
+    await expect(tooltip).toHaveCount(0);
+    await expect(tooltip).toBeVisible();
+    const [over, under] = [await tooltip.boundingBox(), await target.boundingBox()];
+    if (!over || !under) throw new Error('Not drawn');
+    expect(under.y - over.y - over.height).toBeCloseTo(6, 0);
+    expect(over.x + over.width / 2).toBeCloseTo(under.x + under.width / 2, 0);
+    await tooltip.hover();
+    await page.waitForTimeout(700);
+    await expect(tooltip).toBeVisible();
+    await button(page, 'Gras').hover();
+    await expect(tooltip).toHaveCount(0);
+    // Pressed, the button needs no more help.
+    await target.hover();
+    await expect(tooltip).toBeVisible();
+    await target.click();
+    await expect(tooltip).toHaveCount(0);
+  });
+  test('stays closed when its button comes under a still pointer after a key', async ({ page }) => {
+    const tooltip = page.getByRole('tooltip');
+    const target = button(page, 'Annuler');
+    const place = await target.boundingBox();
+    if (!place) throw new Error('Not drawn');
+    await page.evaluate(() => scrollTo(0, 200));
+    await page.mouse.move(place.x + 10, place.y + 10);
+    await page.keyboard.press('a');
+    await page.evaluate(() => scrollTo(0, 0));
+    await expect(target).toHaveAttribute('data-hovered');
+    await page.waitForTimeout(2000);
+    await expect(tooltip).toHaveCount(0);
+    // The hand is back on the pointer.
+    await page.mouse.move(1, 1, { steps: 5 });
+    await page.mouse.move(place.x + 10, place.y + 10, { steps: 5 });
+    await expect(tooltip).toBeVisible();
+  });
+  test('stands under its button when there is no room above, and never out of the window', async ({
+    page,
+  }) => {
+    const target = button(page, 'Annuler');
+    await target.evaluate((element) =>
+      Object.assign(element.style, { position: 'fixed', top: '0', right: '0' }),
+    );
+    await page.keyboard.press('Tab');
+    await target.focus();
+    const over = await page.getByRole('tooltip').boundingBox();
+    const under = await target.boundingBox();
+    if (!over || !under) throw new Error('Not drawn');
+    expect(over.y - under.y - under.height).toBeCloseTo(6, 0);
+    expect(over.x + over.width).toBeLessThanOrEqual((page.viewportSize()?.width ?? 0) - 11);
+  });
 });
 
 test.describe('Banner', () => {

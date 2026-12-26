@@ -477,6 +477,7 @@ export const texts = {
       place: 'Une grande carte, deux chiffres',
       reference: 'Un document complet',
     } satisfies Record<Angle, string>,
+    dossier: 'Trois pages : l’essentiel, le détail, puis les valeurs',
     grid: 'La mise en page de départ',
     templateHint: 'Changer de gabarit garde tous vos blocs et les replace. « Annuler » revient en arrière.',
     goneTemplate:
@@ -533,6 +534,8 @@ export const texts = {
   },
   data: {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
+    someRefused:
+      'Une partie des données vous est fermée : l’infographie montre le reste, avec vos propres droits.',
     raisedThreshold: 'Le seuil de diffusion a été relevé : certaines valeurs ne sont plus montrées.',
     unread: 'MapStudio n’a pas pu lire la définition de cet indicateur.',
     // Then the cause, a whole sentence.
@@ -603,3 +606,25 @@ export const texts = {
   },
   notFound: { title: 'Page introuvable', home: 'Revenir à la bibliothèque' },
 } as const;
+
+const every = {
+  month: 'tous les mois',
+  quarter: 'tous les trimestres',
+  'half-year': 'tous les semestres',
+  year: 'tous les ans',
+} as const;
+
+export const everyTexts = {
+  /** The link of the library. Without any due: those whose period is fixed. */
+  link: (due: number) => (due > 0 ? `${due} à actualiser` : 'Actualisations à régler'),
+  every: 'Actualiser',
+  everyOptions: { ...every, never: 'jamais' },
+  everyChanged: (value: keyof typeof every | null) =>
+    `Actualiser : ${value === null ? 'jamais' : every[value]}`,
+} as const;
+
+/** For a list to choose from. */
+export const EVERY = Object.entries(everyTexts.everyOptions).map(([value, label]) => ({
+  value: value as keyof typeof everyTexts.everyOptions,
+  label,
+}));

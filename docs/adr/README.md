@@ -9,7 +9,7 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 
 | N° | Titre | Statut |
 | --- | --- | --- |
-| 01 | [Front autonome, SDK cantonné à la carte](0001-standalone-front-end.md) | acceptée |
+| 01 | [Front autonome, SDK cantonné à la carte](0001-standalone-front-end.md) | acceptée, amendée par [ADR-78](0078-browser-components-first.md) (base des composants accessibles) |
 | 02 | [Données lues par le navigateur, sans compte de service](0002-browser-side-data-access.md) | acceptée, amendée par [ADR-60](0060-delegated-token-jobs.md) pour les travaux longs |
 | 03 | [Grille automatique, placement libre en mode avancé](0003-automatic-grid-free-placement.md) | acceptée |
 | 04 | [Une page d'abord, plusieurs pages en phase 5](0004-single-page-first.md) | acceptée |
@@ -85,3 +85,5 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 74 | [Redistribution du SDK des cartes](0074-map-sdk-redistribution.md) | proposée ; attend la réponse du propriétaire, publication du SDK non autorisée |
 | 75 | [Appliquer un style sans gêner](0075-style-without-disturbing.md) | acceptée, précise [ADR-71](0071-live-maps-in-editor.md) ; poste type non mesuré |
 | 76 | [Petits effectifs : une seule répartition par page, et des groupes réunis](0076-one-grouping-per-page.md) | acceptée, remplace [ADR-73](0073-masking-over-two-groupings.md) |
+| 77 | [Ce qui part vers le fournisseur de l'assistant, champ par champ](0077-assistant-context.md) | acceptée, précise [ADR-36](0036-data-protection-and-ai-oversight.md), [ADR-39](0039-tokenless-gateway.md) et [ADR-42](0042-pluggable-model-provider.md) ; aucun fournisseur réel essayé |
+| 78 | [Composants du navigateur quand ils rendent le même service](0078-browser-components-first.md) | acceptée, amende [ADR-01](0001-standalone-front-end.md) ; Firefox, Safari et lecteur d'écran non essayés |
