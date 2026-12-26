@@ -29,6 +29,7 @@ import styles from './map-panel.module.css';
 import type { MapSession, OpenMaps } from './open.ts';
 import { RenderSection } from './RenderSection.tsx';
 import { isLost, ratiosOf, toLimits } from './recipes.ts';
+import { recoloured } from './redraw.ts';
 import { createRestyle } from './restyle.ts';
 import { StyleFields } from './StyleFields.tsx';
 import { Suggestions } from './Suggestions.tsx';
@@ -256,6 +257,7 @@ function LayerPanel({
   };
 
   const { renderer } = style ?? {};
+  const hasOldColors = useMemo(() => style !== null && recoloured(style, theme) !== null, [style, theme]);
   const isClassed = spec?.type === 'classes' && renderer?.type === 'classBreaks';
   const { bins, hasFailed } = useBins(maps, {
     ...{ id, key, mayRead: (layer) => refusal(layer) === undefined },
@@ -380,7 +382,10 @@ function LayerPanel({
               {style?.edited ? say.settings.refreshErase : say.settings.refresh}
             </Button>
           )}
-          <StyleFields {...{ spec, renderer, chosen, field, policy, theme, context }} onChange={choose}>
+          <StyleFields
+            {...{ spec, renderer, chosen, field, policy, theme, context, hasOldColors }}
+            onChange={choose}
+          >
             {limits && (
               <>
                 <h3>{say.breaks.title}</h3>

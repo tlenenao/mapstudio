@@ -6,7 +6,7 @@ import { Link, useLocation, useSearch } from 'wouter';
 import type { DataSession } from '../data/open.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import { Unavailable, useAnswer } from '../SignedIn.tsx';
-import type { Session } from '../session.ts';
+import { firstSkinOf, type Session } from '../session.ts';
 import { createTexts as say } from '../texts/create.ts';
 import { texts } from '../texts.ts';
 import styles from './create.module.css';
@@ -120,6 +120,8 @@ function Steps({ session }: { session: DataSession }): ReactNode {
           <VariantStep
             // Nothing of another choice stays on the screen.
             key={search}
+            // Of the settings read since: a charter may have been published.
+            firstSkin={firstSkinOf(settings.skins)}
             {...{ session, entityName: name, back: addressOf({ ...flow, back: 'place' }) }}
             choice={{ ...choice, format }}
           />

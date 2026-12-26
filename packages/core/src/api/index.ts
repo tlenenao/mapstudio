@@ -41,6 +41,8 @@ export const appSettingsSchema = z.strictObject({
   // An unknown one throws at each use.
   timeZone: z.string().refine(isTimeZone),
   ...catalogueFields,
+  // Of the person who asks, and offered to no one else.
+  ownSkins: catalogueFields.skins,
   // Of the whole catalogue, for `withPageThreshold`: every version counts, those that are no longer offered too.
   thresholds: z.array(layerThresholdSchema),
   // The same for the maps, with the indicator to sign for.

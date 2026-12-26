@@ -8,6 +8,7 @@
   - Ses couleurs deviennent les jetons primaire, accent et neutres. Une police absente du catalogue cède la place à celle de la charte.
   - Contraste et corps minimal s'appliquent toujours.
   - Un auteur se sert d'un thème importé pour ses documents ; l'administrateur peut en faire un habillage d'organisation.
+  - Les graphiques d'Institutionnel (`institutional@1`) ont changé de couleurs après sa première écriture, pour rester distincts sans leur teinte. Le numéro n'a pas changé : aucune page n'était encore en service. Une fois MapStudio en service, un tel changement demande une nouvelle version de l'habillage.
 - **Écartées** : un seul habillage ; les trois habillages fixes sans extension.
 
 ## Résultat du spike S3 (2026-12-24)

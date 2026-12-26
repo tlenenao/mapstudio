@@ -3,8 +3,10 @@ import {
   type LayerFacts,
   neutralSpec,
   type PageTheme,
+  SKINS,
   type Statistics,
   type StyleSpec,
+  themeOf,
 } from '@mapstudio/core';
 import type { OpenMap } from '@mapstudio/map';
 import { expect, test, vi } from 'vitest';
@@ -133,6 +135,21 @@ test('a palette is one step at once, with the drawing of its own choice, and ask
   // The same choice again is no step.
   expect(await it.apply(reversed)).toBe(true);
   expect(it.set).toHaveBeenCalledOnce();
+});
+test('the same palette again takes the colours of the new skin, with the same limits', async () => {
+  const it = world();
+  it.theme = themeOf('editorial@1', SKINS) as PageTheme;
+  await drawnWith(it);
+  const before = it.style;
+  it.theme = themeOf('institutional@1', SKINS) as PageTheme;
+  expect(await it.apply(classes())).toBe(true);
+  expect(it.set).toHaveBeenCalledOnce();
+  expect(it.style?.spec).toEqual(before?.spec);
+  expect(it.style?.renderer).not.toEqual(before?.renderer);
+  expect(limitsOf(it.style)).toEqual(limitsOf(before));
+  expect(await it.apply(classes())).toBe(true);
+  expect(it.set).toHaveBeenCalledOnce();
+  expect(it.asked).toEqual([]);
 });
 test('a method waits for its statistics, then is one step; the choice is known meanwhile', async () => {
   const it = world();

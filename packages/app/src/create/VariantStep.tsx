@@ -36,7 +36,7 @@ import { createMeasurer, type Measurer } from '../text/freeze.ts';
 import { createTexts as say } from '../texts/create.ts';
 import { libraryTexts } from '../texts/library.ts';
 import { texts } from '../texts.ts';
-import { FIRST_SKIN, pageThemeOf, ranked } from '../theme.ts';
+import { learnSkins, pageThemeOf, ranked } from '../theme.ts';
 import styles from './create.module.css';
 import { catalogueOf } from './flow.ts';
 
@@ -74,6 +74,7 @@ function createTurns() {
 }
 type Page = {
   session: DataSession;
+  firstSkin: string;
   entityName: string | undefined;
   metadata: ComposeInput['metadata'];
   measurer: Measurer | null;
@@ -83,7 +84,7 @@ type Page = {
 };
 const Card = memo(function Card({
   variant,
-  page: { session, entityName, metadata, measurer, isLost, inTurn },
+  page: { session, firstSkin, entityName, metadata, measurer, isLost, inTurn },
   onDrawn,
   onChoose,
 }: {
@@ -96,8 +97,8 @@ const Card = memo(function Card({
   const asked = useBlockData(session, variant.definition);
   const definition = useMemo(() => {
     const settled = settledOf(variant, asked);
-    return settled && { ...settled, parameters: { ...settled.parameters, theme: FIRST_SKIN } };
-  }, [variant, asked]);
+    return settled && { ...settled, parameters: { ...settled.parameters, theme: firstSkin } };
+  }, [variant, asked, firstSkin]);
   // Another form may ask for more: a map wants its contours. What is the same is asked once.
   const results = useBlockData(session, definition ?? variant.definition);
   const versions = useVersions(session, definition ?? variant.definition);
@@ -185,17 +186,22 @@ const Card = memo(function Card({
 /** The pages to start from, each as it will open. A new one for each choice. */
 export function VariantStep({
   session,
+  firstSkin,
   choice,
   entityName,
   back,
 }: {
   session: DataSession;
+  /** That of the pages: the charter, or the first one of the application. */
+  firstSkin: string;
   choice: Choice;
   entityName: string | undefined;
   /** Where to choose another place or period. */
   back: string;
 }): ReactNode {
   const { auth, settings }: { auth: DataSession['auth']; settings: AppSettings } = session;
+  // Before the first page made with it. Learning them again changes nothing.
+  useMemo(() => firstSkin && learnSkins(settings.skins), [firstSkin, settings]);
   const [, navigate] = useLocation();
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [variants] = useState(() => variantsOf(choice, catalogueOf(settings)));
@@ -251,8 +257,8 @@ export function VariantStep({
     [api, navigate],
   );
   const page = useMemo(
-    () => ({ session, entityName, metadata, measurer, isLost, inTurn }),
-    [session, entityName, metadata, measurer, isLost, inTurn],
+    () => ({ session, firstSkin, entityName, metadata, measurer, isLost, inTurn }),
+    [session, firstSkin, entityName, metadata, measurer, isLost, inTurn],
   );
   const { width, height } = FORMATS[choice.format];
   if (variants.length === 0)

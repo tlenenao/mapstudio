@@ -466,10 +466,20 @@ export const texts = {
       institutional: 'Bandeaux pleins, plusieurs couleurs',
       sober: 'Titres fins, une couleur sur fond pâle',
     } satisfies Record<SkinBase, string>,
+    olderSkin: 'Une version plus récente existe.',
+    importedSkin: 'Importé, visible dans votre liste seulement',
+    importSkin: 'Importer un thème…',
     // The label of the history.
     chosen: (skin: string) => `Habillage : ${skin}`,
     firstSkin:
       'Cette infographie garde son habillage d’origine. En choisir un autre change toute la page, sans toucher aux textes ni aux données.',
+    unreadSkin:
+      'L’habillage de cette infographie n’a pas pu être lu : MapStudio ne répond pas. Il réessaie tout seul. En attendant, la page ne peut être ni affichée ni exportée.',
+    lostSkin:
+      'Votre session a expiré : l’habillage de cette infographie n’a pas pu être lu. En attendant, la page ne peut être ni affichée ni exportée.',
+    refusedSkin:
+      'MapStudio a refusé de lire l’habillage de cette infographie. En attendant, la page ne peut être ni affichée ni exportée.',
+    retry: 'Réessayer',
     goneSkin: 'L’habillage de cette infographie n’est plus disponible. Voici l’habillage Éditorial.',
     notLoaded: 'Les réglages de la page n’ont pas pu être chargés.',
   },

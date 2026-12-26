@@ -1,13 +1,34 @@
-import { DEFAULT_THEME, type Definition, type PageTheme, pageOf, SKINS, themeOf } from '@mapstudio/core';
+import {
+  CHARTER_SKIN,
+  DEFAULT_THEME,
+  type Definition,
+  type PageTheme,
+  pageOf,
+  SKINS,
+  type Skin,
+  skinSchema,
+  themeOf,
+} from '@mapstudio/core';
 import { type BlockData, isData } from './data/bindings.ts';
 import { slotAfterSlot } from './page/compose.ts';
+import { ApiFailure, codeOf, type SignedRequest } from './persistence/api.ts';
 
 /** That of a new page, and of one whose skin is gone. */
-export const FIRST_SKIN = 'editorial@1';
+const FIRST_SKIN = 'editorial@1';
+const refOf = ({ id, version }: Skin) => `${id}@${version}`;
+const known = new Map(SKINS.map((skin) => [refOf(skin), skin]));
+/** Those of the service: a reference always means the same skin. */
+export const learnSkins = (skins: readonly Skin[]): void => {
+  for (const skin of skins) known.set(refOf(skin), skin);
+};
+/** The logo of the organisation, an image of the service: that of its charter, the last one. */
+export const logoOf = (skins: readonly Skin[]): string | undefined =>
+  skins.find(({ id }) => id === CHARTER_SKIN)?.logo;
+export const skinOf = (ref: string): Skin | undefined => known.get(ref);
 const built = new Map<string, PageTheme>();
 /** The same object for the same reference. Null: no such skin. */
 export function skinTheme(ref: string): PageTheme | null {
-  const theme = built.get(ref) ?? themeOf(ref, SKINS);
+  const theme = built.get(ref) ?? themeOf(ref, [...known.values()]);
   if (theme) built.set(ref, theme);
   return theme;
 }
@@ -37,4 +58,25 @@ export function ranked(
     if (data) all.set(block.id, { ...data, rank });
   }
   return all;
+}
+
+/**
+ * Learns one that the settings do not offer: an earlier version, or the skin of someone else. Gone, or written by
+ * another version of the service, it stays unknown. Rejects when nobody can say yet.
+ */
+export async function readSkin(request: SignedRequest, ref: string): Promise<void> {
+  if (known.has(ref)) return;
+  try {
+    const response = await request('GET', `/api/catalogue/skin/${ref.replace('@', '/')}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    const answer = await response.json().catch(() => {
+      throw new ApiFailure('unavailable');
+    });
+    const { data } = skinSchema.safeParse(answer?.content);
+    if (data) learnSkins([data]);
+  } catch (error) {
+    const code = codeOf(error);
+    if (code !== 'not-found' && code !== 'unreadable') throw error;
+  }
 }
