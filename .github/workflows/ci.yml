@@ -94,6 +94,16 @@ jobs:
         run: pnpm exec playwright test --project=parts --project=scenarios --shard=${{ matrix.part }}/8
       - if: matrix.part == 'speed'
         run: pnpm exec playwright test --project=speed --workers=1
+      # The screen when a test failed. Invented data only: anyone can download it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          {
+            name: "browser-${{ matrix.part }}",
+            path: test-results,
+            retention-days: 7,
+            if-no-files-found: ignore,
+          }
   # The atlas from the screen to the PDF: the real service, its database and the real renderer. Only the Portal is false.
   chain:
     runs-on: ubuntu-latest
