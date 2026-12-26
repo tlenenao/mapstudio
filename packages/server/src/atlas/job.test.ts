@@ -204,7 +204,7 @@ describeWithDatabase('the atlas of a page', () => {
     const ask = (changes: object, more: object = {}) =>
       failureOf(atlasKind({ ...deps(), ...more })(runOf(definition, changes)));
     expect(await ask({ codes: ['Z06', "x' or 1=1"] })).toEqual(['source', "x' or 1=1"]);
-    expect(layers.calls.map(({ params }) => params.where).join()).not.toContain('1=1');
+    expect(layers.calls.map(({ params }) => params.where).join()).not.toContain("x'");
     expect(await ask({ level: 'other' })).toEqual(['source', undefined]);
     expect(await ask({ revision: 2 })).toEqual(['changed', undefined]);
     expect(await ask({ definition: await stored(model(), 'basil') })).toEqual(['changed', undefined]);
@@ -225,7 +225,7 @@ describeWithDatabase('the atlas of a page', () => {
   test('more pages than the renderer joins at once: in several times, in order', async () => {
     const zones = Array.from({ length: 40 }, (_, i) => {
       const code = `N${String(i).padStart(2, '0')}`;
-      return { OBJECTID: i + 1, code, name: `Zone ${code}`, sector_code: 'S1', population: 100 };
+      return { OBJECTID: i + 1, code, name: `Zone ${code}`, sector_code: 'S1', residents: 100 };
     });
     vi.stubGlobal('fetch', async (address: string, init: RequestInit) => {
       const url = String(address);
