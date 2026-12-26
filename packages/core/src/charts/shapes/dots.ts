@@ -1,7 +1,19 @@
 import { type SvgNode, TOGETHER } from '../../schema/index.ts';
 import { tint } from '../../theme/colors.ts';
 import { endsIn, isOutside, outsideNote } from '../axis.ts';
-import { ASCENT, clean, element, legend, MIDDLE, max, namesOf, type Pen, round, shorten } from '../draw.ts';
+import {
+  ASCENT,
+  clean,
+  element,
+  legend,
+  MIDDLE,
+  max,
+  namesOf,
+  type Pen,
+  round,
+  shorten,
+  wrap,
+} from '../draw.ts';
 import { OTHERS } from '../points.ts';
 import { drawAxis } from '../scales.ts';
 import type { ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
@@ -234,7 +246,8 @@ const relation = (sized: boolean) => (input: ChartInput) => {
     const lost = readings.flatMap(({ unitName }, i) =>
       names[i]?.join(' ').toLowerCase().includes(unitName.toLowerCase()) ? [] : [`${UNITS[i]} : ${unitName}`],
     );
-    const notes = [...lost, ...said];
+    // On several lines, rather than no drawing.
+    const notes = [...lost.flatMap((text) => wrap(text, width, 4, pen.measure)), ...said];
     const [nameX, nameY, nameSize] = names as [string[], string[], string[] | undefined];
 
     const layout = (reserved: readonly string[]): { fits: boolean; drawn: Drawn } | null => {

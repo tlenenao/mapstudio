@@ -114,8 +114,9 @@ test('two axes: a long name is cut before its unit, chosen by the author or not'
   // Too long for the two lines of a name: alone, as for a line.
   const unit = 'réparations pour mille habitants et par an, hors reprises';
   const result = resultOf({ name: long, unit, points: groups(60, 72, 65, 90), total: null });
-  const texts = textsOf(draw('scatter', inputWith(result, neutralOptions(), others), 45, 90)).join(' ');
-  expect(texts).toContain(unit);
+  const sides = [...others, ...others] as never[];
+  const texts = textsOf(draw('bubble', inputWith(result, neutralOptions(), sides), 60, 90)).join(' ');
+  expect(texts).toContain(`Unité horizontale : ${unit}`);
 });
 test('a title that no axis takes is told', () => {
   expect(chartProblems('bar', inputWith(MONTHS, titled('Coût')))).toEqual(['axis-ignored']);
