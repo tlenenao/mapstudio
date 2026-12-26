@@ -24,6 +24,8 @@ const failures: Record<JobFailure, string> = {
   page: 'Une page est incomplète : le travail s’est arrêté. Vérifiez la page modèle, puis relancez-le.',
   'heavy-images':
     'Les images importées de la page pèsent plus de 8 Mo ensemble : le travail s’est arrêté. Remplacez les plus lourdes par de plus légères.',
+  'no-place':
+    'Une carte n’a pas pu être cadrée sur une entité : ses contours manquent. Le travail s’est arrêté. Retirez cette entité du choix, ou retirez les cartes de la page.',
   'heavy-map':
     'Les cartes imprimées d’une page sont trop lourdes : plus de 8 Mo pour une carte, ou 28 Mo ensemble. Le travail s’est arrêté. Réduisez les cartes, ou choisissez un fond plus simple.',
   'too-large': 'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités.',
@@ -49,6 +51,8 @@ export const jobTexts = {
     waiting: 'Donnez votre accord dans la page du Portal. Si elle ne s’est pas ouverte, utilisez ce lien :',
     open: 'Ouvrir la page d’autorisation',
     again: 'Recommencer',
+    mapRefused:
+      'Une carte de la page montre une couche protégée, ou que MapStudio n’a pas pu vérifier. Fermez, changez ou retirez cette carte, puis recommencez.',
     notAsked: 'Le travail n’a pas pu être demandé. Réessayez dans un instant.',
   },
   progress: {

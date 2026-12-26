@@ -26,6 +26,11 @@ export const texts = {
   again: 'Réessayer',
   notRead: 'La page ou ses entités n’ont pas pu être lues. Réessayez dans un instant.',
   maps: 'Lecture des cartes…',
+  framing: {
+    all: 'Chaque carte sera cadrée sur l’entité de sa page.',
+    replaced: (names: string) => `Votre cadrage sera remplacé : ${names}.`,
+    kept: (names: string) => `Garde son cadrage, pour situer une autre carte : ${names}.`,
+  },
   /** `why`: a whole sentence. */
   map: (name: string, why: string) => (name ? `Carte « ${name} » : ${why}` : why),
   oneScale: (title: string) =>
@@ -41,6 +46,8 @@ export const texts = {
     protected:
       'Ces données ont un seuil de protection : elles ne peuvent pas être réunies dans un atlas. En comparant ses pages, on retrouverait les petits nombres masqués.',
     'no-zoning': 'Les indicateurs de cette page ne se répartissent dans aucun zonage.',
+    'no-outlines': (zoning: string) =>
+      `Les cartes doivent être cadrées sur chaque entité, et le zonage « ${zoning} » n’a pas de contours. Choisissez un autre zonage, ou retirez les cartes de la page.`,
     'not-own': 'Seule la personne à qui appartient cette infographie peut en faire un atlas.',
   },
 };

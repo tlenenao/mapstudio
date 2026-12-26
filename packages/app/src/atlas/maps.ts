@@ -4,6 +4,7 @@ import {
   type BlockOf,
   type Definition,
   followed,
+  framedMaps,
   pageOf,
 } from '@mapstudio/core';
 import { createPortalContents } from '@mapstudio/data';
@@ -79,6 +80,7 @@ export async function readPrints(
     document.body.append(place);
     const today = Temporal.Now.plainDateISO(settings.timeZone).toString();
     const prints: AtlasPrint[] = [];
+    const kept = new Set(framedMaps(blocks).kept);
     let wkid: number | undefined;
     for (const block of drawn) {
       doing = block;
@@ -116,7 +118,11 @@ export async function readPrints(
         prints.push(print.data);
         // The place of the entity is read once, in one projection.
         wkid ??= wkidOf(template);
-        if (wkid !== wkidOf(template)) throw new Refused(texts.projections);
+        if (
+          wkid !== wkidOf(template) ||
+          (kept.has(block) && own.extent !== 'auto' && own.extent.wkid !== wkid)
+        )
+          throw new Refused(texts.projections);
       } finally {
         map.close();
       }

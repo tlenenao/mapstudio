@@ -149,6 +149,8 @@ export const jobFailureSchema = z.enum([
   'page',
   // Those of the page weigh too much together.
   'heavy-images',
+  // An entity has no outline, or its zoning none at all: no map can be framed on it.
+  'no-place',
   // A printed map is too heavy, or all those of a page together.
   'heavy-map',
   // One file cannot hold all the pages.

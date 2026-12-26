@@ -1,15 +1,19 @@
 import {
   type AtlasPrint,
+  type Block,
   type Definition,
   type DefinitionRecord,
   fixedTexts,
+  framedMaps,
   hasMap,
   type JobPlan,
+  pageOf,
 } from '@mapstudio/core';
 import { Banner, Button, Dialog, Select, TextField } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import type { DataSession } from '../data/open.ts';
 import type { ActionProps } from '../editor/ActionsMenu.tsx';
+import { nameOf } from '../editor/announce.ts';
 import Launch from '../jobs/Launch.tsx';
 import { createRequest } from '../persistence/api.ts';
 import { createJobsClient } from '../persistence/jobs.ts';
@@ -22,6 +26,8 @@ import { type Entity, judged, type Order, refusalOf, zoningsOf } from './setting
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 // Whatever the case and the accents.
 const folded = (words: string) => words.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+const named = (blocks: readonly Block[]) => blocks.map((block) => `« ${nameOf(block)} »`).join(', ');
 
 type Read = { record: DefinitionRecord; data: DataSession; refusal: string | null; own: string | null };
 type Listed = { level: string; entities: readonly Entity[]; withoutCode: number };
@@ -134,9 +140,14 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
   const { pages, refusal } = useMemo(
     () =>
       read && !read.refusal
-        ? judged(read.record.definition, read.data.settings, chosen)
+        ? judged(
+            read.record.definition,
+            read.data.settings,
+            zonings.find(({ id }) => id === level),
+            chosen,
+          )
         : { pages: 0, refusal: null },
-    [read, chosen],
+    [read, zonings, level, chosen],
   );
   const shown = useMemo(() => {
     const words = folded(search.trim());
@@ -168,6 +179,7 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
   const toggle = (code: string) => setLeft((before) => before.symmetricDifference(new Set([code])));
   const isReady = entities !== null && prints !== null && !failure;
   const lasting = read?.refusal ?? null;
+  const maps = framedMaps(read ? pageOf(read.record.definition).blocks : []);
   const isToCheck = fixed.length > 0 && !isChecked;
   return (
     <Dialog
@@ -236,6 +248,15 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
               ]}
               onChange={setOrder}
             />
+            {maps.framed.length > 0 && (
+              <p>
+                {[
+                  texts.framing.all,
+                  ...(maps.replaced.length > 0 ? [texts.framing.replaced(named(maps.replaced))] : []),
+                  ...(maps.kept.length > 0 ? [texts.framing.kept(named(maps.kept))] : []),
+                ].join(' ')}
+              </p>
+            )}
             {fixed.length > 0 && (
               <section className={styles.fixed} aria-labelledby="atlas-fixed">
                 <Banner tone="warning">
