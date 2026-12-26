@@ -15,7 +15,7 @@ MapStudio n'a été essayé qu'avec un Portal simulé. Cette liste réunit ce qu
    - `http://127.0.0.1:21000/auth/callback`
    - `http://127.0.0.1:21000/api/jobs/return`
 3. Choisir un compte d'essai, sans droit d'administration, une couche et une carte web qu'il peut lire.
-4. Écrire les réglages dans le fichier `.env.portal` à la racine du dépôt, que Git ignore :
+4. Écrire les réglages dans un nouveau fichier `.env.portal`, que Git ignore, à la racine du dépôt (pour l'obtenir, voir la partie 2) :
 
    ```sh
    PORTAL_URL=https://portal.example/portal
@@ -34,17 +34,27 @@ MapStudio n'a été essayé qu'avec un Portal simulé. Cette liste réunit ce qu
 
 `PORTAL_URL`, `OAUTH_CLIENT_ID`, `TRUSTED_URLS` et `PUBLIC_URLS` ont le même sens que dans [`deploy/.env.example`](../deploy/.env.example) : une fois bons ici, les y recopier.
 
+`PUBLIC_URL` s'écrit sans dossier ni « / » à la fin, tout en minuscules. Une adresse va dans une seule des deux listes. Le script refuse ici ce que MapStudio refuserait au démarrage.
+
 ## 2. Lancer le contrôle (5 minutes)
 
-Il demande Node (version de `.nvmrc`) et rien d'autre, sur un poste qui joint le Portal :
+Il faut un poste qui joint le Portal, sans rien y installer d'autre que Node :
+
+1. **Le dépôt.** Sur sa page GitHub, « Code » puis « Download ZIP », et décompresser  ; ou `git clone`, avec l'adresse que ce même bouton montre. Ouvrir un terminal dans ce dossier, celui qui contient `package.json`.
+2. **Node**, à la version écrite dans le fichier `.nvmrc`, depuis [nodejs.org](https://nodejs.org/fr/download). `node --version` la montre. Une version plus ancienne s'arrête sur `Unknown file extension ".ts"` ou ne fait rien.
+3. **Lancer** :
 
 ```sh
 node --use-system-ca --env-file=.env.portal scripts/check-real-portal.mjs
 ```
 
+`node: .env.portal: not found` : le fichier de réglages manque, ou le terminal n'est pas à la racine du dépôt. Le créer comme au point 4 de « Préparer » ; sous Windows, vérifier qu'il ne s'appelle pas `.env.portal.txt`.
+
 Le script montre une adresse, deux fois. L'ouvrir dans un navigateur et se connecter avec le **même** compte d'essai. Avec `http://127.0.0.1:21000`, la suite se fait seule, si le navigateur est sur ce poste. Sinon, copier l'adresse entière où le navigateur est revenu, même sur une page d'erreur, et la coller dans le terminal : elle porte un code qui ne sert qu'une fois, aussitôt utilisé.
 
-Il ne modifie rien dans le Portal, ne demande jamais de mot de passe, et n'affiche ni n'écrit aucun jeton. À la fin, ou s'il est interrompu par Ctrl+C, il ferme les deux connexions qu'il a ouvertes.
+Il ne modifie rien dans le Portal, ne demande jamais de mot de passe, et n'affiche ni n'écrit aucun jeton. À la fin, il ferme les deux connexions qu'il a ouvertes. Il le fait aussi quand il est interrompu par Ctrl+C, quand le terminal se ferme ou quand le système l'arrête : lui laisser 20 secondes. Tué de force, il ne peut rien fermer.
+
+**S'il dit qu'une connexion est peut-être restée ouverte**, elle finit seule, en 10 heures au plus. Pour ne pas attendre : dans le Portal, supprimer l'élément de l'application d'essai, puis en enregistrer une autre, qui aura un nouvel identifiant. Ne pas le faire si MapStudio se sert déjà de cette application. Ce remède n'a pas été essayé sur un vrai Portal.
 
 | Mot | Sens |
 | --- | --- |
@@ -52,6 +62,8 @@ Il ne modifie rien dans le Portal, ne demande jamais de mot de passe, et n'affic
 | `ÉCHEC` | À régler ; la ligne « Que faire » dit comment |
 | `à savoir` | Une valeur à noter, qui ne bloque pas |
 | `pas essayé` | Il manque un réglage ou l'étape d'avant : l'essai n'est pas complet |
+
+**Quand MapStudio est déjà installé à `PUBLIC_URL`**, le bilan finit toujours par « L'essai n'est pas complet », même si tout va bien : le script ne peut pas essayer `/auth/callback`, que MapStudio efface aussitôt. Se connecter à MapStudio : si la bibliothèque s'ouvre, cette ligne est faite. Si c'est la seule ligne `pas essayé` et qu'il n'y a aucun `ÉCHEC`, l'essai est bon.
 
 ### Ce qu'il tranche
 
