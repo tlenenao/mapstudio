@@ -3,7 +3,7 @@ import { type ComponentType, type ReactNode, type RefObject, useState } from 're
 import { keepFocus } from '../focus.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import type { Session } from '../session.ts';
-import { texts } from '../texts/versions.ts';
+import { texts } from '../texts/actions.ts';
 
 export type ActionProps = {
   id: string;
@@ -26,7 +26,7 @@ export type Action = {
 
 const ACTIONS: readonly Action[] = [
   {
-    ...{ id: 'versions', label: texts.title, needs: 'read' },
+    ...{ id: 'versions', label: texts.versions, needs: 'read' },
     load: () => import('../versions/VersionsPanel.tsx'),
   },
   {

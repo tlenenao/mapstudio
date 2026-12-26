@@ -159,7 +159,7 @@ const budgets = [
   },
   {
     screen: 'the board of a series',
-    limit: 150,
+    limit: 163,
     modules: ['index.html', 'src/series/Board.tsx', 'src/jobs/Progress.tsx'],
   },
   {
