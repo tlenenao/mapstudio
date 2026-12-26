@@ -1,20 +1,12 @@
 // The preview of a page with maps, against the fake services, then against the file of the real export engine.
-import {
-  type Block,
-  convert,
-  type ExportRequest,
-  FORMATS,
-  neutralLayer,
-  newDefinition,
-  newMapBlock,
-} from '@mapstudio/core';
+import { type Block, convert, neutralLayer, newDefinition, newMapBlock } from '@mapstudio/core';
 import { ZONES } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
-import { exportPdf } from '../../render/src/export-pdf.ts';
 import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
+import { fileOf, HALF_MM, pictureOf, previewOf, shiftOf } from './printed.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const test = served.extend<{ maps: Maps }>({
@@ -216,47 +208,6 @@ test('a print that fails is told, and asked again at the next opening', async ({
   await expect(inState(page, 'printed')).toBeVisible({ timeout: 30_000 });
 });
 
-const FAR = 8;
-/**
- * How far the second picture is from the first one, in pixels: the shift that makes them the most alike, and what
- * still differs then, from 0 to 1. `moved`: a shift added to the second one, to see that the measure sees it.
- */
-const shiftOf = (page: Page, first: string, second: string, moved = 0) =>
-  page.evaluate(
-    async ([first, second, moved, far]) => {
-      const greyOf = async (base64: string) => {
-        const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(base64)]));
-        const { width, height } = image;
-        const pen = new OffscreenCanvas(width, height).getContext('2d') as OffscreenCanvasRenderingContext2D;
-        pen.fillStyle = '#ffffff';
-        pen.fillRect(0, 0, width, height);
-        pen.drawImage(image, 0, 0);
-        const { data } = pen.getImageData(0, 0, width, height);
-        const at = (x: number, y: number) => {
-          const i = 4 * (y * width + x);
-          return ((data[i] ?? 0) + (data[i + 1] ?? 0) + (data[i + 2] ?? 0)) / 765;
-        };
-        return { width, height, at };
-      };
-      const [a, b] = [await greyOf(first), await greyOf(second)];
-      const [width, height] = [Math.min(a.width, b.width), Math.min(a.height, b.height)];
-      let best = { x: Number.NaN, y: Number.NaN, differs: Number.POSITIVE_INFINITY };
-      for (let dx = -far; dx <= far; dx++)
-        for (let dy = -far; dy <= far; dy++) {
-          let [sum, count] = [0, 0];
-          for (let y = 2 * far; y < height - 2 * far; y += 2)
-            for (let x = 2 * far; x < width - 2 * far; x += 2) {
-              sum += Math.abs(a.at(x, y) - b.at(x + dx - moved, y + dy));
-              count++;
-            }
-          if (sum / count < best.differs) best = { x: dx, y: dy, differs: sum / count };
-        }
-      return best;
-    },
-    [first, second, moved, FAR] as const,
-  );
-const HALF_MM = convert(0.5, 'mm', 'px');
-
 test('the preview, the screen and the file of the export engine show the same map at the same place', async ({
   page,
   context,
@@ -264,52 +215,16 @@ test('the preview, the screen and the file of the export engine show the same ma
 }, info) => {
   service.seed(ID, pageOf(map(WEBMAPS.simple), OVER));
   await open(page);
-  // Of the size of the frame, whatever the zoom of the page.
-  const pictureOf = (selector: string) =>
-    page.locator(`${selector} img`).evaluate(
-      async (image: HTMLImageElement, [width, height]) => {
-        await image.decode();
-        const canvas = new OffscreenCanvas(width, height);
-        canvas.getContext('2d')?.drawImage(image, 0, 0, width, height);
-        return new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer()).toBase64();
-      },
-      [RECT.width, RECT.height].map((mm) => Math.round(convert(mm, 'mm', 'px'))) as [number, number],
-    );
-  const screen = await pictureOf('[data-map="picture"]');
+  const screen = await pictureOf(page, '[data-map="picture"]', RECT);
 
   await openPreview(page);
   await expect(inState(page, 'printed')).toBeVisible({ timeout: 30_000 });
-  const printed = await pictureOf('[data-print="printed"]');
-  const sheet = preview(page).getByRole('region', { name: 'Page imprimée' }).locator('> div > div');
-  const { x, y } = (await sheet.boundingBox()) ?? { x: 0, y: 0 };
-  const { width, height } = FORMATS['a4-portrait'];
-  const clip = { x, y, width: convert(width, 'mm', 'px'), height: convert(height, 'mm', 'px') };
-  const seen = await page.screenshot({ clip });
+  const printed = await pictureOf(page, '[data-print="printed"]', RECT);
+  const seen = await previewOf(page);
   await page.keyboard.press('Escape');
 
-  // What the application sends goes to the engine itself, in place of the service.
-  let sent: ExportRequest | null = null;
-  await page.route('**/api/definitions/*/exports', (route) => {
-    sent = route.request().postDataJSON() as ExportRequest;
-    return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' });
-  });
-  await page.getByRole('button', { name: 'Exporter…', exact: true }).click();
-  const file = page.waitForEvent('download', { timeout: 60_000 });
-  await page
-    .getByRole('dialog', { name: 'Exporter la page' })
-    .getByRole('button', { name: 'Exporter', exact: true })
-    .click();
-  await file;
-  const { document } = sent as unknown as ExportRequest;
-  expect(document.files).toHaveLength(1);
   const engine = await context.newPage();
-  await engine.goto('/render');
-  const { signal } = new AbortController();
-  const pdf = await exportPdf({ signal, open: (use) => use(engine) }, document, 'standard');
-  // Written in JavaScript, without types.
-  const reader = new URL('../../../scripts/pdf-checks/fidelity.mjs', import.meta.url).href;
-  const { drawPdf } = await import(reader);
-  const drawn: Buffer = await drawPdf(pdf, 96);
+  const { pdf, drawn } = await fileOf(page, engine);
   for (const [name, body, contentType] of [
     ['file.pdf', Buffer.from(pdf), 'application/pdf'],
     ['file.png', drawn, 'image/png'],
