@@ -8,7 +8,12 @@ import {
   MAX_FILE_BYTES,
   securityHeaders,
 } from '@mapstudio/core';
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyServerOptions } from 'fastify';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
 import type { Browsers } from './browsers.ts';
 import { composePage } from './compose.ts';
 import { exportFile, exportPrinterFile } from './export.ts';
@@ -20,6 +25,8 @@ import { documentToSvg } from './svg.ts';
 const TIMEOUT_MS = 2000;
 // Each check prints. A good answer serves for this time, so that callers cannot keep Chromium busy.
 const REUSE_MS = 3000;
+// Of the request of a file. A page without a map is far below.
+const HEAVY_BYTES = 10 * 1024 * 1024;
 
 // Of the parts, end to end in the body: "1234,5678".
 function lengthsOf(told: unknown, size: string | undefined): number[] {
@@ -103,8 +110,21 @@ export function buildRender(
 
   app.register(fastifyStatic, { root: appDir, wildcard: false, index: false });
   app.get('/render', async (_request, reply) => reply.sendFile('index.html'));
+  let composing: { over: Promise<void>; work: Promise<unknown> } | null = null;
+  let heavy = 0;
+  // Two exports with 28 MB of maps, and a page of a job beside them, do not fit in the memory. A person comes first: the
+  // page that is being composed ends, and no other begins.
+  const heavyFirst = async ({ headers }: FastifyRequest, reply: FastifyReply) => {
+    // Without its size, it may be anything.
+    if (Number(headers['content-length'] ?? Number.POSITIVE_INFINITY) < HEAVY_BYTES) return;
+    heavy++;
+    reply.raw.once('close', () => {
+      heavy--;
+    });
+    await composing?.over;
+  };
   // The service has checked the person, and says what the file is.
-  app.post('/render', { bodyLimit: MAX_EXPORT_BYTES }, async (request, reply) => {
+  app.post('/render', { bodyLimit: MAX_EXPORT_BYTES, onRequest: heavyFirst }, async (request, reply) => {
     const { success, data } = exportRequestSchema.safeParse(request.body);
     if (!success) throw failure(400, 'Not a document');
     const { output, document, block } = data;
@@ -121,17 +141,18 @@ export function buildRender(
   });
   // A page with its figures, already masked, for a job that no browser accompanies.
   // One at a time, whatever its weight: two pages of 20 MB of contours fill the memory. Another is refused before its
-  // body is read, so that those who wait hold nothing here. They ask again.
-  let composing: Promise<unknown> | null = null;
+  // body is read, so that those who wait hold nothing here. They ask again. The same while a heavy file is made.
   const alone = async (_request: unknown, reply: FastifyReply) => {
-    if (composing) throw failure(503, 'A page is already being composed');
-    composing = Promise.resolve();
+    if (composing || heavy > 0) throw failure(503, 'Another page fills the memory');
+    const { promise, resolve } = Promise.withResolvers<void>();
+    composing = { over: promise, work: Promise.resolve() };
     // Once the answer has left, or the client, and the browser is closed.
     reply.raw.once('close', () => {
-      composing
-        ?.catch(() => {})
+      composing?.work
+        .catch(() => {})
         .finally(() => {
           composing = null;
+          resolve();
         });
     });
   };
@@ -141,7 +162,7 @@ export function buildRender(
     if (!success) throw failure(400, 'Not a page to compose');
     request.body = undefined;
     const work = composePage(browsers, JSON.stringify(data), leavingOf(reply));
-    composing = work;
+    if (composing) composing.work = work;
     return work;
   });
 
