@@ -293,7 +293,8 @@ test(`${ANSWERS} answers at random: no exception, no definition that is not vali
 
   for (const turn of turns) expect(turnRequestSchema.parse(turn)).toEqual(turn);
   expect(JSON.stringify(turns)).not.toContain(SECRET);
-  // The test would say nothing if all of them were refused. Four need a list that is empty here, or a panel.
+  // The test would say nothing if all of them were refused. Two need a list that is
+  // empty here, and the editor leaves the background and the labels to its own panel.
   expect([...seen.applied].toSorted()).toEqual(
     APPLIED.filter(
       (name) => !['use-style', 'set-theme', 'set-basemap', 'set-labels'].includes(name),
