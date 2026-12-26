@@ -14,10 +14,10 @@ export type AssistantSettings = {
   agreement: boolean;
 };
 
-const FREE_URL = 'https://api.mistral.ai/v1';
-const FREE_MODEL = 'mistral-small-2603';
+export const FREE_URL = 'https://api.mistral.ai/v1';
+export const FREE_MODEL = 'mistral-small-2603';
 // One request each second for the whole account: another program that uses it takes its share.
-const FREE_GAP_MS = 1100;
+export const FREE_GAP_MS = 1100;
 
 // The message never repeats a value: an address may hold a password.
 function refuse(message: string): never {
@@ -45,7 +45,7 @@ const isLinkLocal = (address: string) => {
   return LINK_LOCAL.check(host, isIPv6(host) ? 'ipv6' : 'ipv4');
 };
 // Any other sign is an error of `fetch` whose message holds the header.
-const isKey = (key: string | null): key is string => key !== null && /^[\x21-\x7e]+$/.test(key);
+export const isKey = (key: string | null): key is string => key !== null && /^[\x21-\x7e]+$/.test(key);
 
 /**
  * Throws ConfigurationError at the start of the service. The names of a catalogue go to the provider: to the free
