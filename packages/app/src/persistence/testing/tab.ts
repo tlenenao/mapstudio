@@ -12,7 +12,7 @@ export async function settle(rounds = 40): Promise<void> {
   for (let round = 0; round < rounds; round++) await new Promise((resolve) => setImmediate(resolve));
 }
 
-/** What `localStorage` does of use here. */
+/** A storage that answers at once, for what a page leaves. */
 export function createNotes(): Storage {
   const held = new Map<string, string>();
   return {
