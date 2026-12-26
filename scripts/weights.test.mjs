@@ -42,6 +42,8 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/create/VariantStep.tsx': { imports: ['index.html'] },
     'src/admin/Admin.tsx': { imports: ['index.html'] },
     'src/admin/forms.tsx': { imports: ['index.html'] },
+    'src/admin/IndicatorCheck.tsx': { imports: ['index.html'] },
+    'src/admin/PoliciesTab.tsx': { imports: ['index.html'] },
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
     'src/reader/Reader.tsx': { imports: ['_react.js'] },
     'src/share/ShareDialog.tsx': { imports: ['_react.js'] },

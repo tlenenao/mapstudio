@@ -5,7 +5,11 @@ export const libraryTexts = {
   // With nothing on it, in the format chosen beside.
   blank: 'Page vide',
   creating: 'Création en cours…',
-  manage: 'Gérer les sujets et les indicateurs',
+  manage: {
+    indicators: 'Gérer les sujets et les indicateurs',
+    policies: 'Gérer les politiques des couches',
+    all: 'Gérer les sujets, les indicateurs et les politiques',
+  },
   tabs: 'Infographies',
   mine: 'Mes infographies',
   shared: 'Partagées avec moi',

@@ -60,7 +60,8 @@ export function createFakeCatalogue(rights: readonly Right[] = ['indicators']) {
       }
       const body = JSON.parse(String(init.body));
       written.push({ path: input, body });
-      if (!fake.rights.includes(kind === 'skin' ? 'settings' : 'indicators')) return refuse(403, 'forbidden');
+      if (!fake.rights.includes(['skin', 'layer-policy'].includes(kind) ? 'settings' : 'indicators'))
+        return refuse(403, 'forbidden');
       if (last === 'retire') {
         const { base, retired } = retireRequestSchema.parse(body);
         const versions = versionsOf(kind, id);

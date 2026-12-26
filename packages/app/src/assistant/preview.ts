@@ -1,0 +1,149 @@
+import {
+  type Action,
+  type Block,
+  commit,
+  createHistory,
+  type DataResult,
+  type Definition,
+  type Fact,
+  formatNumber,
+  type Known,
+  pageOf,
+  settle,
+  type Variant,
+} from '@mapstudio/core';
+import { type BlockData, inputIn, isData } from '../data/bindings.ts';
+import { preview as words } from '../texts/assistant.ts';
+import { type Applied, applierOf, type ListTools, type Refused, toolsAt } from './apply.ts';
+import { type Names, named } from './names.ts';
+import type { Keys, Look } from './turns.ts';
+
+type Results = ReadonlyMap<string, BlockData>;
+
+/** `off`: the person left it out. */
+export type Step = { index: number } & (Applied | { refused: Refused['refused'] | 'off' });
+export type Steps = { steps: readonly Step[]; definition: Definition };
+export const isApplied = (step: Step): step is { index: number } & Applied => 'recipe' in step;
+
+/**
+ * What a proposal does to a page, action after action, on a history of its own: the same checks as in the editor, whose
+ * store does not move. One that is refused does not stop the next ones.
+ */
+export function stepsOf(
+  actions: readonly Action[],
+  base: Definition,
+  tools: ListTools,
+  isOff: (index: number) => boolean = () => false,
+): Steps {
+  let history = createHistory(base);
+  const steps = actions.map((action, index): Step => {
+    if (isOff(index)) return { index, refused: 'off' };
+    const result = applierOf(action, history.definition, toolsAt(index, tools));
+    if ('refused' in result) return { index, ...result };
+    const { label, recipe } = result;
+    try {
+      const info = { id: `${index}`, at: '', author: { kind: 'assistant' }, label } as const;
+      ({ history } = commit(history, info, recipe));
+    } catch {
+      // Too large with the tables of the page.
+      return { index, refused: 'impossible' };
+    }
+    return { index, ...result };
+  });
+  return { steps, definition: history.definition };
+}
+
+export type Marks = {
+  // By identifier of block, on the page that is proposed.
+  shown: ReadonlyMap<string, 'added' | 'changed'>;
+  // Of the page before.
+  removed: readonly Block[];
+};
+export function marksOf(base: Definition, { steps, definition }: Steps): Marks {
+  const [before, after] = [base, definition].map(
+    (one) => new Map(pageOf(one).blocks.map((b) => [b.id, b])),
+  ) as [Map<string, Block>, Map<string, Block>];
+  const touched = new Set(steps.filter(isApplied).flatMap(({ blocks }) => blocks));
+  const shown = [...after.keys()].flatMap((id): [string, 'added' | 'changed'][] => {
+    if (!before.has(id)) return [[id, 'added']];
+    return touched.has(id) ? [[id, 'changed']] : [];
+  });
+  return { shown: new Map(shown), removed: [...before.values()].filter(({ id }) => !after.has(id)) };
+}
+
+/** `value`: null when it is protected on either side, for its difference would tell it. */
+export type FigureChange = { block: string; name: string; value: { before: string; after: string } | null };
+// As the words of a chart: one masked group would be the total minus the others.
+const isProtected = ({ totalMasked, points }: DataResult) =>
+  totalMasked === true || points.filter(({ masked }) => masked).length === 1;
+/** The totals of the blocks that change, before and after. Only once both are there, and only if they differ. */
+export function changesOf(
+  base: Definition,
+  after: Steps,
+  results: { before: Results; after: Results },
+  names: Names,
+): readonly FigureChange[] {
+  const { shown } = marksOf(base, after);
+  const resultOf = (from: Results, id: string) => {
+    const data = from.get(id);
+    return data?.status === 'ready' ? data.loaded.result : null;
+  };
+  return pageOf(after.definition).blocks.flatMap((block): FigureChange[] => {
+    if (!isData(block) || shown.get(block.id) !== 'changed') return [];
+    const [old, next] = [resultOf(results.before, block.id), resultOf(results.after, block.id)];
+    if (!old || !next) return [];
+    const about = { block: block.id, name: named(block, names) };
+    if (isProtected(old) || isProtected(next)) return [{ ...about, value: null }];
+    const write = (result: DataResult) =>
+      result.total === null ? words.missing : formatNumber(result.total, result);
+    const value = { before: write(old), after: write(next) };
+    return value.before === value.after ? [] : [{ ...about, value }];
+  });
+}
+
+export const isLoading = (definition: Definition, results: Results): boolean =>
+  pageOf(definition).blocks.some(
+    (block) => isData(block) && (results.get(block.id)?.status ?? 'loading') === 'loading',
+  );
+/** What the page says in the place of the data, or beside them. */
+export const missingOf = (definition: Definition, results: Results, names: Names): readonly string[] =>
+  pageOf(definition).blocks.flatMap((block) => {
+    const data = results.get(block.id);
+    const isMissing = data?.status === 'error' || (data?.status === 'ready' && data.failed);
+    return isMissing ? [named(block, names)] : [];
+  });
+/** The forms of a new page, once each of its data has come or failed. */
+export const settledOf = (variant: Variant, results: Results): Definition =>
+  settle(
+    variant,
+    new Map(
+      pageOf(variant.definition).blocks.flatMap((block) => {
+        const data = results.get(block.id);
+        return isData(block) && data?.status === 'ready' ? [[block.id, inputIn(block, data.loaded)]] : [];
+      }),
+    ),
+  );
+
+export const LOOK_MS = 10_000;
+export type Shown = { definition: Definition; facts: readonly Fact[] };
+/**
+ * The context of the page for the next turn. `change`: the page with these actions, and the same once its data are
+ * there. After ten seconds, or if they fail, the model goes on without them.
+ */
+export const createLook =
+  (deps: {
+    change: (actions: readonly Action[], keys: Keys) => { definition: Definition; shown: Promise<Shown> };
+    contextOf: (shown: Shown, keys: Keys) => Known;
+  }): Look =>
+  async (actions, keys) => {
+    const { definition, shown } = deps.change(actions, keys);
+    const without: Shown = { definition, facts: [] };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<Shown>((resolve) => {
+      timer = setTimeout(() => resolve(without), LOOK_MS);
+    });
+    const now = await Promise.race([shown, late])
+      .catch(() => without)
+      .finally(() => clearTimeout(timer));
+    return deps.contextOf(now, keys);
+  };
