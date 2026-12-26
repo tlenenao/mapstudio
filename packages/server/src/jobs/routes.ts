@@ -48,7 +48,9 @@ export function jobRoutes(app: FastifyInstance, deps: JobRoutesDeps | null): voi
     const { revision, definition } = await store.read(user, plan.definition, 'own');
     if (plan.revision > revision) throw new ApiFailure('invalid');
     if (plan.kind === 'atlas') {
-      const maps = await judge.forExport(request, definition, plan.prints);
+      const maps = await judge.forExport(request, definition, plan.prints, {
+        isAtlas: plan.kind === 'atlas',
+      });
       const printed = new Set(plan.prints?.map(({ block }) => block));
       if (maps.symmetricDifference(printed).size > 0) throw new ApiFailure('invalid');
     }

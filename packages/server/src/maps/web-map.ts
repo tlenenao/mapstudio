@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { setImmediate as pause } from 'node:timers/promises';
 import { canReadAddress, isLayerAddress, layerId } from '@mapstudio/core';
 import type { FastifyBaseLogger } from 'fastify';
@@ -7,8 +8,26 @@ import { askPortal, createMemory } from '../portal.ts';
 
 /** A layer that the map draws. `sublayers`: what an image or tiles are made from, null when nobody can say. */
 export type Drawn = { key: string; facts: { url: string | null; sublayers: string[] | null } };
+/**
+ * What tells a layer from another one when it is printed. `from`: its services and its files, null when nobody can say.
+ * `filters`: each with the number of its layer in a map image, and `''` for any other. In a map, both are only marks
+ * (`markOf`): the texts would take too much room.
+ */
+export type Source = {
+  key: string;
+  kind: string;
+  isBase: boolean;
+  from: string[] | null;
+  filters: [string, string][];
+  /** Of the services that draw its symbols. */
+  pictures?: string[];
+  /** Its rows are in the map: the SDK gives them a name of its own. */
+  hasRows?: true;
+};
 /** `basemap` apart: a definition may show another one. */
-export type WebMap = { layers: Drawn[]; basemap: Drawn[] };
+export type WebMap = { layers: Drawn[]; basemap: Drawn[]; sources: Source[] };
+/** In place of an item: what the Portal shows behind a blank map. */
+export const USUAL_BASEMAP = 'usual';
 
 // For a whole map, with its groups. A large real map has 300 layers of 3 addresses, and drawings of some thousand rows.
 const MAX_LAYERS = 300;
@@ -39,7 +58,7 @@ const MAX_WAIT_MS = 10_000;
 
 // What the SDK draws in a web map, by the name of its kind. Not here: `CatalogLayer`, whose rows say which layers to
 // draw, and any kind that comes later. Nobody can say what they draw.
-const KINDS = new Set([
+export const KINDS: ReadonlySet<string> = new Set([
   ...['ArcGISAnnotationLayer', 'ArcGISDimensionLayer', 'ArcGISFeatureLayer', 'ArcGISImageServiceLayer'],
   ...['ArcGISImageServiceVectorLayer', 'ArcGISMapServiceLayer', 'ArcGISStreamLayer', 'ArcGISVideoLayer'],
   ...['ArcGISTiledImageServiceLayer', 'ArcGISTiledMapServiceLayer', 'CSV', 'Feature Collection', 'GeoJSON'],
@@ -47,9 +66,14 @@ const KINDS = new Set([
   ...['OrientedImageryLayer', 'SubtypeGroupLayer', 'VectorTileLayer', 'WCS', 'WFS', 'WMS', 'WebTiledLayer'],
 ]);
 // Their addresses are in the SDK.
-const PUBLIC_KINDS = new Set(['BingMapsAerial', 'BingMapsHybrid', 'BingMapsRoad', 'OpenStreetMap']);
+export const PUBLIC_KINDS: ReadonlySet<string> = new Set([
+  'BingMapsAerial',
+  'BingMapsHybrid',
+  'BingMapsRoad',
+  'OpenStreetMap',
+]);
 // Of a layer, and of a basemap, that does not say its kind.
-const FEATURES = 'ArcGISFeatureLayer';
+export const FEATURES = 'ArcGISFeatureLayer';
 const TILES = 'ArcGISTiledMapServiceLayer';
 // Pictures, links, texts, charts and rows that are written in the map: no layer is read from there. But a service can
 // draw its rows as a picture.
@@ -136,7 +160,7 @@ function withRelayed(address: string): string[] | null {
 }
 
 /** What tells one layer from another: the address of a service, or only the host when it is something else. */
-function reduced(address: string): string {
+export function hostOnly(address: string): string {
   if (canReadAddress(address)) return address;
   try {
     const { protocol, hostname } = new URL(address);
@@ -232,13 +256,60 @@ function* addressesOf(
   };
 }
 
+export const markOf = (text: string) => createHash('sha256').update(text).digest('base64url').slice(0, 11);
+/** The service, whatever is asked of it, or what is before the numbers of a tile. */
+export function serviceOf(address: string, kind: string): string {
+  // The number of a group says nothing of what it holds.
+  if (canReadAddress(address))
+    return layerId(
+      kind.endsWith('MapServiceLayer') ? address.replace(/(\/MapServer)\/\d+$/i, '$1') : address,
+    );
+  const path = plain(upTo(address, address.indexOf('{'))).toLowerCase();
+  return /^.*?\/services\/.+?\/[a-z]+server(?=\/|$)/.exec(path)?.[0] ?? path;
+}
+const partsOf = (value: unknown) => (Array.isArray(value) ? value.filter(isObject) : []);
+const definitionOf = ({ layerDefinition }: Record<string, unknown>) =>
+  isObject(layerDefinition) ? layerDefinition : {};
+/** The numbers of the layers in a map image, with what each one says of itself. */
+export const sublayersOf = (layer: Record<string, unknown>) =>
+  partsOf(layer.layers).map((one) => {
+    const definition = definitionOf(one);
+    const { mapLayerId } = isObject(definition.source) ? definition.source : {};
+    return { number: String(mapLayerId ?? one.id), definition };
+  });
+function filtersOf(layer: Record<string, unknown>, kind: string): [string, string][] {
+  const asText = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+  if (kind === 'ArcGISMapServiceLayer')
+    return sublayersOf(layer).map(({ number, definition }) => [
+      number,
+      asText(definition.definitionExpression),
+    ]);
+  const { where } = isObject(layer.mosaicRule) ? layer.mosaicRule : {};
+  const own =
+    asText(definitionOf(layer).definitionExpression) || asText(layer.definitionExpression) || asText(where);
+  return own ? [['', own]] : [];
+}
+
 /** A layer whose content is in an item. `own`: the addresses that the map gives beside it. */
-type InItem = { drawn: Drawn; item: string; kind: string; own: string[] };
-const distinct = (addresses: string[]) => [...new Set(addresses.map(reduced))];
+type InItem = { drawn: Drawn; source: Source; item: string; kind: string; own: string[] };
+/** Whether nothing else can stand for it. A WMS draws from other addresses than its own. */
+export const isExact = (service: string) => !/^https:/.test(service) || /\/[a-z]+server$/.test(service);
+const marksOf = (addresses: string[], kind: string): string[] => {
+  const all = addresses.map((address) => serviceOf(address, kind));
+  return [...new Set([...all, ...all.filter((one) => !isExact(one)).map(hostOnly)])].map(markOf);
+};
+const distinct = (addresses: string[]) => [...new Set(addresses.map(hostOnly))];
 
 /** `usual`: the kind of a layer that does not say its own. The first maps wrote it in `type`. */
-function* readLayers(layers: unknown[], usual: string, budget: Budget, inItems: InItem[]): Reading<Drawn[]> {
+function* readLayers(
+  layers: unknown[],
+  usual: string,
+  budget: Budget,
+  inItems: InItem[],
+  sources: Source[],
+): Reading<Drawn[]> {
   const all: Drawn[] = [];
+  const isBase = usual === TILES;
   function* read(layer: unknown, usual: string, depth: number): Reading<void> {
     if (depth > MAX_DEPTH) throw tooLarge();
     if (budget.isStep()) yield;
@@ -258,13 +329,25 @@ function* readLayers(layers: unknown[], usual: string, budget: Budget, inItems: 
     }
     budget.spend('layers');
     if (!isObject(layer) || typeof kind !== 'string') return void draw(null);
-    if (PUBLIC_KINDS.has(kind)) return void draw([]);
+    const source: Source = {
+      ...{ key, kind: kind.slice(0, MAX_KEY), isBase, from: null },
+      filters: filtersOf(layer, kind).map(([number, text]) => [number.slice(0, 20), text && markOf(text)]),
+    };
+    sources.push(source);
+    if (PUBLIC_KINDS.has(kind)) {
+      source.from = [];
+      return void draw([]);
+    }
     if (!KINDS.has(kind) || kind === 'GroupLayer') return void draw(null);
     // Two cases where the item comes before the address.
     const isInItem =
       Boolean(layer.itemId) && (layer.type === 'Feature Collection' || (kind === 'WMS' && !layer.mapUrl));
     const { itemId } = layer;
     const found = yield* addressesOf(layer, kind, budget, isInItem);
+    if (isInItem || isObject(layer.featureCollection)) source.hasRows = true;
+    if (found?.pictures.length) source.pictures = found.pictures.map(markOf);
+    if (found && !isInItem && (found.addresses.length > 0 || source.hasRows))
+      source.from = marksOf(found.addresses, kind);
     // Prepared tiles, not the rows of a layer.
     if (kind === 'VectorTileLayer' && !found?.addresses.some(canReadAddress)) return void draw([]);
     if (!found) return void draw(null);
@@ -273,7 +356,7 @@ function* readLayers(layers: unknown[], usual: string, budget: Budget, inItems: 
     if (isInItem) {
       const drawn = draw(null);
       if (typeof itemId === 'string' && /^[\da-f]{32}$/i.test(itemId))
-        inItems.push({ drawn, item: itemId, kind, own: [...addresses, ...pictures] });
+        inItems.push({ drawn, source, item: itemId, kind, own: [...addresses, ...pictures] });
       return;
     }
     // Drawings kept in the map.
@@ -301,21 +384,37 @@ function* readMap(data: unknown): Reading<{ map: WebMap; inItems: InItem[] }> {
   if (!Array.isArray(baseMapLayers)) throw notAMap();
   const budget = createBudget();
   const inItems: InItem[] = [];
-  const layers = yield* readLayers(operationalLayers, FEATURES, budget, inItems);
-  const basemap = yield* readLayers(baseMapLayers, TILES, budget, inItems);
-  return { map: { layers, basemap }, inItems };
+  const sources: Source[] = [];
+  const layers = yield* readLayers(operationalLayers, FEATURES, budget, inItems, sources);
+  const basemap = yield* readLayers(baseMapLayers, TILES, budget, inItems, sources);
+  return { map: { layers, basemap, sources }, inItems };
 }
-/** Null: not the data of a web map, or too much of it. What is in another item is not known. */
-export function webMapOf(data: unknown): WebMap | null {
+function atOnce<T>(reading: Reading<T>): T | null {
   try {
-    const reading = readMap(data);
     let step = reading.next();
     while (!step.done) step = reading.next();
-    return step.value.map;
+    return step.value;
   } catch (error) {
     if (error instanceof ApiFailure) return null;
     throw error;
   }
+}
+/** Null: not the data of a web map, or too much of it. What is in another item is not known. */
+export const webMapOf = (data: unknown): WebMap | null => atOnce(readMap(data))?.map ?? null;
+/** All the addresses that a layer reads, wherever they are in it. Null: nobody can say. */
+export const addressesIn = (layer: Record<string, unknown>, kind: string): string[] | null =>
+  atOnce(addressesOf(layer, kind, createBudget()))?.addresses ?? null;
+/** Those of its symbols that another service draws. */
+export const picturesIn = (layer: Record<string, unknown>, kind: string): string[] =>
+  atOnce(addressesOf(layer, kind, createBudget()))?.pictures ?? [];
+
+/** The background of a blank map, as a web map. The Portal has two: which one it shows is a setting of the SDK. */
+function usualMap(portal: unknown): unknown {
+  if (!isObject(portal)) return portal;
+  const both = [portal.defaultVectorBasemap, portal.defaultBasemap];
+  const layersOf = (one: unknown) =>
+    isObject(one) && Array.isArray(one.baseMapLayers) ? one.baseMapLayers : [];
+  return { operationalLayers: [], baseMap: { baseMapLayers: both.flatMap(layersOf) } };
 }
 
 // biome-ignore lint/correctness/useYield: small, and read as the others are.
@@ -433,18 +532,22 @@ export function createMapReader(portal: {
   const reading: typeof readNext = (response, read) => receiving(response, () => readNext(response, read));
 
   /** Judged with the token that shows the map: what the person cannot see is not known. */
-  async function open(token: string, { drawn, item, kind, own }: InItem): Promise<void> {
+  async function open(token: string, { drawn, source, item, kind, own }: InItem): Promise<void> {
     const path = `content/items/${item}`;
     const info = await reading(await askPortal(portal, token, path), readInfo);
     const found = await reading(await askPortal(portal, token, `${path}/data`), (data) =>
       readItem(info, data, kind),
     );
-    if (found) drawn.facts.sublayers = distinct([...own, ...found]);
+    if (!found) return;
+    drawn.facts.sublayers = distinct([...own, ...found]);
+    source.from = marksOf([...own, ...found], kind);
   }
   async function ask(token: string, item: string): Promise<{ map: WebMap } | { refused: string }> {
-    const response = await askPortal(portal, token, `content/items/${item}/data`);
+    const isUsual = item === USUAL_BASEMAP;
+    const path = isUsual ? 'portals/self' : `content/items/${item}/data`;
+    const response = await askPortal(portal, token, path);
     try {
-      const { map, inItems } = await reading(response, readMap);
+      const { map, inItems } = await reading(response, (data) => readMap(isUsual ? usualMap(data) : data));
       const start = performance.now();
       for (const one of inItems.slice(0, MAX_ITEMS)) {
         if (performance.now() - start > MAX_WAIT_MS)

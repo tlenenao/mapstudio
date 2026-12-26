@@ -3,6 +3,7 @@ import {
   type ComputedDocument,
   type ExportOutput,
   followed,
+  type PrintTemplate,
   pageOf,
   type Rect,
   withMapFiles,
@@ -24,6 +25,8 @@ const DPI = { pdf: 300, svg: 300, png: 96 };
 const HEAVIEST = 8 * 1024 * 1024;
 // Of all of them. They take a third more once sent, and leave 2 MB of `MAX_EXPORT_BYTES` for the rest.
 const HEAVIEST_TOGETHER = 28 * 1024 * 1024;
+// Of the templates of its maps, for free.
+const TOLD = 1024 * 1024;
 // Of one map, for one export: a page that changes without end would be printed without end.
 const TRIES = 2;
 // Where the same request may be answered another time. The other ones ask for a change first.
@@ -33,13 +36,16 @@ const PASSING: readonly MapProblem[] = [
 // One lock is one print, for all the tabs of the person.
 const PLACES = ['mapstudio-print-1', 'mapstudio-print-2'];
 
+/** `template`: what it was printed from, for the service that judges it. */
+type Sheet = { bytes: Uint8Array; template: string };
 /** `mayRetry`: the same page may be printed at another try. */
 type Failed = Pick<BlockProblem, 'block' | 'detail'> & { mayRetry: boolean };
 /** What one export printed, by block, for its next turn. `key` null: not what was asked for. */
-export type KeptPrints = Map<string, { key: string | null; bytes: Uint8Array; tries: number }>;
+export type KeptPrints = Map<string, Sheet & { key: string | null; tries: number }>;
 /** `late`: the page has changed, or a map is not there yet. To compose again, then to ask again. */
-export type Printed = { document: ComputedDocument } | { failed: Failed } | { late: true };
-type Outcome = { bytes: Uint8Array } | Exclude<Printed, { document: unknown }>;
+export type Printed =
+  { document: ComputedDocument; prints: PrintTemplate[] } | { failed: Failed } | { late: true };
+type Outcome = Sheet | Exclude<Printed, { document: unknown }>;
 const LATE = { late: true } as const;
 
 /** Runs this in the first of the places that is free. */
@@ -111,7 +117,7 @@ export function createPrints({
     const isCurrent = () => state.isWanted() && live.dataOf(id)?.version === version;
     const key = JSON.stringify([version, format, place]);
     const old = kept.get(id);
-    if (old?.key === key) return { bytes: old.bytes };
+    if (old?.key === key) return { bytes: old.bytes, template: old.template };
     if (old && old.tries >= TRIES) return failed(printTexts.moving, true);
     const use = async (url: string, map: OpenMap): Promise<Outcome> => {
       const told = toldBy(map);
@@ -131,14 +137,14 @@ export function createPrints({
         isCurrent() ? print(map, { widthMm, heightMm, dpi: DPI[format], format, url }, signal) : null,
       );
       if (!printed) return LATE;
-      const { bytes, state } = printed;
+      const { bytes, state, template } = printed;
       // A preview does not leave the browser.
       if (format !== 'png' && bytes.length > HEAVIEST)
         return failed(printTexts.tooHeavy(bytes.length, HEAVIEST));
       // Known by what it shows, never by what was asked for.
       const isAsked = JSON.stringify(state) === JSON.stringify(place);
-      kept.set(id, { key: isAsked ? key : null, bytes, tries: (old?.tries ?? 0) + 1 });
-      return isAsked && isCurrent() ? { bytes } : LATE;
+      kept.set(id, { key: isAsked ? key : null, bytes, template, tries: (old?.tries ?? 0) + 1 });
+      return isAsked && isCurrent() ? { bytes, template } : LATE;
     };
     try {
       const url = await service(signal);
@@ -186,18 +192,23 @@ export function createPrints({
       const maps = composition.document.pages.flatMap(({ blocks }) => blocks.filter(({ id }) => ids.has(id)));
       const files = new Map<string, ComputedDocument['files'][number]>();
       const weights = new Map<string, number>();
+      const prints: PrintTemplate[] = [];
       for (const [i, { id, rect }] of maps.entries()) {
         onStep(i + 1, maps.length);
         const outcome = await printOne(composition, { id, rect, format }, signal, kept);
         signal.throwIfAborted();
         if (!('bytes' in outcome)) return outcome;
-        weights.set(id, outcome.bytes.length);
+        const { bytes, template } = outcome;
+        weights.set(id, bytes.length);
+        prints.push({ block: id, template });
         // Not the name of the block: it may already be as long as a name can be.
-        files.set(id, { id: `map-${i + 1}`, type, base64: outcome.bytes.toBase64() });
+        files.set(id, { id: `map-${i + 1}`, type, base64: bytes.toBase64() });
       }
       const heaviest = [...weights].toSorted(([, a], [, b]) => b - a);
-      const total = heaviest.reduce((sum, [, weight]) => sum + weight, 0);
-      if (total <= HEAVIEST_TOGETHER) return { document: withMapFiles(composition.document, files) };
+      // Templates of several hundred thousand letters are rare: the others are among the rest of the request.
+      const told = Math.max(0, (JSON.stringify(prints).length * 3) / 4 - TOLD);
+      const total = heaviest.reduce((sum, [, weight]) => sum + weight, told);
+      if (total <= HEAVIEST_TOGETHER) return { document: withMapFiles(composition.document, files), prints };
       const names = heaviest.slice(0, 2).map(([id, weight]) => {
         const block = mapsIn(composition).find((one) => one.id === id);
         return printTexts.weight(block ? nameOf(block) : '', weight);

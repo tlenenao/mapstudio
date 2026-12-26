@@ -127,7 +127,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const catalogue = createCatalogue(dependencies);
       const { grants } = dependencies;
       const quotas = createQuotas(dependencies.database);
-      const judge = createJudge(catalogue, config.deployment);
+      const judge = createJudge(catalogue, config.deployment, now);
       const {
         jobKinds: kinds = grants
           ? { atlas: atlasKind({ ...dependencies, catalogue, quotas, judge, readMap, log: app.log }) }

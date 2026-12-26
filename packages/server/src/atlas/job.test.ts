@@ -20,7 +20,7 @@ import { ApiFailure } from '../failure.ts';
 import { JobFailed } from '../jobs/store.ts';
 import type { JobRun } from '../jobs/worker.ts';
 import { createJudge } from '../maps/judge.ts';
-import { webMapOf } from '../maps/web-map.ts';
+import { USUAL_BASEMAP, webMapOf } from '../maps/web-map.ts';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { chart, kpi, layersOf, pageWith, ZONINGS } from '../testing/figures.ts';
 import { config } from '../testing/service.ts';
@@ -97,6 +97,7 @@ describeWithDatabase('the atlas of a page', () => {
         }),
       } as unknown as Parameters<typeof createJudge>[0],
       config.deployment,
+      () => new Date(),
     ),
     readMap: async () => null,
     quotas: { of: async () => 1 } as unknown as AtlasDeps['quotas'],
@@ -433,7 +434,9 @@ describeWithDatabase('the atlas of a page', () => {
     let isRenewed = false;
     const zones = { id: 'zones', url: ZONES_LAYER };
     const own = deps();
-    own.readMap = async (_user, token) => {
+    own.readMap = async (_user, token, one) => {
+      // The background that the Portal gives to all is apart.
+      if (one !== item) return null;
       asked.push({ token, at: rendered.length });
       if (token === TOKEN && isRenewed) return null;
       return webMapOf({ operationalLayers: [zones, ...(isChanged ? [{ id: 'more', url: layer }] : [])] });
@@ -446,6 +449,8 @@ describeWithDatabase('the atlas of a page', () => {
     await atlasKind(own)(run());
     expect(asked).toEqual([
       { token: TOKEN, at: 0 },
+      // Before the work of joining the pages, and with the whole file there.
+      { token: TOKEN, at: 6 },
       { token: TOKEN, at: 6 },
     ]);
     // Someone changed the web map in the Portal, and the token of the job was renewed.
@@ -462,6 +467,60 @@ describeWithDatabase('the atlas of a page', () => {
     [composed, asked.length] = [[], 0];
     expect(await failureOf(atlasKind(own)(run()))).toEqual(['protected', undefined]);
     expect([composed, asked.at(-1)?.token]).toEqual([[], 'renewed']);
+  });
+  test('a threshold published while the pages are joined, or during the last judgement: no file', async () => {
+    printing();
+    const definition = mapped();
+    const layer = 'https://portal.example/server/rest/services/hidden/FeatureServer/0';
+    const block = definition.pages[0]?.blocks.find(({ id }) => id === 'map');
+    Object.assign(block ?? {}, { webmap: 'a'.repeat(32) });
+    const id = await stored(definition);
+    const secret = {
+      ...LOCATED,
+      id: 'hidden',
+      disclosureThreshold: 5,
+      source: { layerUrl: layer, label: '' },
+    };
+    const changes = {
+      // On the page, on its map, and in the web map itself.
+      page: () => {
+        thresholds = [{ layer: LOCATED.source.layerUrl, threshold: 5 }];
+      },
+      map: () => {
+        hidden = [{ ...secret, source: { layerUrl: ZONES_LAYER, label: '' } }];
+      },
+      portal: () => {
+        hidden = [secret];
+        isChanged = true;
+      },
+    };
+    let isChanged = false;
+    for (const [what, change] of Object.entries(changes))
+      for (const moment of ['join', 'judgement']) {
+        // Read by the last judgement already: what the Portal says after it is the instant that is left.
+        if (what === 'portal' && moment === 'judgement') continue;
+        [thresholds, hidden, joined, isChanged] = [[], [], [], false];
+        const own = deps();
+        let reads = 0;
+        own.readMap = async (_user, _token, item) => {
+          if (item === USUAL_BASEMAP) return null;
+          const added = isChanged ? [{ id: 'more', url: layer }] : [];
+          if (++reads === 3 && moment === 'judgement') change();
+          return webMapOf({ operationalLayers: [{ id: 'zones', url: ZONES_LAYER }, ...added] });
+        };
+        const { fetch } = own;
+        own.fetch = (async (url: URL, init: RequestInit) => {
+          if (url.pathname === '/join' && moment === 'join') change();
+          return fetch(url, init);
+        }) as typeof own.fetch;
+        const failure = await failureOf(atlasKind(own)(runOf(id, { prints })));
+        expect([what, moment, failure]).toEqual([what, moment, ['protected', undefined]]);
+        expect(joined).toHaveLength(1);
+        for (const table of ['exports', 'audit']) expect(await count(table)).toBe(0);
+        // Its 6 pages, that the worker removes with the job: not the file.
+        expect(await count('files')).toBe(6);
+        await pool.query('truncate files, file_pieces cascade');
+      }
   });
   test('a cancellation leaves neither a file nor a trace', async () => {
     const stop = new AbortController();

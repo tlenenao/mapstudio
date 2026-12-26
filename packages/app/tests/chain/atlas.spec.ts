@@ -221,6 +221,41 @@ test('a page with maps: each entity has its own, printed by the service', async 
   const secret = /(access|refresh|code|server)-\d/;
   expect(world.lines.filter((line) => secret.test(line))).toEqual([]);
 });
+test('the same page is exported as each file: the service takes what the SDK prints', async ({
+  page,
+  context,
+  world,
+}) => {
+  await connect(context, world);
+  const definition = mapped();
+  // Each with its groups, its labels and its own background.
+  const others = [WEBMAPS.groups, WEBMAPS.simple];
+  for (const [i, block] of pageOf(definition)
+    .blocks.filter(({ type }) => type === 'map')
+    .entries())
+    if (block.type === 'map' && i > 0) Object.assign(block, { webmap: others[i - 1], layers: [] });
+  await page.goto(`/e/${await saved(world, definition)}`);
+  await button(page, 'Se connecter').click();
+  await expect(page.locator('[data-map="picture"]')).toHaveCount(3, { timeout: 60_000 });
+  await button(page, 'Exporter…').click();
+  const dialog = page.getByRole('dialog', { name: 'Exporter la page' });
+  const outputs = ['pdf', 'pdf-accessible', 'svg'];
+  for (const output of outputs) {
+    await dialog.getByRole('combobox', { name: 'Fichier' }).selectOption(output);
+    const file = page.waitForEvent('download', { timeout: 60_000 });
+    await dialog.getByRole('button', { name: 'Exporter', exact: true }).click();
+    await Promise.race([
+      file,
+      dialog
+        .getByRole('alert')
+        .innerText({ timeout: 60_000 })
+        .then((said) => Promise.reject(new Error(`${output}: ${said}`))),
+    ]);
+  }
+  expect(await world.query('select output from exports order by created_at')).toEqual(
+    outputs.map((output) => ({ output })),
+  );
+});
 test('a threshold on the layer of a map, published in the middle: no file', async ({
   page,
   context,

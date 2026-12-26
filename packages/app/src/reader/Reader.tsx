@@ -1,7 +1,7 @@
 import {
+  type AskedExport,
   convert,
   type DefinitionRecord,
-  type ExportRequest,
   FORMATS,
   followed,
   pageOf,
@@ -116,7 +116,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
       getView: () => view,
       subscribe: never,
       flush: async () => {},
-      exportFile: (request: ExportRequest, signal: AbortSignal) => api.exportFile(id, request, signal),
+      exportFile: (request: AskedExport, signal: AbortSignal) => api.exportFile(id, request, signal),
     };
   });
   const select = useCallback((block: string) => {

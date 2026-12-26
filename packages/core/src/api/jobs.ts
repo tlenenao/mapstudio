@@ -57,6 +57,13 @@ export const printTemplateSchema = z.strictObject({
     .refine(isTokenless, { error: 'not JSON, or a token' }),
 });
 export type PrintTemplate = z.infer<typeof printTemplateSchema>;
+/** One for each map that is drawn. */
+export const printTemplatesSchema = z
+  .array(printTemplateSchema)
+  .max(4, { abort: true })
+  .refine((prints) => new Set(prints.map(({ block }) => block)).size === prints.length, {
+    error: 'duplicate block',
+  });
 /**
  * A map to print for each entity. Its template has every layer that the page may show, each with its range of scales,
  * that the service judges at the scale of each entity, and `NO_ROWS` in place of the filter that the entity decides.

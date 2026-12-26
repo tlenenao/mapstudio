@@ -2,7 +2,7 @@ import { getGpPrintParams, getPrintCache } from '@arcgis/core/rest/print.js';
 import { MAX_TEMPLATE, NO_ROWS } from '@mapstudio/core';
 import { MapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
-import { finished, type PrintRequest, parametersOf, printError } from './print.ts';
+import { finished, type PrintRequest, parametersOf, printError, tokenless } from './print.ts';
 import { renewCredentials } from './session.ts';
 import { drawn, type OpenMap, viewOf, within } from './view.ts';
 
@@ -11,10 +11,6 @@ type Range = { minScale: number; maxScale: number };
 type Ranged = AnyLayer & { effectiveScaleRange?: Range };
 type WrittenLayer = Record<string, unknown> &
   Partial<Range> & { id?: string; type?: string; layerDefinition?: { definitionExpression?: string } | null };
-
-const TOKEN_KEY = /^(access_?|refresh_?)?token$/i;
-const tokenless = (text: string) =>
-  JSON.parse(text, (key, value) => (TOKEN_KEY.test(key) ? undefined : value));
 
 const isIn = (layer: AnyLayer): boolean => {
   const parent = layer.parent as (AnyLayer & { visible?: boolean }) | null;

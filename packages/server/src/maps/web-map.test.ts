@@ -281,8 +281,14 @@ test('the basemap is apart, as old maps wrote it too', () => {
   expect(webMapOf({ ...mapWith(), baseMap })).toEqual({
     layers: [],
     basemap: [{ key: 'base', facts: { url: null, sublayers: [`${HOST}/Plan/MapServer`] } }],
+    sources: [
+      {
+        ...{ key: 'base', kind: 'ArcGISTiledMapServiceLayer', isBase: true, filters: [] },
+        from: [expect.stringMatching(/^[\w-]{11}$/)],
+      },
+    ],
   });
-  expect(webMapOf({ operationalLayers: [] })).toEqual({ layers: [], basemap: [] });
+  expect(webMapOf({ operationalLayers: [] })).toEqual({ layers: [], basemap: [], sources: [] });
 });
 test.each<[string, unknown]>([
   ['nothing', null],
@@ -338,7 +344,7 @@ function reading(answer: (url: string) => Promise<Response> = async () => json(m
 }
 test('reads the map with the token of the person, in a header only', async () => {
   const { fetch, read } = reading();
-  expect(await read()).toEqual({ layers: [], basemap: [] });
+  expect(await read()).toEqual({ layers: [], basemap: [], sources: [] });
   const [url, init] = fetch.mock.calls[0] ?? [];
   expect(url).toBe(`https://portal.example/portal/sharing/rest/content/items/${ITEM}/data?f=json`);
   expect(init).toMatchObject({

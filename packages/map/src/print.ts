@@ -5,6 +5,7 @@ import { getGpPrintParams, getMode, getPrintCache } from '@arcgis/core/rest/prin
 import PrintParameters from '@arcgis/core/rest/support/PrintParameters.js';
 import PrintTemplate from '@arcgis/core/rest/support/PrintTemplate.js';
 import type MapView from '@arcgis/core/views/MapView.js';
+import { MAX_TEMPLATE } from '@mapstudio/core';
 import { MapError, type MapErrorCode, mapError, NOT_ASKED, statusOf } from './errors.ts';
 import { isOfFormat, isWhole, type PrintFormat, pixelsOf, readable, sizeOf, unpacked } from './print-size.ts';
 import { renewCredentials } from './session.ts';
@@ -66,11 +67,31 @@ export function parametersOf(
   return new PrintParameters({ view: onPaper(view, scale), template, ...{ extent } });
 }
 
-/** What the SDK cannot be asked: no background, and no legend at all. */
+// Told to nobody on paper.
+const POPUP = /^popup(?:Info|Template)$/i;
+/** What the SDK cannot be asked: no background, no legend and no popup at all. */
 export function finished(written: string): string {
-  const { mapOptions, layoutOptions: _, ...map } = JSON.parse(written);
+  const {
+    mapOptions,
+    layoutOptions: _,
+    ...map
+  } = JSON.parse(written, (key, value) => (POPUP.test(key) ? undefined : value));
   return JSON.stringify({ ...map, mapOptions: { ...mapOptions, background: { color: [0, 0, 0, 0] } } });
 }
+
+const TOKEN_KEY = /^(access_?|refresh_?)?token$/i;
+export const tokenless = (text: string) =>
+  JSON.parse(text, (key, value) => (TOKEN_KEY.test(key) ? undefined : value));
+// The rows and the pictures of a map, which stay between the browser and the print service.
+const CONTENT = new Set(['features', 'imageData']);
+/** What a map is printed from, for the service that judges it: neither a token, nor a row, nor a picture. */
+export const judgedTemplate = (written: string): string =>
+  JSON.stringify(tokenless(written), (key, value) => {
+    if (CONTENT.has(key)) return undefined;
+    if (typeof value !== 'string') return value;
+    if (/^data:/i.test(value)) return 'data:';
+    return value.replace(/([?&;])token=[^&;\s"]*/gi, '$1');
+  });
 
 /** The map as it is at one moment: written again when it changes meanwhile. */
 async function writtenFor(
@@ -94,6 +115,8 @@ async function run(map: OpenMap, request: PrintRequest, signal: AbortSignal) {
   const service = await getPrintCache(url, { signal });
   const { parameters, state } = await writtenFor(map, request, service);
   parameters.Web_Map_as_JSON = finished(String(parameters.Web_Map_as_JSON));
+  const template = judgedTemplate(String(parameters.Web_Map_as_JSON));
+  if (template.length > MAX_TEMPLATE) throw new MapError('too-heavy');
   signal.throwIfAborted();
   let value: unknown;
   if ((await getMode(url)) === 'sync')
@@ -115,7 +138,7 @@ async function run(map: OpenMap, request: PrintRequest, signal: AbortSignal) {
   }
   const file = (value as { url?: unknown } | undefined)?.url;
   if (typeof file !== 'string' || /^data:/i.test(file)) throw new MapError('print-failed', null, 'no file');
-  return { file, state };
+  return { file, state, template };
 }
 
 async function checkFile(bytes: Uint8Array, request: PrintRequest, tokens: readonly string[]): Promise<void> {
@@ -167,18 +190,18 @@ export function printError(map: OpenMap, error: unknown): { error: MapError; isP
   return { error: new MapError(isPassing ? 'unreachable' : 'print-failed', layer), isPassing };
 }
 
-/** `state`: the one that the file shows. */
-export type PrintedMap = { bytes: Uint8Array; state: MapState };
+/** `state`: the one that the file shows. `template`: what it was printed from (`judgedTemplate`). */
+export type PrintedMap = { bytes: Uint8Array; state: MapState; template: string };
 async function printOnce(map: OpenMap, request: PrintRequest, signal: AbortSignal): Promise<PrintedMap> {
   const before = await renewCredentials();
-  const { file, state } = await run(map, request, signal);
+  const { file, state, template } = await run(map, request, signal);
   // With the token of now, in a header, and only to a server of the settings.
   const { data } = await esriRequest(file, { responseType: 'array-buffer', signal });
   if ((data as ArrayBuffer).byteLength > HEAVIEST) throw new MapError('print-failed', null, 'too large');
   const bytes = new Uint8Array(data as ArrayBuffer);
   // It may have been renewed on the way.
   await checkFile(bytes, request, [before, await renewCredentials()]);
-  return { bytes, state };
+  return { bytes, state, template };
 }
 
 /**

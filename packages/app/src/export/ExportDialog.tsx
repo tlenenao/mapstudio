@@ -1,4 +1,4 @@
-import { type ExportOutput, pageOf } from '@mapstudio/core';
+import { type ExportOutput, type PrintTemplate, pageOf } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
 import {
   type ReactNode,
@@ -304,6 +304,8 @@ export default function ExportDialog({
       if (isRaised) return end(stop, { failed: say.raised });
       let page: Composition;
       let document: Composition['document'];
+      // What its maps were printed from: the service judges it.
+      let printed: PrintTemplate[] | undefined;
       const step = (text: string) => running.current === stop && setMessage(text);
       // Again when it has changed meanwhile: the file and its revision are those of one page.
       for (;;) {
@@ -317,7 +319,7 @@ export default function ExportDialog({
           ({ document } = page);
           if (!prints || !hasMaps) break;
           step(printTexts.steps.page);
-          const printed = await prints.print(
+          const made = await prints.print(
             page,
             output,
             (at, of) => step(printTexts.steps.map(at, of)),
@@ -325,18 +327,18 @@ export default function ExportDialog({
             kept,
           );
           if (stop.signal.aborted) return;
-          if ('failed' in printed) {
-            const { block, detail, mayRetry } = printed.failed;
+          if ('failed' in made) {
+            const { block, detail, mayRetry } = made.failed;
             return end(stop, { failed: detail, block, retry: mayRetry });
           }
-          if ('late' in printed) {
+          if ('late' in made) {
             await new Promise((resolve) => setTimeout(resolve, PAUSE));
             continue;
           }
           step(printTexts.steps.compose);
           // Its maps are kept: another turn only prints what changed meanwhile.
           if ((await settled()) !== page || !isSaved(saving.getView())) continue;
-          ({ document } = printed);
+          ({ document, prints: printed } = made);
           // Now that the files are there: a map without its own stops here.
           const [problem] = preflight({ ...page, document }, output, block).blocking;
           if (problem) return end(stop, { failed: adviceOf(problem), block: problem.block || null });
@@ -354,7 +356,11 @@ export default function ExportDialog({
       setMessage(document.files.length > 0 ? `${printTexts.steps.file} ${say.running}` : say.running);
       const { revision } = saving.getView().state;
       const metadata = { ...document.metadata, date: new Date().toISOString(), revision };
-      const request = { output, document: { ...document, metadata }, ...(block !== undefined && { block }) };
+      const request = {
+        ...{ output, document: { ...document, metadata } },
+        ...(block !== undefined && { block }),
+        ...(printed && { prints: printed }),
+      };
       const { file, warnings } = await saving.exportFile(request, stop.signal);
       if (stop.signal.aborted) return;
       const name = fileNameOf(block === undefined ? document.title : nameIn(page.definition, block), output);

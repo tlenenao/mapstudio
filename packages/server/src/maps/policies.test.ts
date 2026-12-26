@@ -46,9 +46,11 @@ describeWithDatabase('the policies of the layers', () => {
   const context = useDatabase();
   const { database } = context.open();
   const rendered: string[] = [];
+  let whileRendering: () => Promise<unknown> = async () => {};
   const fetch: typeof globalThis.fetch = async (url, init) => {
     if (!String(url).startsWith('http://render.example')) return service.portal.fetch(url, init);
     rendered.push(await new Response(init?.body ?? null).text());
+    await whileRendering();
     return new Response(FILE, { headers: { 'content-length': String(FILE.length) } });
   };
   const service = startService(database, {
@@ -62,6 +64,7 @@ describeWithDatabase('the policies of the layers', () => {
   const usual = portal.item;
   afterEach(async () => {
     portal.item = usual;
+    whileRendering = async () => {};
     // What was seen of the maps is forgotten.
     service.clock.now += 10 * 60_000;
     rendered.length = 0;
@@ -78,7 +81,17 @@ describeWithDatabase('the policies of the layers', () => {
     ...{ id: 'map-1', rect: { x: 0, y: 0, width: 10, height: 10 }, rotation: 0, alt: null },
     content: { kind: 'map', files: { pdf: null, svg: null }, background: '#ffffff' },
   };
-  const exported = (call: Call, url: string, revision = 1, blocks: object[] = []) =>
+  /** What the SDK writes for the layer of `mapOf`. */
+  const printed = (url: string, more: object = {}) => ({
+    id: 'one',
+    layerType: 'ArcGISFeatureLayer',
+    url,
+    ...more,
+  });
+  const printOf = (operationalLayers: object[], more: object = {}) => [
+    { block: 'map-1', template: JSON.stringify({ operationalLayers, ...more }) },
+  ];
+  const exported = (call: Call, url: string, revision = 1, blocks: object[] = [], prints?: object[]) =>
     service.app
       .inject({
         ...{ method: 'POST', url: `${url}/exports` },
@@ -87,7 +100,7 @@ describeWithDatabase('the policies of the layers', () => {
           'content-type': 'application/json',
         },
         payload: JSON.stringify({
-          output: 'pdf',
+          ...{ output: 'pdf', prints },
           document: {
             ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
             pages: [{ title: 'Page 1', format: 'square', blocks }],
@@ -276,8 +289,58 @@ describeWithDatabase('the policies of the layers', () => {
   test('a file shows no map that the infographic does not have', async () => {
     const [none, one] = [await open(reader), await open(reader, withMap(PLAIN_MAP))];
     expect(await exported(reader, none, 1, [drawn])).toEqual({ status: 400, body: { error: 'invalid' } });
-    expect((await exported(reader, one, 1, [{ ...drawn, id: 'map-2' }])).status).toBe(400);
-    expect((await exported(reader, one, 1, [drawn])).status).toBe(200);
+    const prints = printOf([printed(TOOLS)]);
+    expect((await exported(reader, one, 1, [{ ...drawn, id: 'map-2' }], prints)).status).toBe(400);
+    // Nor one without what it was printed from.
+    expect((await exported(reader, one, 1, [drawn])).status).toBe(400);
+    expect((await exported(reader, one, 1, [drawn], [])).status).toBe(400);
+    expect((await exported(reader, one, 1, [drawn], [...prints, ...prints])).status).toBe(400);
+    rendered.length = 0;
+    expect((await exported(reader, one, 1, [drawn], prints)).status).toBe(200);
+    // The renderer has nothing to do with it.
+    expect(Object.keys(JSON.parse(rendered[0] ?? ''))).toEqual(['output', 'document']);
+  });
+  test('a file whose maps were printed from something else than the infographic is refused', async () => {
+    const url = await open(reader, withMap(PLAIN_MAP));
+    const ask = (...prints: Parameters<typeof printOf>) =>
+      exported(reader, url, 1, [drawn], printOf(...prints));
+    const layer = printed(TOOLS);
+    const other = refused({ kind: 'other-layer', layer: 'one' });
+    expect(await ask([printed(REPAIRS)])).toEqual(other);
+    expect(await ask([printed(REPAIRS, { layerType: 'OpenStreetMap' })])).toEqual(other);
+    expect(await ask([printed(TOOLS, { layerType: 'GroupLayer' })])).toMatchObject(
+      refused({ kind: 'unknown-source' }),
+    );
+    const wider = printed(TOOLS, { layerDefinition: { definitionExpression: "name = 'x') OR (1=1" } });
+    await publish(ada, policy(TOOLS, { labelFields: ['name'], filterFields: ['name'] }));
+    expect(await ask([wider])).toEqual(refused({ kind: 'filter', layer: 'one' }));
+    const labelingInfo = [{ labelExpressionInfo: { expression: '$feature.secret' } }];
+    const told = printed(TOOLS, { layerDefinition: { drawingInfo: { labelingInfo } } });
+    expect(await ask([told])).toEqual(refused({ kind: 'label', layer: 'one' }));
+    expect(await ask([{ ...layer, popupInfo: { title: '{secret}' } }])).toEqual(refused({ kind: 'label' }));
+    expect(rendered).toEqual([]);
+    expect((await ask([layer])).status).toBe(200);
+  });
+  test('a threshold published while the file is made: nobody has any of it', async () => {
+    const url = await open(reader, withMap(SECRET_MAP));
+    const prints = printOf([printed(REPAIRS)]);
+    whileRendering = () => publish(dana, indicator(), 'indicator');
+    const no = refused({ kind: 'protected', layer: 'one' });
+    expect(await exported(reader, url, 1, [drawn], prints)).toEqual(no);
+    expect(rendered).toHaveLength(1);
+    const { rows } =
+      await sql`select 1 from exports where definition_id = ${url.split('/').at(-1)}::uuid`.execute(database);
+    expect(rows).toEqual([]);
+    // The same for an edition, and for a new file of an old one.
+    await sql`truncate catalogue_entries`.execute(database);
+    expect(await freeze(url, [drawn], prints)).toMatchObject(no);
+    expect((await reader('GET', `${url}/editions`)).body.items).toEqual([]);
+    await sql`truncate catalogue_entries`.execute(database);
+    whileRendering = async () => {};
+    const { body } = await freeze(url, [drawn], prints);
+    whileRendering = () => publish(dana, indicator(), 'indicator');
+    expect(await reader('POST', `/api/editions/${body.id}/files`, { output: 'png' })).toMatchObject(no);
+    expect((await reader('GET', `${url}/editions`)).body.items[0].files).toHaveLength(body.files.length);
   });
   test('an old revision is not exported, even with a name: the present one says nothing of it', async () => {
     const url = await open(reader, withMap(SECRET_MAP));
@@ -324,6 +387,11 @@ describeWithDatabase('the policies of the layers', () => {
     // Neither the names of the print service, nor the servers that want a token, are other layers.
     const written = { ...layer, url: TOOLS.replace('server.', 'SERVER.') };
     const tiles = { id: 'wms', type: 'wms', url: 'https://maps.example/wms' };
+    // That the map does not have, then has.
+    expect(await ask([written, tiles])).toMatchObject(refused({ kind: 'other-layer', layer: 'wms' }));
+    const { baseMap, operationalLayers } = mapOf(TOOLS);
+    const wms = { ...tiles, layerType: 'WMS' };
+    portal.item = async () => Response.json({ baseMap, operationalLayers: [...operationalLayers, wms] });
     const additionalTokens = [{ url: `${HOST}/` }];
     expect((await ask([{ ...written, additionalTokens }, tiles])).status).toBe(201);
   });
@@ -402,11 +470,17 @@ describeWithDatabase('the policies of the layers', () => {
     pages: [{ title: 'Page 1', format: 'square', blocks }],
     metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1, sources: [], dataDate: null },
   });
-  const freeze = (url: string, blocks: object[] = []) =>
-    reader('POST', `${url}/editions`, { name: 'Janvier', results: [], document: documentWith(blocks) });
+  const freeze = (url: string, blocks: object[] = [], prints?: object[]) =>
+    reader('POST', `${url}/editions`, {
+      ...{ name: 'Janvier', results: [], document: documentWith(blocks) },
+      ...(prints && { prints }),
+    });
   test('an edition does not get round the policies, when it is frozen or later', async () => {
     const url = await open(reader, withMap(SECRET_MAP));
-    const early = await freeze(url, [drawn]);
+    expect(await freeze(url, [drawn])).toMatchObject({ status: 400, body: { error: 'invalid' } });
+    const other = refused({ kind: 'other-layer', layer: 'one' });
+    expect(await freeze(url, [drawn], printOf([printed(TOOLS)]))).toMatchObject(other);
+    const early = await freeze(url, [drawn], printOf([printed(REPAIRS)]));
     expect(early.status).toBe(201);
     await publish(dana, indicator(), 'indicator');
     rendered.length = 0;

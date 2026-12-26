@@ -126,7 +126,7 @@ export const atlasKind =
     const judgeMaps = async () => {
       for (let left = TRIES; ; left--)
         try {
-          return void (await judge.forExport({ log, seeMap }, definition, prints));
+          return void (await judge.forExport({ log, seeMap }, definition, prints, { isAtlas: true }));
         } catch (error) {
           signal.throwIfAborted();
           if (!(error instanceof ApiFailure)) throw error;
@@ -154,16 +154,18 @@ export const atlasKind =
       date: dayIn(now(), config.timeZone),
       ranking: null,
     };
-    /** Piece by piece from the renderer to the files. `trace`: with the last one, in the same transaction. */
+    /** Piece by piece from the renderer to the files. `before`: once all are there. `trace`: in the transaction that keeps them. */
     const keep = async (
       response: Response,
       expiresAt: Date,
       trace?: (trx: Kysely<Database>, file: KeptFile) => Promise<void>,
+      before?: () => Promise<void>,
     ): Promise<KeptFile> => {
       const kept = { owner: author, definition: plan.definition, edition: null, job, expiresAt };
       const file = files.open({ ...kept, ...PDF }, Number(response.headers.get('content-length')));
       try {
         for await (const part of response.body ?? []) await file.add(part);
+        await before?.();
         return await database.transaction().execute(async (trx) => {
           const whole = await file.finish(trx);
           await trace?.(trx, whole);
@@ -270,9 +272,12 @@ export const atlasKind =
         next.push(group.length > 1 ? await join(group, partEnd()) : (group[0] as KeptFile));
       parts = next;
     }
-    // Again, at the last moment: a threshold published meanwhile holds for the whole file.
-    await planOf([]);
-    await judgeMaps();
+    // Before the work of joining them, then again after it.
+    const judgeAll = async () => {
+      await judgeMaps();
+      await planOf([]);
+    };
+    await judgeAll();
     const at = now();
     const { id } = await join(
       parts,
@@ -290,6 +295,9 @@ export const atlasKind =
         const detail = { output: 'pdf' as const, revision };
         await audit(trx, { at, actor: author, action: 'export', target: definition_id, detail });
       },
+      // Again, at the last moment, with the whole file there: a threshold published meanwhile holds for all of it. What
+      // is left is between this reading and the transaction that follows. The indicators last: they are the quickest.
+      judgeAll,
     );
     return { file: id };
   };

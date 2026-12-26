@@ -1,6 +1,7 @@
-import type { DayRange, LayerFacts, LayerFilter, Period } from '@mapstudio/core';
-import { resolvePeriod } from '@mapstudio/core';
-import { MapError } from './errors.ts';
+import type { Period } from '../schema/data.ts';
+import type { LayerFilter } from '../schema/map.ts';
+import { type DayRange, resolvePeriod } from '../schema/period.ts';
+import type { LayerFacts } from './layer.ts';
 
 /** What the filters of a map follow in its infographic. */
 export type FilterContext = {
@@ -13,7 +14,7 @@ export type FilterContext = {
 };
 type Kind = LayerFacts['fields'][number]['kind'];
 
-const wrongKind = () => new MapError('unsupported', null, 'wrong kind of field');
+const wrongKind = () => new Error('wrong kind of field');
 function number(value: number): string {
   if (!Number.isFinite(value)) throw wrongKind();
   return `${value}`;
@@ -42,7 +43,7 @@ function conditionOf(
   { entity, period, today }: FilterContext,
 ): string {
   const known = fields.find(({ name }) => name.toLowerCase() === wanted.toLowerCase());
-  if (!known) throw new MapError('unsupported', null, 'unknown field');
+  if (!known) throw new Error('unknown field');
   // Written as the layer does, never as the definition.
   const { name, kind } = known;
   switch (test.is) {

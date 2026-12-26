@@ -94,10 +94,12 @@ describeWithDatabase('the routes of the long jobs', () => {
       },
     };
     const printOf = (block: string) => ({
-      ...{ block, template: '{}', seen: { layers: [], attributions: [], home: null } },
+      ...{ block, template: '{"operationalLayers":[]}', seen: { layers: [], attributions: [], home: null } },
     });
     for (const prints of [undefined, [printOf('other')], [printOf('map'), printOf('other')]])
       expect((await amber('POST', '/api/jobs', { ...plan, prints })).body).toEqual({ error: 'invalid' });
+    const empty = { ...printOf('map'), template: '{}' };
+    expect((await amber('POST', '/api/jobs', { ...plan, prints: [empty] })).status).toBe(422);
     expect((await amber('POST', '/api/jobs', { ...plan, prints: [printOf('map')] })).status).toBe(201);
   });
   test('not authorised in ten minutes, it is over and another one can start', async () => {

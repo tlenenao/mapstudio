@@ -1,0 +1,417 @@
+import {
+  type Definition,
+  type Indicator,
+  type LayerFilter,
+  type LayerPolicy,
+  type LayerSetting,
+  neutralLayer,
+  newDefinition,
+  newMapBlock,
+} from '@mapstudio/core';
+import { expect, test } from 'vitest';
+import { config } from '../testing/service.ts';
+import { createJudge } from './judge.ts';
+import { webMapOf } from './web-map.ts';
+
+const HOST = 'https://server.example/arcgis/rest/services';
+const [TOOLS, REPAIRS] = [`${HOST}/Tools/FeatureServer/0`, `${HOST}/Repairs/FeatureServer/0`];
+const TILES = 'https://tiles.example/arcgis/rest/services/World/MapServer';
+const VECTOR = 'https://tiles.example/arcgis/rest/services/World/VectorTileServer';
+const PHOTO = `${HOST}/Photo/ImageServer`;
+const STYLE = 'https://portal.example/portal/sharing/rest/content/items/abc/resources/styles/root.json';
+const ITEM = 'a'.repeat(32);
+const FC = { layers: [{ layerDefinition: { name: 'n' }, featureSet: {} }] };
+/** A web map with a layer of each kind, as the Portal gives it. */
+const WEB_MAP = {
+  operationalLayers: [
+    { id: 'plain', layerType: 'ArcGISFeatureLayer', url: TOOLS },
+    {
+      ...{ id: 'kept', layerType: 'ArcGISFeatureLayer', url: `${HOST}/Kept/FeatureServer/0` },
+      layerDefinition: { definitionExpression: "state = 'new) AND (' OR open = 1" },
+    },
+    {
+      ...{ id: 'image', layerType: 'ArcGISMapServiceLayer', url: `${HOST}/Plan/MapServer` },
+      layers: [{ id: 2, layerDefinition: { definitionExpression: 'year = 2025' } }, { id: 3 }],
+    },
+    {
+      ...{ id: 'photo', layerType: 'ArcGISImageServiceLayer', url: PHOTO },
+      mosaicRule: { mosaicMethod: 'esriMosaicNone', where: 'year = 2025' },
+    },
+    { id: 'group', layerType: 'GroupLayer', layers: [{ id: 'inner', url: `${HOST}/Inner/FeatureServer/4` }] },
+    { id: 'whole', url: `${HOST}/Whole/FeatureServer` },
+    { id: 'wms', type: 'WMS', url: 'https://wms.example/a', mapUrl: 'https://wms.example/draw' },
+    {
+      ...{
+        id: 'wmts',
+        layerType: 'WebTiledLayer',
+        templateUrl: 'https://wmts.example/t/{level}/{col}/{row}',
+      },
+      wmtsInfo: { url: 'https://wmts.example/capabilities' },
+    },
+    {
+      ...{ id: 'tiled', layerType: 'WebTiledLayer', subDomains: ['a', 'b'] },
+      templateUrl: 'https://{subDomain}.web.example/{level}/{col}/{row}.png',
+    },
+    { id: 'csv', type: 'CSV', url: 'https://files.example/a.csv' },
+    { id: 'notes', layerType: 'ArcGISFeatureLayer', featureCollection: FC },
+    { id: 'item', layerType: 'ArcGISFeatureLayer', itemId: 'd'.repeat(32) },
+  ],
+  baseMap: {
+    baseMapLayers: [
+      { id: 'tiles', layerType: 'ArcGISTiledMapServiceLayer', url: TILES },
+      { layerType: 'VectorTileLayer', styleUrl: `${VECTOR}/resources/styles/root.json` },
+      { id: 'styled', layerType: 'VectorTileLayer', styleUrl: STYLE },
+      { id: 'osm', type: 'OpenStreetMap' },
+    ],
+  },
+};
+type Given = {
+  webMap?: object | null;
+  webmap?: string | null;
+  layers?: LayerSetting[];
+  source?: { from: 'web-map' | 'default' | 'none' };
+  policies?: Partial<LayerPolicy>[];
+  hidden?: string[];
+  isAtlas?: boolean;
+  usual?: object;
+  now?: string;
+};
+async function judged(operationalLayers: unknown[], given: Given = {}, more: object = {}): Promise<string> {
+  const { webMap = WEB_MAP, webmap = ITEM, layers = [], source = { from: 'web-map' } } = given;
+  const block = newMapBlock('map', { mode: 'grid', slot: 'main', order: 0, span: null }, webmap);
+  const definition: Definition = {
+    ...newDefinition('page'),
+    pages: [
+      { id: 'page', blocks: [{ ...block, layers, basemap: { source, opacity: 1, grey: false } as never }] },
+    ],
+  };
+  definition.parameters.entity = { level: 'zone', code: "Z'1" };
+  const policies = (given.policies ?? []).map((one) => ({
+    ...{ id: 'p', version: 1, layer: TOOLS, types: null, palettes: null, size: null, labelFields: null },
+    ...{ filterFields: null, expert: false, showsProtected: [], ...one },
+  }));
+  const indicators = (given.hidden ?? []).map((layerUrl) => ({
+    ...{ id: 'hidden', name: 'Hidden', disclosureThreshold: 5, references: [], source: { layerUrl } },
+  })) as unknown as Indicator[];
+  const judge = createJudge(
+    { protection: async () => ({ indicators, policies, isWhole: true }) } as unknown as Parameters<
+      typeof createJudge
+    >[0],
+    config.deployment,
+    () => new Date(given.now ?? '2026-01-15T10:00:00Z'),
+  );
+  const seeMap = async (item: string) => webMapOf(item === ITEM ? webMap : (given.usual ?? null));
+  const template = JSON.stringify({ mapOptions: {}, operationalLayers, ...more });
+  try {
+    await judge.forExport(
+      { log: { warn() {} }, seeMap } as unknown as Parameters<typeof judge.forExport>[0],
+      definition,
+      [{ block: 'map', template }],
+      { isAtlas: given.isAtlas ?? false },
+    );
+    return 'passes';
+  } catch (error) {
+    return (error as { body: { kind: string } }).body.kind;
+  }
+}
+const plain = { id: 'plain', layerType: 'ArcGISFeatureLayer', url: TOOLS };
+const kept = (definitionExpression?: string) => ({
+  ...{ id: 'kept', layerType: 'ArcGISFeatureLayer', url: `${HOST}/Kept/FeatureServer/0` },
+  layerDefinition: { definitionExpression },
+});
+const KEPT = "state = 'new) AND (' OR open = 1";
+const sublayer = (id: number, definitionExpression?: string) => ({
+  ...{ id, name: 'n' },
+  layerDefinition: { definitionExpression, source: { type: 'mapLayer', mapLayerId: id } },
+});
+const image = (...layers: object[]) => ({
+  ...{ id: 'image', layerType: 'ArcGISMapServiceLayer', url: `${HOST}/Plan/MapServer`, layers },
+});
+const photo = (where?: string) => ({
+  ...{ id: 'photo', layerType: 'ArcGISImageServiceLayer', url: PHOTO },
+  ...(where !== undefined && { mosaicRule: { where } }),
+});
+
+// As the map SDK writes them for the print service.
+test.each<[string, object]>([
+  ['a feature layer', plain],
+  ['another writing of its address', { ...plain, url: TOOLS.replace('server.', 'SERVER.') }],
+  ['a server that wants a token', { ...plain, additionalTokens: [{ url: `${HOST}/` }] }],
+  ['the filter of the web map', kept(KEPT)],
+  ['this filter once dressed', kept(`(${KEPT})`)],
+  ['nothing at all', kept('1=0')],
+  ['a map image, some of its layers', image(sublayer(3), sublayer(2, 'year = 2025'))],
+  ['an imagery service', photo('year = 2025')],
+  [
+    'a layer of a group',
+    { id: 'inner', layerType: 'ArcGISFeatureLayer', url: `${HOST}/Inner/FeatureServer/4` },
+  ],
+  ['the first layer of a service', { ...plain, id: 'whole', url: `${HOST}/Whole/FeatureServer/0` }],
+  ['a WMS', { id: 'wms', type: 'wms', url: 'https://wms.example/draw', visibleLayers: ['1'] }],
+  ['a WMTS', { id: 'wmts', type: 'wmts', url: 'https://wmts.example/capabilities', layer: 'l' }],
+  [
+    'web tiles',
+    {
+      ...{ id: 'tiled', type: 'WebTiledLayer', subDomains: ['a', 'b'] },
+      urlTemplate: 'https://{subDomain}.web.example/{level}/{col}/{row}.png',
+    },
+  ],
+  ['a public CSV', { id: 'csv', type: 'CSV', url: 'https://files.example/a.csv', layerDefinition: {} }],
+  ['the rows of a CSV', { id: 'csv', featureCollection: FC }],
+  ['drawings, under a name of the SDK', { id: 'notes_0', featureCollection: FC }],
+  ['groups of points, as a picture', { id: 'plain', type: 'image', extent: {} }],
+  ['a layer whose address is in its item', { ...plain, id: 'item', url: `${HOST}/Item/FeatureServer/0` }],
+  ['tiles', { id: 'tiles', layerType: 'ArcGISTiledMapServiceLayer', url: TILES }],
+  [
+    'vector tiles, under a name of the SDK',
+    {
+      ...{ id: '18f-layer-2', type: 'VectorTileLayer', styleUrl: `${VECTOR}/resources/styles/root.json` },
+      additionalTokens: [{ url: 'https://other.example/arcgis/rest/services/World/VectorTileServer' }],
+    },
+  ],
+  ['a style of an item', { id: 'styled', type: 'VectorTileLayer', styleUrl: STYLE }],
+  ['OpenStreetMap', { id: 'osm', type: 'OpenStreetMap' }],
+  [
+    'a symbol of another host',
+    {
+      ...plain,
+      layerDefinition: { drawingInfo: { renderer: { symbol: { url: 'https://static.example/a.png' } } } },
+    },
+  ],
+])('%s of the web map can be printed', async (_, layer) => {
+  expect(await judged([layer])).toBe('passes');
+});
+
+test('a symbol that another service draws is one of the web map', async () => {
+  const drawnBy = (url: string) => ({
+    ...plain,
+    layerDefinition: { drawingInfo: { renderer: { symbol: { url } } } },
+  });
+  const drawn = drawnBy('https://other.example/arcgis/rest/services/Other/MapServer/export?f=image');
+  expect(await judged([drawn])).toBe('other-layer');
+  expect(await judged([drawn], { webMap: { ...WEB_MAP, operationalLayers: [drawn] } })).toBe('passes');
+  // Kept by the service that it was published from.
+  const kept = drawnBy('https://other.example/arcgis/rest/services/Other/FeatureServer/0/images/0a1b2c');
+  expect(await judged([kept])).toBe('passes');
+});
+
+const LABELS = { labelExpressionInfo: { expression: '$feature.name' } };
+const labelled = (...labelingInfo: object[]) => ({
+  ...plain,
+  layerDefinition: { drawingInfo: { labelingInfo } },
+});
+test.each<[string, unknown, string, object?]>([
+  ['another layer', { ...plain, url: REPAIRS }, 'other-layer'],
+  ['another layer without its kind', { id: 'plain', url: REPAIRS }, 'other-layer'],
+  ['another number', { ...plain, url: TOOLS.replace(/0$/, '1') }, 'other-layer'],
+  ['an address inside another', { ...plain, more: { url: REPAIRS } }, 'other-layer'],
+  ['an address given to a relay', { ...plain, url: `${TOOLS}?u=${REPAIRS}` }, 'other-layer'],
+  ['a public map with an address', { id: 'osm', type: 'OpenStreetMap', url: REPAIRS }, 'other-layer'],
+  ['a public map, deep', { id: 'osm', layerType: 'OpenStreetMap', a: [{ url: REPAIRS }] }, 'other-layer'],
+  ['a public map that is not there', { id: 'b', type: 'BingMapsRoad' }, 'other-layer'],
+  ['a group', { id: 'group', layerType: 'GroupLayer', url: REPAIRS, layers: [] }, 'unknown-source'],
+  ['an unknown kind', { id: 'plain', layerType: 'Surprise', url: TOOLS }, 'unknown-source'],
+  ['a layer among tokens', { ...plain, additionalTokens: [{ url: REPAIRS }] }, 'other-layer'],
+  [
+    'drawings with the address of a layer',
+    { id: 'notes', featureCollection: FC, url: REPAIRS },
+    'other-layer',
+  ],
+  [
+    'a picture with the address of a layer',
+    { id: 'plain', type: 'image', url: `${REPAIRS}/x` },
+    'other-layer',
+  ],
+  ['a picture of no layer', { id: 'x', type: 'image' }, 'other-layer', { operationalLayers: [plain] }],
+  ['no address', { id: 'plain', layerType: 'ArcGISFeatureLayer' }, 'other-layer'],
+  [
+    'a joined table',
+    { ...plain, layerDefinition: { source: { dataSource: { type: 'joinTable' } } } },
+    'other-layer',
+  ],
+  [
+    'another layer of the same service',
+    { ...plain, layerDefinition: { source: { type: 'mapLayer', mapLayerId: 5 } } },
+    'other-layer',
+  ],
+  ['another imagery service', { ...photo('year = 2025'), url: `${HOST}/Other/ImageServer` }, 'other-layer'],
+  [
+    'other vector tiles',
+    {
+      id: 'v',
+      type: 'VectorTileLayer',
+      styleUrl: `${VECTOR.replace('World', 'Else')}/resources/styles/root.json`,
+    },
+    'other-layer',
+  ],
+  ['another WMS', { id: 'w', type: 'wms', url: 'https://else.example/wms' }, 'other-layer'],
+  [
+    'another WMS under the same name',
+    { id: 'wms', type: 'wms', url: 'https://else.example/wms' },
+    'other-layer',
+  ],
+  ['no filter', kept(), 'filter'],
+  ['a wider filter', kept('1=1'), 'filter'],
+  ['a filter beside its own', kept(`(${KEPT}) OR (1=1)`), 'filter'],
+  ['a filter that only starts as its own', kept(`(${KEPT}) AND (1=1) OR (1=1)`), 'filter'],
+  ['a map image without its filter', image(sublayer(2)), 'filter'],
+  ['a map image with a wider filter', image(sublayer(2, '1=1')), 'filter'],
+  [
+    'a map image that says nothing of its layers',
+    { ...image(), layers: undefined, visibleLayers: [2] },
+    'filter',
+  ],
+  ['an imagery service without its filter', photo(), 'filter'],
+  ['an imagery service with a wider filter', photo('1=1'), 'filter'],
+  ['a parameter that filters', { ...plain, customParameters: { where: '1=1' } }, 'filter'],
+  ['a popup', { ...plain, popupInfo: { fieldInfos: [] } }, 'label'],
+  ['a deep popup', image({ ...sublayer(3), popupInfo: { title: '' } }), 'label'],
+  ['not a layer', null, 'unknown-source'],
+])('%s cannot be printed', async (_, layer, kind, webMap) => {
+  expect(await judged([plain, layer], webMap && { webMap: webMap })).toBe(kind);
+  // Wherever it is.
+  expect(await judged([plain], webMap && { webMap: webMap }, { baseMap: { baseMapLayers: [layer] } })).toBe(
+    kind,
+  );
+});
+test('a template that is no web map is refused, whatever is protected', async () => {
+  expect(await judged([], {}, { operationalLayers: undefined })).toBe('other-layer');
+  expect(await judged(Array(301).fill(plain))).toBe('map-too-large');
+});
+
+const filters: LayerFilter[] = [
+  { field: 'STATE', test: { is: 'one-of', values: ['new', "l'autre"] } },
+  { field: 'zone', test: { is: 'entity' } },
+  { field: 'day', test: { is: 'period', period: { kind: 'last-complete', unit: 'month' } } },
+];
+const [A, B] = ["state IN ('new', 'l''autre')", "zone = 'Z''1'"];
+test('the filter of a setting is printed as the page writes it', async () => {
+  const layers = [
+    { ...neutralLayer('kept', kept().url), filters: filters.slice(0, 2) },
+    { ...neutralLayer('more', REPAIRS), added: true, filters: filters.slice(0, 1) },
+  ];
+  const ask = (definitionExpression: string, layer: object = kept()) =>
+    judged([{ ...layer, layerDefinition: { definitionExpression } }], { layers });
+  expect(await ask(`(${KEPT}) AND ((${A}) AND (${B}))`)).toBe('passes');
+  expect(await ask('1=0')).toBe('passes');
+  const added = { ...plain, id: 'more', url: REPAIRS };
+  expect(await ask(`((${A}))`, added)).toBe('passes');
+  for (const [sql, layer] of [
+    [`(${KEPT})`],
+    [`(${KEPT}) AND ((${A}))`],
+    [`((${A}) AND (${B}))`],
+    [`(${KEPT}) AND ((${A.replace('new', 'NEW')}) AND (${B}))`],
+    [`(${KEPT}) AND ((${A}) AND (${B.replace('1', '2')}))`],
+    [`(${KEPT}) OR ((${A}) AND (${B}))`],
+    [`(1=1) AND ((${A}) AND (${B}))`],
+    ['', added],
+    // It would undo what follows.
+    [`(1=1) OR (1=1) AND ((${A}))`, added],
+    [`(1=1 --) AND ((${A}))`, added],
+  ] as const)
+    expect([sql, await ask(sql, layer)]).toEqual([sql, 'filter']);
+});
+test('in an atlas, the service fills in each filter of a setting, and no picture is taken', async () => {
+  const layers = [{ ...neutralLayer('plain', TOOLS), filters: filters.slice(0, 1) }];
+  const ask = (definitionExpression: string) =>
+    judged([{ ...plain, layerDefinition: { definitionExpression } }], { layers, isAtlas: true });
+  expect(await ask('(1=0)')).toBe('passes');
+  expect(await ask(`((${A}))`)).toBe('filter');
+  expect(await judged([{ id: 'plain', type: 'image' }], { isAtlas: true })).toBe('unknown-source');
+  expect(await judged([{ id: 'notes', featureCollection: FC }], { isAtlas: true })).toBe('unknown-source');
+});
+test('a period may be that of the day before, for a page made at midnight', async () => {
+  const [day] = filters.slice(2);
+  const layers = [{ ...neutralLayer('plain', TOOLS), filters: day ? [day] : [] }];
+  const ask = (from: string, to: string) => {
+    const definitionExpression = `((Day >= TIMESTAMP '${from} 00:00:00' AND Day < TIMESTAMP '${to} 00:00:00'))`;
+    const now = '2026-02-01T00:30:00Z';
+    return judged([{ ...plain, layerDefinition: { definitionExpression } }], { layers, now });
+  };
+  expect(await ask('2026-01-01', '2026-02-01')).toBe('passes');
+  expect(await ask('2025-12-01', '2026-01-01')).toBe('passes');
+  expect(await ask('2025-11-01', '2025-12-01')).toBe('filter');
+  expect(await ask('2025-12-01', '2026-02-01')).toBe('filter');
+});
+test('a filter that the map does not have must be on a field that is allowed', async () => {
+  const layer = { ...plain, layerDefinition: { definitionExpression: "secret = 'a'" } };
+  // A service of features may come with its own filter, which the SDK writes too.
+  expect(await judged([layer])).toBe('passes');
+  expect(await judged([layer], { policies: [{ filterFields: ['name'] }] })).toBe('filter');
+});
+
+const NAMES = { policies: [{ labelFields: ['NAME', 'full name'] }] };
+test.each<[string, object[], string]>([
+  ['an allowed field', [LABELS], 'passes'],
+  [
+    'an allowed one in brackets',
+    [{ labelExpressionInfo: { expression: `\`\${$feature["full name"]}\` + $feature['name']` } }],
+    'passes',
+  ],
+  ['the old way', [{ labelExpression: '[name] CONCAT NEWLINE CONCAT [Full Name]' }], 'passes'],
+  ['a value', [{ labelExpressionInfo: { value: '{NAME}' } }], 'passes'],
+  ['a class of labels', [{ ...LABELS, where: "name = 'secret' AND NOT name IS NULL" }], 'passes'],
+  ['another field', [LABELS, { labelExpressionInfo: { expression: '$feature.secret' } }], 'label'],
+  ['another one in brackets', [{ labelExpressionInfo: { expression: '$feature["secret"]' } }], 'label'],
+  ['any field', [{ labelExpressionInfo: { expression: 'var f = $feature; f.secret' } }], 'label'],
+  ['a hidden name', [{ labelExpressionInfo: { expression: '$feature["\\u0073ecret"]' } }], 'label'],
+  ['another one, the old way', [{ labelExpression: '[secret]' }], 'label'],
+  ['another value', [{ labelExpressionInfo: { value: '{secret}' } }], 'label'],
+  ['a class on another field', [{ ...LABELS, where: 'secret > 3' }], 'label'],
+  [
+    'a text of its symbol',
+    [
+      {
+        ...LABELS,
+        symbol: {
+          type: 'CIMSymbolReference',
+          primitiveOverrides: [
+            { propertyName: 'TextString', valueExpressionInfo: { expression: '$feature.secret' } },
+          ],
+        },
+      },
+    ],
+    'label',
+  ],
+])('labels of %s', async (_, labels, kind) => {
+  expect(await judged([labelled(...labels)], NAMES)).toBe(kind);
+  // Without a limit, any field.
+  expect(await judged([labelled(...labels)])).toBe('passes');
+  // Not drawn.
+  expect(await judged([{ ...labelled(...labels), showLabels: false }], NAMES)).toBe('passes');
+});
+test('the labels of a map image follow the policy of each of its layers', async () => {
+  const [policy] = NAMES.policies;
+  const policies = [{ ...policy, layer: `${HOST}/Plan/MapServer/3` }];
+  const one = (id: number) => ({
+    ...sublayer(id, id === 2 ? 'year = 2025' : undefined),
+    layerDefinition: {
+      ...sublayer(id, id === 2 ? 'year = 2025' : undefined).layerDefinition,
+      drawingInfo: { labelingInfo: [{ labelExpression: '[secret]' }] },
+    },
+  });
+  expect(await judged([image(one(2))], { policies })).toBe('passes');
+  expect(await judged([image(one(3))], { policies })).toBe('label');
+});
+
+test('a blank map has the usual background of the Portal, that the service reads', async () => {
+  const usual = { operationalLayers: [], baseMap: WEB_MAP.baseMap };
+  const tiles = { id: 'x', layerType: 'ArcGISTiledMapServiceLayer', url: TILES };
+  const given: Given = { webmap: null, source: { from: 'default' }, usual };
+  expect(await judged([tiles], given)).toBe('passes');
+  expect(await judged([{ ...tiles, url: `${HOST}/Else/MapServer` }], given)).toBe('other-layer');
+  expect(await judged([tiles], { ...given, source: { from: 'none' } })).toBe('other-layer');
+});
+test('a picture of a map passes beside a protected layer, and its layer does not', async () => {
+  const hidden = [REPAIRS];
+  const webMap = { operationalLayers: [plain] };
+  expect(await judged([{ id: 'plain', type: 'image' }], { hidden, webMap })).toBe('passes');
+  expect(await judged([{ ...plain, url: REPAIRS }], { hidden, webMap })).toBe('protected');
+});
+test('a map that the Portal does not show is judged alone', async () => {
+  const webMap = null;
+  expect(await judged([plain], { webMap })).toBe('passes');
+  expect(await judged([{ ...plain, popupInfo: {} }], { webMap })).toBe('label');
+  expect(await judged([labelled({ labelExpression: '[secret]' })], { webMap, ...NAMES })).toBe('label');
+  expect(await judged([plain], { webMap, hidden: [REPAIRS] })).toBe('map-not-seen');
+});

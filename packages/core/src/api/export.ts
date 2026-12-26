@@ -1,6 +1,7 @@
 import { type ComputedDocument, computedDocumentSchema, idSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { request } from './envelope.ts';
+import type { PrintTemplate } from './jobs.ts';
 
 // Apart from `index.ts`: the application sends these requests, and does not carry their schema.
 
@@ -32,7 +33,10 @@ export const exportRequestSchema = request(
       { error: 'one block of the page, as SVG only' },
     ),
 );
+/** What the renderer draws. */
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
+/** What a browser asks the service for. `prints`: what each map was printed from, that the service judges and keeps to itself. */
+export type AskedExport = ExportRequest & { prints?: PrintTemplate[] };
 
 /** The document with these files, by block, in place of the frames of its maps. */
 export function withMapFiles(
