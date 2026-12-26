@@ -32,7 +32,7 @@ export function nameOf(block: Block): string {
 }
 
 export const blockOf = (definition: Definition, id: string): Block | undefined =>
-  pageOf(definition).blocks.find((block) => block.id === id);
+  definition.pages.flatMap(({ blocks }) => blocks).find((block) => block.id === id);
 
 // « Bloc Réparations, emplacement principal, 2 sur 3 ».
 export function placeOf(definition: Definition, id: string): string {

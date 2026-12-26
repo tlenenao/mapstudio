@@ -7,7 +7,8 @@ const configFile = resolve(import.meta.dirname, '../../packages/app/vite.config.
 
 /**
  * `raw`: what Chromium prints of the first one, before anything is corrected. `varied`: so many pages drawn at random,
- * the same for a seed. `report`: three pages, as /render draws them before the export takes several.
+ * the same for a seed. `report`: a document of three
+ * pages, whose map is on the second one.
  */
 export async function readReferences(browser, port, { seed, count }) {
   const config = { configFile, mode: 'test', logLevel: 'warn' };
@@ -21,7 +22,7 @@ export async function readReferences(browser, port, { seed, count }) {
     const references = await page.evaluate(() => window.references);
     for (const name of Object.keys(references)) references[name] = await withMaps(references[name]);
     const pages = await page.evaluate((args) => window.variedPages(...args), [seed, count]);
-    const several = await withMaps(await page.evaluate(() => window.report));
+    const report = await withMaps(await page.evaluate(() => window.report));
     const varied = await Promise.all(pages.map((document) => withMaps(document)));
     await page.goto(`http://127.0.0.1:${port}/render`);
     await page.waitForFunction(() => window.mapstudioRender !== undefined);
@@ -31,14 +32,7 @@ export async function readReferences(browser, port, { seed, count }) {
     }, references.a4);
     const sheet = { width: '210mm', height: '297mm' };
     const raw = await page.pdf({ ...sheet, printBackground: true, tagged: true, outline: true });
-    await page.evaluate(async (document) => {
-      window.mapstudioRender(document);
-      await window.mapstudioReady;
-    }, several);
-    const pictures = [];
-    for (const one of await page.locator('[data-page]').all()) pictures.push(await one.screenshot());
-    const file = await page.pdf({ ...sheet, printBackground: true, tagged: true, outline: true });
-    return { references, varied, raw, report: { pictures, file } };
+    return { references, varied, raw, report };
   } finally {
     await server.close();
   }

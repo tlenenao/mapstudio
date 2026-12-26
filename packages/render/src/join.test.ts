@@ -252,29 +252,36 @@ test('refuses more than what its memory takes, before reading anything', async (
 const place = (signal = AbortSignal.timeout(30_000)) => ({
   make: <T>(file: (making: Making) => Promise<T>) => file({ signal } as Making),
 });
+const join = (browsers: ReturnType<typeof place>, parts: Uint8Array[]) =>
+  joinFiles(
+    browsers,
+    parts.map(({ length }) => length),
+    async () => parts,
+    TITLE,
+  );
 test('in a process: the same file, one joining at a time, and nothing copied', async () => {
   const heavy = xmpOf(' '.repeat(Buffer.poolSize) + ACCESSIBLE);
   const parts = [await partOf(['a'], { xmp: heavy }), await partOf(['b'])] as const;
   const expected = await joinPdfs(parts, TITLE);
   // Small, in the block that Node shares between buffers: what is beside it must stay.
   const [large, small] = [parts[0].slice(), Buffer.from(parts[1])];
-  const joining = joinFiles(place(), [large, small], TITLE);
-  await expect(joinFiles(place(), [small], TITLE)).rejects.toMatchObject({ statusCode: 503 });
+  const joining = join(place(), [large, small]);
+  await expect(join(place(), [small])).rejects.toMatchObject({ statusCode: 503 });
   expect(Buffer.from(await joining).equals(Buffer.from(expected))).toBe(true);
   expect(large).toHaveLength(0);
   expect(small.equals(parts[1])).toBe(true);
   // The place is free again, after a failure too.
-  await expect(joinFiles(place(), [new Uint8Array(1)], TITLE)).rejects.toThrow('without its end');
-  await expect(joinFiles(place(AbortSignal.abort(new Error('left'))), [small], TITLE)).rejects.toThrow(
-    'left',
-  );
-  expect(await joinFiles(place(), [small], TITLE)).not.toHaveLength(0);
+  await expect(join(place(), [new Uint8Array(1)])).rejects.toThrow('without its end');
+  await expect(join(place(AbortSignal.abort(new Error('left'))), [small])).rejects.toThrow('left');
+  expect(await join(place(), [small])).not.toHaveLength(0);
 });
 
-test('too heavy: refused before it takes a place', async () => {
+test('too heavy: refused before it takes a place, or reads anything', async () => {
   const make = () => Promise.reject(new Error('it took a place'));
-  const parts = [new Uint8Array(MAX_JOINED_BYTES), new Uint8Array(1)];
-  await expect(joinFiles({ make }, parts, TITLE)).rejects.toMatchObject({ statusCode: 413 });
+  const read = () => Promise.reject(new Error('it read'));
+  for (const lengths of [[MAX_JOINED_BYTES, 1], Array(MAX_PARTS + 1).fill(1)])
+    await expect(joinFiles({ make }, lengths, read, TITLE)).rejects.toMatchObject({ statusCode: 413 });
+  await expect(joinFiles(place(), [1], read, TITLE)).rejects.toThrow('it read');
 });
 
 test('the sources and the dates of every file, each once, even if the first file has none', async () => {

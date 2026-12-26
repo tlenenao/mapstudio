@@ -19,7 +19,7 @@ import { isGone } from '../save/status.ts';
 import { texts } from '../texts.ts';
 import styles from './export.module.css';
 import { download, fileNameOf } from './file.ts';
-import { preflight } from './preflight.ts';
+import { onlyPage, preflight } from './preflight.ts';
 
 const say = texts.export;
 // Typed here: a new code without its text does not compile.
@@ -112,6 +112,9 @@ function whyNotSaved(view: SaveView): string {
   return say.notSaved(say.retry(causeOf(failure)));
 }
 
+// The files that hold one page: that shown.
+const PICTURES: readonly ExportOutput[] = ['png', 'svg'];
+
 function nameIn(definition: Composition['definition'], id: string): string {
   const block = blockOf(definition, id);
   return block ? nameOf(block) : say.unknownBlock;
@@ -135,7 +138,7 @@ function Problems({
 }): ReactNode {
   const id = useId();
   if (problems.length === 0) return null;
-  const keys = problems.map(({ block, kind, detail }) => `${block} ${kind} ${detail}`);
+  const keys = problems.map(({ block, kind, detail, page }) => `${page} ${block} ${kind} ${detail}`);
   return (
     <>
       <h3 id={id}>{title}</h3>
@@ -143,10 +146,11 @@ function Problems({
         {problems.map((problem, i) => {
           // Empty: a problem of the page.
           const name = problem.block && nameIn(definition, problem.block);
+          const said = name ? texts.editor.problem(name, adviceOf(problem)) : adviceOf(problem);
           const same = keys.slice(0, i).filter((key) => key === keys[i]).length;
           return (
             <li key={`${keys[i]} ${same}`} ref={keepFocus}>
-              <span>{name ? texts.editor.problem(name, adviceOf(problem)) : adviceOf(problem)}</span>
+              <span>{problem.page ? say.onPage(problem.page, said) : said}</span>
               {name && (
                 <Button aria-label={say.selectOne(name)} onPress={() => onSelect(problem.block)}>
                   {say.select}
@@ -173,7 +177,8 @@ function Elapsed(): ReactNode {
 
 /** Not modal: the page can be changed meanwhile. It goes with its export: mounted only while it is open. */
 export default function ExportDialog({
-  composition,
+  composition: whole,
+  page = 0,
   settled,
   saving,
   opener,
@@ -183,6 +188,8 @@ export default function ExportDialog({
 }: {
   /** The page shown, for its problems. */
   composition: Composition;
+  /** That shown, from 0: the one that a picture holds. */
+  page?: number;
   /** The page once nothing waits any more: the one that is judged and sent. */
   settled: () => Promise<Composition>;
   /** The page is saved first: the service refuses a revision that it does not have. */
@@ -272,12 +279,15 @@ export default function ExportDialog({
   }, [isStored]);
   // Otherwise they cannot be sent: the export says why.
   const waits = !state.readOnly && state.pending > 0 && ['saving', 'offline'].includes(state.status);
-  const { definition } = composition;
+  const { definition } = whole;
   const shown = useRef(definition);
   useLayoutEffect(() => {
     shown.current = definition;
   }, [definition]);
-  const { blocking, warnings } = preflight(composition, output);
+  const isPicture = PICTURES.includes(output);
+  const total = whole.document.pages.length;
+  const inFile = (all: Composition) => (isPicture ? onlyPage(all, page) : all);
+  const { blocking, warnings } = preflight(inFile(whole), output);
   const isBlocked = blocking.length > 0;
   useEffect(() => {
     if (!isBlocked) setMessage((message) => (message === say.refused ? '' : message));
@@ -309,12 +319,12 @@ export default function ExportDialog({
     setMessage('');
     setFailure('');
     try {
-      let page: Composition;
-      // Again when it has changed meanwhile: the file and its revision are those of one page.
+      let sent: Composition;
+      // Again when it has changed meanwhile: the file and its revision are those of one state.
       for (;;) {
-        page = await settled();
+        sent = await settled();
         if (stop.signal.aborted) return;
-        if (preflight(page, output).blocking.length > 0) return end(stop, { said: say.refused });
+        if (preflight(inFile(sent), output).blocking.length > 0) return end(stop, { said: say.refused });
         const view = saving.getView();
         if (isSaved(view)) break;
         if (isReopening(view)) return end(stop, { failed: whyNotSaved(view) });
@@ -327,16 +337,20 @@ export default function ExportDialog({
           return end(stop, { failed: whyNotSaved(now) });
       }
       setMessage(say.running);
-      const { document } = page;
+      const { document, definition } = inFile(sent);
+      const [first] = definition.pages;
+      // Not that shown now: it may have moved.
+      const rank = isPicture && first ? sent.definition.pages.indexOf(first) : 0;
       const { revision } = saving.getView().state;
       const metadata = { ...document.metadata, date: new Date().toISOString(), revision };
       const request = { output, document: { ...document, metadata } };
       const { file, warnings } = await saving.exportFile(request, stop.signal);
       if (stop.signal.aborted) return;
-      const name = fileNameOf(document.title, output);
+      const isOne = isPicture && sent.document.pages.length > 1;
+      const name = fileNameOf(document.title, output, isOne ? rank + 1 : undefined);
       download(file, name);
       const said = [say.done(name), ...warnings.map((warning) => say.printer.warnings[warning])];
-      if (shown.current !== page.definition) said.push(say.changed);
+      if (shown.current !== sent.definition) said.push(say.changed);
       end(stop, { said: said.join(' ') });
     } catch (error) {
       if (!(error instanceof ApiFailure)) return end(stop, { failed: say.notMade });
@@ -371,6 +385,7 @@ export default function ExportDialog({
         {say.title}
       </h2>
       <Select label={say.output} value={output} options={OUTPUTS} onChange={setOutput} />
+      {isPicture && total > 1 && <p>{say.onlyPage(page + 1)}</p>}
       {output === 'pdf-accessible' && <p>{say.accessible}</p>}
       {output === 'pdf-printer' && <p>{say.printer.note}</p>}
       <Problems definition={definition} onSelect={select} title={say.blocking} problems={blocking} />

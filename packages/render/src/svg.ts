@@ -28,7 +28,7 @@ const styleKey = (family: Quoted, weight: number, italic: boolean) => `${family}
 
 /** Same picture as the page view. A file of its own: fonts and maps are inside, nothing is asked for. */
 export function documentToSvg(document: ComputedDocument, fonts: FontFiles): string {
-  // Exactly one: see `drawnDocumentSchema`.
+  // Exactly one: see `exportRequestSchema`.
   const page = document.pages[0] as ComputedDocument['pages'][0];
   const { width, height } = FORMATS[page.format];
   const { theme, files } = document;

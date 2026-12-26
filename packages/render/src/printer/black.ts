@@ -214,9 +214,9 @@ const read = (stream: PDFObject | undefined): string => {
   return text;
 };
 export type Drawing = { source: string; resources: PDFDict | undefined };
-/** The only page. Its parts are read as if a space was between them. */
-export function pageDrawing(pdf: PDFDocument): Drawing {
-  const { node } = pdf.getPage(0);
+/** `at`: a page, from 0. Its parts are read as if a space was between them. */
+export function pageDrawing(pdf: PDFDocument, at = 0): Drawing {
+  const { node } = pdf.getPage(at);
   const contents = node.Contents();
   const parts =
     contents instanceof PDFArray ? contents.asArray().map((_, i) => contents.lookup(i)) : [contents];
@@ -232,7 +232,7 @@ export const isDrawing = (object: PDFObject | undefined): object is PDFRawStream
   object instanceof PDFRawStream &&
   (object.dict.lookup(name('Subtype')) === name('Form') || object.dict.has(name('PatternType')));
 
-/** Moves the pure black of the page, and of all it draws, to the black ink. */
+/** Moves the pure black of the pages, and of all they draw, to the black ink. */
 export function blackenPdf(pdf: PDFDocument): void {
   const { context } = pdf;
   const blacken = ({ source, resources }: Drawing) =>
@@ -244,14 +244,18 @@ export function blackenPdf(pdf: PDFDocument): void {
       ),
       'latin1',
     );
-  const page = pageDrawing(pdf);
+  const pages = pdf.getPages().map((_, i) => pageDrawing(pdf, i));
+  const [first] = pages as [Drawing];
   // Each object once, however often it is drawn.
+  // ponytail: a form of a later page, without resources, looks for its colours in those of the first one. Neither
+  // Chromium nor `overlay` writes any.
   for (const [ref, object] of context.enumerateIndirectObjects()) {
     if (!isDrawing(object)) continue;
-    const stream = context.flateStream(blacken(drawingOf(object, page)));
+    const stream = context.flateStream(blacken(drawingOf(object, first)));
     for (const [key, value] of object.dict.entries())
       if (!['Length', 'Filter', 'DecodeParms'].some((own) => key === name(own))) stream.dict.set(key, value);
     context.assign(ref, stream);
   }
-  pdf.getPage(0).node.set(name('Contents'), context.register(context.flateStream(blacken(page))));
+  for (const [i, { node }] of pdf.getPages().entries())
+    node.set(name('Contents'), context.register(context.flateStream(blacken(pages[i] as Drawing))));
 }

@@ -1,7 +1,7 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type ComputedDocument, type ExportWarning, MAX_FILE_BYTES } from '@mapstudio/core';
-import { PDFArray, PDFDict, type PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
+import { PDFArray, PDFDict, type PDFDocument, PDFName, PDFNumber, type PDFPage, PDFString } from 'pdf-lib';
 import type { Making } from './browsers.ts';
 import { formatOf } from './export-pdf.ts';
 import { failure, tooLarge } from './failure.ts';
@@ -20,8 +20,7 @@ const name = PDFName.of;
 // Points. Chromium rounds the size of a sheet.
 const ROUNDING = 1.5;
 
-function setBoxes(pdf: PDFDocument, document: ComputedDocument): void {
-  const page = pdf.getPage(0);
+function setBoxes(page: PDFPage, document: ComputedDocument): void {
   const sheet = page.getMediaBox();
   const { media, bleed, trim } = pageBoxes(formatOf(document), document.bleed, MARKS);
   const [, , width, height] = media;
@@ -44,8 +43,8 @@ function nameLayers(pdf: PDFDocument): void {
 }
 
 // Chromium writes one for each link. Paper has none, and with any annotation Ghostscript gives up PDF/X.
-function removeLinks(pdf: PDFDocument): void {
-  const annots = pdf.getPage(0).node.Annots();
+function removeLinks({ node }: PDFPage): void {
+  const annots = node.Annots();
   for (let i = (annots?.size() ?? 0) - 1; i >= 0; i--)
     if (annots?.lookupMaybe(i, PDFDict)?.lookup(name('Subtype')) === name('Link')) annots.remove(i);
 }
@@ -94,21 +93,23 @@ function warningsOf(pdf: PDFDocument): ExportWarning[] {
   return [...warnings].sort();
 }
 
-/** What Ghostscript gets, from a sheet as printed. */
+/** What Ghostscript gets, from the sheets as printed. */
 export async function prepare(printed: Uint8Array, document: ComputedDocument) {
   const source = await loadPdf(printed);
-  if (source.getPageCount() !== 1) throw new Error(`${source.getPageCount()} pages to convert`);
+  const pages = source.getPages();
+  if (pages.length !== document.pages.length)
+    throw new Error(`${pages.length} pages to convert instead of ${document.pages.length}`);
   const warnings = warningsOf(source);
   mixSpotColours(source);
   blackenPdf(source);
-  setBoxes(source, document);
+  for (const page of pages) setBoxes(page, document);
   nameLayers(source);
-  removeLinks(source);
+  for (const page of pages) removeLinks(page);
   setPdfMetadata(source, document);
   const before = await source.save();
   // What is too long to check is refused now, not after Ghostscript.
-  const { isHidden } = countObjects(await loadPdf(before));
-  if (isHidden) warnings.push('hidden-content');
+  const written = await loadPdf(before);
+  if (pages.some((_, i) => countObjects(written, false, i).isHidden)) warnings.push('hidden-content');
   return { before, warnings: warnings.sort() };
 }
 
@@ -141,8 +142,8 @@ async function checkProfile(profile: string): Promise<void> {
 }
 
 /**
- * A PDF declared as PDF/X-4, not validated, in the inks of `profile`, from one sheet printed with its bleed and a band
- * of `MARKS` around it, maps included. Fails rather than give a file in which something was lost: see
+ * A PDF declared as PDF/X-4, not validated, in the inks of `profile`, from sheets printed with their bleed and a
+ * band of `MARKS` around it, maps included. Fails rather than give a file in which something was lost: see
  * `verifyPrinterPdf` for what is checked.
  */
 export async function toPrinterPdf(

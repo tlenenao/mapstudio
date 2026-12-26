@@ -482,11 +482,14 @@ export const texts = {
     output: 'Fichier',
     outputs: {
       pdf: 'PDF, pour imprimer et partager',
-      'pdf-accessible': 'PDF accessible, pour les lecteurs d’écran',
+      'pdf-accessible': 'PDF accessible et d’archive, pour les lecteurs d’écran',
       'pdf-printer': 'PDF pour un imprimeur, en quatre encres',
       png: 'PNG, une image',
       svg: 'SVG, un dessin vectoriel',
     },
+    onPage: (page: number, problem: string) => `Page ${page}. ${sentence(problem)}`,
+    onlyPage: (page: number) =>
+      `Ce fichier contient seulement la page ${page}, celle qui est affichée. Pour toutes les pages, choisissez un PDF.`,
     accessible: 'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
     printer: {
       note: 'Avec fond perdu et traits de coupe. Conversion contrôlée par l’application, à faire valider par l’imprimeur.',

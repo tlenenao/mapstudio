@@ -10,6 +10,7 @@ import type { PDFDocument } from 'pdf-lib';
 import type { Page } from 'playwright';
 import { accessible } from './accessible.ts';
 import { fixApostrophes } from './apostrophe.ts';
+import { bookmarkPages } from './bookmarks.ts';
 import type { Making } from './browsers.ts';
 import { failure } from './failure.ts';
 import { setPdfMetadata } from './metadata.ts';
@@ -31,7 +32,7 @@ declare global {
 type Layer = 'below' | 'above';
 export type PdfProfile = 'standard' | 'accessible';
 
-// Exactly one page: see `drawnDocumentSchema`.
+// That of all the pages: see `printPage`.
 export const formatOf = (document: ComputedDocument): Format =>
   FORMATS[(document.pages[0] as ComputedDocument['pages'][0]).format];
 
@@ -52,14 +53,17 @@ export type PrintOptions = {
 };
 
 /**
- * One sheet, cut to the exact size of the format, or to `sheet`. The same page can be printed several times. The layer
- * above the maps is on a sheet that is not painted.
+ * One sheet for each page of the document, cut to the exact size of the format, or to `sheet`. The same document can be
+ * printed several times. The layer above the maps is on sheets that are not painted.
  */
 export async function printPage(
   page: Page,
   document: ComputedDocument,
   { layer, sheet, files = [], marks = 0 }: PrintOptions = {},
 ): Promise<PDFDocument> {
+  const { pages } = document;
+  // Chromium has one size of sheet for a print, and a definition one format.
+  if (pages.some(({ format }) => format !== pages[0]?.format)) throw failure(400, 'Pages of several formats');
   const margin = marks > 0 ? 2 * (document.bleed + marks) : 0;
   const { width, height } = formatOf(document);
   const [w, h] = sheet ?? [convert(width + margin, 'mm', 'pt'), convert(height + margin, 'mm', 'pt')];
@@ -89,14 +93,20 @@ export async function printPage(
     height: `${height + margin}mm`,
     printBackground: true,
     tagged: true,
-    outline: true,
+    // Its titles. Several pages have a bookmark each.
+    outline: pages.length === 1,
     preferCSSPageSize: false,
   });
   const pdf = await loadPdf(printed);
-  if (pdf.getPageCount() !== 1) throw new Error(`Chromium printed ${pdf.getPageCount()} pages`);
-  const printedSheet = pdf.getPage(0);
+  if (pdf.getPageCount() !== pages.length)
+    throw new Error(`Chromium printed ${pdf.getPageCount()} pages instead of ${pages.length}`);
   // From the top, where the page starts.
-  printedSheet.setMediaBox(0, printedSheet.getHeight() - h, w, h);
+  for (const printed of pdf.getPages()) printed.setMediaBox(0, printed.getHeight() - h, w, h);
+  if (pages.length > 1)
+    bookmarkPages(
+      pdf,
+      pages.map(({ title }) => title),
+    );
   return pdf;
 }
 
@@ -107,37 +117,41 @@ export async function exportPdf(
   sheet?: Sheet,
 ): Promise<Uint8Array> {
   if (profile === 'accessible') {
-    const files = document.pages[0]?.blocks.flatMap(({ id, content }) => {
-      if (content.kind !== 'map') return [];
-      const file = document.files.find((file) => file.id === content.files.svg);
-      if (!file) throw refused(id, 'no drawing');
-      return [file];
-    });
+    const files = document.pages
+      .flatMap(({ blocks }) => blocks)
+      .flatMap(({ id, content }) => {
+        if (content.kind !== 'map') return [];
+        const file = document.files.find((file) => file.id === content.files.svg);
+        if (!file) throw refused(id, 'no drawing');
+        return [file];
+      });
     const heavy = tooHeavyMap(document);
     if (heavy) throw refused(heavy, 'the drawings are too heavy');
     const remote = remotePictureMap(document);
     if (remote) throw refused(remote, 'a picture is not in its drawing');
     const pdf = await making.open((page) => printPage(page, document, { sheet, files }));
     fixApostrophes(pdf);
-    return accessible(await pdf.save(), { ...document, files: files ?? [] }, making.signal);
+    return accessible(await pdf.save(), { ...document, files }, making.signal);
   }
   const { below, above, maps } = await printLayers(making, document, { sheet });
   // Given as it is: the files of the maps are read in the process of `overlay` only.
   return above ? overlay({ below, above, maps, offset: 0 }, making.signal) : below;
 }
 
-/** The page around its maps, and the maps to lay between. Without a map, `below` is the whole page. */
+/** The pages around their maps, and the maps to lay between. Without a map, `below` is the whole document. */
 export async function printLayers(
   { open }: Making,
   document: ComputedDocument,
   options: Pick<PrintOptions, 'sheet' | 'marks'>,
 ): Promise<{ below: Uint8Array; above: Uint8Array | null; maps: MapFrame[] }> {
-  const maps = (document.pages[0]?.blocks ?? []).flatMap(({ id, rect, rotation, content }) => {
-    const file = content.kind === 'map' && document.files.find((file) => file.id === content.files.pdf);
-    return file
-      ? [{ id, rect, rotation, background: content.background, pdf: Buffer.from(file.base64, 'base64') }]
-      : [];
-  });
+  const maps = document.pages.flatMap(({ blocks }, page) =>
+    blocks.flatMap(({ id, rect, rotation, content }) => {
+      const file = content.kind === 'map' && document.files.find((file) => file.id === content.files.pdf);
+      if (!file) return [];
+      const { background } = content;
+      return [{ id, page, rect, rotation, background, pdf: Buffer.from(file.base64, 'base64') }];
+    }),
+  );
   const print = async (page: Page, layer?: Layer) => {
     const pdf = await printPage(page, document, { ...options, layer });
     fixApostrophes(pdf);

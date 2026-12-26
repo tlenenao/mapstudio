@@ -11,7 +11,7 @@ import { blackenPdf, pageDrawing } from './printer/black.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
 import { prepare, toPrinterPdf } from './printer.ts';
 import { nextChild } from './testing/child.ts';
-import { documentOf } from './testing/documents.ts';
+import { documentOf, documentOfPages } from './testing/documents.ts';
 import { HEADER, printerPdf, sheetPdf } from './testing/printer-pdf.ts';
 
 const name = PDFName.of;
@@ -26,10 +26,11 @@ type LiteralObject = { [name: string]: string | number | LiteralObject };
 // In place of Ghostscript: keeps what it gets, and answers with a file prepared here.
 let folder: string;
 async function answer(pdf: PDFDocument) {
-  const page = pdf.getPage(0);
-  page.setMediaBox(0, 0, points(230), points(317));
-  page.setBleedBox(points(7), points(7), points(216), points(303));
-  page.setTrimBox(points(10), points(10), points(210), points(297));
+  for (const page of pdf.getPages()) {
+    page.setMediaBox(0, 0, points(230), points(317));
+    page.setBleedBox(points(7), points(7), points(216), points(303));
+    page.setTrimBox(points(10), points(10), points(210), points(297));
+  }
   await writeFile(join(folder, 'answer.pdf'), await pdf.save());
 }
 beforeEach(async () => {
@@ -240,6 +241,39 @@ test('refuses a sheet without its bleed and marks, and several sheets', async ()
   two.addPage(size);
   await expect(toPrinterPdf(making, await two.save(), document)).rejects.toThrow('2 pages');
   expect(await readdir(folder)).not.toContain('args');
+});
+test('each page has its boxes, its black ink and no link, and what one lost is told', async () => {
+  const three = documentOfPages([], [], []);
+  const pages = { ...three, bleed: 3 };
+  const sheetOf = async (forms: string[], make = sheetPdf) => {
+    const pdf = await make({ size });
+    for (const form of forms) {
+      const [page] = await pdf.copyPages(await make({ size, form }), [0]);
+      if (page) pdf.addPage(page);
+    }
+    return pdf;
+  };
+  const text = 'BT /F1 9 Tf 5 5 Td (abc) Tj ET';
+  const sheet = await sheetOf([text, text]);
+  sheet.getPage(2).node.set(name('Annots'), sheet.context.obj([{ Subtype: 'Link' }]));
+  const printed = await sheet.save();
+  const { before } = await prepare(printed, pages);
+  const read = await PDFDocument.load(before, { updateMetadata: false });
+  const [first, ...others] = read.getPages().map((page) => [page.getBleedBox(), page.getTrimBox()]);
+  expect(others).toEqual([first, first]);
+  for (const i of [0, 1, 2]) expect(pageDrawing(read, i).source).toMatch(/^0 g 0 0 9 9 re/);
+  expect(read.getPage(2).node.Annots()?.asArray()).toEqual([]);
+
+  // Page 2 has more than it had, page 3 less.
+  const converted = await sheetOf(
+    ['BT /F1 9 Tf 5 5 Td (abcdef) Tj ET', 'BT /F1 9 Tf 5 5 Td (ab) Tj ET'],
+    printerPdf,
+  );
+  await answer(converted);
+  const error = await toPrinterPdf(making, printed, pages).catch((error) => error);
+  expect(error.cause.message).toBe('page 3: 2 glyphs lost');
+  await answer(await sheetOf([text, text], printerPdf));
+  await expect(toPrinterPdf(making, printed, pages)).resolves.toMatchObject({ warnings: [] });
 });
 test('a profile that cannot be read, or in other inks, fails the export before Ghostscript', async () => {
   const printed = await (await sheetPdf({ size })).save();

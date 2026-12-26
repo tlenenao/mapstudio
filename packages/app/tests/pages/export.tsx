@@ -38,7 +38,10 @@ const compositionOf = (title: string, problems: readonly BlockProblem[]): Compos
   definition,
   document: {
     ...{ version: 2, title, language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-    pages: [{ title: 'Page 1', format: 'a4-portrait', blocks: state.blocks }],
+    pages: definition.pages.map((_, i) => ({
+      ...{ title: `Page ${i + 1}`, format: 'a4-portrait' },
+      blocks: i === 0 ? state.blocks : [],
+    })),
     metadata: { author: 'demo', date: '2026-01-15T09:00:00.000Z', revision: 1, sources: [], dataDate: null },
   },
   layouts: [],
@@ -61,6 +64,8 @@ const state = {
   title: 'Bilan : ateliers / 2025',
   problems: [] as BlockProblem[],
   blocks: [] as ComputedBlock[],
+  // That shown, from 0.
+  page: 0,
   // Those of the page once it is settled, when it differs from the page shown.
   settled: null as BlockProblem[] | null,
   fails: false,
@@ -101,6 +106,13 @@ const kit = {
       for (const listener of listeners) listener();
     });
   },
+  /** Two pages, the visits on the second one. */
+  split() {
+    const [page] = definition.pages;
+    const pages = (page?.blocks ?? []).map((block, i) => ({ id: `page-${i + 1}`, blocks: [block] }));
+    definition = { ...definition, pages: pages as typeof definition.pages };
+    flushSync(redraw);
+  },
   edit() {
     definition = { ...definition };
     flushSync(redraw);
@@ -130,6 +142,7 @@ function Demo() {
               if (state.fails) throw new Error('no font');
               return compositionOf(state.title, state.settled ?? state.problems);
             }}
+            page={state.page}
             saving={saving}
             onSelect={(block) => selected.push(block)}
             onClose={() => setIsOpen(false)}

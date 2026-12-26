@@ -6,7 +6,7 @@ import { exportPdf } from './export-pdf.ts';
 import { exportPrinterPdf } from './export-printer.ts';
 import { failure } from './failure.ts';
 import { pdfToPng, pngSheet } from './png.ts';
-import { blockOf, documentOf } from './testing/documents.ts';
+import { blockOf, documentOf, documentOfPages } from './testing/documents.ts';
 
 vi.mock('./export-pdf.ts', { spy: true });
 vi.mock('./export-printer.ts', { spy: true });
@@ -72,6 +72,12 @@ test('leaves more time to an A3 page', async () => {
     await exportFile(browsers, documentOf([], { format: format as keyof typeof formats }), 'pdf');
     expect(asked).toMatchObject([{ timeoutMs }]);
   }
+});
+test('leaves more time to several pages', async () => {
+  vi.mocked(exportPdf).mockResolvedValue(PDF);
+  const { browsers, asked } = browsersOf();
+  await exportFile(browsers, documentOfPages([], []), 'pdf');
+  expect(asked).toMatchObject([{ timeoutMs: 60_000 }]);
 });
 
 test('too late: the maps are to blame only if they took more than half of the time', async () => {

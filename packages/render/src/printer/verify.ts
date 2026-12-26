@@ -132,13 +132,13 @@ function layersOff(pdf: PDFDocument): (layer: PDFObject | undefined) => boolean 
 }
 
 /**
- * What the page paints, forms included, as often as they are drawn, except what is wholly outside the sheet or its
+ * What a page paints, `at` from 0, forms included, as often as they are drawn, except what is wholly outside the sheet or its
  * clip: Ghostscript leaves it out. A gradient counts as the picture it becomes. `allGlyphs` counts the hidden ones too:
  * Ghostscript may join several texts into one, which starts outside.
  * ponytail: a text is known by where it starts, as widths are not read; one that comes in from outside is not counted.
  */
-export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
-  const page = pageDrawing(pdf);
+export function countObjects(pdf: PDFDocument, allGlyphs = false, at = 0): Counts {
+  const page = pageDrawing(pdf, at);
   const total: Counts = { fills: 0, lines: 0, pictures: 0, glyphs: 0 };
   const isOff = layersOff(pdf);
   const cuts = new Set<Cut>();
@@ -353,28 +353,32 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       from = null;
     }
   };
-  draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE, mode: 0, isOff: false, cut: null }, 0);
+  draw(
+    page,
+    { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox', at) ?? NOWHERE, mode: 0, isOff: false, cut: null },
+    0,
+  );
   if ([...cuts].some(({ isUsed }) => !isUsed)) total.isHidden = true;
   return total;
 }
 
-const boxOf = (pdf: PDFDocument, key: string): Box | null => {
-  const { node } = pdf.getPage(0);
+const boxOf = (pdf: PDFDocument, key: string, at: number): Box | null => {
+  const { node } = pdf.getPage(at);
   // The only one that a page may take from its parent.
   return numbersOf<Box>(key === 'MediaBox' ? node.MediaBox() : node.lookup(name(key)), 4);
 };
 // Points: 0.007 mm.
 const NOISE = 0.02;
 
-function boxProblems(before: PDFDocument, after: PDFDocument): string[] {
-  const media = boxOf(after, 'MediaBox');
-  const sheet = boxOf(before, 'MediaBox');
+function boxProblems(before: PDFDocument, after: PDFDocument, at: number): string[] {
+  const media = boxOf(after, 'MediaBox', at);
+  const sheet = boxOf(before, 'MediaBox', at);
   if (!media || !sheet) return ['MediaBox is missing'];
   const problems: string[] = [];
   let parent = media;
   for (const key of ['MediaBox', 'BleedBox', 'TrimBox']) {
-    const box = boxOf(after, key);
-    const asked = boxOf(before, key);
+    const box = boxOf(after, key, at);
+    const asked = boxOf(before, key, at);
     if (!box) {
       problems.push(`${key} is missing`);
       continue;
@@ -400,7 +404,7 @@ function boxProblems(before: PDFDocument, after: PDFDocument): string[] {
     parent = box;
   }
   // They would change what the boxes say. Ghostscript writes none of them.
-  const { node } = after.getPage(0);
+  const { node } = after.getPage(at);
   const others = { Rotate: node.Rotate(), UserUnit: node.get(name('UserUnit')), CropBox: node.CropBox() };
   for (const [key, value] of Object.entries(others)) if (value) problems.push(`${key} is set`);
   return problems;
@@ -442,8 +446,9 @@ function isSpot(space: PDFArray): boolean {
 const RGB_IMAGE = new Set(['/RGB', '/DeviceRGB']);
 function contentProblems(pdf: PDFDocument): string[] {
   const problems = new Set<string>();
-  const page = pageDrawing(pdf);
-  const drawings = [page];
+  const drawings = pdf.getPages().map((_, i) => pageDrawing(pdf, i));
+  // Only the operators are read below: it does not matter whose resources go with them.
+  const [page] = drawings as [Drawing];
   for (const object of everything(pdf)) {
     const values = object instanceof PDFArray ? object.asArray() : object.values();
     if (values.includes(name('DeviceRGB')) || (object instanceof PDFArray && isRgbSpace(object)))
@@ -498,19 +503,25 @@ export const resultTooLong = () =>
  */
 export async function verifyPrinterPdf(before: Uint8Array, after: Uint8Array): Promise<string[]> {
   const source = await loadPdf(before, LOAD);
-  const had = countObjects(source);
+  const had = source.getPages().map((_, i) => countObjects(source, false, i));
   const result = await loadPdf(after, LOAD);
   // Its texts and streams cannot be read.
   if (result.isEncrypted) return ['The file is encrypted'];
-  if (result.getPageCount() !== 1) return [`${result.getPageCount()} pages instead of one`];
+  const pages = result.getPageCount();
+  if (pages !== had.length) return [`${pages} pages instead of ${had.length}`];
   try {
-    const has = countObjects(result, true);
-    return [
-      ...KINDS.filter((kind) => has[kind] < had[kind]).map((kind) => `${had[kind] - has[kind]} ${kind} lost`),
-      ...boxProblems(source, result),
-      ...intentProblems(result),
-      ...contentProblems(result),
-    ];
+    // Page by page: what one has more would hide what another one lost.
+    const ofPages = had.flatMap((before, i) => {
+      const has = countObjects(result, true, i);
+      const problems = [
+        ...KINDS.filter((kind) => has[kind] < before[kind]).map(
+          (kind) => `${before[kind] - has[kind]} ${kind} lost`,
+        ),
+        ...boxProblems(source, result, i),
+      ];
+      return pages > 1 ? problems.map((problem) => `page ${i + 1}: ${problem}`) : problems;
+    });
+    return [...ofPages, ...intentProblems(result), ...contentProblems(result)];
   } catch (error) {
     // Any limit of what is read.
     throw (error as { statusCode?: number }).statusCode === 422

@@ -127,6 +127,44 @@ test.describe('the file', () => {
   });
 });
 
+test.describe('several pages', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.evaluate(() => (window as unknown as { kit: Kit }).kit.split());
+    await set(page, { page: 1 });
+  });
+  test('are all in a PDF, and a picture is that of the page shown', async ({ page }) => {
+    const files = await watchFiles(page);
+    await page.route(ROUTE, (route) => give(route));
+    const titles = async () => {
+      const [request] = await Promise.all([page.waitForRequest(ROUTE), button(page, 'Exporter').click()]);
+      const body = request.postDataJSON();
+      expect(exportRequestSchema.safeParse(body).success).toBe(true);
+      return body.document.pages.map(({ title }: { title: string }) => title);
+    };
+    expect(await titles()).toEqual(['Page 1', 'Page 2']);
+    await expect(said(page)).toHaveText('Le téléchargement de « Bilan ateliers 2025.pdf » a commencé.');
+    const note = dialog(page).getByText('Ce fichier contient seulement la page 2');
+    await expect(note).toBeHidden();
+    await choose(page, /^PNG/);
+    await expect(note).toBeVisible();
+    await expectAccessible(page);
+    expect(await titles()).toEqual(['Page 2']);
+    await expect.poll(() => files).toEqual(['Bilan ateliers 2025.pdf', 'Bilan ateliers 2025-page-2.png']);
+  });
+  test('tell where each problem is, and lead there', async ({ page }) => {
+    await set(page, { problems: [problem('too-long'), problem('too-long', '', 'visits')] });
+    const stops = dialog(page).getByRole('list', { name: 'À corriger avant l’export' });
+    await expect(stops.getByRole('listitem')).toHaveText([
+      /^Page 1\. Bloc Réparations : le texte est trop long/,
+      /^Page 2\. Bloc Visites : le texte est trop long/,
+    ]);
+    await stops.getByRole('button', { name: 'Sélectionner le bloc Visites' }).click();
+    expect(await page.evaluate(() => (window as unknown as { kit: Kit }).kit.selected)).toEqual(['visits']);
+    await choose(page, /^SVG/);
+    await expect(stops.getByRole('listitem')).toHaveCount(1);
+  });
+});
+
 test.describe('a page that is not ready', () => {
   for (const kind of ['loading', 'error'])
     test(`is not exported: ${kind}`, async ({ page }) => {
