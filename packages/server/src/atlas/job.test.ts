@@ -2,7 +2,16 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ComposeRequest, Definition, Indicator, JobPlan } from '@mapstudio/core';
+import {
+  type AtlasPrint,
+  type ComposeRequest,
+  type ComputedDocument,
+  type Definition,
+  type Indicator,
+  type JobPlan,
+  type LayerFacts,
+  newMapBlock,
+} from '@mapstudio/core';
 import { drawn, LOCATED, layerAnswer, ZONES } from '@mapstudio/data/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { createAssets } from '../assets/store.ts';
@@ -26,6 +35,7 @@ describeWithDatabase('the atlas of a page', () => {
   let steps: string[];
   let warned: object[];
   let problems: { block: string; kind: string; detail: string }[];
+  let rendered: ComputedDocument[];
   let render: (title: string) => Response | null;
   let thresholds: { layer: string; threshold: number }[];
   let indicators: Indicator[];
@@ -46,7 +56,7 @@ describeWithDatabase('the atlas of a page', () => {
   const network = globalThis.fetch;
   beforeEach(() => {
     layers = layersOf();
-    [composed, joined, steps, warned, problems, thresholds] = [[], [], [], [], [], []];
+    [composed, joined, steps, warned, problems, thresholds, rendered] = [[], [], [], [], [], [], []];
     indicators = [LOCATED];
     render = () => null;
     vi.stubGlobal('fetch', layers.fetch);
@@ -56,6 +66,10 @@ describeWithDatabase('the atlas of a page', () => {
     await pool.query('truncate definitions, files, file_pieces, exports, audit, quotas, assets cascade');
   });
 
+  const blankMap = ({ block }: { block: string }) => ({
+    ...{ id: block, rect: { x: 10, y: 10, width: 100, height: 75 }, rotation: 0, alt: null },
+    content: { kind: 'map', files: { pdf: null, svg: null }, background: '#ffffff' },
+  });
   const deps = (): AtlasDeps => ({
     ...{ database, newId: randomUUID, now: () => new Date('2026-01-15T10:00:00Z'), waitMs: 1 },
     catalogue: {
@@ -79,19 +93,28 @@ describeWithDatabase('the atlas of a page', () => {
       const sent = JSON.parse(await new Response(init.body, { duplex: 'half' } as ResponseInit).text());
       if (url.pathname === '/render') {
         const { title } = sent.document;
+        rendered.push(sent.document);
         const file = `[${title}]`;
         return (
           render(title) ?? new Response(file, { headers: { 'content-length': `${Buffer.byteLength(file)}` } })
         );
       }
       composed.push(sent);
-      const { definition, metadata, theme } = sent as ComposeRequest;
+      const { definition, metadata, theme, maps } = sent as ComposeRequest;
       const { entity } = definition.parameters;
       return Response.json({
         ...{ definition, layout: { version: 1, paragraphs: [] }, problems, thumbnail: 'AAAA' },
+        ...(maps && {
+          maps: maps.seen.map(({ block }) => {
+            const { xmin = 0, ymin = 0 } = maps.place.area ?? {};
+            const filters = [{ layer: 'zones', sql: `(code = '${entity?.code}')` }];
+            return { block, extent: { x: xmin, y: ymin, wkid: 3857, scale: 1000 }, filters };
+          }),
+        }),
         document: {
           ...{ version: 1, title: entity?.code ?? 'service', language: 'fr', bleed: 0, theme, metadata },
-          ...{ files: [], pages: [{ format: 'a4-portrait', blocks: [] }] },
+          files: [],
+          pages: [{ title: 'Page 1', format: 'a4-portrait', blocks: (maps?.seen ?? []).map(blankMap) }],
         },
       });
     }) as unknown as typeof fetch,
@@ -203,7 +226,7 @@ describeWithDatabase('the atlas of a page', () => {
     expect(await atlasKind(deps())(runOf(definition))).toHaveProperty('file');
     expect(joined[0]?.body.match(/\[/g)).toHaveLength(6);
   });
-  test('refused before any page: a code that is not in the list, another revision, a map, the quota', async () => {
+  test('refused before any page: a code that is not in the list, another revision, the quota', async () => {
     const definition = await stored(model());
     const ask = (changes: object, more: object = {}) =>
       failureOf(atlasKind({ ...deps(), ...more })(runOf(definition, changes)));
@@ -260,6 +283,116 @@ describeWithDatabase('the atlas of a page', () => {
     expect(await failureOf(atlasKind(deps())(runOf(await stored(other))))).toEqual(['page', undefined]);
     expect(composed).toEqual([]);
     expect(warned).toMatchObject([{ reason: 'HEAVY_IMAGES' }, { reason: 'NO_IMAGE' }]);
+  });
+
+  const TASK = 'https://portal.example/server/rest/services/Print/GPServer/Export';
+  const FILE = 'https://portal.example/server/rest/directories/output/map.pdf';
+  const PDF = Buffer.from('%PDF-1.7 a map %%EOF');
+  /** The print service, and the places of the zones. */
+  function printing({ file = PDF, area = true }: { file?: Uint8Array; area?: boolean } = {}) {
+    const webMaps: ReturnType<typeof JSON.parse>[] = [];
+    vi.stubGlobal('fetch', async (address: string | URL, init: RequestInit) => {
+      const url = String(address);
+      const at = url.replace(/\?.*/, '');
+      const params = Object.fromEntries(new URLSearchParams(String(init?.body)));
+      if (at.endsWith('/portals/self'))
+        return Response.json({ helperServices: { printTask: { url: TASK } } });
+      if (at.endsWith('/community/groups') || at.endsWith('/search')) return Response.json({ results: [] });
+      if (at === TASK) return Response.json({ executionType: 'esriExecutionTypeSynchronous' });
+      if (at === FILE) return new Response(Buffer.from(file));
+      if (at === `${TASK}/execute`) {
+        webMaps.push(JSON.parse(params.Web_Map_as_JSON as string));
+        return Response.json({ results: [{ paramName: 'Output_File', value: { url: FILE } }] });
+      }
+      const zone = /\(code = 'Z0(\d)'\)/.exec(params.where ?? '');
+      if (params.returnExtentOnly && zone) {
+        const side = Number(zone[1]) * 1000;
+        const extent = { xmin: side, ymin: side, xmax: side + 1, ymax: side + 1 };
+        return Response.json({ count: 1, extent: area ? extent : { xmin: 'NaN' } });
+      }
+      return layers.fetch(url, init);
+    });
+    return webMaps;
+  }
+  const mapped = () => {
+    const page = model();
+    const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
+    page.pages[0]?.blocks.push(newMapBlock('map', placement, null));
+    return page;
+  };
+  const spatialReference = { wkid: 102100, latestWkid: 3857 };
+  const template = JSON.stringify({
+    mapOptions: { extent: { xmin: 0, ymin: 0, xmax: 1, ymax: 1, spatialReference }, scale: 1 },
+    operationalLayers: [
+      {
+        ...{ id: 'zones', url: 'https://portal.example/server/rest/services/zones/FeatureServer/0' },
+        layerDefinition: { definitionExpression: '(1=0)' },
+      },
+    ],
+  });
+  const facts: LayerFacts = {
+    ...{ key: 'zones', url: 'https://portal.example/server/x', title: 'Zones', geometry: 'polygon' as const },
+    ...{ fields: [], nameField: null, sublayers: ['https://portal.example/server/x'], problem: null },
+  };
+  const prints = [
+    { block: 'map', template, seen: { layers: [{ facts, original: null }], attributions: [], home: null } },
+  ] satisfies AtlasPrint[];
+
+  test('each map is printed at the place of its entity, with the token of the job', async () => {
+    const webMaps = printing();
+    await atlasKind(deps())(runOf(await stored(mapped()), { prints }));
+    const places = webMaps.map(({ mapOptions, operationalLayers: [zones] }) => [
+      ...[(mapOptions.extent.xmin + mapOptions.extent.xmax) / 2, zones.token],
+      zones.layerDefinition.definitionExpression,
+    ]);
+    expect(places.toSorted()).toEqual([
+      [3000, TOKEN, "((code = 'Z03'))"],
+      [5000, TOKEN, "((code = 'Z05'))"],
+      [6000, TOKEN, "((code = 'Z06'))"],
+    ]);
+    // The renderer gets the map, and neither the token nor the address of a layer.
+    expect(JSON.stringify([composed, rendered])).not.toMatch(
+      /token-of-the-job|server\/x|definitionExpression/,
+    );
+    expect(composed.map(({ maps }) => maps !== undefined)).toEqual([false, false, true, true, true, false]);
+    const [, , page] = rendered;
+    expect(page?.files).toEqual([
+      { id: 'p3-map-1', type: 'application/pdf', base64: PDF.toString('base64') },
+    ]);
+    expect(page?.pages[0]?.blocks[0]?.content).toMatchObject({ files: { pdf: 'p3-map-1', svg: null } });
+    expect(steps).toContain('0 maps');
+    expect(warned).toEqual([]);
+  });
+  test('maps that the author did not agree to: nothing is read', async () => {
+    const webMaps = printing();
+    const ask = async (page: Definition, changes: object) =>
+      failureOf(atlasKind(deps())(runOf(await stored(page), changes)));
+    expect(await ask(mapped(), {})).toEqual(['print', undefined]);
+    expect(await ask(model(), { prints })).toEqual(['print', undefined]);
+    expect(await ask(mapped(), { prints: [{ ...prints[0], template: '{}' }] })).toEqual(['print', undefined]);
+    expect([webMaps, composed, layers.calls]).toEqual([[], [], []]);
+  });
+  test('a map that is too heavy, or that is no clean PDF, stops the atlas at its entity', async () => {
+    const definition = await stored(mapped());
+    const failure = () => failureOf(atlasKind(deps())(runOf(definition, { prints })));
+    printing({ file: Buffer.alloc(8 * 1024 * 1024 + 1) });
+    const first = await failure();
+    expect(first).toEqual(['heavy-map', expect.stringMatching(/^Z0/)]);
+    // A print may go better the next time, but it leaks nothing.
+    const webMaps = printing({ file: Buffer.from(`%PDF-1.7 ${TOKEN} %%EOF`) });
+    expect(await failure()).toEqual(['print', expect.stringMatching(/^Z0/)]);
+    expect(webMaps).toHaveLength(3);
+    expect(warned).toMatchObject([{ block: 'map', reason: 'HEAVY_MAP' }, ...Array(3).fill({ block: 'map' })]);
+    expect([rendered.flatMap(({ files }) => files), await count('exports')]).toEqual([[], 0]);
+    printing();
+    render = (title) => (CODES.includes(title) ? new Response(null, { status: 413 }) : null);
+    expect(await failure()).toEqual(['heavy-map', expect.stringMatching(/^Z0/)]);
+  });
+  test('an entity without a place: the page says so, and is not an error of the layer', async () => {
+    printing({ area: false });
+    await atlasKind(deps())(runOf(await stored(mapped()), { prints }));
+    expect(composed[2]?.maps?.place.area).toBeNull();
+    expect(composed[2]?.maps?.place.shapes).not.toBeNull();
   });
   test('a cancellation leaves neither a file nor a trace', async () => {
     const stop = new AbortController();

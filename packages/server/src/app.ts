@@ -191,7 +191,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const worker = createWorker({ jobs, lease: grants.lease, log: app.log, kinds });
       app.addHook('onListen', async () => worker.start());
       app.addHook('preClose', () => worker.stop());
-      jobRoutes(api, { jobs, grants, worker, kinds, store });
+      jobRoutes(api, { jobs, grants, worker, kinds, store, judge });
     },
     { prefix: '/api' },
   );

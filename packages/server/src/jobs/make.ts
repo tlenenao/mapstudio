@@ -3,12 +3,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type AppSettings,
   type ComposeImage,
+  type ComposeMaps,
   type ComposeRequest,
   type ComposeResponse,
   composeRequestSchema,
   composeResponseSchema,
   type DataResult,
   type Definition,
+  type Entity,
   type FrozenLayout,
   type Indicator,
   type JobFailure,
@@ -22,7 +24,8 @@ import type { Config } from '../config.ts';
 import { ApiFailure } from '../failure.ts';
 import { bodyOf } from './body.ts';
 import { BlockFailed, readFigures, refsOf } from './data.ts';
-import { JobFailed, type Lease } from './store.ts';
+import { notedLease } from './lease.ts';
+import { JobFailed } from './store.ts';
 import type { JobRun } from './worker.ts';
 
 export type MakeDeps = {
@@ -129,12 +132,15 @@ export async function makePage(
     layout,
     run,
     images = [],
+    mapsOf,
     isList,
   }: {
     definition: Definition;
     layout: FrozenLayout | null;
     run: JobRun;
     images?: readonly JobImage[];
+    /** Of a page with maps: what each shows by itself, and the place of the entity. */
+    mapsOf?: (entity: Entity) => Promise<ComposeMaps>;
     isList?: boolean;
   },
   deps: MakeDeps,
@@ -142,20 +148,7 @@ export async function makePage(
   const { catalogue, config, log } = deps;
   const { signal } = run;
   const now = deps.now();
-  // The data client only says that there was no token, and the reason counts: the Portal ended the session.
-  let ended: JobFailed | null = null;
-  const noted = async (ask: () => Promise<{ token: string }>) => {
-    try {
-      return await ask();
-    } catch (error) {
-      if (error instanceof JobFailed) ended = error;
-      throw error;
-    }
-  };
-  const lease: Lease = {
-    freshToken: () => noted(() => run.lease.freshToken()),
-    refresh: (rejected) => noted(() => run.lease.refresh(rejected)),
-  };
+  const { lease, reasonOf } = notedLease(run.lease);
   try {
     await run.step(run.done, 'data');
     const { zonings, projection, licences, defaultLicence } = config.deployment;
@@ -171,9 +164,13 @@ export async function makePage(
       ...{ lease, trustedUrls, settings, indicators, now, signal },
     });
 
+    const { entity } = definition.parameters;
+    if (mapsOf) await run.step(run.done, 'maps');
+    const maps = mapsOf && entity ? await mapsOf(entity) : undefined;
+
     await run.step(run.done, 'page');
     const request = composeRequestSchema.parse({
-      ...{ definition, layout, results, timeZone: config.timeZone, isList },
+      ...{ definition, layout, results, timeZone: config.timeZone, isList, maps },
       theme: themeOf(definition.parameters.theme, SKINS) ?? (themeOf(FALLBACK, SKINS) as PageTheme),
       metadata: { author: run.author, date: now.toISOString(), revision: run.plan.revision },
       about: {
@@ -191,6 +188,6 @@ export async function makePage(
     signal.throwIfAborted();
     if (error instanceof BlockFailed)
       log.warn({ job: run.id, block: error.block, reason: error.code }, 'page not made');
-    throw ended ?? error;
+    throw reasonOf(error);
   }
 }

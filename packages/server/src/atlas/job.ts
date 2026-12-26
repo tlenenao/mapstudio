@@ -6,12 +6,12 @@ import {
   capacityOf,
   type Definition,
   entityDefinition,
-  hasMap,
   type JobFailure,
   type JobPlan,
   type JobResult,
   numbered,
   PAGE_WARNINGS,
+  pageOf as pageIn,
   parseDefinition,
   planAtlas,
   serviceDefinition,
@@ -24,9 +24,11 @@ import type { Database } from '../database.ts';
 import { exportsToday, KEPT_MS } from '../exports/routes.ts';
 import { ApiFailure } from '../failure.ts';
 import { createFiles, type KeptFile, removeFiles } from '../files/store.ts';
+import { bodyOf } from '../jobs/body.ts';
 import { MAX_JOB_ROWS } from '../jobs/data.ts';
 import { readImages } from '../jobs/images.ts';
 import { askRenderer, indicatorsOf, type MakeDeps, makePage } from '../jobs/make.ts';
+import { alone, createPageMaps } from '../jobs/maps.ts';
 import { JobFailed } from '../jobs/store.ts';
 import type { JobRun } from '../jobs/worker.ts';
 import type { QuotaStore } from '../quotas/store.ts';
@@ -41,7 +43,7 @@ const MAX_JOINED_BYTES = 75 * 1024 * 1024;
 const PART_MS = 3 * 3_600_000;
 const TRIES = 3;
 // Another entity might have had its page.
-const OF_A_PAGE: readonly JobFailure[] = ['source', 'render', 'page', 'too-many-rows'];
+const OF_A_PAGE: readonly JobFailure[] = ['source', 'print', 'render', 'page', 'too-many-rows', 'heavy-map'];
 const PDF = { output: 'pdf', type: 'application/pdf' } as const;
 
 /**
@@ -72,7 +74,12 @@ export const atlasKind =
     if ((await exportsToday(author, deps)) >= (await quotas.of(author, 'exports')))
       throw new JobFailed('export-quota');
     const definition = await baseOf(database, author, plan);
-    if (hasMap(definition)) throw new JobFailed('print');
+    const drawn = pageIn(definition).blocks.flatMap(({ id, type }) => (type === 'map' ? [id] : []));
+    const { prints = [] } = plan;
+    // The author agreed to these ones.
+    if (new Set(drawn).symmetricDifference(new Set(prints.map(({ block }) => block))).size > 0)
+      throw new JobFailed('print');
+    const maps = drawn.length > 0 ? createPageMaps(definition, prints, run, deps) : null;
     /** The thresholds are read each time: one may have been published since. */
     const planOf = async (entities: readonly AtlasEntity[]) => {
       const indicators = [...(await indicatorsOf(definition, deps)).values()];
@@ -142,10 +149,16 @@ export const atlasKind =
         page.kind === 'entity'
           ? entityDefinition(definition, plan.level, page.entity)
           : serviceDefinition(definition, page, words);
-      const { document, problems } = await makePage(
+      const isMapped = maps !== null && page.kind === 'entity';
+      const {
+        document,
+        problems,
+        maps: placed,
+      } = await makePage(
         {
           ...{ definition: own, layout: null, run: { ...run, done } },
           images: page.kind === 'entity' ? images : [],
+          ...(isMapped && { mapsOf: maps.of }),
           ...((page.kind === 'summary' || page.kind === 'index') && { isList: true }),
         },
         deps,
@@ -156,10 +169,20 @@ export const atlasKind =
         log.warn({ job, block: problem.block, reason: problem.kind }, 'page not complete');
         throw new JobFailed('page');
       }
-      await run.step(done, 'file');
-      const body = JSON.stringify({ output: 'pdf', document: numbered(document, rank + 1) });
-      const init = () => ({ headers: { 'content-type': 'application/json' }, body });
-      return keep(await askRenderer('/render', init, signal, deps, { 413: 'too-large' }), partEnd());
+      if (!isMapped) {
+        await run.step(done, 'file');
+        const init = bodyOf({ output: 'pdf', document: numbered(document, rank + 1) });
+        return keep(await askRenderer('/render', init, signal, deps, { 413: 'too-large' }), partEnd());
+      }
+      return alone(signal, async () => {
+        await run.step(done, 'maps');
+        // Before its blocks take the number of the page.
+        const { document: printed, files } = await maps.printed(document, placed ?? []);
+        await run.step(done, 'file');
+        const init = bodyOf({ output: 'pdf', document: numbered(printed, rank + 1) }, files);
+        const failures = { 413: 'heavy-map', 422: 'print' } as const;
+        return keep(await askRenderer('/render', init, signal, deps, failures), partEnd());
+      });
     };
     let parts: KeptFile[] = [];
     for (const [rank, page] of pages.entries()) {
@@ -171,8 +194,8 @@ export const atlasKind =
         } catch (error) {
           signal.throwIfAborted();
           const failure = error instanceof JobFailed ? error.failure : 'render';
-          // A layer, or the renderer, may answer the next time. Nothing else would change.
-          if (left === 1 || !['source', 'render'].includes(failure))
+          // A layer, a print or the renderer may answer the next time. Nothing else would change.
+          if (left === 1 || !['source', 'print', 'render'].includes(failure))
             throw new JobFailed(failure, OF_A_PAGE.includes(failure) ? code : undefined);
           await sleep(waitMs, undefined, { signal });
         }

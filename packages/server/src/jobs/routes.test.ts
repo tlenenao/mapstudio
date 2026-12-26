@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { newMapBlock } from '@mapstudio/core';
 import { afterEach, expect, test, vi } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { fakeGrants, seriesOf } from '../testing/jobs.ts';
@@ -11,7 +12,8 @@ describeWithDatabase('the routes of the long jobs', () => {
   const context = useDatabase();
   const { pool, database } = context.open();
   const grants = fakeGrants();
-  const jobKinds = { series: () => new Promise<object>(() => {}) };
+  const never = () => new Promise<object>(() => {});
+  const jobKinds = { series: never, atlas: never };
   const service = startService(database, { grants, jobKinds });
   const [amber, basil] = [service.as('amber'), service.as('basil')];
   const planOf = async (call: Call) => seriesOf((await open(call)).split('/').at(-1) as string);
@@ -75,6 +77,28 @@ describeWithDatabase('the routes of the long jobs', () => {
     const template = JSON.stringify({ a: '"'.repeat(490_000) });
     const prints = [1, 2, 3, 4].map((i) => ({ block: `map-${i}`, template }));
     expect((await amber('POST', '/api/jobs', { ...(await planOf(amber)), prints })).status).toBe(201);
+  });
+  test('an atlas is asked for with each map of its page, and no other', async () => {
+    const definition = titled('Carte');
+    const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
+    definition.pages[0]?.blocks.push(newMapBlock('map', placement, null));
+    const made = await amber('POST', '/api/definitions', { definition, layout: null });
+    const plan = {
+      ...{
+        kind: 'atlas',
+        definition: made.body.id,
+        revision: 1,
+        level: 'zone',
+        codes: ['Z1'],
+        order: 'name',
+      },
+    };
+    const printOf = (block: string) => ({
+      ...{ block, template: '{}', seen: { layers: [], attributions: [], home: null } },
+    });
+    for (const prints of [undefined, [printOf('other')], [printOf('map'), printOf('other')]])
+      expect((await amber('POST', '/api/jobs', { ...plan, prints })).body).toEqual({ error: 'invalid' });
+    expect((await amber('POST', '/api/jobs', { ...plan, prints: [printOf('map')] })).status).toBe(201);
   });
   test('not authorised in ten minutes, it is over and another one can start', async () => {
     const id = await ask(amber);
