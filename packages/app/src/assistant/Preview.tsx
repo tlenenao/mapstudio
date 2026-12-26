@@ -1,18 +1,10 @@
-import {
-  type Action,
-  type ComputedDocument,
-  convert,
-  type Definition,
-  type Entity,
-  FORMATS,
-  type Variant,
-} from '@mapstudio/core';
+import { type Action, convert, type Definition, type Entity, FORMATS, type Variant } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { BlockData } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
 import { useBlockData, useVersions } from '../data/useBlockData.ts';
-import { type Composer, type Composition, createComposer } from '../page/compose.ts';
+import { type ComposeInput, type Composer, type Composition, createComposer } from '../page/compose.ts';
 import { PageView, placeStyle } from '../page/PageView.tsx';
 import { createMeasurer } from '../text/freeze.ts';
 import { preview as say } from '../texts/assistant.ts';
@@ -93,7 +85,7 @@ export function Preview({
 }: {
   session: DataSession;
   proposed: Proposed;
-  metadata: ComputedDocument['metadata'];
+  metadata: ComposeInput['metadata'];
   entityName: (entity: Entity) => string | undefined;
   /** The same one for the life of the preview. Each page once whole, with its data. */
   onReady?: (composition: Composition) => void;

@@ -31,6 +31,7 @@ async function begin() {
     drafts: createDrafts(createStore('test', 'drafts')),
     now: () => new Date().toISOString(),
     newId: () => crypto.randomUUID(),
+    isGone: async () => false,
     username: AUTHOR,
     tab,
   });
