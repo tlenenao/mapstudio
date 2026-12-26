@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { type Block, type Definition, pageOf } from '@mapstudio/core';
+import { type Block, type Definition, neutralLayer, newMapBlock, pageOf } from '@mapstudio/core';
 import { LOCATED } from '@mapstudio/data/testing';
 import { test as base, expect, type Page } from '@playwright/test';
 import { kpi, pageWith } from '../../../server/src/testing/figures.ts';
+import { ADDRESSES, CENTER, WEBMAPS } from '../arcgis.ts';
 import { connect, createWorld, REPAIRS, type World } from './world.ts';
 
 const free = (y: number, height: number) =>
@@ -148,6 +149,53 @@ test('from the screen to the PDF: every page says what is true of its entity', a
   for (const { tablename } of tables)
     expect(JSON.stringify(await world.query(`select t::text from "${tablename}" t`))).not.toMatch(secret);
 });
+test('a page with maps: each entity has its own, printed by the service', async ({
+  page,
+  context,
+  world,
+}) => {
+  await connect(context, world);
+  const definition = model();
+  const place = (x: number) =>
+    ({ mode: 'free', rect: { x, y: 150, width: 80, height: 60 }, rotation: 0, z: 1 }) as const;
+  const filters = [{ field: 'code', test: { is: 'entity' as const } }];
+  const layers = [{ ...neutralLayer('zones', ADDRESSES.zones), filters }];
+  const [x, y] = CENTER;
+  pageOf(definition).blocks.push(
+    { ...newMapBlock('auto', place(15), WEBMAPS.simple), alt: 'Autour', layers },
+    {
+      ...{ ...newMapBlock('fixed', place(105), WEBMAPS.simple), alt: 'Partout', layers },
+      extent: { x, y, wkid: 3857, scale: 1_000_000 },
+    },
+  );
+  await page.goto(`/e/${await saved(world, definition)}`);
+  await button(page, 'Se connecter').click();
+  await button(page, 'Actions').click();
+  await page.getByRole('menuitem', { name: 'Créer un atlas…' }).click();
+  await expect(button(page, 'Continuer')).toBeEnabled({ timeout: 60_000 });
+  await button(page, 'Continuer').click();
+  const opening = context.waitForEvent('page');
+  await button(page, 'Autoriser et lancer').click();
+  await expect((await opening).getByRole('heading')).toHaveText('Accord reçu');
+  const [{ id }] = await world.query('select id from jobs');
+  expect(await endOf(world, id)).toEqual({ state: 'done', failure: null, done: 6 });
+
+  // Two for each page, each with the filter of its entity.
+  const printed = world.maps.prints.map(({ webMap, format }) => {
+    const layer = webMap.operationalLayers.find(({ url }) => url === ADDRESSES.zones);
+    const [, code] = /code = '(Z\d+)'/.exec(layer?.layerDefinition?.definitionExpression ?? '') ?? [];
+    return { format, code, scale: webMap.mapOptions.scale };
+  });
+  expect(printed.map(({ code }) => code).toSorted()).toEqual(
+    REPAIRS.flatMap(([code]) => [code, code]).toSorted(),
+  );
+  expect(new Set(printed.map(({ format }) => format))).toEqual(new Set(['PDF']));
+  // Each map is framed on the entity, whatever its place in the page.
+  expect(new Set(printed.map(({ scale }) => scale))).toEqual(new Set([250_000]));
+  expect(await leftIn(world)).toEqual(WHOLE);
+  const secret = /(access|refresh|code|server)-\d/;
+  expect(world.lines.filter((line) => secret.test(line))).toEqual([]);
+});
 test('a service stopped, then killed, in the middle: the atlas is whole, and counted once', async ({
   world,
 }) => {
@@ -180,7 +228,8 @@ test('a token that ends in the middle is renewed; a session that the Portal ends
   world.oauth.options.failure = 'refused';
   world.oauth.accessTokens.clear();
   expect(await endOf(world, second)).toMatchObject({ state: 'failed', failure: 'session' });
-  expect(await leftIn(world)).toEqual(WHOLE);
+  // The service takes its pages away just after its end.
+  await expect.poll(() => leftIn(world)).toEqual(WHOLE);
 });
 test('a threshold published in the middle: no file', async ({ world }) => {
   const job = await launched(world);
@@ -190,7 +239,8 @@ test('a threshold published in the middle: no file', async ({ world }) => {
   const published = await world.ask('cedar', 'POST', '/api/catalogue/indicator', change);
   expect(published.status).toBe(200);
   expect(await endOf(world, job)).toMatchObject({ state: 'failed', failure: 'protected' });
-  expect(await leftIn(world)).toEqual(NOTHING);
+  // The service takes its pages away just after its end.
+  await expect.poll(() => leftIn(world)).toEqual(NOTHING);
 });
 test('cancelled by its author, and by nobody else', async ({ world }) => {
   const job = await launched(world);
