@@ -256,7 +256,7 @@ test('a map that the service refuses: the choice says what to do', async ({ page
   await says(page, 'Non enregistré : refusé par MapStudio');
   await press(page, 'Choisir la version à garder');
   const dialog = page.getByRole('dialog', { name: 'Quelle version garder ?' });
-  await expect(dialog).toContainText(/Une carte est refusée.*Reprenez la version enregistrée.*trop grande/);
+  await expect(dialog).toContainText(/Une carte est refusée.*l’enregistrement reprendra.*trop grande/);
   await expectAccessible(page);
 });
 
@@ -448,6 +448,20 @@ test.describe('a conflict', () => {
       /^Le service refuse vos dernières modifications. Elles sont conservées sur cet appareil./,
     );
     await expectAccessible(page);
+  });
+  test('a map that the service refuses: said, then saved with the next change', async ({ page, service }) => {
+    await open(page);
+    service.fate = ({ name }) => (name === 'PATCH' ? 422 : 'served');
+    await field(page).fill('Refusé');
+    await online(page);
+    await expect(page.getByRole('alert')).toContainText(
+      'pour enregistrer vos dernières modifications. Elles sont conservées sur cet appareil.',
+    );
+    service.fate = () => 'served';
+    await field(page).fill('Corrigé');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await online(page);
+    await expect.poll(() => titleIn(service)).toBe('Corrigé');
   });
 });
 
