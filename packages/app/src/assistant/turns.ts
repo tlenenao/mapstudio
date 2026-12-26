@@ -2,12 +2,13 @@ import {
   type Action,
   type Entity,
   type Fact,
+  holdsAddress,
   type Known,
   parseReply,
   repairable,
   type TurnRequest,
 } from '@mapstudio/core';
-import { codeOf } from '../persistence/api.ts';
+import { ApiFailure, codeOf } from '../persistence/api.ts';
 
 /** What the short keys of the words and of the actions stand for, those of all the turns together. */
 export type Keys = Pick<Known, 'entities' | 'facts'>;
@@ -31,7 +32,8 @@ export type Talk =
     }
   | { status: 'asked'; say: string; keys: Keys; question: string; choices: readonly string[] }
   | { status: 'answered'; say: string; keys: Keys }
-  | { status: 'fallback'; reason: 'unavailable' | 'quota' | 'not-understood' };
+  // `address`: the request seems to hold one, or a password. It did not leave, or the service refused it.
+  | { status: 'fallback'; reason: 'unavailable' | 'quota' | 'not-understood' | 'address' };
 /** The context of the page, once changed by these actions, whose keys are in `keys`. */
 export type Look = (actions: readonly Action[], keys: Keys) => Promise<Known>;
 
@@ -127,6 +129,7 @@ export async function talk(
     return shown;
   };
 
+  if (holdsAddress(request)) return show({ status: 'fallback', reason: 'address' });
   const actions: Action[] = [];
   // The checked words of each turn.
   const says: string[] = [];
@@ -180,6 +183,8 @@ export async function talk(
     }
   } catch (error) {
     // Also when it was stopped: nothing is shown then.
+    if (error instanceof ApiFailure && error.path === '/request')
+      return show({ status: 'fallback', reason: 'address' });
     const isQuota = ['quota', 'assistant-quota'].includes(codeOf(error));
     return show({ status: 'fallback', reason: isQuota ? 'quota' : 'unavailable' });
   }

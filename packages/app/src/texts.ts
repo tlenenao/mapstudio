@@ -209,6 +209,8 @@ export const texts = {
     notShown: 'La page n’a pas pu être affichée. Rechargez l’application.',
     failed: 'La page n’a pas pu être mise à jour. Vos modifications sont conservées.',
     tools: 'Outils de la page',
+    assistant: 'Assistant',
+    assistantNotLoaded: 'L’assistant n’a pas pu être chargé.',
     undo: 'Annuler',
     redo: 'Rétablir',
     zoom: {

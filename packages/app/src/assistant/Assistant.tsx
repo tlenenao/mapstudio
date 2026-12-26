@@ -1,0 +1,332 @@
+import {
+  type Action,
+  availableCharts,
+  type ComputedDocument,
+  chartKindSchema,
+  contextOf,
+  type Definition,
+  type Entity,
+  type Fact,
+  pageOf,
+  prepareCharts,
+  SKINS,
+  TEMPLATES,
+} from '@mapstudio/core';
+import { Banner, Button, TextField } from '@mapstudio/ui';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useStore } from 'zustand';
+import blocks from '../blocks/blocks.module.css';
+import { type BlockData, isData } from '../data/bindings.ts';
+import type { DataSession } from '../data/open.ts';
+import type { VersionState } from '../data/useBlockData.ts';
+import type { EditorStore } from '../editor/store.ts';
+import { createRequest } from '../persistence/api.ts';
+import { panel as say } from '../texts/assistant.ts';
+import { APPLIED, applierOf, type ListTools, stableIds, toolsAt } from './apply.ts';
+import styles from './assistant.module.css';
+import { createAsk } from './client.ts';
+import { Proposal, type Ready } from './Proposal.tsx';
+import { createLook, isLoading, type Shown, stepsOf } from './preview.ts';
+import { suggestionsFor } from './suggest.ts';
+import { createConversation, type Keys, type Talk } from './turns.ts';
+import { entitiesNamed, spoken } from './words.ts';
+
+// The limit of the service.
+const MAX_REQUEST = 1000;
+// The lists of entities are read once for the session. A slow one serves the next request.
+const ENTITIES_MS = 2000;
+const PAGE_ENTITY = 'page';
+
+/** Of one request: the identifiers of its new blocks, and the names of the entities it speaks of. */
+type Asked = { id: string; idOf: ListTools['idOf']; names: Map<string, string> };
+const newAsked = (): Asked => ({
+  id: crypto.randomUUID(),
+  idOf: stableIds(() => crypto.randomUUID()),
+  names: new Map(),
+});
+const keyOf = ({ level, code }: Entity) => JSON.stringify([level, code]);
+/** The page after the first actions, which the next turn looks at. */
+type Begun = { actions: readonly Action[]; keys: Keys; onReady: (ready: Ready) => void };
+
+/** Beside the page, instead of its settings: a request, then what the assistant proposes. */
+export function Assistant({
+  session,
+  store,
+  results,
+  versions,
+  metadata,
+  entityName,
+  request,
+  onPreview,
+  onClose,
+}: {
+  session: DataSession;
+  store: EditorStore;
+  results: ReadonlyMap<string, BlockData>;
+  versions: ReadonlyMap<string, VersionState>;
+  metadata: ComputedDocument['metadata'];
+  /** Of the entity of the page. */
+  entityName: string | undefined;
+  /** Sent at once, unless it is empty. */
+  request: string;
+  /** Whether a proposal is over the page, which cannot be used meanwhile. Always the same function. */
+  onPreview: (isShown: boolean) => void;
+  onClose: () => void;
+}): ReactNode {
+  const { auth, data } = session;
+  // The skins of the panel of the page: those that this application can draw.
+  const settings = useMemo(() => ({ ...session.settings, skins: [...SKINS] }), [session.settings]);
+  const definition = useStore(store, ({ history }) => history.definition);
+  const selection = useStore(store, (state) => state.selection);
+  const readOnly = useStore(store, (state) => state.readOnly);
+  const [words, setWords] = useState(request);
+  const [error, setError] = useState('');
+  const [talk, setTalk] = useState<Talk | null>(null);
+  const [asked, setAsked] = useState(newAsked);
+  const [begun, setBegun] = useState<Begun | null>(null);
+  const [applied, setApplied] = useState('');
+  const [stage, setStage] = useState<HTMLElement | null>(null);
+  const side = useRef<HTMLElement>(null);
+  const [conversation] = useState(() =>
+    createConversation({
+      ask: createAsk(createRequest({ auth, fetch, tab: crypto.randomUUID() })),
+      onChange: setTalk,
+    }),
+  );
+  const [reading] = useState(() => new AbortController());
+
+  const clear = (next: Talk | null = null) => {
+    conversation.stop();
+    setBegun(null);
+    setApplied('');
+    setError('');
+    setTalk(next);
+  };
+  useEffect(() => {
+    // Nothing of a person stays for the next one.
+    const leave = auth.subscribe(() => auth.getState().status === 'signed-out' && clear());
+    return () => {
+      leave();
+      conversation.stop();
+    };
+  }, [auth, conversation]);
+
+  const factsOf = async ({ definition, results, versions }: Ready): Promise<readonly Fact[]> => {
+    if (isLoading(definition, results)) return [];
+    const { autoTexts } = await import('../page/auto-text.ts');
+    const shown = pageOf(definition).blocks.filter(isData);
+    return autoTexts(definition, shown, results, { versions, subjects: settings.subjects }).facts;
+  };
+  const findEntities = async (request: string) => {
+    const late = new Promise<[]>((resolve) => setTimeout(() => resolve([]), ENTITIES_MS));
+    const lists = settings.zonings.map(async (zoning) => {
+      const rows = await data.entities(zoning, reading.signal).catch(() => []);
+      return rows.map(({ code, name }) => ({ level: zoning.id, code, name }));
+    });
+    return entitiesNamed(
+      request,
+      (await Promise.all(lists.map((list) => Promise.race([list, late])))).flat(),
+    );
+  };
+  const send = (text: string) => {
+    const request = text.trim();
+    if (!request) return;
+    clear();
+    if (request.length > MAX_REQUEST) return setError(say.tooLong(MAX_REQUEST));
+    // Of this request only: an identifier that was applied cannot serve again.
+    const mine = newAsked();
+    setAsked(mine);
+    let entities: (Entity & { name: string })[] = [];
+    const first = async (definition: Definition): Promise<Shown> => {
+      [entities] = await Promise.all([findEntities(request), loadForms()]);
+      for (const one of entities) mine.names.set(keyOf(one), one.name);
+      return { definition, facts: await factsOf({ definition, results, versions }) };
+    };
+    const look = createLook({
+      change: (actions, keys) => {
+        const { definition } = store.getState().history;
+        if (actions.length === 0) return { definition, shown: first(definition) };
+        const tools = { ...keys, settings, versions, idOf: mine.idOf };
+        const made = stepsOf(actions, definition, { ...tools, settle: ({ definition }) => definition });
+        const shown = new Promise<Ready>((onReady) => setBegun({ actions, keys, onReady }));
+        return {
+          definition: made.definition,
+          shown: shown.then(async (ready) => ({ ...ready, facts: await factsOf(ready) })),
+        };
+      },
+      contextOf: ({ definition, facts }) =>
+        contextOf({
+          ...{ definition, facts, request, settings, entities },
+          selection: store.getState().selection,
+          can: APPLIED,
+          templates: TEMPLATES,
+          kinds: availableCharts(),
+        }),
+    });
+    void conversation.tell(request, look);
+  };
+  useEffect(() => {
+    if (request) send(request);
+    // Once for each request that comes from elsewhere, whatever changes meanwhile.
+  }, [request]);
+
+  const keysOfPage = useMemo((): Keys => {
+    const { entity } = definition.parameters;
+    return { entities: new Map(entity ? [[PAGE_ENTITY, entity]] : []), facts: new Map() };
+  }, [definition]);
+  const isFailed = talk?.status === 'fallback' && talk.reason !== 'address';
+  const suggestions = useMemo(() => {
+    if (!isFailed || readOnly) return [];
+    const tools = { ...keysOfPage, settings, versions, idOf: stableIds(() => crypto.randomUUID()) };
+    return suggestionsFor({
+      ...{ definition, selection, results, settings, versions },
+      canApply: (action) =>
+        'recipe' in
+        applierOf(action, definition, toolsAt(0, { ...tools, settle: ({ definition }) => definition })),
+      entityKey: definition.parameters.entity && PAGE_ENTITY,
+    });
+  }, [isFailed, readOnly, definition, selection, results, settings, versions, keysOfPage]);
+  const suggest = (actions: readonly Action[]) => {
+    setAsked(newAsked());
+    clear({
+      ...{ status: 'proposed', say: '', keys: keysOfPage, actions },
+      ...{ isIncomplete: false, question: null, choices: [] },
+    });
+  };
+
+  const isThinking = talk?.status === 'thinking';
+  const proposal = talk?.status === 'proposed' ? talk : isThinking ? begun : null;
+  const isShown = proposal !== null;
+  const keys = proposal?.keys;
+  const base = useMemo(() => ({ definition, results }), [definition, results]);
+  const tools = useMemo(
+    () => keys && { ...keys, settings, versions, idOf: asked.idOf },
+    [keys, settings, versions, asked],
+  );
+  useLayoutEffect(() => {
+    onPreview(isShown);
+    return () => onPreview(false);
+  }, [onPreview, isShown]);
+  const focusField = () => side.current?.querySelector('input')?.focus();
+  useEffect(focusField, []);
+  // Never lost with a button that goes away, nor left on the page that cannot be used.
+  useEffect(() => {
+    const here = document.activeElement;
+    if (here === document.body || (isShown && !side.current?.contains(here))) focusField();
+  }, [talk, isShown]);
+
+  const said = talk && 'say' in talk && talk.say ? spoken(talk.say, talk.keys.facts) : null;
+  const question =
+    talk && 'question' in talk && talk.question ? spoken(talk.question, talk.keys.facts).text : null;
+  return (
+    <>
+      <div ref={setStage} className={styles.stage} />
+      <aside
+        ref={side}
+        tabIndex={-1}
+        className={blocks.side}
+        aria-label={say.title}
+        data-panel
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing || !(isThinking || isShown)) return;
+          clear();
+          focusField();
+        }}
+      >
+        <h2 className={blocks.title}>{say.title}</h2>
+        <Banner tone="info">
+          {say.about} {session.settings.assistant?.provider === 'simulated' && say.simulated}
+        </Banner>
+        <form
+          className={styles.proposal}
+          onSubmit={(event) => {
+            event.preventDefault();
+            send(words);
+          }}
+        >
+          <TextField label={say.request} value={words} onChange={setWords} error={error} />
+          <div className={styles.buttons}>
+            <Button onPress={() => send(words)}>{say.send}</Button>
+            {isThinking && <Button onPress={() => clear()}>{say.stop}</Button>}
+            <Button onPress={onClose}>{say.close}</Button>
+          </div>
+        </form>
+        {/* Not announced: only the whole sentence is. */}
+        {isThinking && said && <p className={styles.words}>{said.text}</p>}
+        {/* Always there: a region added with its words may not be announced. */}
+        <div role="status" className={styles.words}>
+          {applied}
+          {isThinking && say.thinking}
+          {!isThinking && said && (
+            <>
+              <p>{said.text}</p>
+              {!said.isProven && <p className={styles.note}>{say.unproven}</p>}
+            </>
+          )}
+          {talk?.status === 'proposed' && talk.isIncomplete && <p>{say.incomplete}</p>}
+          {question && (
+            <p>
+              {talk?.status === 'proposed' && say.asksNext} {question}
+            </p>
+          )}
+          {talk?.status === 'fallback' && (
+            <p>
+              {say.failures[talk.reason]} {suggestions.length > 0 && say.instead}
+            </p>
+          )}
+        </div>
+        {talk?.status === 'asked' && (
+          <div className={styles.buttons}>
+            {talk.choices.map((choice, i) => (
+              <Button
+                key={i}
+                onPress={() => {
+                  setWords(choice);
+                  send(choice);
+                }}
+              >
+                {choice}
+              </Button>
+            ))}
+          </div>
+        )}
+        {suggestions.length > 0 && (
+          <div className={styles.buttons}>
+            {suggestions.map(({ label, actions }) => (
+              <Button key={label} onPress={() => suggest(actions)}>
+                {label}
+              </Button>
+            ))}
+          </div>
+        )}
+        {proposal && tools && stage && (
+          <Proposal
+            key={asked.id}
+            {...{ session, store, base, tools, metadata, stage, readOnly }}
+            actions={proposal.actions}
+            entityName={(entity) => asked.names.get(keyOf(entity)) ?? entityName ?? entity.code}
+            isWhole={!isThinking}
+            onReady={isThinking ? begun?.onReady : undefined}
+            onApplied={(count) => {
+              const next = talk?.status === 'proposed' && talk.question !== null ? talk : null;
+              clear(
+                next && {
+                  ...{ status: 'asked', say: '', keys: next.keys },
+                  ...{ question: next.question as string, choices: next.choices },
+                },
+              );
+              setWords('');
+              setApplied(say.applied(count));
+            }}
+            onCancel={() => {
+              clear();
+              focusField();
+            }}
+          />
+        )}
+      </aside>
+    </>
+  );
+}
+// Before the first look: the assistant only offers the forms that can be drawn. Without them, the others stay.
+const loadForms = () => prepareCharts(chartKindSchema.options).catch(() => {});

@@ -80,6 +80,13 @@ const budgets = [
     modules: ['src/map/open.ts'],
     with: [...editor, basicCharts, choices],
   },
+  // Once it is asked for.
+  {
+    screen: 'assistant',
+    limit: 45,
+    modules: ['src/assistant/Assistant.tsx'],
+    with: [...editor, basicCharts],
+  },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 const maps = '../map/src/index.ts';

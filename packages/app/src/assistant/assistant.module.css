@@ -75,3 +75,55 @@
   height: 0;
   visibility: hidden;
 }
+/* Over the page and its tools, in the same cells of the grid: absolute, it does not move them. */
+.stage {
+  position: absolute;
+  z-index: 3;
+  grid-area: 2 / 1 / 4 / 2;
+  inset: 0;
+  background: var(--ms-color-background);
+
+  &:empty {
+    display: none;
+  }
+  @media (max-width: 45rem) {
+    position: static;
+    flex: none;
+    height: 60vh;
+  }
+}
+.words {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.note {
+  color: var(--ms-color-muted);
+  font-size: var(--ms-text-small);
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-2);
+}
+.proposal,
+.list {
+  display: grid;
+  gap: var(--ms-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.check {
+  display: flex;
+  align-items: start;
+  gap: var(--ms-space-2);
+  min-height: 1.5rem;
+
+  & input {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+  }
+}
