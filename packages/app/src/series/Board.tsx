@@ -1,8 +1,8 @@
 import { isMissing, SERIES_DAYS, type Series, type SeriesItem } from '@mapstudio/core';
 import { Banner, Button, type Card, CardGrid } from '@mapstudio/ui';
-import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import Launch from '../jobs/Launch.tsx';
+import type LaunchDialog from '../jobs/Launch.tsx';
 import { isOver, jobNews, useJob } from '../jobs/useJob.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
 import { createJobsClient } from '../persistence/jobs.ts';
@@ -14,7 +14,7 @@ import type { Session } from '../session.ts';
 import { seriesTexts } from '../texts/series.ts';
 import { texts } from '../texts.ts';
 import { toldOf, whyStopped } from './advice.ts';
-import type { ExportAllProps } from './ExportAll.tsx';
+import type ExportDialog from './ExportAll.tsx';
 import { markSeen, readSeen } from './seen.ts';
 import styles from './series.module.css';
 
@@ -61,6 +61,67 @@ function Thumbnail({
   return <img className={styles.picture} src={url} alt={say.named(item.name, stateOf(item))} />;
 }
 
+type OneProps = {
+  client: SeriesClient;
+  series: string;
+  item: SeriesItem;
+  isSeen: boolean;
+  /** No job runs, and this service makes some. */
+  mayRetry: boolean;
+  onOpen: (definition: string) => void;
+  onRetry: (n: number) => void;
+};
+/** Drawn again only when one of these changes: there are thirty of them, and the board changes at each page. */
+const One = memo(function One({
+  client,
+  series,
+  item,
+  isSeen,
+  mayRetry,
+  onOpen,
+  onRetry,
+}: OneProps): ReactNode {
+  const { n, name, state, definition } = item;
+  return (
+    <>
+      <Thumbnail key={definition} client={client} series={series} item={item} />
+      <strong>{name}</strong>
+      <span className={styles[state]}>{stateOf(item)}</span>
+      {definition && item.isChanged && <span className={styles.seen}>{say.changed}</span>}
+      {definition && isSeen && <span className={styles.seen}>{say.seen}</span>}
+      {toldOf(item).map((told) => (
+        <span key={told} className={styles.told}>
+          {told}
+        </span>
+      ))}
+      {definition && (
+        <Button aria-label={say.openOne(name)} onPress={() => onOpen(definition)}>
+          {say.open}
+        </Button>
+      )}
+      {mayRetry && !definition && (isMissing(item) || state !== 'failed') && (
+        <Button aria-label={say.retryOne(name)} onPress={() => onRetry(n)}>
+          {say.retry}
+        </Button>
+      )}
+    </>
+  );
+});
+/** Those of `read` that say the same as before stay the same objects. */
+function kept(before: Series | null, read: Series): Series {
+  const known = new Map(before?.items.map((item) => [JSON.stringify(item), item]));
+  return { ...read, items: read.items.map((item) => known.get(JSON.stringify(item)) ?? item) };
+}
+
+const NONE: readonly SeriesItem[] = [];
+const loadLaunch = () => import('../jobs/Launch.tsx');
+const loadExport = () => import('./ExportAll.tsx');
+/** Loaded before it is asked for, once it may be. A failure is told when it is asked for. */
+const useEarly = (load: () => Promise<unknown>, isLikely: boolean) =>
+  useEffect(() => {
+    if (isLikely) load().catch(() => {});
+  }, [load, isLikely]);
+
 /** The pages of a series, as they come: what each one is worth, those to look at, and their export together. */
 export default function Board({ id, session }: { id: string; session: Session }): ReactNode {
   const { auth, jobs: hasJobs } = session;
@@ -77,7 +138,8 @@ export default function Board({ id, session }: { id: string; session: Session })
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [seen, setSeen] = useState(() => readSeen(id));
   const [retried, setRetried] = useState<number | 'all' | null>(null);
-  const [ExportAll, setExportAll] = useState<ComponentType<ExportAllProps> | null>(null);
+  const [ExportAll, setExportAll] = useState<typeof ExportDialog | null>(null);
+  const [Launch, setLaunch] = useState<typeof LaunchDialog | null>(null);
   const [isOpening, setIsOpening] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -111,7 +173,7 @@ export default function Board({ id, session }: { id: string; session: Session })
     client.read(id).then(
       (read) => {
         if (!isLast) return;
-        setSeries(read);
+        setSeries((before) => kept(before, read));
         setFailure(null);
       },
       (error) => isLast && setFailure(error),
@@ -121,12 +183,37 @@ export default function Board({ id, session }: { id: string; session: Session })
     };
   }, [client, id, moment, turn]);
 
-  const open = (definition: string) => {
-    markSeen(id, definition);
-    // The person may be back before the editor has replaced this page.
-    setSeen(readSeen(id));
-    navigate(`/e/${definition}`);
-  };
+  const open = useCallback(
+    (definition: string) => {
+      markSeen(id, definition);
+      // The person may be back before the editor has replaced this page.
+      setSeen(readSeen(id));
+      navigate(`/e/${definition}`);
+    },
+    [id, navigate],
+  );
+  /** Told at once: what it opens may still have to come. */
+  const show = useCallback((load: Promise<() => void>) => {
+    setMessage('');
+    setIsOpening(true);
+    load
+      .then(
+        (shown) => shown(),
+        () => setMessage(say.notLoaded),
+      )
+      .finally(() => setIsOpening(false));
+  }, []);
+  const askRetry = useCallback(
+    (which: number | 'all') =>
+      show(
+        loadLaunch().then((loaded) => () => {
+          setLaunch(() => loaded.default);
+          setRetried(which);
+        }),
+      ),
+    [show],
+  );
+  const openExport = () => show(loadExport().then((loaded) => () => setExportAll(() => loaded.default)));
   const retry = useMemo(
     () => (retried === null ? null : () => client.retry(id, retried)),
     [client, id, retried],
@@ -139,6 +226,41 @@ export default function Board({ id, session }: { id: string; session: Session })
     setRetried(null);
     again();
   }, [again]);
+
+  const mayRetry = hasJobs && !isRunning;
+  const items = series?.items ?? NONE;
+  const review = useMemo(
+    () => items.filter(({ state, definition }) => state === 'review' && definition),
+    [items],
+  );
+  const shown = isReview ? review : items;
+  const cardOf = useMemo(() => {
+    const made = new WeakMap<SeriesItem, Card>();
+    return (item: SeriesItem): Card => {
+      const known = made.get(item);
+      if (known) return known;
+      const { n, name, definition } = item;
+      const isSeen = definition !== null && seen.has(definition);
+      const card = {
+        ...{ id: `${n}`, label: say.named(name, stateOf(item)), isChoosable: definition !== null },
+        content: <One {...{ client, item, isSeen, mayRetry }} series={id} onOpen={open} onRetry={askRetry} />,
+      };
+      made.set(item, card);
+      return card;
+    };
+  }, [client, id, seen, mayRetry, open, askRetry]);
+  const cards = useMemo(() => shown.map(cardOf), [shown, cardOf]);
+  const openCard = useCallback(
+    (n: string) => {
+      const definition = items.find((item) => `${item.n}` === n)?.definition;
+      if (definition) open(definition);
+    },
+    [items, open],
+  );
+  const picked = items.filter(({ n, definition }) => definition && chosen.has(`${n}`));
+  const missing = items.filter((item) => !item.definition && isMissing(item));
+  useEarly(loadExport, picked.length > 0);
+  useEarly(loadLaunch, mayRetry && items.some(({ definition }) => !definition));
 
   const problem = failure
     ? problemOf(failure, say.notRead, <Button onPress={again}>{say.again}</Button>)
@@ -160,55 +282,8 @@ export default function Board({ id, session }: { id: string; session: Session })
       </main>
     );
 
-  const { items } = series;
-  const review = items.filter(({ state, definition }) => state === 'review' && definition);
-  const shown = isReview ? review : items;
-  const picked = items.filter(({ n, definition }) => definition && chosen.has(`${n}`));
   const hidden = picked.filter((item) => !shown.includes(item)).length;
-  const missing = items.filter((item) => !item.definition && isMissing(item));
-  const mayRetry = hasJobs && !isRunning;
   const stopped = whyStopped(items);
-  const cards = shown.map((item): Card => {
-    const { n, name, definition } = item;
-    const state = stateOf(item);
-    return {
-      ...{ id: `${n}`, label: say.named(name, state), isChoosable: definition !== null },
-      content: (
-        <>
-          <Thumbnail key={definition} client={client} series={id} item={item} />
-          <strong>{name}</strong>
-          <span className={styles[item.state]}>{state}</span>
-          {definition && item.isChanged && <span className={styles.seen}>{say.changed}</span>}
-          {definition && seen.has(definition) && <span className={styles.seen}>{say.seen}</span>}
-          {toldOf(item).map((told) => (
-            <span key={told} className={styles.told}>
-              {told}
-            </span>
-          ))}
-          {definition && (
-            <Button aria-label={say.openOne(name)} onPress={() => open(definition)}>
-              {say.open}
-            </Button>
-          )}
-          {!definition && mayRetry && (isMissing(item) || item.state !== 'failed') && (
-            <Button aria-label={say.retryOne(name)} onPress={() => setRetried(n)}>
-              {say.retry}
-            </Button>
-          )}
-        </>
-      ),
-    };
-  });
-  const openExport = () => {
-    setMessage('');
-    setIsOpening(true);
-    import('./ExportAll.tsx')
-      .then(
-        (loaded) => setExportAll(() => loaded.default),
-        () => setMessage(say.notLoaded),
-      )
-      .finally(() => setIsOpening(false));
-  };
   return (
     <main className={styles.board}>
       <header className={styles.header}>
@@ -241,7 +316,7 @@ export default function Board({ id, session }: { id: string; session: Session })
         </Button>
         <span role="status">{isOpening ? say.opening : say.chosen(picked.length)}</span>
         {mayRetry && missing.length > 1 && (
-          <Button onPress={() => setRetried('all')}>{say.retryAll(missing.length)}</Button>
+          <Button onPress={() => askRetry('all')}>{say.retryAll(missing.length)}</Button>
         )}
       </div>
       {stopped && !isRunning && <Banner tone="warning">{stopped}</Banner>}
@@ -252,18 +327,9 @@ export default function Board({ id, session }: { id: string; session: Session })
       {shown.length === 0 ? (
         <p>{say.noneToReview}</p>
       ) : (
-        <CardGrid
-          label={say.grid}
-          items={cards}
-          chosen={chosen}
-          onChoose={setChosen}
-          onOpen={(n) => {
-            const definition = items.find((item) => `${item.n}` === n)?.definition;
-            if (definition) open(definition);
-          }}
-        />
+        <CardGrid label={say.grid} items={cards} chosen={chosen} onChoose={setChosen} onOpen={openCard} />
       )}
-      {retry && <Launch client={jobs} create={retry} onStarted={started} onClose={closeRetry} />}
+      {Launch && retry && <Launch client={jobs} create={retry} onStarted={started} onClose={closeRetry} />}
       {ExportAll && (
         <ExportAll
           {...{ session, client, series, items: picked }}

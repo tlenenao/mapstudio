@@ -86,12 +86,12 @@ export const seriesTexts = {
     export: 'Exporter la sélection',
     exportHidden: (hidden: number) =>
       `Exporter la sélection, dont ${plural(hidden, 'cachée', 'cachées')} par le filtre`,
-    opening: 'Ouverture de l’export…',
+    opening: 'Ouverture…',
     chosen: (count: number) => plural(count, 'infographie choisie', 'infographies choisies'),
     notFound: 'Cette planche n’existe pas, n’existe plus, ou appartient à une autre personne.',
     notRead: (cause: string) => `La planche n’a pas pu être lue : ${cause}.`,
     again: 'Réessayer',
-    notLoaded: 'L’export n’a pas pu être ouvert. Rechargez la page, puis réessayez.',
+    notLoaded: 'La fenêtre n’a pas pu être ouverte. Rechargez la page, puis réessayez.',
   },
   export: {
     title: 'Exporter la sélection en PDF',
