@@ -39,6 +39,7 @@ type Group = { name: string; unit: string; entries: LegendEntry[] };
 
 const MISSING = 'Non disponible';
 const ALL = 'Toutes les valeurs';
+const NOT_TOLD = 'symboles non repris dans cette légende';
 const STEPS = 48;
 // The SDK reads the first ones of a variable, and no more.
 const MOST_STOPS = 8;
@@ -193,11 +194,6 @@ function sizesOf(info: SizeInfo, symbol: MapSymbol, recomputed: boolean): Legend
 // ---- Symbols
 
 const NEUTRAL_LINE = { type: 'esriSLS', style: 'esriSLSSolid', width: 1.5 } as const;
-function neutralSymbol(geometry: LayerFacts['geometry'], color: Rgba): MapSymbol {
-  if (geometry === 'line') return { ...NEUTRAL_LINE, color };
-  if (geometry === 'point') return { type: 'esriSMS', style: 'esriSMSCircle', color, size: USUAL };
-  return { type: 'esriSFS', style: 'esriSFSSolid', color };
-}
 // Every colour of a symbol, changed.
 function recolor(symbol: MapSymbol, change: (color: Rgba) => Rgba): MapSymbol {
   const of = (color: Rgba | null) => color && change(color);
@@ -483,10 +479,8 @@ export function legendOf(
   if (scale !== null && (scale < (min ?? 0) || scale > (max ?? Number.POSITIVE_INFINITY))) return null;
   const layer = clean(facts.title) || clean(facts.key);
   const renderer = style?.renderer ?? readRenderer(original);
-  if (!renderer) {
-    const symbol = neutralSymbol(facts.geometry, channelsOf(theme.neutrals[3] as string));
-    return { title: layer, layer, entries: [{ kind: 'swatch', label: '', symbol }] };
-  }
+  // Pictures, or the symbols of ArcGIS Pro: one of our own would tell a colour that the map does not have.
+  if (!renderer) return { title: layer, layer, entries: [{ kind: 'note', label: NOT_TOLD }] };
   const groups: Group[] = groupsOf(
     {
       ...{ facts, theme, scale },

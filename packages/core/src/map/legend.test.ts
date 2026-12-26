@@ -172,10 +172,22 @@ test('a layer that is not drawn has no legend, one that cannot be read has its n
   expect(legend({ visible: false })).toBeNull();
   expect(legend({ opacity: 0 })).toBeNull();
   expect(legend({}, { problem: 'forbidden' })).toBeNull();
-  const picture = { type: 'simple', symbol: { type: 'esriPMS' } };
-  for (const geometry of ['point', 'line', 'polygon', null])
-    expect(legend({ style: null }, { geometry }, picture)).toMatchObject({
-      ...{ title: 'Zones', entries: [{ kind: 'swatch', label: '' }] },
+  // A symbol of our own would tell a colour that the map does not have.
+  const drawings = [
+    { type: 'simple', symbol: { type: 'esriPMS' } },
+    {
+      ...{ type: 'uniqueValue', field1: 'kind' },
+      uniqueValueInfos: ['a', 'b'].map((value) => ({
+        ...{ value, label: value },
+        symbol: { type: 'CIMSymbolReference', symbol: { type: 'CIMPointSymbol', symbolLayers: [] } },
+      })),
+    },
+    null,
+  ];
+  for (const drawing of drawings)
+    expect(legend({ style: null }, { geometry: 'point' }, drawing)).toEqual({
+      ...{ title: 'Zones', layer: 'Zones' },
+      entries: [{ kind: 'note', label: 'symboles non repris dans cette légende' }],
     });
   // As the service writes it, with what draws nothing.
   const served = { ...LIMITS_10_20_40, defaultSymbol: null, authoringInfo: { type: 'classedColor' } };
