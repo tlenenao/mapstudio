@@ -233,7 +233,7 @@ test('the axis of a line and its values, from the settings to the page', async (
 });
 
 test('the filter of a block, with the keys, in two groups', async ({ page }) => {
-  await open(page);
+  await open(page, '?layers');
   await page.evaluate(() => {
     const { store, versions } = (window as unknown as Demo).editor;
     const zone = {
@@ -244,7 +244,7 @@ test('the filter of a block, with the keys, in two groups', async ({ page }) => 
     const indicator = {
       ...{ id: 'repairs', version: 1, name: 'Réparations', dimensions: [zone, wait], references: [] },
       ...{ measure: { kind: 'count' }, date: null, entityFields: {}, disclosureThreshold: null },
-      source: { layerUrl: 'https://portal.example/0', label: 'Atelier' },
+      source: { layerUrl: 'https://portal.example/server/rest/services/Tools/FeatureServer/0', label: 'Atelier' },
     };
     versions.set('repairs@1', { status: 'ready', indicator, retired: false, isRaised: false });
     store.getState().select(['repairs']);
