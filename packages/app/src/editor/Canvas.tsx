@@ -34,6 +34,7 @@ import { questionOf } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
 import type { FreezeDialogProps, Freezer } from '../editions/FreezeDialog.tsx';
 import type PrintPreviewComponent from '../export/PrintPreview.tsx';
+import { isNowhere } from '../focus.ts';
 import type { PageMaps } from '../map/useMaps.ts';
 import { type Composition, decorIdOf } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
@@ -342,7 +343,7 @@ export function Canvas({
       // Elsewhere, the arrows belong to the toolbars, and the focus stays.
       // A map that is moved has its own arrows, and keeps the focus.
       const inMap = !!target.closest('[data-map]');
-      const onPage = !inMap && (target === document.body || !!view?.contains(target));
+      const onPage = !inMap && (isNowhere(target) || !!view?.contains(target));
       if (!anywhere && !onPage) return;
       // Without a selection, they scroll the page.
       if (!anywhere && store.getState().selection.length === 0) return;

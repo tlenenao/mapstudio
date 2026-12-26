@@ -140,11 +140,15 @@ export const COMMANDS: readonly CommandEntry[] = [
 ];
 
 /**
- * The other buttons of the editor, as they are now: each part of it that is marked gives its own. The value of the mark
- * goes before their names.
+ * The other buttons of the editor, as they are now: each part of it that is marked gives its own, or is one. The value of
+ * the mark goes before their names. Not what an open menu or dialog holds: it closes, or waits, under the palette.
  */
 export const buttonsIn = (page: ParentNode): CommandEntry[] =>
-  [...page.querySelectorAll<HTMLElement>('[data-commands] button:enabled')].map((button, i) => {
+  [
+    ...page.querySelectorAll<HTMLElement>(
+      ':is([data-commands] button, button[data-commands]):enabled:not(:is(dialog, [role="dialog"], [role="menu"]) *)',
+    ),
+  ].map((button, i) => {
     const part = button.closest<HTMLElement>('[data-commands]')?.dataset.commands;
     const name = button.getAttribute('aria-label') ?? button.textContent;
     return {

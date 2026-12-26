@@ -5,7 +5,7 @@
 // panel, and maps-exit.spec.ts sets a map with the keyboard.
 import { type Definition, entryUrl, newDefinition, pageOf } from '@mapstudio/core';
 import { LOCATED, REPAIRS, repairsIn, SECTORS, ZONE_ROWS, ZONES } from '@mapstudio/data/testing';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { dataBlock } from '../src/blocks/data-blocks.ts';
 import { test as served } from './definitions.ts';
 import { expect } from './fixtures.ts';
@@ -405,9 +405,9 @@ test('P7: a chart is asked for, then set finely, and the focus goes back to the 
   await reach(page, page.locator('[data-frame][aria-pressed="true"]'), 'Shift+Tab');
 });
 
-// With no block selected. Left out of the palette, each reached with Tab or the arrows: the settings of a block and the
-// bar of a text, which are fields more than commands, and what the menu « Actions » and the dialogs hold, whose own
-// button is there.
+// Left out of the palette, each reached with Tab or the arrows: the settings of one block or of several, and the bar of a
+// text, which are fields more than commands, and what the menu « Actions » and the dialogs hold, whose own button is
+// there.
 test('every button of the editor is also a command of the palette', async ({ page, service }) => {
   seed(service);
   await open(page, `/e/${ID}`);
@@ -464,3 +464,35 @@ test('every button of the editor is also a command of the palette', async ({ pag
   expect(two.names).toEqual(expect.arrayContaining(['Dupliquer']));
   expect(two.missing).toEqual([]);
 });
+
+// With the mouse too: it is how the help stays open without the focus.
+served(
+  'the palette over an open menu, or over the help, does not offer what they hold',
+  async ({ page, service }) => {
+    seed(service);
+    await open(page, `/e/${ID}`);
+    await arrived(page);
+    const rows = page.getByRole('dialog', { name: 'Commandes de la page' }).getByRole('option');
+    /** What the palette offers of what is open. */
+    const held = async (buttons: Locator) => {
+      await expect(buttons.first()).toBeVisible();
+      const names = await buttons.allTextContents();
+      await page.keyboard.press('Control+k');
+      await expect(rows.first()).toBeVisible();
+      const offered = await rows.locator('span').allTextContents();
+      return offered.filter((one) => names.includes(one));
+    };
+    await command(page, 'Actions');
+    expect.soft(await held(page.getByRole('menuitem'))).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(rows).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await command(page, 'Aide');
+    const help = page.getByRole('dialog', { name: 'Aide' });
+    await expect(help.getByRole('heading', { level: 2 })).toBeFocused();
+    // In the help, the keys are its own. A press on its words leaves it.
+    await help.locator('p').first().click();
+    expect.soft(await held(help.getByRole('button'))).toEqual([]);
+  },
+);

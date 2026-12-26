@@ -611,7 +611,11 @@ export function SidePanel({
       {!readOnly && !isChoosing && session && isObjectBlock(block) && objectPanel(block, session)}
       {!readOnly && !isChoosing && block && (
         <>
-          <Button aria-expanded={isAdvanced} onPress={() => store.getState().setAdvanced(!isAdvanced)}>
+          <Button
+            data-commands=""
+            aria-expanded={isAdvanced}
+            onPress={() => store.getState().setAdvanced(!isAdvanced)}
+          >
             {texts.blocks.advanced}
           </Button>
           {isAdvanced && (

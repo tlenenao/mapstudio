@@ -227,6 +227,16 @@ test('a key never acts on other blocks than the one that has the focus', async (
   await expect(status(page)).toContainText('3 blocs supprimés');
 });
 
+test('on arrival, with the focus on the title, the keys are those of the page', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeFocused();
+  await page.keyboard.press('Control+a');
+  const { ids, selection } = await state(page);
+  expect(selection).toHaveLength(ids.length);
+  await page.keyboard.press('Escape');
+  expect((await state(page)).selection).toEqual([]);
+});
+
 test('Ctrl+A takes the page; blocks of the grid stay where they are, and it is said', async ({ page }) => {
   await open(page);
   await frame(page, 'note').click();
