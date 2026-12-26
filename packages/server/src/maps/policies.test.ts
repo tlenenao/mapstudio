@@ -9,6 +9,7 @@ import {
 import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
+import { fakeGrants } from '../testing/jobs.ts';
 import { type Call, config, open, retitle, startService, titled } from '../testing/service.ts';
 
 const HOST = 'https://server.example:6443/arcgis/rest/services';
@@ -50,7 +51,10 @@ describeWithDatabase('the policies of the layers', () => {
     rendered.push(await new Response(init?.body ?? null).text());
     return new Response(FILE, { headers: { 'content-length': String(FILE.length) } });
   };
-  const service = startService(database, { fetch: ((url, init) => fetch(url, init)) as typeof fetch });
+  const service = startService(database, {
+    ...{ fetch: ((url, init) => fetch(url, init)) as typeof fetch, grants: fakeGrants() },
+    jobKinds: { atlas: () => new Promise<object>(() => {}) },
+  });
   const { portal } = service;
   Object.assign(portal.groups, { dana: [config.dataGroupId], ada: [config.adminGroupId] });
   Object.assign(portal.items, { [SECRET_MAP]: mapOf(REPAIRS), [PLAIN_MAP]: mapOf(TOOLS) });
@@ -295,6 +299,33 @@ describeWithDatabase('the policies of the layers', () => {
     expect(statusCode).toBe(422);
     expect(alloc).not.toHaveBeenCalledWith(100_003);
     alloc.mockRestore();
+  });
+  test('a template of an atlas prints what the map draws, and nothing else', async () => {
+    const url = await open(reader, withMap(PLAIN_MAP));
+    const layer = { ...{ id: 'one', layerType: 'ArcGISFeatureLayer' }, url: TOOLS };
+    const ask = (operationalLayers: object[], more: object = {}) => {
+      const template = JSON.stringify({ operationalLayers, ...more });
+      const seen = { layers: [], attributions: [], home: null };
+      return reader('POST', '/api/jobs', {
+        ...{ kind: 'atlas', definition: url.split('/').at(-1), revision: 1, level: 'zone', order: 'name' },
+        ...{ codes: ['Z01'], prints: [{ block: 'map-1', template, seen }] },
+      });
+    };
+    const other = refused({ kind: 'other-layer', layer: 'one' });
+    expect(await ask([{ ...layer, url: REPAIRS }])).toMatchObject(other);
+    expect(await ask([layer], { baseMap: { baseMapLayers: [{ id: 'one', url: REPAIRS }] } })).toMatchObject(
+      other,
+    );
+    await publish(dana, indicator(), 'indicator');
+    // Whatever the map is, and even one that the Portal does not show.
+    const secret = refused({ kind: 'protected', layer: 'one' });
+    expect(await ask([{ ...layer, url: REPAIRS }])).toMatchObject(secret);
+    expect(await ask([{ ...layer, title: 'Un', more: { url: REPAIRS } }])).toMatchObject({ status: 422 });
+    // Neither the names of the print service, nor the servers that want a token, are other layers.
+    const written = { ...layer, url: TOOLS.replace('server.', 'SERVER.') };
+    const tiles = { id: 'wms', type: 'wms', url: 'https://maps.example/wms' };
+    const additionalTokens = [{ url: `${HOST}/` }];
+    expect((await ask([{ ...written, additionalTokens }, tiles])).status).toBe(201);
   });
   test('4 maps in a page: the others are refused, and those that are there can be removed', async () => {
     const maps = (from: number, count: number) =>
