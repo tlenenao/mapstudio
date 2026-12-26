@@ -2,6 +2,7 @@ import { type Auth, AuthError } from '@mapstudio/auth';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { measureSession } from './measures.ts';
+import { leaving } from './persistence/leave.ts';
 import { openSession, type Session, type Started, startAuth } from './session.ts';
 import { texts } from './texts.ts';
 
@@ -89,7 +90,11 @@ function Gate({ started, children }: { started: Started; children: (session: Ses
   if (status !== 'signed-out') return <Opened started={started}>{children}</Opened>;
   return (
     <SignIn auth={auth} returnTo={location.pathname + location.search + location.hash}>
-      {before !== 'signed-out' && <p role="status">{texts.session.signedOut}</p>}
+      {before !== 'signed-out' && (
+        <p role="status">
+          {texts.session.signedOut} {leaving.farewell}
+        </p>
+      )}
     </SignIn>
   );
 }

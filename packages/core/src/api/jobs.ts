@@ -53,6 +53,8 @@ export const printTemplateSchema = z.strictObject({
 });
 export type PrintTemplate = z.infer<typeof printTemplateSchema>;
 
+/** With its summary and its index, an atlas of A4 pages is then one volume: see `planAtlas`. */
+export const MAX_ATLAS_ENTITIES = 280;
 const common = {
   definition: uuidSchema,
   revision: revisionSchema,
@@ -74,6 +76,17 @@ export const jobPlanSchema = request(
         )
         .min(1)
         .max(30, { abort: true }),
+    }),
+    // One page for each entity, in one PDF. Neither a name nor a figure: the job reads them, with its own token.
+    z.strictObject({
+      ...{ kind: z.literal('atlas'), definition: uuidSchema, revision: revisionSchema },
+      level: idSchema,
+      codes: z
+        .array(entitySchema.shape.code)
+        .min(1)
+        .max(MAX_ATLAS_ENTITIES, { abort: true })
+        .refine((codes) => new Set(codes).size === codes.length, { error: 'duplicate code' }),
+      order: z.enum(['name', 'code']),
     }),
   ]),
 );
@@ -104,14 +117,31 @@ export const jobFailureSchema = z.enum([
   // The service was started again without the key of the long jobs.
   'switched-off',
   'too-many-rows',
+  // The data have a threshold: no atlas can show them.
+  'protected',
+  // The infographic was changed after the job was asked for.
+  'changed',
+  // Something is missing on a page, or it would tell something false.
+  'page',
+  // One file cannot hold all the pages.
+  'too-large',
+  // The exports of the day are spent.
+  'export-quota',
+  // No room for one more file of the person.
+  'storage-quota',
 ]);
 export type JobFailure = z.infer<typeof jobFailureSchema>;
-export const jobResultSchema = z.strictObject({ file: uuidSchema.optional(), series: uuidSchema.optional() });
+export const jobResultSchema = z.strictObject({
+  file: uuidSchema.optional(),
+  series: uuidSchema.optional(),
+  // Of a job that failed: the code of the entity whose page stopped it. Its name is never written.
+  entity: entitySchema.shape.code.optional(),
+});
 export type JobResult = z.infer<typeof jobResultSchema>;
 
 export const jobViewSchema = z.strictObject({
   id: uuidSchema,
-  kind: z.enum(['export', 'series']),
+  kind: z.enum(['export', 'series', 'atlas']),
   state: jobStateSchema,
   // That of the infographic when the job was asked for.
   title: z.string(),

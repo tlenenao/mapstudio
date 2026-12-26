@@ -278,7 +278,9 @@ export function createGrants({
     },
 
     async lease(job): Promise<Lease> {
-      // Each run reads the database again: the job may have been given to another person.
+      // Each run reads the database again: the job may have been given to another person. After the renewal that a former
+      // run asked for: joined, it would give the token of that run.
+      await renewing.get(job)?.catch(() => {});
       held.delete(job);
       const only = ({ token }: Held) => ({ token });
       return {

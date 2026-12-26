@@ -18,12 +18,12 @@ const storable = (value: number) => value === 0 || (Math.abs(value) >= 1e-30 && 
 
 // Number of values, or null beyond the limits. Iterative: the recursion of Zod overflows the stack.
 // Keys are read too: the schemas refuse unknown ones, but the value of a patch is stored whatever its keys.
-function countValues(input: unknown, max = MAX_VALUES): number | null {
+function countValues(input: unknown, max = MAX_VALUES, longest = Number.POSITIVE_INFINITY): number | null {
   const stack: [unknown, number][] = [[input, 0]];
   let values = 0;
   for (let item = stack.pop(); item; item = stack.pop()) {
     const [value, depth] = item;
-    if (typeof value === 'string' && !readable(value)) return null;
+    if (typeof value === 'string' && (value.length > longest || !readable(value))) return null;
     if (typeof value === 'number' && !storable(value)) return null;
     if (typeof value !== 'object' || value === null) continue;
     // An array as is: `Object.values` would copy it, and skip its holes.
@@ -37,7 +37,9 @@ function countValues(input: unknown, max = MAX_VALUES): number | null {
 }
 // The most patches that one change holds, and that the service takes at once.
 export const MAX_PATCHES = 500;
-export const withinLimits = (input: unknown, max?: number): boolean => countValues(input, max) !== null;
+/** `longest`: the length of any text, but not of a key. */
+export const withinLimits = (input: unknown, max?: number, longest?: number): boolean =>
+  countValues(input, max, longest) !== null;
 
 // For whatever comes from outside. `validate` stops at the first error, so a large input is read twice when valid.
 export const bounded = <T extends z.ZodType>(schema: T, max?: number) =>

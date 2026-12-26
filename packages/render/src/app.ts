@@ -1,21 +1,51 @@
+import type { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import {
+  composeRequestSchema,
   EXPORT_WARNINGS_HEADER,
   exportRequestSchema,
   MAX_EXPORT_BYTES,
   MAX_FILE_BYTES,
   securityHeaders,
 } from '@mapstudio/core';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyServerOptions } from 'fastify';
 import type { Browsers } from './browsers.ts';
+import { composePage } from './compose.ts';
 import { exportFile, exportPrinterFile } from './export.ts';
 import { failure, tooLarge } from './failure.ts';
 import { readFonts } from './files.ts';
+import { joinFiles, readParts } from './join.ts';
 import { documentToSvg } from './svg.ts';
 
 const TIMEOUT_MS = 2000;
 // Each check prints. A good answer serves for this time, so that callers cannot keep Chromium busy.
 const REUSE_MS = 3000;
+
+// Of the parts, end to end in the body: "1234,5678".
+function lengthsOf(told: unknown, size: string | undefined): number[] {
+  const lengths = typeof told === 'string' && /^\d+(,\d+)*$/.test(told) ? told.split(',').map(Number) : [];
+  // `size` is what Node lets in, no more and no less.
+  if (lengths.length === 0 || lengths.includes(0) || lengths.reduce((a, b) => a + b, 0) !== Number(size))
+    throw failure(400, 'Not the lengths of the body');
+  return lengths;
+}
+// A header holds neither an accent nor a line break: in base64url.
+function titleOf(told: unknown): string {
+  try {
+    const bytes = Uint8Array.fromBase64(String(told), { alphabet: 'base64url' });
+    const title = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (title.length > 0 && title.length <= 200) return title;
+  } catch {
+    // Neither base64url nor UTF-8.
+  }
+  throw failure(400, 'Not a title');
+}
+/** 499, as nginx: nobody reads it, and it is no failure of the renderer. */
+function leavingOf(reply: FastifyReply): AbortSignal {
+  const left = new AbortController();
+  reply.raw.once('close', () => left.abort(failure(499, 'The client left')));
+  return left.signal;
+}
 
 /**
  * `appDir`: the build of the application, whose page `/render` is opened by Chromium. `profile`: the ICC profile of the
@@ -79,16 +109,51 @@ export function buildRender(
     if (!success) throw failure(400, 'Not a document');
     const { output, document, block } = data;
     if (output === 'svg') return documentToSvg(document, await readFonts(), block);
-    const left = new AbortController();
-    // 499, as nginx: nobody reads it, and it is no failure of the renderer.
-    reply.raw.once('close', () => left.abort(failure(499, 'The client left')));
+    const left = leavingOf(reply);
     reply.type('application/octet-stream');
     const { pdf, warnings } =
       output === 'pdf-printer'
-        ? await exportPrinterFile(browsers, document, left.signal, profile)
-        : { pdf: await exportFile(browsers, document, output, left.signal), warnings: [] };
+        ? await exportPrinterFile(browsers, document, left, profile)
+        : { pdf: await exportFile(browsers, document, output, left), warnings: [] };
     if (pdf.length > MAX_FILE_BYTES) throw tooLarge();
     if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
+    return pdf;
+  });
+  // A page with its figures, already masked, for a job that no browser accompanies.
+  // One at a time, whatever its weight: two pages of 20 MB of contours fill the memory. Another is refused before its
+  // body is read, so that those who wait hold nothing here. They ask again.
+  let composing: Promise<unknown> | null = null;
+  const alone = async (_request: unknown, reply: FastifyReply) => {
+    if (composing) throw failure(503, 'A page is already being composed');
+    composing = Promise.resolve();
+    // Once the answer has left, or the client, and the browser is closed.
+    reply.raw.once('close', () => {
+      composing
+        ?.catch(() => {})
+        .finally(() => {
+          composing = null;
+        });
+    });
+  };
+  app.post('/compose', { bodyLimit: MAX_EXPORT_BYTES, onRequest: alone }, async (request, reply) => {
+    // As a text from here on, and nothing else of it kept: read, the contours take several times that memory.
+    const { success, data } = composeRequestSchema.safeParse(request.body);
+    if (!success) throw failure(400, 'Not a page to compose');
+    request.body = undefined;
+    const work = composePage(browsers, JSON.stringify(data), leavingOf(reply));
+    composing = work;
+    return work;
+  });
+
+  // The body as it comes: nothing of it is held before the checks, and a place.
+  app.addContentTypeParser('application/octet-stream', (_request, body, done) => done(null, body));
+  app.post<{ Body: Readable }>('/join', async ({ headers, body }, reply) => {
+    const lengths = lengthsOf(headers['x-lengths'], headers['content-length']);
+    const title = titleOf(headers['x-title']);
+    const read = (signal: AbortSignal) => readParts(body, lengths, signal);
+    const pdf = await joinFiles(browsers, lengths, read, title, leavingOf(reply));
+    if (pdf.length > MAX_FILE_BYTES) throw tooLarge();
+    reply.type('application/octet-stream');
     return pdf;
   });
   return app;

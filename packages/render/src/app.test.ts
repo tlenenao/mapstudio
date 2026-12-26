@@ -1,16 +1,21 @@
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MAX_FILE_BYTES } from '@mapstudio/core';
+import { type ComposeRequest, DEFAULT_THEME, MAX_FILE_BYTES, newDefinition } from '@mapstudio/core';
+import { PDFDocument } from 'pdf-lib';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { buildRender } from './app.ts';
-import type { Browsers } from './browsers.ts';
+import type { Browsers, Making } from './browsers.ts';
+import { composePage } from './compose.ts';
 import { exportFile, exportPrinterFile } from './export.ts';
 import { failure } from './failure.ts';
+import { MAX_JOINED_BYTES, MAX_PARTS } from './join.ts';
 import { documentOf } from './testing/documents.ts';
 
+vi.mock('./compose.ts', () => ({ composePage: vi.fn() }));
 vi.mock('./export.ts', () => ({ exportFile: vi.fn(), exportPrinterFile: vi.fn() }));
 beforeEach(() => void vi.mocked(exportFile).mockReset().mockResolvedValue(Buffer.from('file')));
 afterEach(() => {
@@ -97,8 +102,8 @@ test('serves the page to print and its files, under the policy of the applicatio
   expect((await app.inject('/assets/other.js')).statusCode).toBe(404);
 });
 
-const send = (app: ReturnType<typeof appOf>, payload: string | object) =>
-  app.inject({ method: 'POST', url: '/render', headers: { 'content-type': 'application/json' }, payload });
+const send = (app: ReturnType<typeof appOf>, payload: string | object, url = '/render') =>
+  app.inject({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload });
 const logged = () => {
   const lines: string[] = [];
   return { logger: { stream: { write: (line: string) => lines.push(line) } }, log: () => lines.join('') };
@@ -236,4 +241,189 @@ test('a client that leaves stops the export, which is no failure', async () => {
   await vi.waitFor(() => expect(signal.aborted).toBe(true));
   await app.close();
   expect(log()).not.toContain('"level":50');
+});
+
+const page: ComposeRequest = {
+  ...{
+    definition: newDefinition('page-1'),
+    layout: null,
+    theme: DEFAULT_THEME,
+    timeZone: 'UTC',
+    results: [],
+  },
+  metadata: { author: 'Zoé', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+  about: { indicators: [], subjects: [], entityName: null, licences: [], defaultLicence: null },
+};
+test('composes a page, for as long as somebody waits for it', async () => {
+  const composed = { problems: [], thumbnail: 'AAAA' } as unknown as Awaited<ReturnType<typeof composePage>>;
+  vi.mocked(composePage).mockResolvedValue(composed);
+  const response = await send(appOf(), page, '/compose');
+  expect([response.statusCode, response.json()]).toEqual([200, composed]);
+  const [, asked = '', signal] = vi.mocked(composePage).mock.lastCall ?? [];
+  expect(JSON.parse(asked)).toEqual(page);
+  expect(signal).toBeInstanceOf(AbortSignal);
+});
+test('one composition at a time: another is refused before its body is read, then taken', async () => {
+  const app = appOf();
+  const works: PromiseWithResolvers<never>[] = [];
+  vi.mocked(composePage)
+    .mockReset()
+    .mockImplementation(() => {
+      const work = Promise.withResolvers<never>();
+      works.push(work);
+      return work.promise;
+    });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  // The longest that is taken: more than what a socket holds by itself.
+  const body = `${JSON.stringify(page)}${' '.repeat(30 * 1024 * 1024)}`;
+  const headers = { 'content-type': 'application/json' };
+  const ask = (signal?: AbortSignal) =>
+    fetch(`http://127.0.0.1:${port}/compose`, { method: 'POST', headers, body, signal: signal ?? null });
+  const leaving = new AbortController();
+  const first = ask(leaving.signal).catch(() => 'left');
+  await vi.waitFor(() => expect(works).toHaveLength(1), 10_000);
+  expect((await Promise.all([ask(), ask(), ask()])).map(({ status }) => status)).toEqual([503, 503, 503]);
+  // Its browser still works: the place is not free yet.
+  leaving.abort();
+  expect(await first).toBe('left');
+  expect((await ask()).status).toBe(503);
+  works[0]?.reject(failure(499, 'The client left'));
+  await vi.waitFor(async () => {
+    const next = ask();
+    await vi.waitFor(() => expect(works).toHaveLength(2));
+    works[1]?.resolve({ problems: [] } as never);
+    expect((await next).status).toBe(200);
+  }, 10_000);
+  // One that is refused, or whose body is cut, frees it too.
+  for (const wrong of ['{', '{}'])
+    await vi.waitFor(async () => expect((await send(app, wrong, '/compose')).statusCode).toBe(400));
+  await app.close();
+});
+test('refuses what is not a page to compose, without repeating it', async () => {
+  vi.mocked(composePage).mockClear();
+  const { logger, log } = logged();
+  const app = appOf(undefined, logger);
+  for (const payload of [
+    { ...page, token: 'Zoé' },
+    { ...page, timeZone: 'Zoé' },
+    { document: documentOf() },
+  ]) {
+    const response = await send(app, payload, '/compose');
+    expect(response.statusCode).toBe(400);
+    expect(response.body + log()).not.toContain('Zoé');
+  }
+  expect(composePage).not.toHaveBeenCalled();
+});
+
+async function pdfOf(title: string): Promise<Buffer> {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(title);
+  pdf.addPage([100, 100]);
+  return Buffer.from(await pdf.save());
+}
+// A place, and how many were taken.
+function joinOf() {
+  const make = vi.fn(<T>(file: (making: Making) => Promise<T>) =>
+    file({ signal: AbortSignal.timeout(30_000) } as Making),
+  );
+  const app = buildRender({ ...browsersOf(), make: make as Browsers['make'] }, appDir);
+  const post = (payload: Buffer, headers: Record<string, string>) =>
+    app.inject({
+      ...{ method: 'POST', url: '/join', payload },
+      headers: { 'content-type': 'application/octet-stream', 'x-title': titled('Été'), ...headers },
+    });
+  return { app, make, post };
+}
+const titled = (title: string) => Buffer.from(title).toString('base64url');
+test('joins the files of the body, with their title', async () => {
+  const parts = [await pdfOf('Un'), await pdfOf('Deux')];
+  const lengths = parts.map(({ length }) => length).join();
+  const { post } = joinOf();
+  const response = await post(Buffer.concat(parts), { 'x-lengths': lengths });
+  expect(response.statusCode).toBe(200);
+  const joined = await PDFDocument.load(response.rawPayload);
+  expect([joined.getPageCount(), joined.getTitle()]).toEqual([2, 'Été']);
+});
+test.each([
+  ['no length', {}],
+  ['a length of nothing', { 'x-lengths': '10,0' }],
+  ['a negative length', { 'x-lengths': '11,-1' }],
+  ['an empty length', { 'x-lengths': '10,' }],
+  ['a wrong sum', { 'x-lengths': '4,5' }],
+  ['another number', { 'x-lengths': '1e1' }],
+  ['no title', { 'x-lengths': '10', 'x-title': '' }],
+  ['a title in clear', { 'x-lengths': '10', 'x-title': 'a b!' }],
+  ['a title that is not UTF-8', { 'x-lengths': '10', 'x-title': '_w' }],
+  ['too long a title', { 'x-lengths': '10', 'x-title': titled('a'.repeat(201)) }],
+])('refuses to join with %s, before it takes a place', async (_label, headers) => {
+  const { make, post } = joinOf();
+  expect((await post(Buffer.alloc(10), headers as Record<string, string>)).statusCode).toBe(400);
+  expect(make).not.toHaveBeenCalled();
+});
+test('refuses too many files, or too heavy ones, before a byte of the body', async () => {
+  const { app, make, post } = joinOf();
+  const many = await post(Buffer.alloc(MAX_PARTS + 1), {
+    'x-lengths': Array(MAX_PARTS + 1)
+      .fill(1)
+      .join(),
+  });
+  expect(many.statusCode).toBe(413);
+  // Nothing is sent but the head: the answer comes all the same.
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  const size = String(MAX_JOINED_BYTES + 1);
+  const asking = request({
+    ...{ host: '127.0.0.1', port, path: '/join', method: 'POST' },
+    headers: {
+      ...{ 'content-type': 'application/octet-stream', 'content-length': size },
+      ...{ 'x-lengths': size, 'x-title': titled('Un') },
+    },
+  });
+  asking.on('error', () => {});
+  asking.flushHeaders();
+  const [answer] = await once(asking, 'response');
+  expect(answer.statusCode).toBe(413);
+  asking.destroy();
+  await app.close();
+  expect(make).not.toHaveBeenCalled();
+});
+test('a client that leaves in the middle of its files frees the place', async () => {
+  const { app, make } = joinOf();
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  const leaving = request({
+    ...{ host: '127.0.0.1', port, path: '/join', method: 'POST' },
+    headers: {
+      ...{ 'content-type': 'application/octet-stream', 'content-length': '1000' },
+      ...{ 'x-lengths': '1000', 'x-title': titled('Un') },
+    },
+  });
+  leaving.on('error', () => {});
+  leaving.write(Buffer.alloc(10));
+  await vi.waitFor(() => expect(make).toHaveBeenCalled());
+  leaving.destroy();
+  await expect(make.mock.results[0]?.value).rejects.toBeDefined();
+  await app.close();
+});
+test('files that come too slowly are told so, on a connection that is still open', async () => {
+  const stop = new AbortController();
+  const make = <T>(file: (making: Making) => Promise<T>) => file({ signal: stop.signal } as Making);
+  const app = buildRender({ ...browsersOf(), make: make as Browsers['make'] }, appDir);
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  const slow = request({
+    ...{ host: '127.0.0.1', port, path: '/join', method: 'POST' },
+    headers: {
+      ...{ 'content-type': 'application/octet-stream', 'content-length': '1000' },
+      ...{ 'x-lengths': '1000', 'x-title': titled('Un') },
+    },
+  });
+  slow.on('error', () => {});
+  slow.write(Buffer.alloc(10));
+  setTimeout(() => stop.abort(failure(504, 'The export took too long')), 200);
+  const [answer] = await once(slow, 'response');
+  expect(answer.statusCode).toBe(504);
+  slow.destroy();
+  await app.close();
 });

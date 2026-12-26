@@ -64,7 +64,8 @@ const INSIDE = `
       if (at === parts[part].length) [part, at] = [part + 1, 0];
     }
   const make = (file) => file({ signal: AbortSignal.timeout(60_000) });
-  console.log((await joinFiles({ make }, parts, 'Atlas')).length);
+  const lengths = parts.map(({ length }) => length);
+  console.log((await joinFiles({ make }, lengths, async () => parts, 'Atlas')).length);
 `;
 /** `exec`: the command that runs another one in the container. Gives the size of the file made. */
 export async function joinInside(exec, parts) {

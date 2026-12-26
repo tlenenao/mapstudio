@@ -1,0 +1,293 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  type AtlasEntity,
+  type AtlasPage,
+  AtlasProtected,
+  capacityOf,
+  type Definition,
+  entityDefinition,
+  type JobFailure,
+  type JobPlan,
+  type JobResult,
+  numbered,
+  PAGE_WARNINGS,
+  parseDefinition,
+  planAtlas,
+  serviceDefinition,
+  undrawnIn,
+} from '@mapstudio/core';
+import { createDataClient, createTrust } from '@mapstudio/data';
+import type { Kysely } from 'kysely';
+import type { Dependencies } from '../app.ts';
+import { audit } from '../audit.ts';
+import type { Database } from '../database.ts';
+import { exportsToday, KEPT_MS } from '../exports/routes.ts';
+import { ApiFailure } from '../failure.ts';
+import { createFiles, type KeptFile, removeFiles } from '../files/store.ts';
+import { MAX_JOB_ROWS } from '../jobs/data.ts';
+import { askRenderer, indicatorsOf, type MakeDeps, makePage } from '../jobs/make.ts';
+import { JobFailed } from '../jobs/store.ts';
+import type { JobRun } from '../jobs/worker.ts';
+import type { QuotaStore } from '../quotas/store.ts';
+
+type AtlasPlan = Extract<JobPlan, { kind: 'atlas' }>;
+export type AtlasDeps = MakeDeps &
+  Pick<Dependencies, 'database' | 'newId'> & { quotas: Pick<QuotaStore, 'of'> };
+
+// Those of `/join`: see join.ts of the renderer.
+const MAX_PARTS = 30;
+const MAX_JOINED_BYTES = 75 * 1024 * 1024;
+// Longer than a job.
+const PART_MS = 3 * 3_600_000;
+const TRIES = 3;
+// Another entity might have had its page.
+const OF_A_PAGE: readonly JobFailure[] = ['source', 'render', 'page', 'too-many-rows'];
+const PDF = { output: 'pdf', type: 'application/pdf' } as const;
+
+/**
+ * One page for each entity, one after the other, in one PDF. No page is held here but the one in progress: each is kept
+ * among the files until all are joined.
+ */
+export const atlasKind =
+  (deps: AtlasDeps) =>
+  async (run: JobRun): Promise<JobResult> => {
+    const { database, catalogue, config, quotas, log, now, waitMs = 2000 } = deps;
+    const { id: job, author, signal } = run;
+    if (run.plan.kind !== 'atlas') throw new Error('not an atlas');
+    const plan: AtlasPlan = run.plan;
+    const files = createFiles(deps);
+
+    // Made by a run that died just before it could say so: neither made nor counted twice.
+    const made = await database
+      .selectFrom('exports')
+      .innerJoin('files', 'files.id', 'exports.file_id')
+      .select('files.id')
+      .where('files.job_id', '=', job)
+      .executeTakeFirst();
+    if (made) return { file: made.id };
+    // ponytail: such a run starts again at its first page. To go on where it stopped, keep the rank of each page.
+    while ((await removeFiles(database, (of) => of.where('job_id', '=', job))) > 0);
+    await run.step(0, 'data');
+
+    if ((await exportsToday(author, deps)) >= (await quotas.of(author, 'exports')))
+      throw new JobFailed('export-quota');
+    const definition = await baseOf(database, author, plan);
+    const undrawn = undrawnIn(definition);
+    if (undrawn) throw new JobFailed(undrawn === 'map' ? 'print' : 'page');
+    /** The thresholds are read each time: one may have been published since. */
+    const planOf = async (entities: readonly AtlasEntity[]) => {
+      const indicators = [...(await indicatorsOf(definition, deps)).values()];
+      const { thresholds } = await catalogue.offered(log);
+      const options = {
+        order: { by: plan.order },
+        summary: true,
+        index: true,
+        synthesis: false,
+        indicator: null,
+      };
+      try {
+        return planAtlas(
+          { definition, catalogue: { indicators, thresholds } },
+          entities,
+          options,
+          capacityOf(definition.parameters.format),
+        );
+      } catch (error) {
+        if (error instanceof AtlasProtected) throw new JobFailed('protected');
+        // An indicator that the catalogue no longer has.
+        if (error instanceof RangeError) throw new JobFailed('source');
+        throw error;
+      }
+    };
+    // Before any layer is asked.
+    await planOf([]);
+    const entities = await entitiesOf(plan, run, deps);
+    const [pages, ...others] = await planOf(entities);
+    if (!pages || others.length > 0) throw new JobFailed('too-large');
+
+    const words = {
+      title: definition.title.text || 'Atlas',
+      date: dayIn(now(), config.timeZone),
+      ranking: null,
+    };
+    /** Piece by piece from the renderer to the files. `trace`: with the last one, in the same transaction. */
+    const keep = async (
+      response: Response,
+      expiresAt: Date,
+      trace?: (trx: Kysely<Database>, file: KeptFile) => Promise<void>,
+    ): Promise<KeptFile> => {
+      const kept = { owner: author, definition: plan.definition, edition: null, job, expiresAt };
+      const file = files.open({ ...kept, ...PDF }, Number(response.headers.get('content-length')));
+      try {
+        for await (const part of response.body ?? []) await file.add(part);
+        return await database.transaction().execute(async (trx) => {
+          const whole = await file.finish(trx);
+          await trace?.(trx, whole);
+          return whole;
+        });
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof ApiFailure && error.code === 'storage-quota')
+          throw new JobFailed('storage-quota');
+        throw error;
+      } finally {
+        await file.drop();
+      }
+    };
+    const partEnd = () => new Date(now().getTime() + PART_MS);
+
+    let done = 0;
+    const pageOf = async (page: AtlasPage, rank: number): Promise<KeptFile> => {
+      const own =
+        page.kind === 'entity'
+          ? entityDefinition(definition, plan.level, page.entity)
+          : serviceDefinition(definition, page, words);
+      const { document, problems } = await makePage(
+        {
+          ...{ definition: own, layout: null, run: { ...run, done } },
+          ...((page.kind === 'summary' || page.kind === 'index') && { isList: true }),
+        },
+        deps,
+      );
+      // An entity without data keeps its page, which says so.
+      const problem = problems.find(({ kind }) => !(PAGE_WARNINGS as readonly string[]).includes(kind));
+      if (problem) {
+        log.warn({ job, block: problem.block, reason: problem.kind }, 'page not complete');
+        throw new JobFailed('page');
+      }
+      await run.step(done, 'file');
+      const body = JSON.stringify({ output: 'pdf', document: numbered(document, rank + 1) });
+      const init = () => ({ headers: { 'content-type': 'application/json' }, body });
+      return keep(await askRenderer('/render', init, signal, deps, { 413: 'too-large' }), partEnd());
+    };
+    let parts: KeptFile[] = [];
+    for (const [rank, page] of pages.entries()) {
+      const code = page.kind === 'entity' ? page.entity.code : undefined;
+      for (let left = TRIES; ; left--)
+        try {
+          parts.push(await pageOf(page, rank));
+          break;
+        } catch (error) {
+          signal.throwIfAborted();
+          const failure = error instanceof JobFailed ? error.failure : 'render';
+          // A layer, or the renderer, may answer the next time. Nothing else would change.
+          if (left === 1 || !['source', 'render'].includes(failure))
+            throw new JobFailed(failure, OF_A_PAGE.includes(failure) ? code : undefined);
+          await sleep(waitMs, undefined, { signal });
+        }
+      if (code !== undefined) done++;
+    }
+
+    const join = async (some: readonly KeptFile[], ...how: DropFirst<Parameters<typeof keep>>) => {
+      const init = () => ({
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-length': String(sizeOf(some)),
+          'x-lengths': some.map(({ size }) => size).join(),
+          'x-title': Buffer.from(words.title).toString('base64url'),
+        },
+        body: endToEnd(some) as unknown as BodyInit,
+        duplex: 'half',
+      });
+      const response = await askRenderer('/join', init, signal, deps, { 413: 'too-large' });
+      const joined = await keep(response, ...how);
+      const ids = some.map(({ id }) => id);
+      while ((await removeFiles(database, (of) => of.where('id', 'in', ids))) > 0);
+      return joined;
+    };
+    async function* endToEnd(some: readonly KeptFile[]) {
+      for (const { id } of some) yield* files.pieces(id);
+    }
+    for (;;) {
+      await run.step(done, 'file');
+      const groups = grouped(parts);
+      if (groups.length === 1) break;
+      // Nothing gets shorter: two of them are already too heavy together.
+      if (groups.length === parts.length) throw new JobFailed('too-large');
+      const next: KeptFile[] = [];
+      for (const group of groups)
+        next.push(group.length > 1 ? await join(group, partEnd()) : (group[0] as KeptFile));
+      parts = next;
+    }
+    // Again, at the last moment: a threshold published meanwhile holds for the whole file.
+    await planOf([]);
+    const at = now();
+    const { id } = await join(
+      parts,
+      new Date(at.getTime() + KEPT_MS),
+      async (trx, { id: file_id, sha256 }) => {
+        signal.throwIfAborted();
+        const { definition: definition_id, revision } = plan;
+        await trx
+          .insertInto('exports')
+          .values({
+            ...{ id: deps.newId(), definition_id, output: 'pdf', author, revision, sha256 },
+            ...{ created_at: at, file_id },
+          })
+          .execute();
+        const detail = { output: 'pdf' as const, revision };
+        await audit(trx, { at, actor: author, action: 'export', target: definition_id, detail });
+      },
+    );
+    return { file: id };
+  };
+type DropFirst<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
+
+const sizeOf = (files: readonly KeptFile[]) => files.reduce((sum, { size }) => sum + size, 0);
+/** In their order, as few groups as the renderer takes. */
+function grouped(files: readonly KeptFile[]): KeptFile[][] {
+  const groups: KeptFile[][] = [];
+  for (const file of files) {
+    const last = groups.at(-1);
+    if (last && last.length < MAX_PARTS && sizeOf(last) + file.size <= MAX_JOINED_BYTES) last.push(file);
+    else groups.push([file]);
+  }
+  return groups;
+}
+
+const dayIn = (at: Date, timeZone: string): string =>
+  Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+
+/** That of the plan, or nothing: the author agreed to this one. */
+async function baseOf(
+  database: Kysely<Database>,
+  author: string,
+  { definition: id, revision }: AtlasPlan,
+): Promise<Definition> {
+  const row = await database
+    .selectFrom('definitions')
+    .select(['revision', 'definition'])
+    .where('id', '=', id)
+    .where('owner', '=', author)
+    .where('deleted_at', 'is', null)
+    .executeTakeFirst();
+  // ponytail: also after a restart in the middle of an atlas whose page was changed since. Keep the definition with the
+  // job if this happens.
+  if (row?.revision !== revision) throw new JobFailed('changed');
+  return parseDefinition(row.definition);
+}
+
+/** With the names that the zoning gives, read with the token of the job. No code of the plan goes into a query. */
+async function entitiesOf(plan: AtlasPlan, run: JobRun, deps: AtlasDeps): Promise<AtlasEntity[]> {
+  const { config, now } = deps;
+  const { signal } = run;
+  const trustedUrls = [config.portalUrl, ...config.trustedUrls];
+  const isTrusted = createTrust(trustedUrls);
+  const zonings = config.deployment.zonings.filter(({ source }) => isTrusted(source.layerUrl));
+  const zoning = zonings.find(({ id }) => id === plan.level);
+  if (!zoning) throw new JobFailed('source');
+  const client = createDataClient({
+    ...{ tokens: run.lease, trustedUrls, zonings, thresholds: () => [], maxRows: MAX_JOB_ROWS },
+    now: () => now().getTime(),
+  });
+  const rows = await client.entities(zoning, signal).catch(() => {
+    signal.throwIfAborted();
+    throw new JobFailed('source');
+  });
+  const names = new Map(rows.map(({ code, name }) => [code, name]));
+  return plan.codes.map((code) => {
+    const name = names.get(code);
+    if (name === undefined) throw new JobFailed('source', code);
+    return { code, name, value: null };
+  });
+}

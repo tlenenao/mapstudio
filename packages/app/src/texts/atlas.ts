@@ -1,0 +1,41 @@
+const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
+
+export const texts = {
+  action: 'Créer un atlas…',
+  title: 'Créer un atlas',
+  help: 'Un atlas répète cette page pour chaque entité choisie, avec ses propres chiffres, dans un seul PDF. Il commence par une couverture et un sommaire, et se termine par un index.',
+  working: 'Lecture de la page…',
+  zoning: 'Zonage',
+  order: 'Ordre des pages',
+  orders: { name: 'Par nom', code: 'Par code' },
+  entities: 'Entités',
+  search: 'Chercher une entité',
+  all: 'Tout choisir',
+  none: 'Ne rien choisir',
+  found: (count: number) => plural(count, 'entité trouvée', 'entités trouvées'),
+  chosen: (count: number, pages: number) =>
+    `${plural(count, 'entité choisie', 'entités choisies')}, ${plural(pages, 'page', 'pages')} en tout.`,
+  fixed: (count: number) =>
+    count > 1
+      ? 'Ces textes ne changent pas d’une entité à l’autre. Ils contiennent un chiffre, ou le nom de l’entité de la page modèle : ils peuvent être faux sur les autres pages.'
+      : 'Ce texte ne change pas d’une entité à l’autre. Il contient un chiffre, ou le nom de l’entité de la page modèle : il peut être faux sur les autres pages.',
+  areRight: 'J’ai vérifié : ils conviennent à toutes les entités choisies',
+  isRight: 'J’ai vérifié : il convient à toutes les entités choisies',
+  next: 'Continuer',
+  close: 'Fermer',
+  again: 'Réessayer',
+  notRead: 'La page ou ses entités n’ont pas pu être lues. Réessayez dans un instant.',
+  notSaved: 'La page n’est pas enregistrée : l’atlas en a besoin. Enregistrez-la, puis réessayez.',
+  refusals: {
+    nothing: 'Choisissez au moins une entité.',
+    'too-many': (max: number) => `Choisissez ${max} entités au plus : le reste ira dans un autre atlas.`,
+    'too-long':
+      'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités, ou un format plus grand.',
+    protected:
+      'Ces données ont un seuil de protection : elles ne peuvent pas être réunies dans un atlas. En comparant ses pages, on retrouverait les petits nombres masqués.',
+    map: 'Cette page contient une carte web : un atlas ne peut pas encore la dessiner pour chaque entité.',
+    image: 'Cette page contient une image importée : un atlas ne peut pas encore la reprendre.',
+    'no-zoning': 'Les indicateurs de cette page ne se répartissent dans aucun zonage.',
+    'not-own': 'Seule la personne à qui appartient cette infographie peut en faire un atlas.',
+  },
+};

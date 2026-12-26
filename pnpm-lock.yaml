@@ -367,6 +367,9 @@ importers:
       '@mapstudio/core':
         specifier: workspace:*
         version: link:../core
+      '@mapstudio/data':
+        specifier: workspace:*
+        version: link:../data
       fastify:
         specifier: 5.12.10
         version: 5.12.10

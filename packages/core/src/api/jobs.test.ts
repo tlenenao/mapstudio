@@ -50,6 +50,17 @@ test('limits the plan', () => {
   );
   expect(extentSchema.safeParse({ ...extent, xmax: 0 }).success).toBe(false);
 });
+test('an atlas: each entity once, and no more than the summary can hold', () => {
+  const codes = (count: number) => Array.from({ length: count }, (_, i) => `Z${i}`);
+  const atlas = (some: string[]) => ({
+    ...{ kind: 'atlas', definition, revision: 1, level: 'zone', order: 'name' },
+    codes: some,
+  });
+  expect([1, 280, 0, 281].map((count) => accepts(atlas(codes(count))))).toEqual([true, true, false, false]);
+  expect(accepts(atlas(['Z1', 'Z1']))).toBe(false);
+  // The names come from the zoning, not from the browser.
+  expect(accepts({ ...atlas(['Z1']), names: ['Zone 1'] })).toBe(false);
+});
 test('the view of a job holds no plan', () => {
   const view = {
     ...{ id: definition, kind: 'export', state: 'done', title: 'Titre', done: 1, total: 1, step: null },

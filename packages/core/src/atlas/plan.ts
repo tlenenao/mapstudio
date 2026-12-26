@@ -39,6 +39,11 @@ export type AtlasPage =
     }
   | { kind: 'entity'; entity: AtlasEntity };
 
+/** The data have a threshold: no atlas at all, whatever its entities. */
+export class AtlasProtected extends RangeError {
+  override name = 'AtlasProtected';
+}
+
 /**
  * Refuses an atlas that would read data with a threshold, or data that nobody can judge. What hides a small count holds
  * for one page alone (ADR-53): beside the other pages and their total, a subtraction gives it back. Nothing proves the
@@ -55,7 +60,7 @@ function checkIndicators({ definition, catalogue }: AtlasBase, options: AtlasOpt
     return { indicator: one, spread: false };
   });
   if (withPageThreshold(found, catalogue.thresholds).some((one) => one.disclosureThreshold !== null))
-    throw new RangeError('an atlas cannot show data that have a threshold');
+    throw new AtlasProtected('an atlas cannot show data that have a threshold');
   return indicator === null ? 0 : (found[0]?.indicator.decimals ?? 0);
 }
 
@@ -155,3 +160,13 @@ export function planAtlas(
     ];
   });
 }
+
+/**
+ * A block that the service cannot draw by itself yet: a web map, or an image that only the author can read. Null:
+ * the page can be repeated.
+ */
+export const undrawnIn = ({ pages }: Definition): 'map' | 'image' | null => {
+  const blocks = pages.flatMap((page) => page.blocks);
+  if (blocks.some(({ type }) => type === 'map')) return 'map';
+  return blocks.some((block) => block.type === 'image' && block.asset !== null) ? 'image' : null;
+};

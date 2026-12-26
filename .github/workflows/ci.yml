@@ -104,15 +104,36 @@ jobs:
             retention-days: 7,
             if-no-files-found: ignore,
           }
+  # The atlas from the screen to the PDF: the real service, its database and the real renderer. Only the Portal is false.
+  chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+    services:
+      database:
+        # As above.
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd "pg_isready --host 127.0.0.1" --health-interval 1s --health-retries 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright install --with-deps chromium
+      # The renderer never starts Chromium without its sandbox, which this machine refuses by default.
+      - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm exec playwright test --config playwright.chain.config.ts
   # Required check. Without its condition, it would be skipped after a failure, and GitHub counts a skipped job as passing.
   browser:
-    needs: browser-tests
+    needs: [browser-tests, chain]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$RESULT" = success
-        env: { RESULT: "${{ needs.browser-tests.result }}" }
+      - run: test "$RESULT" = "success success"
+        env: { RESULT: "${{ needs.browser-tests.result }} ${{ needs.chain.result }}" }
   hadolint:
     runs-on: ubuntu-latest
     timeout-minutes: 10

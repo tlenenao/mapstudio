@@ -1,5 +1,6 @@
 // Joins PDF files into one, with their tags: `copyPages` of pdf-lib leaves the tags behind.
 import { createHash } from 'node:crypto';
+import type { Readable } from 'node:stream';
 import { svgToString } from '@mapstudio/core';
 import {
   decodePDFRawStream,
@@ -271,8 +272,8 @@ function describe(file: PDFDocument, title: string, { info, sources, dates }: Fa
   context.assign(ref, context.stream(Buffer.from(xmp), { Type: 'Metadata', Subtype: 'XML' }));
 }
 
-function checkSize(parts: readonly Uint8Array[]): void {
-  if (parts.length > MAX_PARTS || parts.reduce((sum, { length }) => sum + length, 0) > MAX_JOINED_BYTES)
+function checkSize(lengths: readonly number[]): void {
+  if (lengths.length > MAX_PARTS || lengths.reduce((sum, length) => sum + length, 0) > MAX_JOINED_BYTES)
     throw failure(413, 'Too many files to join, or too heavy ones');
 }
 
@@ -284,7 +285,7 @@ function checkSize(parts: readonly Uint8Array[]): void {
 export async function joinPdfs(parts: readonly Uint8Array[], title: string): Promise<Uint8Array> {
   const [first, ...others] = parts;
   if (!first) throw new Error('No file to join');
-  checkSize(parts);
+  checkSize(parts.map(({ length }) => length));
   const file = await open(first);
   const { catalog, context } = file;
   const kind = kindOf(file);
@@ -369,24 +370,62 @@ export async function joinPdfs(parts: readonly Uint8Array[], title: string): Pro
   return file.save();
 }
 
+/** The parts of `body`, that has them end to end. `lengths`: checked against the size it tells, which Node holds it to. */
+export async function readParts(
+  body: Readable,
+  lengths: readonly number[],
+  signal: AbortSignal,
+): Promise<Uint8Array[]> {
+  const whole = new Uint8Array(lengths.reduce((sum, length) => sum + length, 0));
+  let read = 0;
+  const { promise: late, reject } = Promise.withResolvers<never>();
+  late.catch(() => {});
+  const stop = () => reject(signal.reason);
+  signal.addEventListener('abort', stop);
+  try {
+    signal.throwIfAborted();
+    // The end of the time leaves the body open: to destroy it would cut the answer too.
+    const pieces = body.iterator({ destroyOnReturn: false });
+    for (;;) {
+      const { done, value } = await Promise.race([pieces.next(), late]);
+      if (done) break;
+      whole.set(value, read);
+      read += value.length;
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+  let end = 0;
+  return lengths.map((length) => {
+    end += length;
+    return whole.subarray(end - length, end);
+  });
+}
+
 let joining = false;
 /**
  * `joinPdfs` in a process of its own, for the renderer only: the service has not this memory. It takes the place of an
- * export, so that there is never more than one beside it. A second one is refused with 503: waiting, it would hold its
- * parts. The parts are empty afterwards.
+ * export, so that there is never more than one beside it. A second one is refused with 503. `lengths`: those
+ * of the parts, in bytes. `read` gives the parts, asked for only once all this is checked and the place is taken: a
+ * joining that is refused holds nothing. They are empty afterwards.
  */
 export async function joinFiles(
   browsers: Pick<Browsers, 'make'>,
-  parts: readonly Uint8Array[],
+  lengths: readonly number[],
+  read: (signal: AbortSignal) => Promise<readonly Uint8Array[]>,
   title: string,
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
-  checkSize(parts);
+  checkSize(lengths);
   if (joining) throw failure(503, 'Files are already being joined');
   joining = true;
   try {
     return await browsers.make(
-      ({ signal }) => {
+      async ({ signal }) => {
+        const parts = await read(signal);
         // Node keeps small buffers in one block, that cannot leave.
         const own = parts.map((part) => (part.length < Buffer.poolSize ? new Uint8Array(part) : part));
         return runThread<Uint8Array>(import.meta.url, { parts: own, title }, signal, {

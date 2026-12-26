@@ -5,6 +5,7 @@ import {
   type ExportOutput,
   FORMATS,
   type FrozenParagraph,
+  PAGE_WARNINGS,
   pageOf,
   type Rect,
   remotePictureMap,
@@ -15,14 +16,7 @@ import { type BlockProblem, type Composition, decorIdOf } from '../page/compose.
 import { stopsAtEdge } from '../page/edges.ts';
 import { covers, shapeOf } from '../page/layers.ts';
 
-// The others stop the export: something is missing on the page, or it would tell something false.
-const WARNINGS: readonly BlockProblem['kind'][] = [
-  'no-data',
-  'annotation',
-  'map-legend',
-  'missing-alt',
-  'no-bleed',
-];
+const WARNINGS: readonly BlockProblem['kind'][] = PAGE_WARNINGS;
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.
 const WITH_SVG: readonly ExportOutput[] = ['svg', 'pdf-accessible'];
 
