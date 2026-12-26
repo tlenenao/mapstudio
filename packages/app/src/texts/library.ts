@@ -13,6 +13,7 @@ export const libraryTexts = {
   tabs: 'Infographies',
   mine: 'Mes infographies',
   shared: 'Partagées avec moi',
+  bin: 'Corbeille',
   search: 'Rechercher un titre',
   found: (count: number, hasMore: boolean) =>
     count === 0
