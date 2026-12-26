@@ -42,7 +42,7 @@ export type NewFile = {
   job: string | null;
   expiresAt: Date | null;
 };
-export type StoredFile = Pick<NewFile, 'owner' | 'definition' | 'type'> & {
+export type StoredFile = Pick<NewFile, 'owner' | 'definition' | 'edition' | 'type'> & {
   id: string;
   output: string;
   size: number;
@@ -159,7 +159,16 @@ export function createFiles({ database, now, newId }: Pick<Dependencies, 'databa
   /** The caller checks the person: see `routes.ts`. */
   async function find(id: string): Promise<StoredFile> {
     const row = await whole(database)
-      .select(['id', 'owner', 'definition_id as definition', 'output', 'type', 'size', 'sha256'])
+      .select([
+        'id',
+        'owner',
+        'definition_id as definition',
+        'edition_id as edition',
+        'output',
+        'type',
+        'size',
+        'sha256',
+      ])
       .where('id', '=', id)
       .executeTakeFirst();
     if (!row) throw new ApiFailure('not-found');

@@ -101,6 +101,8 @@ export const apiErrorCodeSchema = z.enum([
   'unauthenticated',
   // Signed in, but without the right to do this.
   'forbidden',
+  // The infographic is shared with the person, but this edition may show a layer that they cannot read.
+  'no-source-access',
   'not-found',
   'conflict',
   // Something else still needs it: it only goes when the person asks for both.

@@ -4,6 +4,7 @@ import { createPlaces } from '../assets/routes.ts';
 import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
 import { ApiFailure } from '../failure.ts';
+import type { Readers } from './readers.ts';
 import type { createFiles } from './store.ts';
 
 const READS_AT_ONCE = 4;
@@ -14,6 +15,7 @@ export function fileRoutes(
   app: FastifyInstance,
   files: ReturnType<typeof createFiles>,
   store: ReturnType<typeof createStore>,
+  readers: Readers,
 ): void {
   const takeRead = createPlaces(READS_AT_ONCE);
   app.get('/files/:id', async (request, reply) => {
@@ -28,10 +30,17 @@ export function fileRoutes(
       }, TAKING_MS);
       raw.once('close', () => clearTimeout(timer));
     }
-    const { owner, definition, type, size } = await files.find(id);
-    // That of another person does not exist, nor does one of an infographic in the bin, or only shared with them.
-    if (owner !== user.username) throw new ApiFailure('not-found');
-    if (definition) await store.requireAccess(user, definition, 'own');
+    const { owner, definition, edition, type, size } = await files.find(id);
+    // One of an infographic in the bin does not exist.
+    if (definition && edition) {
+      const opens = await readers(request, definition, edition);
+      if (!opens(edition)) throw new ApiFailure('no-source-access');
+    } else {
+      // A copy of an export does not tell its layers: that of another person does not exist, even if the infographic
+      // is shared with them.
+      if (owner !== user.username) throw new ApiFailure('not-found');
+      if (definition) await store.requireAccess(user, definition, 'own');
+    }
     return (
       reply
         .type(type)

@@ -222,7 +222,7 @@ Une édition ne change jamais, même par son auteur : la base refuse toute modif
 
 **Place.** Pour 15 personnes, prévoir jusqu'à 30 Go dans le volume, et autant dans chaque sauvegarde : ces fichiers sont déjà compressés. **`backup.sh` garde 42 sauvegardes** : prévoir leur disque en conséquence. Une copie de plus de 90 jours n'est plus servie ni comptée, et le nettoyage l'efface. **Une sauvegarde contient tout** : infographies, images, copies d'export et éditions. La garder comme les données elles-mêmes, et penser qu'un fichier expiré y reste jusqu'à la fin de cette sauvegarde.
 
-**Une couche protégée après coup ne retire aucun fichier déjà fait.** Une copie d'export ou une édition reste téléchargeable par la personne à qui elle appartient, et par elle seule : elle avait déjà ce fichier. Pour retirer du service les fichiers des infographies qui montrent cette couche, donner à `shown` l'identifiant d'une carte web qui la contient, et recommencer pour chacune. Sans un identifiant entier, de 32 chiffres ou lettres de a à f, la commande n'efface rien (`DELETE 0`) :
+**Une couche protégée après coup ne retire aucun fichier déjà fait.** Une copie d'export ou une édition reste téléchargeable par la personne à qui elle appartient, et dès lors par elle seule : elle avait déjà ce fichier. Pour retirer du service les fichiers des infographies qui montrent cette couche, donner à `shown` l'identifiant d'une carte web qui la contient, et recommencer pour chacune. Sans un identifiant entier, de 32 chiffres ou lettres de a à f, la commande n'efface rien (`DELETE 0`) :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database psql --username mapstudio --set shown='identifiant de la carte web' <<'SQL'
@@ -235,6 +235,15 @@ SQL
 ```
 
 Tous les fichiers de ces infographies partent, y compris le document et le PDF de leurs éditions, et ne reviennent pas. Une carte retirée d'une infographie, sans version ni édition qui la garde, n'est pas trouvée : effacer alors les copies de la personne (`where owner = '…' and edition_id is null`). Restent les sauvegardes, et ce que chacun a déjà téléchargé.
+
+**Ce que voient les personnes avec qui l'infographie est partagée.** Elles voient le nom des éditions. Elles n'ouvrent une édition et ses fichiers que si elles lisent elles-mêmes chaque couche dont elle montre des chiffres : MapStudio demande la description de la couche avec leur propre jeton (sans jeton pour `PUBLIC_URLS`), et garde un oui 5 minutes. Au moindre doute, il refuse :
+
+- une couche hors de `PORTAL_URL`, `TRUSTED_URLS` et `PUBLIC_URLS`, ou dont l'adresse n'est pas en `https` ou ne finit pas par le numéro de la couche ;
+- une couche qui ne répond pas en 5 secondes, ou qui renvoie vers une autre adresse ;
+- une couche qu'un indicateur protège aujourd'hui par un seuil, même si l'édition date d'avant ;
+- une édition qui montre une carte : rien ne dit quelles couches son image contient.
+
+Les copies d'export restent à la personne qui les a faites. **Limite : une couche lisible peut cacher des lignes à certaines personnes** (vue filtrée, droits par ligne). MapStudio ne le voit pas : ces personnes lisent alors dans l'édition des chiffres calculés sur toutes les lignes que voyait la personne qui l'a figée. Ne pas partager une telle infographie avec un groupe qui n'a pas les mêmes droits.
 
 Voir la place que prend chaque personne :
 

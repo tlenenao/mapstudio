@@ -22,6 +22,7 @@ import type { createStore } from '../definitions/store.ts';
 import { memberOf, outline, piecesOf } from '../exports/body.ts';
 import { type Place, summaryOf } from '../exports/routes.ts';
 import { ApiFailure, parse } from '../failure.ts';
+import { createReaders } from '../files/readers.ts';
 import type { createFiles } from '../files/store.ts';
 import { createDue } from './due.ts';
 import { createEditions } from './store.ts';
@@ -82,7 +83,7 @@ function requireBlocks(definition: Definition, results: EditionResults): void {
 }
 
 /**
- * For the owner alone: the figures of an edition were computed with their rights. Within the routes of the exports,
+ * Made by the owner alone, whose rights computed the figures. The others read what `createReaders` opens. Within the routes of the exports,
  * whose parser gives each body as it came.
  */
 export function editionRoutes(
@@ -93,6 +94,7 @@ export function editionRoutes(
 ): void {
   const editions = createEditions(dependencies);
   const catalogue = createCatalogue(dependencies);
+  const readers = createReaders(dependencies, catalogue);
 
   /** Of the exact versions that the page reads, even retired. */
   async function layersOf(definition: Definition, log: FastifyBaseLogger): Promise<string[]> {
@@ -115,11 +117,15 @@ export function editionRoutes(
   app.get('/refreshes', async ({ user, log }) => ({ items: await due(user, log) }));
   app.get('/definitions/:id/editions', async (request) => {
     const id = idOf(request);
-    await store.requireAccess(request.user, id, 'own');
-    return { items: await editions.list(id) };
+    const opens = await readers(request, id);
+    // Without files: the person may know of the edition, not open it.
+    const items = (await editions.list(id)).map((one) => (opens(one.id) ? one : { ...one, files: [] }));
+    return { items };
   });
   app.get('/editions/:id', async (request): Promise<EditionRecord> => {
-    const { definitionId, summary } = await editions.find(request.user, idOf(request));
+    const { definitionId, summary } = await editions.find(request.user, idOf(request), 'read');
+    const opens = await readers(request, definitionId, summary.id);
+    if (!opens(summary.id)) throw new ApiFailure('no-source-access');
     return { ...summary, definitionId, ...(await editions.content(summary.id)) };
   });
 
