@@ -1,5 +1,10 @@
 import type { RefObject } from 'react';
 
+/** For the title of a screen: what was pressed to come here is gone, and the focus with it. */
+export const arrive = (title: HTMLElement | null): void => {
+  if (document.activeElement === document.body) title?.focus();
+};
+
 /** For a button that goes away once pressed: its section keeps the focus. Not a heading of the page drawn there. */
 export const focusHeading = (): void =>
   document.activeElement?.closest('section')?.querySelector<HTMLElement>('h2[tabindex]')?.focus();

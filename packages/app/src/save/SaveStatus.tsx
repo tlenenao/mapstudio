@@ -52,11 +52,13 @@ export function SaveStatus({
 }): ReactNode {
   const line = useRef<HTMLParagraphElement>(null);
   const now = useNow();
+  // The title of a page that opens takes the focus: when it replaces another one, the state says why.
+  const speak = () => keepFocus(line, document.querySelector('h1'));
   // Another content replaces the page, and the element that had the focus.
   const key = view?.content?.key;
   const lastKey = useRef(key);
   useEffect(() => {
-    if (lastKey.current && lastKey.current !== key) keepFocus(line);
+    if (lastKey.current && lastKey.current !== key) speak();
     lastKey.current = key;
   }, [key]);
   // A copy that ends once the person is elsewhere must not bring them back.
@@ -105,7 +107,7 @@ export function SaveStatus({
   /** The button pressed is often gone afterwards: the keyboard goes on from the state, which is then read. */
   const act = async (action: () => unknown) => {
     await action();
-    keepFocus(line);
+    speak();
   };
   const button = (label: string, action: () => unknown) => (
     <Button onPress={() => void act(action)}>{label}</Button>

@@ -76,10 +76,29 @@ export const COMMANDS: readonly CommandEntry[] = [
   },
 ];
 
+/**
+ * The other buttons of the editor, as they are now: each part of it that is marked gives its own. The value of the mark
+ * goes before their names.
+ */
+export const buttonsIn = (page: ParentNode): CommandEntry[] =>
+  [...page.querySelectorAll<HTMLElement>('[data-commands] button:enabled')].map((button, i) => {
+    const part = button.closest<HTMLElement>('[data-commands]')?.dataset.commands;
+    const name = button.getAttribute('aria-label') ?? button.textContent;
+    return {
+      ...{ id: `button-${i}`, label: part ? `${part} : ${name}` : name, keys: null },
+      isOffered: () => button.checkVisibility(),
+      run: () => button.click(),
+    };
+  });
+
 /** Those that can be done now, with every word that is typed, in any order. */
-export function commandsFor(typed: string, context: PaletteContext): CommandEntry[] {
+export function commandsFor(
+  typed: string,
+  context: PaletteContext,
+  others: readonly CommandEntry[] = [],
+): CommandEntry[] {
   const words = plain(typed).split(/\s+/);
-  return COMMANDS.filter(
+  return [...COMMANDS, ...others].filter(
     (command) => command.isOffered(context) && words.every((word) => plain(command.label).includes(word)),
   );
 }

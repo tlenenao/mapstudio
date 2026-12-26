@@ -21,6 +21,7 @@ import type { Freeze } from '../editor/Canvas.tsx';
 import { EditorScreen } from '../editor/EditorScreen.tsx';
 import styles from '../editor/editor.module.css';
 import { createEditorStore } from '../editor/store.ts';
+import { arrive } from '../focus.ts';
 import { whenIdle } from '../idle.ts';
 import { noteOpen } from '../measures.ts';
 import type { Composition } from '../page/compose.ts';
@@ -179,7 +180,9 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
       ) : (
         <main className={styles.screen}>
           <header className={styles.header}>
-            <h1 className={styles.title}>{texts.editor.title}</h1>
+            <h1 ref={arrive} className={styles.title} tabIndex={-1}>
+              {texts.editor.title}
+            </h1>
             {account}
           </header>
           {/* The state of the save says what failed. */}
