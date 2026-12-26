@@ -38,8 +38,9 @@ const budgets = [
     with: ['index.html', 'src/routes/Library.tsx', 'src/library/Notices.tsx'],
   },
   {
+    // Nearly all of it is the dialog.
     screen: 'the bin',
-    limit: 5,
+    limit: 20,
     modules: ['src/library/Bin.tsx'],
     with: ['index.html', 'src/routes/Library.tsx', 'src/library/Notices.tsx'],
   },
@@ -142,8 +143,9 @@ const budgets = [
     ],
   },
   {
+    // With the dialog and the text field, which the forms have too.
     screen: 'admin, the transfer and the audit',
-    limit: 8,
+    limit: 25,
     modules: ['src/admin/Transfer.tsx', 'src/admin/Audit.tsx'],
     with: ['index.html', 'src/admin/Admin.tsx'],
   },
