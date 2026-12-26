@@ -8,18 +8,18 @@ const linesOf = (text: ReturnType<typeof summary>) =>
   text.map(({ runs }) => runs.map((run) => run.text).join(''));
 const EMPTY = [{ kind: 'body', align: 'left', runs: [] }];
 
-test('the summary has one paragraph for each page', () => {
+test('the summary has a heading, then one paragraph for each page', () => {
   const text = summary([
     { title: 'Accueil', page: 1 },
     { title: 'Délais', page: 2 },
     { title: 'Notes', page: 3 },
   ]);
-  expect(linesOf(text)).toEqual(['1 · Accueil', '2 · Délais', '3 · Notes']);
+  expect(linesOf(text)).toEqual(['Dans ce document', '1 · Accueil', '2 · Délais', '3 · Notes']);
 });
 
 test('a long title is whole: its frame cuts it', () => {
   const title = 'é'.repeat(200);
-  expect(linesOf(summary([{ title, page: 1 }]))).toEqual([`1 · ${title}`]);
+  expect(linesOf(summary([{ title, page: 1 }]))).toEqual(['Dans ce document', `1 · ${title}`]);
 });
 
 test('without a title or an indicator, one empty paragraph', () => {

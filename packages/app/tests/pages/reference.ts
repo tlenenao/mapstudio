@@ -248,7 +248,7 @@ async function report(): Promise<ComputedDocument> {
         'summary',
         at(111, 40, 87, 60),
         'summary',
-        summaryText(titles.map((title, i) => ({ title, page: i + 1 }))),
+        summaryText(titles.map((title, i) => ({ title, page: i + 1 })).slice(1)),
       ),
     ],
     [

@@ -639,6 +639,29 @@ test('the name of a zone too small for it is outside every zone, or joined to it
     expect(faults(drawing, 60, 60)).toEqual([]);
   }
 });
+test('the circle of the highest value has a name, even where it hides its own', () => {
+  // Three squares over three, as wide as their names: the circle of the last one leaves no room under it.
+  const shapes = shapesOf(
+    ...Array.from({ length: 6 }, (_, i): [string, [number, number][]] => [
+      codeOf(i),
+      square(1000 * (i % 3), 1000 * Math.floor(i / 3), 1000),
+    ]),
+  );
+  const points = [5, 6, 7, 6, 20, 5].map((value, i) => point(i, value));
+  for (const [width, height] of [
+    [60, 45],
+    [70, 60],
+    [100, 80],
+    [180, 120],
+  ] as const) {
+    const drawing = draw(input({ ...COUNT, points }, { shapes }), width, height);
+    expect(textsOf(drawing), `${width}`).toContain('Zone Z05');
+    expect(faults(drawing, width, height)).toEqual([]);
+    // Smaller circles, not a line that crosses the zone of another one. The smallest map has no room for any name.
+    const lines = nodesOf(drawing, 'path').filter(({ attributes: { d = '' } }) => /^M\S+L[^LZ]+$/.test(d));
+    if (width > 60) expect(lines).toEqual([]);
+  }
+});
 test('the locator shows where the entity is, and no data', () => {
   const given = input(RATE, {}, { highlight: 'Z08' });
   const drawing = draw(given, 90, 60, 'locator-map');

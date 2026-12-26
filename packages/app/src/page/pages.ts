@@ -2,6 +2,8 @@ import {
   type ComputedBlock,
   type ComputedPage,
   type Definition,
+  type Density,
+  densitySchema,
   FORMATS,
   folioBlock,
   methodText,
@@ -31,7 +33,7 @@ import {
 } from './compose.ts';
 
 type Part = { input: ComposeInput; composition: Composition };
-// By identifier of page, what the pages of a composition were made of.
+// By identifier of page and density, what the pages of a composition were made of.
 const partsOf = new WeakMap<Composition, ReadonlyMap<string, Part>>();
 
 const holds = (page: Page, role: TextRole) =>
@@ -121,10 +123,12 @@ export async function composePages(
     .flatMap(blocksOf)
     .flatMap(({ id }) => resultsOf(results.get(id)));
 
-  const composed = async (page: Page, summary?: RichText): Promise<Composition> => {
+  // `density`: that of the whole document, once the pages have not chosen the same.
+  const composed = async (page: Page, density: Density | null, summary?: RichText): Promise<Composition> => {
+    const template = density ? { ...definition.template, density } : definition.template;
     const own: ComposeInput = {
       ...input,
-      definition: { ...definition, pages: [page] },
+      definition: { ...definition, template, pages: [page] },
       results: new Map(
         blocksOf(page).flatMap(({ id }) => {
           const data = results.get(id);
@@ -138,7 +142,8 @@ export async function composePages(
         cited: page === citing ? uncited : [],
       },
     };
-    const old = parts.get(page.id) ?? before?.get(page.id);
+    const key = `${page.id} ${density}`;
+    const old = before?.get(key);
     // The page alone of before is the first one of now, or another.
     const last =
       old?.composition ?? (previous && pageOf(previous.definition).id === page.id ? previous : null);
@@ -146,28 +151,30 @@ export async function composePages(
       old && same(old.input, own) && !isToRetry(old.composition)
         ? old.composition
         : await composePage(own, measurer, last);
-    parts.set(page.id, { input: own, composition });
+    parts.set(key, { input: own, composition });
     return composition;
   };
 
-  const titles = pages.map((_, i) => texts.page.numbered(i + 1));
-  for (const [i, page] of pages.entries())
-    if (!holds(page, 'summary')) titles[i] = titleIn(await composed(page), i + 1);
-  // The last one: it needs the titles of the others, and its own, which is known once it is composed.
-  const at = pages.findIndex((page) => holds(page, 'summary'));
-  const listing = pages[at];
-  if (listing) {
-    const last = before?.get(listing.id)?.composition;
-    if (last) titles[at] = titleIn(last, at + 1);
-    for (let turn = 0; turn < 3; turn++) {
-      const list = summaryText(titles.map((title, i) => ({ title, page: i + 1 })));
-      const title = titleIn(await composed(listing, list), at + 1);
-      if (title === titles[at]) break;
-      titles[at] = title;
+  const composeAll = async (density: Density | null) => {
+    const titles = pages.map((_, i) => texts.page.numbered(i + 1));
+    const all: Composition[] = [];
+    // The one that lists the others needs their titles.
+    const last = pages.findIndex((page) => holds(page, 'summary'));
+    const order = [...pages.keys()].sort((a, b) => Number(a === last) - Number(b === last));
+    for (const i of order) {
+      const others = titles.flatMap((title, at) => (at === i ? [] : [{ title, page: at + 1 }]));
+      const one = await composed(pages[i] as Page, density, i === last ? summaryText(others) : undefined);
+      titles[i] = titleIn(one, i + 1);
+      all[i] = one;
     }
-  }
-
-  const all = pages.map((page) => (parts.get(page.id) as Part).composition);
+    return { titles, all };
+  };
+  let made = await composeAll(null);
+  // One scale for the texts and one margin, whatever each page holds: those of the fullest one.
+  const chosen = made.all.map(({ layout }) => layout.density);
+  if (new Set(chosen).size > 1)
+    made = await composeAll(densitySchema.options.findLast((one) => chosen.includes(one)) as Density);
+  const { titles, all } = made;
   const [first] = all as [Composition];
   const drawn = await Promise.all(
     all.map(async (one, i): Promise<ComputedPage> => {

@@ -86,7 +86,7 @@ it('composes every page, with its number, and lists them on the first one', asyn
     ['b2', 'folio-2'],
     ['t3', 'folio-3'],
   ]);
-  expect(wordsOf(composition, 0, 'list')).toEqual(['1 · Accueil', '2 · Page 2', '3 · Délais']);
+  expect(wordsOf(composition, 0, 'list')).toEqual(['Dans ce document', '2 · Page 2', '3 · Délais']);
   expect(wordsOf(composition, 1, 'folio-2')).toEqual(['Page\u00a02\u00a0sur\u00a03']);
   expect(composition.layouts).toHaveLength(3);
   expect(composition.layout).toBe(composition.layouts[0]);
@@ -104,11 +104,26 @@ it('composes again only the pages that changed', async () => {
   const after = await composed({ ...input, definition }, before);
   expect(after.document.pages[1]).toBe(before.document.pages[1]);
   expect(after.layouts[1]).toBe(before.layouts[1]);
-  expect(wordsOf(after, 0, 'list')).toEqual(['1 · Accueil', '2 · Page 2', '3 · Coûts']);
+  expect(wordsOf(after, 0, 'list')).toEqual(['Dans ce document', '2 · Page 2', '3 · Coûts']);
   // Of the first page too, what did not change.
   expect(after.document.pages[0]?.blocks[0]).toBe(before.document.pages[0]?.blocks[0]);
   const same = await composed({ ...input, definition }, after);
   expect(same.document.pages.map((page, i) => page === after.document.pages[i])).toEqual([true, true, true]);
+});
+it('gives the same margins and the same size of text to every page: those of the fullest one', async () => {
+  const long = 'Un texte bien trop long pour une page aérée. '.repeat(150);
+  const alone = await composed(inputOf(documentOf([written('a', 'body', 'Un texte')])));
+  expect(alone.layout.density).toBe('airy');
+  const input = inputOf(documentOf([written('a', 'body', 'Un texte')], [written('b', 'body', long)]));
+  const both = await composed(input);
+  const [first, second] = both.layouts;
+  expect(second?.density).not.toBe('airy');
+  expect(first?.grid).toEqual(second?.grid);
+  // Nothing is composed again for it.
+  expect((await composed(input, both)).layouts.map((one, i) => one === both.layouts[i])).toEqual([
+    true,
+    true,
+  ]);
 });
 it('composes a page again with its data, its entity or its theme', async () => {
   const input = inputOf(documentOf([kpi('a')], [kpi('b')]), { a: from('A'), b: from('B') });
@@ -151,7 +166,7 @@ it('follows a page that changes its place, and says so in its number', async () 
   const after = await composed({ ...input, definition: moved }, before);
   expect(after.layouts.slice(1)).toEqual([before.layouts[2], before.layouts[1]]);
   expect(after.layouts[2]).toBe(before.layouts[1]);
-  expect(wordsOf(after, 0, 'list')).toEqual(['1 · Accueil', '2 · Délais', '3 · Page 3']);
+  expect(wordsOf(after, 0, 'list')).toEqual(['Dans ce document', '2 · Délais', '3 · Page 3']);
   expect(wordsOf(after, 2, 'folio-3')).toEqual(['Page\u00a03\u00a0sur\u00a03']);
 });
 it('keeps the blocks of a page when another one is added, then removed', async () => {
@@ -240,7 +255,7 @@ it('the number of a page leaves its name to a block of the author, on any page',
 it('writes the list of a page alone', async () => {
   const definition = definitionOf(written('t', 'title', 'Accueil'), auto('list', 'summary', 'side'));
   const composition = await composed(inputOf(definition));
-  expect(wordsOf(composition, 0, 'list')).toEqual(['1 · Accueil']);
+  expect(wordsOf(composition, 0, 'list')).toEqual(['']);
   expect(composition.document.pages[0]?.blocks.map(({ id }) => id)).toEqual(['t', 'list']);
 });
 it('tells a free block over the number of the page, as over any other text', async () => {
