@@ -176,6 +176,15 @@ export type Composition = {
 };
 
 // A plain rectangle or line needs no drawing.
+/** Undefined: its file did not come, and the chart is drawn without it. Null: there is none of this name. */
+const iconOf = async (id: string) => {
+  try {
+    const found = await (await import('../icons/icons.ts')).loadIcon(id);
+    return found && { ...found, size: 24 };
+  } catch {
+    return undefined;
+  }
+};
 const needsObjects = (block: Block): block is ObjectBlock =>
   ['pictogram', 'image', 'qr'].includes(block.type) ||
   (block.type === 'shape' && !(block.paint.kind === 'solid' && isPlain(block.shape)));
@@ -574,9 +583,12 @@ export async function composePage(
     };
     const draw = async () => {
       const object = needsObjects(block) ? await drawer?.draw(block, context) : undefined;
-      const content = object?.content ?? (await contentOf(block, context));
+      const asked = block.type === 'chart' ? block.options.icon : null;
+      const icon = asked === null ? null : await iconOf(asked);
+      const content = object?.content ?? (await contentOf(block, { ...context, ...(icon && { icon }) }));
       const problem = !needsObjects(block)
-        ? data && dataProblem(block, data, contextOf(content))
+        ? ((data && dataProblem(block, data, contextOf(content))) ??
+          (icon === undefined ? { kind: 'error' as const, detail: texts.blocks.iconNotLoaded } : null))
         : drawer
           ? (object?.problem ?? null)
           : { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded };

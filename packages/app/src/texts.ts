@@ -315,6 +315,7 @@ export const texts = {
     fullOfMaps: 'Quatre cartes au plus par page. Supprimez-en une pour en insérer une autre.',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
     objectsNotLoaded: 'ce bloc n’a pas pu être dessiné.',
+    iconNotLoaded: 'le pictogramme de ce graphique n’a pas pu être chargé.',
     formsNotLoaded: 'Certaines formes n’ont pas pu être chargées.',
     reloadForms: 'Recharger les formes',
     notInserted:

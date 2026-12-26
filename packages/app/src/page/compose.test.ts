@@ -29,6 +29,7 @@ import { detachBlock } from '../editor/free.ts';
 import { moveBlock, removeBlocks } from '../editor/placement.ts';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
+import { loadIcon } from '../icons/icons.ts';
 import { texts } from '../texts.ts';
 import {
   type BlockData,
@@ -43,6 +44,7 @@ import { contentOf } from './content.ts';
 import { fakeMeasurer, ready as readyWith } from './testing.ts';
 
 vi.mock('./content.ts', { spy: true });
+vi.mock('../icons/icons.ts', { spy: true });
 afterEach(() => void vi.mocked(contentOf).mockReset());
 
 const result: DataResult = {
@@ -493,6 +495,37 @@ describe('compose', () => {
       const text = "Source : Ate-\nlier\u00a0d'exemple";
       expect(kinds(await composed(definitionOf(kpi('k'), sources(text)), { k: ready() }))).toEqual([]);
     });
+  });
+});
+
+describe('the icon of a chart', () => {
+  const points = ['Halle', 'Gare', 'Port'].map((label, i) => ({
+    ...{ key: label, label, value: 30 - i, masked: false, isRest: false },
+  }));
+  const grouped = ready({ grouping: { kind: 'dimension', id: 'site', name: 'Site' }, points } as never);
+  const ranking = (icon: string | null): Block => ({
+    ...(donut as BlockOf<'chart'>),
+    kind: 'ranking',
+    options: { ...neutralOptions(), icon },
+  });
+  const drawn = async (icon: string | null) => {
+    const composition = await composed(definitionOf(ranking(icon)), { d: grouped });
+    const { content } = blocksOf(composition)[0] as ComputedBlock;
+    return { composition, drawing: JSON.stringify(content) };
+  };
+  const errorsOf = (composition: Composition) => kinds(composition).filter(([, kind]) => kind === 'error');
+  it('is drawn beside each row, and one that is gone is left out', async () => {
+    const wrench = JSON.stringify((await loadIcon('wrench'))?.nodes);
+    const { drawing, composition } = await drawn('wrench');
+    expect(drawing.split(wrench)).toHaveLength(4);
+    expect(errorsOf(composition)).toEqual([]);
+    expect((await drawn('gone')).drawing).toBe((await drawn(null)).drawing);
+  });
+  it('says when its file did not come, and the chart is there without it', async () => {
+    vi.mocked(loadIcon).mockRejectedValueOnce(new Error('offline'));
+    const { drawing, composition } = await drawn('wrench');
+    expect(errorsOf(composition)).toEqual([['d', 'error', texts.blocks.iconNotLoaded]]);
+    expect(drawing).toBe((await drawn(null)).drawing);
   });
 });
 
