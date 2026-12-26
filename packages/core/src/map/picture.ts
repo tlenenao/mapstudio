@@ -1,5 +1,6 @@
-import type { SymbolPicture } from '../schema/renderer.ts';
-import { blend } from './legend.ts';
+import { PICTURE_DOTS } from '../schema/renderer.ts';
+import { convert } from '../schema/units.ts';
+import { blend, type Paint } from './legend.ts';
 
 const TABLE = Array.from({ length: 256 }, (_, byte) => {
   let value = byte;
@@ -13,11 +14,14 @@ function chunk(name: string, data: number[]): number[] {
   return [...four(data.length), ...all, ...four(~crc)];
 }
 
+const mm = (dots: number) => convert((72 / PICTURE_DOTS) * dots, 'pt', 'mm');
+
 /**
- * The address of a PNG without transparency, which a printer would not keep: mixed with the page, as the colours.
+ * As a PNG without transparency, which a printer would not keep: mixed with the page, as the colours. The empty dots are
+ * cut, or they would hide a coloured shape under the legend.
  * ponytail: not compressed, 47 KB at most. The PDF compresses it.
  */
-export function pngOf({ columns, rows, pixels }: SymbolPicture, opacity: number, background: string): string {
+export const paint: Paint = ({ columns, rows, pixels, outline }, opacity, background) => {
   const from = Uint8Array.fromBase64(pixels);
   const data: number[] = [];
   for (let at = 0; at < 4 * columns * rows; at += 4) {
@@ -40,5 +44,9 @@ export function pngOf({ columns, rows, pixels }: SymbolPicture, opacity: number,
     ...chunk('IDAT', [0x78, 0x01, 1, ...sizes, ...data, ...four((b << 16) | a)]),
     ...chunk('IEND', []),
   ];
-  return `data:image/png;base64,${Uint8Array.from(file).toBase64()}`;
-}
+  return {
+    ...{ width: mm(columns), height: mm(rows) },
+    href: `data:image/png;base64,${Uint8Array.from(file).toBase64()}`,
+    ...(outline && { 'clip-path': `path('${outline}')` }),
+  };
+};

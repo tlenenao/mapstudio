@@ -15,12 +15,10 @@ import type { Rect } from '../schema/common.ts';
 import type { SvgAttributes, SvgNode } from '../schema/computed.ts';
 import type { MapContent, MapExtent } from '../schema/map.ts';
 import type { PageTheme } from '../schema/page-theme.ts';
-import { PICTURE_DOTS } from '../schema/renderer.ts';
 import { contrastRatio } from '../schema/theme.ts';
 import { convert } from '../schema/units.ts';
 import { groundFactor } from './ground.ts';
 import { hexOf, type Legend, type LegendEntry, type LegendSymbol, titlesOf } from './legend.ts';
-import { pngOf } from './picture.ts';
 import { scaleBar, writeDistance, writeScale } from './scale-bar.ts';
 
 export type DecorInput = {
@@ -123,8 +121,7 @@ function hatchOf(signs: string, { x, y, width, height }: Rect): string {
 
 // Of the place that a symbol takes. An area or a line has a size of its own in a legend.
 function sizeOf(symbol: LegendSymbol, em: number): DrawingSize {
-  if (symbol.type === 'picture')
-    return { width: mm((72 / PICTURE_DOTS) * symbol.columns), height: mm((72 / PICTURE_DOTS) * symbol.rows) };
+  if (symbol.type === 'picture') return symbol.image;
   if (symbol.type === 'esriSFS') return { width: 1.8 * em, height: 1.05 * em };
   if (symbol.type === 'esriSLS') return { width: 2.6 * em, height: mm(Math.max(THINNEST, symbol.width)) };
   const edge = symbol.outline?.color ? mm(Math.max(THINNEST, symbol.outline.width ?? 0)) : 0;
@@ -171,13 +168,8 @@ const CORNERS = {
 /** A symbol around a place. Its colours are opaque. */
 function drawSymbol(symbol: LegendSymbol, cx: number, cy: number, em: number, theme: PageTheme): SvgNode[] {
   const { width, height } = sizeOf(symbol, em);
-  if (symbol.type === 'picture') {
-    const box = { x: round(cx - width / 2), y: round(cy - height / 2), width, height };
-    const href = pngOf(symbol, symbol.opacity, theme.colors.background);
-    // The dots are opaque: the empty ones would hide a coloured shape under the legend.
-    const cut = symbol.outline && { 'clip-path': `path('${symbol.outline}')` };
-    return [element('image', { ...box, href, ...(cut || {}) })];
-  }
+  if (symbol.type === 'picture')
+    return [element('image', { ...symbol.image, x: round(cx - width / 2), y: round(cy - height / 2) })];
   if (symbol.type === 'esriSLS') {
     const line = lineOf(symbol, width);
     const ends: Point[] = [

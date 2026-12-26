@@ -14,8 +14,11 @@ import { MAX_CATEGORIES } from '../schema/style.ts';
 import { cleanRenderer } from '../style/clean.ts';
 import type { LayerFacts } from './layer.ts';
 
-/** `opacity`: that of the layer, still to mix with the page. */
-export type LegendSymbol = MapSymbol | (SymbolPicture & { opacity: number });
+/** What an `image` draws, in millimetres. */
+export type Painted = { width: number; height: number; href: string; 'clip-path'?: string };
+/** Mixes a picture with the page. `opacity`: that of the layer. */
+export type Paint = (picture: SymbolPicture, opacity: number, background: string) => Painted;
+export type LegendSymbol = MapSymbol | { type: 'picture'; image: Painted };
 // The colours of the symbols are opaque: already mixed with the page.
 export type LegendEntry =
   // Without a label: the symbol goes with the title.
@@ -226,11 +229,11 @@ type Context = {
   second: Normalised | null;
   scale: number | null;
   opaque: (color: Readonly<Rgba>, share?: number) => Rgba;
-  opacity: number;
+  paint: ((picture: SymbolPicture) => Painted) | null;
 };
 type AnySymbol = MapSymbol | SymbolPicture;
 // A variable changes a picture, which is drawn without it.
-class Untold extends Error {}
+const UNTOLD = new Error('not told');
 type Normalised = { field?: string | null | undefined; normalizationField?: string | undefined };
 
 function aliasOf({ facts }: Context, field: string): string {
@@ -272,7 +275,7 @@ function variableGroups(
       }));
       return group(rampOf(stops, whole, ([share]) => hexOf(opaque(own ?? grey, share))));
     }
-    if (symbol.type === 'picture') throw new Untold();
+    if (symbol.type === 'picture') throw UNTOLD;
     // Sizes change the edge of an area, not the area.
     const line = symbol.type === 'esriSFS' ? (symbol.outline ?? { ...NEUTRAL_LINE, color: grey }) : symbol;
     const kept = symbols.length === 1 && (!colored || symbol.type === 'esriSFS');
@@ -376,13 +379,13 @@ function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
     field === renderer.field &&
     (!renderer.normalizationField || by === renderer.normalizationField);
   // What the variables decide is not told by the swatches. They leave alone what has no value for them.
-  const shown = (symbol: AnySymbol, missing = false): LegendSymbol => {
+  const shown = (symbol: AnySymbol, missing: boolean): LegendSymbol => {
     const [colored, sized] = (['colorInfo', 'sizeInfo'] as const).map((type) =>
       variables.some((variable) => variable.type === type && !(missing && reads(variable))),
     );
     if (symbol.type === 'picture') {
-      if (colored || sized) throw new Untold();
-      return { ...symbol, opacity: context.opacity };
+      if (colored || sized || !context.paint) throw UNTOLD;
+      return { type: 'picture', image: context.paint(symbol) };
     }
     const own = recolor(symbol, (color) => opaque(color));
     return {
@@ -392,14 +395,10 @@ function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
       ...(sized && own.type === 'esriSLS' && { width: NEUTRAL_LINE.width }),
     } as MapSymbol;
   };
-  const swatch = ({ label, symbol }: Swatch): LegendEntry => ({
-    kind: 'swatch',
-    label,
-    symbol: shown(symbol),
-  });
-  const apart = ({ label, symbol }: Swatch): LegendEntry => ({
-    ...{ kind: 'swatch', label, symbol: shown(symbol, true) },
-  });
+  const entryOf =
+    (missing: boolean) =>
+    ({ label, symbol }: Swatch): LegendEntry => ({ kind: 'swatch', label, symbol: shown(symbol, missing) });
+  const swatch = entryOf(false);
   const byDefault = (label: string): Swatch[] =>
     'defaultSymbol' in renderer && renderer.defaultSymbol
       ? [{ label: clean(renderer.defaultLabel ?? '') || label, symbol: renderer.defaultSymbol }]
@@ -424,7 +423,7 @@ function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
     if (type === 'esriNormalizeByPercentOfTotal') unit = '% du total';
     if (type === 'esriNormalizeByLog') unit = 'logarithme décimal';
     const name = nameOf(context, { field, normalizationField }, legendOptions?.title);
-    const others = byDefault('Autres valeurs').map(apart);
+    const others = byDefault('Autres valeurs').map(entryOf(true));
     if (single && variables.some(reads)) missing = others;
     const entries = [
       ...(single && variables.length > 0 ? [] : swatches.map(swatch)),
@@ -471,7 +470,8 @@ function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
     if (colors >= 0 && !reads(sorted[colors] as VisualVariable)) told[colors]?.entries.push(sample(MISSING));
     // No variable of colour: every colour is missing, as what has no size, or there is one value only.
     if (colors < 0 && context.second) {
-      const none = other.type !== 'picture' && `${other.color}` === `${symbol.color}`;
+      // A picture has none: it is another one.
+      const none = `${(other as MapSymbol).color}` === `${symbol.color}`;
       const name = nameOf(context, context.second);
       told.push({ name, unit: '', entries: [sample(none ? MISSING : ALL)] });
     }
@@ -489,11 +489,13 @@ function readRenderer(json: unknown): DrawnRenderer | undefined {
  * the web map too. Null: nothing is drawn. `original`: `drawingInfo.renderer` of the layer.
  * `visible` and `opacity` null count as shown and opaque: the caller puts there those of the web map.
  * `scale`: nominal, for the style or the layer that has a range of scales, and the dots whose value follows it.
+ * `paint` null: a symbol that is a picture is not told.
  */
 export function legendOf(
   { setting, facts, original }: { setting: LayerSetting; facts: LayerFacts; original: unknown },
   theme: PageTheme,
   scale: number | null = null,
+  paint: Paint | null = null,
 ): Legend | null {
   const { style, visible, opacity } = setting;
   if (visible === false || opacity === 0 || facts.problem) return null;
@@ -515,12 +517,12 @@ export function legendOf(
     center: spec?.type === 'classes' && spec.palette.kind === 'diverging' ? spec.palette.center : null,
     second: spec?.second ? { field: spec.second, normalizationField: spec.normalise?.field } : null,
     opaque: (color, share = 1) => blend(color, share * (opacity ?? 1), theme.colors.background),
-    opacity: opacity ?? 1,
+    paint: paint && ((picture) => paint(picture, opacity ?? 1, theme.colors.background)),
   };
   try {
     groups = groupsOf(context, renderer);
   } catch (error) {
-    if (error instanceof Untold) return untold;
+    if (error === UNTOLD) return untold;
     throw error;
   }
   // No category at all, and nothing for the others.

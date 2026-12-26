@@ -269,9 +269,14 @@ export async function composeMap(
   // However long they are, half the block stays for the map.
   const size = { width: rect.width, height: Math.max(rect.height - noted, rect.height / 2) };
   const locator = ready?.shapes ? locatorOf(ready.shapes, ready.entity, theme) : null;
+  const hasPictures = shown.some(({ original }) => `${JSON.stringify(original)}`.includes('"picture"'));
+  // On demand: few maps have a symbol that is drawn by the SDK only. Without it, the legend says that it is not told.
+  const kit = hasPictures ? await import('./picture.ts').catch(() => null) : null;
   const legendsAt = (scale: number) =>
     // Groups, tiles and images have no drawing to tell.
-    shown.flatMap((one) => (one.facts.geometry === null ? [] : (legendOf(one, theme, scale) ?? [])));
+    shown.flatMap((one) =>
+      one.facts.geometry === null ? [] : (legendOf(one, theme, scale, kit?.paint) ?? []),
+    );
   const drawnIn = (frame: Size, legends?: ReturnType<typeof legendsAt>) => {
     const extent = extentIn(frame) as MapExtent;
     // In the projection of the web map, where the same ground has another scale.

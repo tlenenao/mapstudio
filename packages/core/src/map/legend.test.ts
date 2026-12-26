@@ -200,12 +200,18 @@ const readDrawing = (original: unknown) =>
   legendOf(
     { setting: { ...withRenderer(LIMITS_10_20_40), style: null }, facts: ZONES, original },
     DEFAULT_THEME,
+    null,
+    (_, opacity) => ({ width: 1, height: 1, href: `${opacity}` }),
   );
 test('a symbol that only the SDK draws is told by its picture', () => {
   const infos = Array.from({ length: 12 }, (_, i) => ({ value: `${i}`, label: `${i}`, symbol: PICTURE }));
   const kinds = { type: 'uniqueValue', field1: 'kind', uniqueValueInfos: infos };
   const [first, ...rest] = readDrawing(kinds)?.entries ?? [];
-  expect(first).toEqual({ kind: 'swatch', label: '0', symbol: { ...PICTURE, opacity: 1 } });
+  expect(first).toEqual({
+    kind: 'swatch',
+    label: '0',
+    symbol: { type: 'picture', image: { width: 1, height: 1, href: '1' } },
+  });
   expect(rest).toHaveLength(9);
   expect(rest.at(-1)).toEqual({ kind: 'note', label: 'et 3 autres valeurs' });
 });

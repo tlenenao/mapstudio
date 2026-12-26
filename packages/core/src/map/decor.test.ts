@@ -12,6 +12,7 @@ import {
 import { SKINS, themeOf } from '../theme/index.ts';
 import { type DecorInput, drawDecor } from './decor.ts';
 import { type Legend, legendOf } from './legend.ts';
+import { paint } from './picture.ts';
 import {
   classes,
   LIMITS_10_20_40,
@@ -61,12 +62,11 @@ test.each(Object.keys(TYPES))('%s: clean in every skin, below and beside', (type
 test('a picture is laid at its size, mixed with the page', () => {
   const outline = 'M0,0H0.085V0.085H0Z';
   const picture = { type: 'picture', columns: 2, rows: 1, pixels: '/wAA/wAAAAA=', outline } as const;
-  const symbol = { ...picture, opacity: 0.5 };
+  const symbol = { type: 'picture', image: paint(picture, 0.5, '#ffffff') } as const;
   const legends: Legend[] = [
     { title: 'Sites', layer: 'Sites', entries: [{ kind: 'swatch', label: '', symbol }] },
   ];
-  const theme = { ...DEFAULT_THEME, colors: { ...DEFAULT_THEME.colors, background: '#ffffff' } };
-  const { decor } = drawn({ legends, theme, decor: { ...NOTHING, legend: 'below' } });
+  const { decor } = drawn({ legends, decor: { ...NOTHING, legend: 'below' } });
   expect(svgNodeSchema.safeParse(decor).success).toBe(true);
   const [image] = nodesOf(decor, 'image');
   const { width, height, href = '' } = image?.attributes ?? {};

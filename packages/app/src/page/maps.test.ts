@@ -298,6 +298,13 @@ test('the settings of the layers make the legend, and say what is missing', asyn
   );
   expect(decorWords(back.decor)).toContain('Zones');
 });
+test('a symbol that the SDK drew is a picture in the document', async () => {
+  const symbol = { type: 'picture', columns: 1, rows: 1, pixels: '/wAA/w==', outline: '' };
+  const maps = seen({ layers: [{ ...layer('Zones'), original: { type: 'simple', symbol } }] });
+  const { decor } = await composed([mapBlock({})], { maps });
+  expect(JSON.stringify(decor?.content)).toContain('"tag":"image"');
+  expect(decorWords(decor)).toContain('Zones');
+});
 test('the filters follow the page, and one that cannot be written leaves its layer empty, and says so', async () => {
   const filters = [
     { field: 'CODE', test: { is: 'entity' as const } },
