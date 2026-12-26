@@ -473,7 +473,8 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
     async ({ page, portal, service }) => {
       equip(portal);
       seed(service, (definition) => {
-        const words = 'Les ateliers ont rendu les objets réparés dans la semaine. '.repeat(2);
+        // More than a whole page.
+        const words = 'Les ateliers ont rendu les objets réparés dans la semaine. '.repeat(4);
         pageOf(definition).blocks = [
           written('long', 'main', words, 0, 60),
           written('note', 'side', 'À noter'),
