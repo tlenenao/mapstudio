@@ -40,7 +40,7 @@ import { blockOf, nameOf, placeOf } from './announce.ts';
 import styles from './editor.module.css';
 import { dropTarget, type Point, type Tracking, track } from './gesture.ts';
 import { type Command, commandOf, runCommand, type ZoomTo } from './keyboard.ts';
-import { PagesBar } from './PagesBar.tsx';
+import { focusShown, PagesBar } from './PagesBar.tsx';
 import {
   clampFree,
   clampSpan,
@@ -281,8 +281,12 @@ export function Canvas({
       else {
         // From the settings too: an undo may take away the block they belong to, or only the field in use.
         const panel = target.closest<HTMLElement>('[data-panel]');
+        const pages = target.closest<HTMLElement>('[data-pages]');
         flushSync(() => run(command, onPage || !!panel));
-        if (document.activeElement === document.body) panel?.focus();
+        const isLost = document.activeElement === document.body;
+        if (isLost) panel?.focus();
+        // The focus follows the page that the undo shows, or the next key would act on another one.
+        if (pages && (isLost || target.matches('[role="option"]')) && !focusShown(pages)) focus(null);
       }
     };
     // React would make it passive.
@@ -296,7 +300,7 @@ export function Canvas({
       view?.removeEventListener('click', click);
       removeEventListener('keydown', keydown);
     };
-  }, [store, run, zoomTo, zoomBy]);
+  }, [store, run, focus, zoomTo, zoomBy]);
 
   // The positions of a gesture belong to one page: any change of it, from here or elsewhere, ends the gesture.
   useEffect(() => {

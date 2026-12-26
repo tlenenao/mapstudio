@@ -132,6 +132,35 @@ test('a change undone from another page goes back to its own, and says it', asyn
   await expect(status(page)).toHaveText('Annulé : supprimer un bloc. Page 1 sur 3');
 });
 
+test('the focus follows an undo to its page, and Delete takes the page that has the focus', async ({
+  page,
+}) => {
+  await open(page);
+  await frame(page, 'b1').focus();
+  await page.keyboard.press('Delete');
+  await options(page).last().click();
+  await expect(options(page).last()).toBeFocused();
+  await page.keyboard.press('Control+z');
+  await expect(shown(page)).toHaveAccessibleName('Page 1, Les ateliers');
+  await expect(shown(page)).toBeFocused();
+  // The list alone moves its focus with Ctrl, and shows nothing else.
+  await page.keyboard.press('Control+End');
+  await expect(options(page).last()).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect.poll(() => names(page)).toEqual(['Page 1, Les ateliers', 'Page 2, Les délais']);
+  await expect(status(page)).toHaveText('Page 3 supprimée. Page 2 sur 2');
+});
+
+test('an undo that leaves one page gives the focus of the bar to the page', async ({ page }) => {
+  await page.goto('/tests/pages/editor.html');
+  await expect(frame(page, 'intro')).toBeVisible();
+  await insert(page, 'Ajouter une page').click();
+  await shown(page).focus();
+  await page.keyboard.press('Control+z');
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Page', exact: true })).toBeFocused();
+});
+
 test('a block moves on its own page, with the pointer and the keys', async ({ page }) => {
   await open(page);
   await options(page).nth(1).click();

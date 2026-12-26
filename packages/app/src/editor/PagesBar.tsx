@@ -32,6 +32,13 @@ const Picture = memo(
   (a, b) => a.page === b.page && a.document.theme === b.document.theme,
 );
 
+/** The thumbnail of the page shown gets the focus. False: it is not there. */
+export function focusShown(bar: HTMLElement | null): boolean {
+  const option = bar?.isConnected && bar.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
+  if (option) option.focus();
+  return !!option;
+}
+
 /** Under the page, once there are several. */
 export function PagesBar({
   store,
@@ -66,19 +73,20 @@ export function PagesBar({
     const count = history.definition.pages.length;
     announce([told, say.place(page + 1, count)].filter(Boolean).join('. '));
     if (count < 2) onAlone();
-    else bar.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')?.focus();
+    else focusShown(bar.current);
   };
   const newId = () => crypto.randomUUID();
-  const move = (by: 1 | -1) => {
-    if (pages[page + by]) act(() => change(say.actions.move, (draft) => movePage(draft, page, page + by)));
+  const move = (by: 1 | -1, at = page) => {
+    if (pages[at + by]) act(() => change(say.actions.move, (draft) => movePage(draft, at, at + by)));
   };
-  const remove = () =>
-    act(() => change(say.actions.remove, (draft) => removePage(draft, page)), say.removed(page + 1));
+  const remove = (at = page) =>
+    act(() => change(say.actions.remove, (draft) => removePage(draft, at)), say.removed(at + 1));
   const hasSummary = shown.blocks.some((block) => block.type === 'text' && block.role === 'summary');
   const isFull = pages.length >= MAX_PAGES;
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!(event.target as Element).closest('[role="option"]') || event.altKey) return;
+    const option = (event.target as Element).closest('[role="option"]');
+    if (!option || event.altKey) return;
     const isCommand = event.ctrlKey || event.metaKey;
     const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key] as 1 | -1 | undefined;
     const isRemoval = event.key === 'Delete' && !isCommand;
@@ -87,9 +95,14 @@ export function PagesBar({
     event.preventDefault();
     event.stopPropagation();
     if (readOnly) announce(texts.editor.announce.readOnly);
-    else if (by) move(by);
     // Held down, it would empty the document.
-    else if (!event.repeat) remove();
+    else if (by || !event.repeat) {
+      // The list moves its focus alone with Ctrl: the page that has it is the one meant, and is shown first.
+      const rank = [...(bar.current?.querySelectorAll('[role="option"]') ?? [])].indexOf(option);
+      flushSync(() => setPage(rank));
+      if (by) move(by, rank);
+      else remove(rank);
+    }
   };
   const moveButton = (by: 1 | -1, text: string, shortcut: string) => (
     <Tooltip text={text} shortcut={shortcut}>
@@ -138,7 +151,7 @@ export function PagesBar({
           {moveButton(-1, say.earlier, 'Ctrl+←')}
           {moveButton(1, say.later, 'Ctrl+→')}
           <Tooltip text={say.remove} shortcut="Suppr">
-            <Button onPress={remove}>{say.remove}</Button>
+            <Button onPress={() => remove()}>{say.remove}</Button>
           </Tooltip>
         </Toolbar>
       )}
