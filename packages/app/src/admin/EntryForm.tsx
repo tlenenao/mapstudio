@@ -118,7 +118,7 @@ function History({
 
 type Trial = { status: 'running' | 'passed' | 'failed'; text: string };
 
-export function EntryForm<T extends { id: string; name: string }>({
+export function EntryForm<T extends { id: string; name?: string }>({
   api,
   edited,
   isRestored,
@@ -147,7 +147,8 @@ export function EntryForm<T extends { id: string; name: string }>({
   // That of the arrival: a title does not follow each letter.
   const [heading] = useState(() => {
     if (!base) return texts.sorts[kind as keyof typeof texts.sorts].creating;
-    const name = own(draft, 'name');
+    // Only its identifier: a version that nobody could read.
+    const name = own(draft, 'name') ?? (Object.keys(draft).length > 1 ? base.id : undefined);
     return name === undefined ? say.repairing(base.id) : say.editing(String(name) || base.id);
   });
   const trying = useRef<AbortController | null>(null);
@@ -288,7 +289,12 @@ export function EntryForm<T extends { id: string; name: string }>({
       const done = ({ version, retired }: { version: number; retired: boolean }) =>
         isShown.current &&
         onPublished({
-          text: say.published(content.name, version, changed ? labelsOf(changed) : null, retired),
+          text: say.published(
+            content.name ?? content.id,
+            version,
+            changed ? labelsOf(changed) : null,
+            retired,
+          ),
           tone: 'info',
           ...(retired ? {} : { action: reloading }),
         });

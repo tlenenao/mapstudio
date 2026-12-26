@@ -6,7 +6,7 @@ const MAX_LETTERS = 60;
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 
 /** From the title of the page, whatever it contains. */
-export function fileNameOf(title: string, output: ExportOutput): string {
+export function fileNameOf(title: string, output: ExportOutput | 'json'): string {
   const clean = title
     .normalize('NFC')
     // Refused by some systems; and what is not seen, such as what writes from right to left.
