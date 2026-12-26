@@ -301,13 +301,22 @@ export const rendererSchema: z.ZodType<Renderer> = bounded(closedSchema);
 export const PICTURE_DOTS = 300;
 /** Of a side, in dots: 30 points. */
 export const MAX_PICTURE_SIDE = 125;
-/** A symbol as the SDK draws it, when nothing here can. `pixels`: red, green, blue and alpha, by rows from the top. */
+/** Of a path, in letters. */
+export const MAX_OUTLINE = 20_000;
+/**
+ * A symbol as the SDK draws it, when nothing here can. `pixels`: red, green, blue and alpha, by rows from the top.
+ * `outline`: a path around those that are not empty, in millimetres from the corner. Empty: around them all.
+ */
 const pictureSchema = z
   .strictObject({
     type: z.literal('picture'),
     columns: z.int().min(1).max(MAX_PICTURE_SIDE),
     rows: z.int().min(1).max(MAX_PICTURE_SIDE),
     pixels: z.base64().max(4 * Math.ceil((4 * MAX_PICTURE_SIDE ** 2) / 3)),
+    outline: z
+      .string()
+      .max(MAX_OUTLINE)
+      .regex(/^[MHVZ\d.,]*$/),
   })
   .refine(({ columns, rows, pixels }) => pixels.length === 4 * Math.ceil((4 * columns * rows) / 3), {
     error: 'as many pixels as its size says',

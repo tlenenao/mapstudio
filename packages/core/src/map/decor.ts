@@ -20,7 +20,7 @@ import { contrastRatio } from '../schema/theme.ts';
 import { convert } from '../schema/units.ts';
 import { groundFactor } from './ground.ts';
 import { hexOf, type Legend, type LegendEntry, type LegendSymbol, titlesOf } from './legend.ts';
-import { outlineOf, pngOf } from './picture.ts';
+import { pngOf } from './picture.ts';
 import { scaleBar, writeDistance, writeScale } from './scale-bar.ts';
 
 export type DecorInput = {
@@ -175,7 +175,8 @@ function drawSymbol(symbol: LegendSymbol, cx: number, cy: number, em: number, th
     const box = { x: round(cx - width / 2), y: round(cy - height / 2), width, height };
     const href = pngOf(symbol, symbol.opacity, theme.colors.background);
     // The dots are opaque: the empty ones would hide a coloured shape under the legend.
-    return [element('image', { ...box, href, 'clip-path': `path('${outlineOf(symbol)}')` })];
+    const cut = symbol.outline && { 'clip-path': `path('${symbol.outline}')` };
+    return [element('image', { ...box, href, ...(cut || {}) })];
   }
   if (symbol.type === 'esriSLS') {
     const line = lineOf(symbol, width);
