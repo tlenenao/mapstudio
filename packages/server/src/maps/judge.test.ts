@@ -579,9 +579,11 @@ test('a layer of a map image that the map hides is refused', async () => {
     const alone = (id: number) => ({ ...plain, url: `${image().url}/${id}` });
     expect(await judged([alone(2)], { webMap: map })).toBe('passes');
     expect(await judged([alone(7)], { webMap: map })).toBe('other-layer');
-    expect(await judged([{ ...alone(7), url: `${image().url}/7/?f=json` }], { webMap: map })).not.toBe(
-      'passes',
-    );
+    for (const end of ['/7/?f=json', '//7', '/%37', '/7%20', '/7;a', '/7/.', '/07', '/7/query'])
+      expect(await judged([{ ...plain, url: image().url + end }], { webMap: map }), end).not.toBe('passes');
+    // An image of one layer, whatever it says that it shows.
+    const one = { ...image(sublayer(2)), url: `${image().url}/7`, visibleLayers: [2] };
+    expect(await judged([one], { webMap: map })).not.toBe('passes');
   }
 });
 test.each<[string, object]>([

@@ -199,11 +199,10 @@ function isFiltered(
 }
 /** Whether a map image, or one of its layers alone, shows none that the map hides. */
 function isAsShown({ kind, layer }: Printed, { shown, hidden = [] }: Source): boolean {
-  if (kind !== MAPS) {
-    const number = /\/(\d+)\/*$/.exec(textOf(layer.url).split(/[?#]/)[0] ?? '')?.[1];
-    if (number === undefined) return true;
-    return shown ? shown.includes(number) : !hidden.includes(number);
-  }
+  // However its address is written.
+  const alone = /\/(\d+)$/.exec(serviceOf(textOf(layer.url), FEATURES))?.[1];
+  if (alone !== undefined && !(shown ? shown.includes(alone) : !hidden.includes(alone))) return false;
+  if (kind !== MAPS) return true;
   const printed = [...(shownIn(layer) ?? []), ...sublayersOf(layer).map(({ number }) => number)];
   // Without a word, the service shows those that it wants.
   if (printed.length === 0) return !shown && hidden.length === 0;
