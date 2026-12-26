@@ -28,6 +28,9 @@ const withUnit = (text: string, unit: string) =>
 
 export const formatNumber = (value: number, { decimals, unit }: { decimals: number; unit: string }): string =>
   withUnit(digits(value, decimals, decimals), unit);
+/** One that the author wrote, with all its decimals. */
+export const formatExact = (value: number, { decimals, unit }: { decimals: number; unit: string }): string =>
+  withUnit(digits(value, decimals, 20), unit);
 
 export type Change = { amount: number; unit: '%' | 'point' };
 // Rounded to one decimal: the arrow, the word and the figure must agree.

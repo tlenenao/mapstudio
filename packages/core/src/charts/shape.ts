@@ -25,11 +25,12 @@ export const PROBLEMS = {
   'mixed-slices': 'les tranches n’ont pas toutes la même unité',
   'not-two-periods': 'il faut deux périodes',
   'not-enough-points': 'pas assez de valeurs pour cette forme de graphique',
+  'axis-too-short': 'les bornes choisies pour l’axe laissent moins de deux valeurs',
   'not-a-share': 'ces valeurs ne sont pas les parts d’un tout',
   'masked-values': 'des valeurs protégées empêchent ce graphique',
   'annotation-hidden': 'un repère ne peut pas être affiché',
   'values-outside': 'des valeurs sont hors de l’axe',
-  'axis-ignored': 'cette forme ne suit pas les bornes choisies pour l’axe',
+  'axis-ignored': 'cette forme ne suit pas les réglages choisis pour l’axe',
   // Its file did not come: another try may bring it.
   'not-loaded': 'ce graphique n’a pas pu être chargé',
   // Not delivered yet.

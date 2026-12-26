@@ -62,7 +62,7 @@ export function axisUnder(
   const side = max([Math.min(...all), Math.max(...all)].map((value) => pen.measure(format(value)))) / 2;
   const end = Math.min(to, pen.width - side - 0.5 * pen.em);
   const open = end - from < 0.2 * pen.width ? null : openAxis(pen, all, unit, end - from, format, true);
-  const axis = open && ends ? between(open, ends, format) : open;
+  const axis = open && ends ? between(open, ends, format, pen.measure) : open;
   if (!axis || axis.width / 2 > Math.min(from, pen.width - end)) return null;
   const at = (value: number) => from + ((value - axis.low) / (axis.high - axis.low)) * (end - from);
   const draw = (top: number, bottom: number): SvgNode[] => [

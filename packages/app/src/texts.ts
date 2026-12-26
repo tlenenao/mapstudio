@@ -430,7 +430,7 @@ export const texts = {
     outsideAxis: (count: number) =>
       `${count > 1 ? `${count} valeurs sont` : '1 valeur est'} hors de l’axe. Changez ses bornes dans les réglages avancés du bloc.`,
     axisIgnored:
-      'les bornes choisies pour l’axe ne sont pas suivies par cette forme. Changez de forme, ou rétablissez l’onglet « Graphique » des réglages avancés.',
+      'cette forme ne suit pas les réglages choisis pour l’axe. Changez de forme, ou rétablissez l’onglet « Graphique » des réglages avancés.',
     hiddenMarks: (names: readonly string[], fix: 'room' | 'panels' | 'form') =>
       `${names.length > 1 ? 'des repères ne sont pas affichés' : 'un repère n’est pas affiché'} (${names.join(', ')}). ${
         {

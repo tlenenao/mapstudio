@@ -3,7 +3,7 @@ import { endsIn, outsideNote } from './axis.ts';
 import { chartMessage, NO_FIGURE, NO_TABLE } from './chart.ts';
 import { clean, type DrawContext } from './draw.ts';
 import type { FigureKind } from './figures.ts';
-import { changeOf, formatAmount, formatNumber, formatRange } from './numbers.ts';
+import { changeOf, formatAmount, formatExact, formatNumber, formatRange } from './numbers.ts';
 import { marksOf, NONE, noData, OTHERS, PROTECTED } from './points.ts';
 import {
   annotationsText,
@@ -32,6 +32,8 @@ const join = (parts: (string | false)[], separator: string) => parts.filter(Bool
 // Short enough for the 2,000 characters of a text alternative, whatever the names.
 const write = (value: number, { decimals, unit }: DataResult) =>
   formatNumber(value, { decimals, unit: clean(unit, 60) });
+const exact = (value: number, { decimals, unit }: DataResult) =>
+  formatExact(value, { decimals, unit: clean(unit, 60) });
 // Null: the indicator has no date.
 const periodOf = (period: DataResult['period'] | null) => period !== null && formatRange(period);
 
@@ -71,8 +73,8 @@ function axisText(kind: ChartKind, input: ChartInput): string {
   const outside = outsideOf(kind, input);
   return join(
     [
-      from !== null && from > 0 && `L’axe des valeurs commence à ${write(from, input.result)}.`,
-      to !== null && to < 0 && `L’axe des valeurs s’arrête à ${write(to, input.result)}.`,
+      from !== null && from > 0 && `L’axe des valeurs commence à ${exact(from, input.result)}.`,
+      to !== null && to < 0 && `L’axe des valeurs s’arrête à ${exact(to, input.result)}.`,
       outside > 0 && `${outsideNote(outside)}.`,
     ],
     ' ',
