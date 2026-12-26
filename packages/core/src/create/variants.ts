@@ -24,10 +24,18 @@ import {
   type TextRole,
   type Zoning,
 } from '../schema/index.ts';
+import { newMapBlock } from '../style/neutral.ts';
 import { anglesOf } from './angles.ts';
 import { askFor, type Frame, framed, isAmongPeers, unitOf, usableOf } from './requests.ts';
 
-export type Choice = { subject: string; entity: Entity | null; period: Period; format: FormatId };
+export type Choice = {
+  subject: string;
+  entity: Entity | null;
+  period: Period;
+  format: FormatId;
+  /** That of the person, for the place of a map. Without one, a map is drawn from the contours of the zones. */
+  webmap?: string | null;
+};
 export type Catalogue = {
   subjects: readonly Subject[];
   // Without the retired ones, as the settings give them.
@@ -174,7 +182,9 @@ function fill(
       case 'figure':
         return takeData('figure', 'how-much', want, optional);
       case 'map':
-        return data('chart', 'where');
+        return choice.webmap
+          ? { slot, block: newMapBlock('', base.placement, choice.webmap), role: null }
+          : data('chart', 'where');
       case 'chart':
       case 'table':
         return data(block, question ?? 'who-leads');
@@ -191,7 +201,8 @@ function fill(
   for (const { want, made } of [...slots.filter(isHero), ...required.filter((one) => !isHero(one))])
     made.push(...[take(want, want.optional) ?? []].flat());
   for (const { want, made } of slots) {
-    const isData = ['figure', 'chart', 'map', 'table'].includes(want.block);
+    const isData =
+      ['figure', 'chart', 'table'].includes(want.block) || (want.block === 'map' && !choice.webmap);
     while (made.length < (isData ? want.count : 1)) {
       const more = take(want, true);
       if (!more) break;
@@ -232,9 +243,16 @@ function draftsOf(
   const asked = new Set<string>();
   // Only if no template can be filled.
   let partial: Draft | null = null;
-  for (const angle of anglesOf(indicators, catalogue.zonings, choice.entity)) {
-    // The last one: the versions before are only kept for the pages that use them.
-    const template = catalogue.templates.findLast((one) => one.angle === angle);
+  // The last one: the versions before are only kept for the pages that use them.
+  const templateFor = (angle: Angle) => catalogue.templates.findLast((one) => one.angle === angle);
+  const isMapped = (angle: Angle) => templateFor(angle)?.wants.some(({ block }) => block === 'map') ?? false;
+  const usual = anglesOf(indicators, catalogue.zonings, choice.entity);
+  // The map that the person chose is what they want to see: the pages that show it come first.
+  const angles = choice.webmap
+    ? [...new Set<Angle>(['place', ...usual])].toSorted((a, b) => Number(isMapped(b)) - Number(isMapped(a)))
+    : usual;
+  for (const angle of angles) {
+    const template = templateFor(angle);
     if (!template) continue;
     const { draft, complete } = fill(template, indicators, subject, choice, asked);
     if (!complete) {

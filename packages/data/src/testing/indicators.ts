@@ -88,6 +88,7 @@ export const SETTINGS: AppSettings = {
   subjects: [],
   indicators: [REPAIRS],
   skins: [],
+  ownSkins: [],
   policies: [],
   thresholds: [],
   protectedLayers: [],

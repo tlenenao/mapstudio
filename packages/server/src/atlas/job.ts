@@ -73,7 +73,7 @@ export const atlasKind =
       throw new JobFailed('export-quota');
     const definition = await baseOf(database, author, plan);
     const undrawn = undrawnIn(definition);
-    if (undrawn) throw new JobFailed(undrawn === 'map' ? 'print' : 'page');
+    if (undrawn) throw new JobFailed(undrawn === 'pages' ? undrawn : undrawn === 'map' ? 'print' : 'page');
     /** The thresholds are read each time: one may have been published since. */
     const planOf = async (entities: readonly AtlasEntity[]) => {
       const indicators = [...(await indicatorsOf(definition, deps)).values()];

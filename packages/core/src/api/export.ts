@@ -12,16 +12,11 @@ export const MAX_IMAGES_BYTES = 12 * 1024 * 1024;
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 export const exportOutputSchema = z.enum(['pdf', 'png', 'svg', 'pdf-accessible', 'pdf-printer']);
 export type ExportOutput = z.infer<typeof exportOutputSchema>;
-// The renderer draws one page: of several, the others would be missing without a word.
-export const drawnDocumentSchema = computedDocumentSchema.refine(({ pages }) => pages.length === 1, {
-  path: ['pages'],
-  error: 'several pages cannot be exported yet',
-});
 export const exportRequestSchema = request(
   z
     .strictObject({
       output: exportOutputSchema,
-      document: drawnDocumentSchema,
+      document: computedDocumentSchema,
       // This one alone, at its own size.
       block: idSchema.optional(),
     })
@@ -30,7 +25,12 @@ export const exportRequestSchema = request(
         block === undefined ||
         (output === 'svg' && document.pages.some(({ blocks }) => blocks.some(({ id }) => id === block))),
       { error: 'one block of the page, as SVG only' },
-    ),
+    )
+    // Of several, the others would be missing without a word.
+    .refine(({ output, document }) => document.pages.length === 1 || output.startsWith('pdf'), {
+      path: ['document', 'pages'],
+      error: 'a picture has one page',
+    }),
 );
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
 
@@ -45,7 +45,14 @@ export function exportWarningsOf(value: string | null): ExportWarning[] {
 }
 
 /** The problems of a page that let it be exported. Any other one: something is missing, or it would tell something false. */
-export const PAGE_WARNINGS = ['no-data', 'annotation', 'map-legend', 'missing-alt', 'no-bleed'] as const;
+export const PAGE_WARNINGS = [
+  'no-data',
+  'annotation',
+  'map-legend',
+  'map-image',
+  'missing-alt',
+  'no-bleed',
+] as const;
 
 // Of the maps drawn in an accessible PDF. Two exports at once with 4 MB each take 949 of the 1536 MB of the renderer;
 // with 8 MB, 1431: see the `pdf` job.

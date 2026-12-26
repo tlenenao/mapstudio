@@ -13,14 +13,15 @@ const layerProblems: Record<LayerProblem, string> = {
     'son serveur renvoie vers une autre adresse, que MapStudio ne suit pas. Demandez à la personne qui gère la carte d’y mettre l’adresse finale du service.',
   missing:
     'elle, ou un champ de son dessin, n’existe plus, ou ce dessin est illisible. Choisissez une autre couche ou un autre style.',
-  unreachable: 'son serveur n’a pas répondu, ou pas ce qui était demandé. Rouvrez la carte dans un instant.',
+  unreachable: 'son serveur n’a pas répondu, ou pas ce qui était demandé. Réessayez dans un instant.',
   unsupported:
     'MapStudio ne sait pas lire ce type de couche, un fichier KML par exemple. Publiez ses données en couche d’entités, puis remplacez-la dans la carte.',
 };
 /** The maps: loaded on demand, with them. */
 export const mapTexts = {
   loading: 'La carte arrive…',
-  background: 'Le fond de carte manque ou est incomplet. Rouvrez la carte dans un instant.',
+  stillLoading: 'La carte charge encore. Vous pouvez continuer à travailler.',
+  background: 'Le fond de carte manque ou est incomplet. Réessayez dans un instant.',
   /** Beside the page, for the selected map. */
   settings: {
     move: 'Déplacer la carte',
@@ -36,6 +37,13 @@ export const mapTexts = {
   page: {
     credits: (names: string) => `Cartes : ${names.replace(/\.$/, '')}.`,
     refused: (title: string) => `Vous n’avez pas accès à cette source : ${title || 'sans nom'}.`,
+    period: (names: string) => `Période : ${names}.`,
+    badFilter: (title: string) =>
+      `La couche « ${title || 'sans nom'} » n’est pas affichée : un champ de son filtre n’existe plus, ou n’est pas du bon type. Changez ce filtre.`,
+    notFiltered: (title: string) =>
+      `La couche « ${title || 'sans nom'} » est affichée en entier : MapStudio ne sait pas filtrer ce type de couche. Retirez son filtre, ou masquez la couche.`,
+    noInset:
+      'Le cadre d’une carte en encart manque : les deux cartes n’ont pas la même projection. Déplacez-les toutes les deux ; si cela ne suffit pas, choisissez deux cartes de même projection.',
     noRoom:
       'Le cadre est trop petit : une partie de la légende, l’échelle, le nord ou la carte de localisation manque. Agrandissez le bloc.',
     placeFailed: 'La carte n’a pas pu être cadrée sur le territoire de la page : il n’a pas été lu.',
@@ -44,22 +52,37 @@ export const mapTexts = {
       'Le territoire de la page n’a pas de contour : la carte garde son propre cadrage. Déplacez-la si besoin.',
   },
   picker: {
-    search: 'Chercher une carte du Portal',
-    mine: 'Seulement mes cartes',
+    kinds: {
+      'web-map': {
+        search: 'Chercher une carte du Portal',
+        mine: 'Seulement mes cartes',
+        count: (count: number) =>
+          count === 0
+            ? 'Aucune carte trouvée. Essayez un autre mot.'
+            : count === 30
+              ? 'Voici les 30 premières cartes. Écrivez un mot pour trouver la vôtre.'
+              : `${count} carte${count > 1 ? 's' : ''}`,
+        untitled: 'Carte sans titre',
+      },
+      'feature-layer': {
+        search: 'Chercher des couches du Portal',
+        mine: 'Seulement mes couches',
+        count: (count: number) =>
+          count === 0
+            ? 'Aucun service de couches trouvé. Essayez un autre mot, ou collez une adresse.'
+            : count === 30
+              ? 'Voici les 30 premiers services de couches. Écrivez un mot pour trouver le vôtre.'
+              : `${count} service${count > 1 ? 's' : ''} de couches`,
+        untitled: 'Service sans titre',
+      },
+    },
     searching: 'Recherche en cours…',
-    count: (count: number) =>
-      count === 0
-        ? 'Aucune carte trouvée. Essayez un autre mot.'
-        : count === 30
-          ? 'Voici les 30 premières cartes. Écrivez un mot pour trouver la vôtre.'
-          : `${count} carte${count > 1 ? 's' : ''}`,
     failed: 'Le Portal ne répond pas. Attendez un instant, puis réessayez.',
     denied: 'Le Portal refuse cette recherche. Demandez l’accès à la personne qui le gère.',
-    lost: 'Votre session est terminée. Reconnectez-vous pour choisir une carte.',
+    lost: 'Votre session est terminée. Reconnectez-vous, puis réessayez.',
     retry: 'Réessayer',
     blank: 'Carte vierge',
     blankNote: 'Le fond de carte de votre organisation, sans couche.',
-    untitled: 'Carte sans titre',
     by: (owner: string) => owner && `Par ${owner}`,
     cancel: 'Annuler',
   },
@@ -73,10 +96,12 @@ export const mapTexts = {
     redirected:
       'Le serveur de cette carte renvoie vers une autre adresse, que MapStudio ne suit pas. Demandez à la personne qui gère MapStudio de mettre l’adresse finale dans ses réglages.',
     'not-found': 'Cette carte n’existe plus dans le Portal. Choisissez une autre carte.',
-    unreachable: 'La carte ne répond pas. Rouvrez-la dans un instant.',
+    unreachable: 'La carte ne répond pas. Réessayez dans un instant.',
+    'too-slow':
+      'Cette carte n’est pas arrivée à temps : un de ses serveurs est lent, ou elle a beaucoup de données à charger. Réessayez. Si cela continue, masquez des couches dans le Portal.',
     'too-heavy':
-      'Cette carte est trop lourde pour s’afficher ici. Dans le Portal, retirez des couches ou masquez les moins utiles, puis rouvrez-la.',
-    'context-lost': 'Le navigateur a cessé de dessiner cette carte. Rouvrez-la.',
+      'Cette carte a pris trop de temps à se dessiner. Réessayez dans un instant. Si cela recommence, masquez dans le Portal les couches les moins utiles.',
+    'context-lost': 'Le navigateur a cessé de dessiner cette carte. Réessayez.',
     unsupported:
       'MapStudio ne peut pas donner une échelle à cette carte, ou ne connaît pas sa version. Choisissez une carte en deux dimensions, dans une projection locale en mètres ou en Web Mercator.',
     'sdk-missing':

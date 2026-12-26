@@ -52,15 +52,16 @@ export function objectBlock(
   }
 }
 /** A shape goes first in its slot: it is painted before the others, thus behind them. */
-export function insertObject(draft: Definition, block: ObjectBlock): void {
+export function insertObject(draft: Definition, block: ObjectBlock, page = 0): void {
   if (block.type !== 'shape' || block.placement.mode !== 'grid') {
-    append(draft, block);
+    append(draft, block, page);
     return;
   }
   const template = templateIn(draft);
   const { placement } = block;
-  const slot = template.wants.length > 0 ? slotFor(template, block, pageOf(draft).blocks) : placement.slot;
-  insertBlock(draft, { ...block, placement: { ...placement, slot, order: 0 } });
+  const slot =
+    template.wants.length > 0 ? slotFor(template, block, pageOf(draft, page).blocks) : placement.slot;
+  insertBlock(draft, { ...block, placement: { ...placement, slot, order: 0 } }, page);
 }
 
 type Named = { id: string; name: string; icon: string | null };
@@ -69,8 +70,9 @@ export async function firstIcon(
   definition: Definition,
   indicators: readonly (Named & Pick<Indicator, 'version' | 'keywords'>)[],
   subjects: readonly Named[],
+  page = 0,
 ): Promise<string> {
-  const used = pageOf(definition).blocks.flatMap((block) =>
+  const used = pageOf(definition, page).blocks.flatMap((block) =>
     'data' in block && block.data.from === 'catalogue' ? [block.data.request.indicator] : [],
   );
   const about = [

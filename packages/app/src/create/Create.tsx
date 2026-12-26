@@ -1,12 +1,13 @@
 import type { Entity, Zoning } from '@mapstudio/core';
 import { asksFor, variantsOf } from '@mapstudio/core';
 import { createTrust, type DataClient } from '@mapstudio/data';
+import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import type { DataSession } from '../data/open.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import { Unavailable, useAnswer } from '../SignedIn.tsx';
-import type { Session } from '../session.ts';
+import { firstSkinOf, type Session } from '../session.ts';
 import { createTexts as say } from '../texts/create.ts';
 import { texts } from '../texts.ts';
 import styles from './create.module.css';
@@ -26,7 +27,10 @@ import {
 import { PlaceStep } from './PlaceStep.tsx';
 import { dataOf, loadLayers, loadVariants, Preload } from './preload.ts';
 import { SubjectStep } from './SubjectStep.tsx';
+import type { Checked } from './webmap.ts';
 
+/** How long the pages wait for the map, before they come without it. */
+const PATIENCE_MS = 5000;
 // The keyboard and the screen readers follow from one step to the next.
 const focus = (heading: HTMLElement | null) => heading?.focus();
 
@@ -58,6 +62,28 @@ function useEntityName(data: DataClient, zonings: readonly Zoning[], entity: Ent
   return { entities, name, isWaiting: entity !== null && rows === undefined };
 }
 
+/** What the Portal says of the web map chosen. Null: none, or not known yet. The function asks again. */
+function useWebmap(session: DataSession, webmap: string | null): [Checked | null, () => void] {
+  const [known, setKnown] = useState<{ webmap: string; checked: Checked } | null>(null);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (webmap === null) return;
+    const stop = new AbortController();
+    import('./webmap.ts')
+      .then(({ checkWebmap, clientOf }) =>
+        checkWebmap(clientOf(session), webmap, session.settings, stop.signal),
+      )
+      .catch((): Checked => ({ refused: 'unread' }))
+      .then((checked) => stop.signal.aborted || setKnown({ webmap, checked }));
+    return () => stop.abort();
+  }, [session, webmap, tries]);
+  const again = () => {
+    setKnown(null);
+    setTries((count) => count + 1);
+  };
+  return [known && known.webmap === webmap ? known.checked : null, again];
+}
+
 function Steps({ session }: { session: DataSession }): ReactNode {
   const { settings, data, portalUrl } = session;
   const search = useSearch();
@@ -82,28 +108,54 @@ function Steps({ session }: { session: DataSession }): ReactNode {
         () => {},
       );
   }, [subject]);
+  const [checked, checkAgain] = useWebmap(session, flow.webmap);
+  // The choices whose pages came without their map. They stay so until the person asks: one may be being chosen.
+  const [late, setLate] = useState<string | null>(null);
+  const isLate = late === search;
+  const isAwaited = step === 'variant' && flow.webmap !== null && !checked;
+  useEffect(() => {
+    if (!isAwaited) return;
+    const timer = setTimeout(() => setLate(search), PATIENCE_MS);
+    return () => clearTimeout(timer);
+  }, [isAwaited, search]);
+  const webmap = checked && 'title' in checked && !isLate ? flow.webmap : null;
   const isPlaced = flow.period !== null || entity !== null;
   const choice = useMemo(
-    () => subject && { subject, entity, period: PERIODS[flow.period ?? firstPeriod(subject, settings)] },
-    [subject, entity, flow.period, settings],
+    () =>
+      subject && {
+        ...{ subject, entity, webmap },
+        period: PERIODS[flow.period ?? firstPeriod(subject, settings)],
+      },
+    [subject, entity, webmap, flow.period, settings],
   );
   // The forms first: a map asks for more groups than bars.
   const pages = useMemo(
     () =>
       isLoaded && choice && isKnown
-        ? variantsOf({ ...choice, format: 'a4-portrait' }, catalogueOf(settings)).map(dataOf)
+        ? variantsOf({ ...choice, format: 'a4-portrait' }, catalogueOf(settings, webmap)).map(dataOf)
         : [],
-    [isLoaded, choice, isKnown, settings],
+    [isLoaded, choice, isKnown, webmap, settings],
   );
   // Without waiting for the forms: they change neither the indicators nor their layers.
   useEffect(() => {
-    if (choice) loadLayers(session, asksFor(choice, catalogueOf(settings)));
-  }, [choice, session, settings]);
+    if (choice) loadLayers(session, asksFor(choice, catalogueOf(settings, webmap)));
+  }, [choice, webmap, session, settings]);
 
   const go = (changes: Partial<Flow>, replace = false) =>
     navigate(addressOf({ ...flow, back: null, ...changes }), { replace });
   function shown(): ReactNode {
-    if (step === 'subject' || !subject || !choice) return <SubjectStep offered={settings} flow={flow} />;
+    if (step === 'subject' || !subject || !choice)
+      return (
+        <SubjectStep
+          {...{ session, flow }}
+          offered={settings}
+          onMap={(webmap) => {
+            // The same one, chosen again: its address does not change.
+            if (webmap === flow.webmap) checkAgain();
+            go({ webmap, back: 'subject' }, true);
+          }}
+        />
+      );
     if (step === 'place')
       return (
         <PlaceStep
@@ -113,13 +165,15 @@ function Steps({ session }: { session: DataSession }): ReactNode {
         />
       );
     if (step === 'format' || !format) return <FormatStep flow={flow} />;
-    if (isWaiting) return <p role="status">{texts.loading}</p>;
+    if (isWaiting || (isAwaited && !isLate)) return <p role="status">{texts.loading}</p>;
     return (
       <OnDemand load={loadVariants} notLoaded={say.notLoaded}>
         {({ VariantStep }) => (
           <VariantStep
             // Nothing of another choice stays on the screen.
-            key={search}
+            key={`${search} ${webmap}`}
+            // Of the settings read since: a charter may have been published.
+            firstSkin={firstSkinOf(settings.skins)}
             {...{ session, entityName: name, back: addressOf({ ...flow, back: 'place' }) }}
             choice={{ ...choice, format }}
           />
@@ -165,6 +219,40 @@ function Steps({ session }: { session: DataSession }): ReactNode {
             {leftOut(search, flow).map((what) => (
               <p key={what}>{say.leftOut[what]}</p>
             ))}
+            {flow.webmap !== null && (
+              <p role="status">
+                {!checked
+                  ? isLate
+                    ? say.map.late
+                    : say.map.checking
+                  : 'title' in checked
+                    ? say.map.chosen(checked.title)
+                    : say.map.refused[checked.refused]}
+              </p>
+            )}
+            {(checked ? 'refused' in checked && checked.refused === 'unread' : isLate) && (
+              <Button
+                onPress={() => {
+                  // The pages that are there stay.
+                  if (step === 'variant') setLate(search);
+                  checkAgain();
+                  focus(document.querySelector('main h1'));
+                }}
+              >
+                {say.retry}
+              </Button>
+            )}
+            {isLate && checked && 'title' in checked && (
+              <Button
+                onPress={() => {
+                  setLate(null);
+                  // The button goes away.
+                  focus(document.querySelector('main h1'));
+                }}
+              >
+                {say.map.take}
+              </Button>
+            )}
             {flow.isFilterLeft && <p>{say.filterLeft(entity && { name: name ?? null })}</p>}
           </div>
           {shown()}

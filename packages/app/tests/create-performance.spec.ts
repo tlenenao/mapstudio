@@ -1,3 +1,4 @@
+import { simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test } from './definitions.ts';
 import { expect } from './fixtures.ts';
 import { signIn } from './portal.ts';
@@ -7,17 +8,24 @@ import { openWorkshop } from './workshop.ts';
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 // The clock of the tests replaces the images by a timer.
 test.use({ fixedClock: false });
-for (const isSlow of [true, false])
-  test(`the pages come soon${isSlow ? ', on a slow computer' : ' and leave the screen free'}`, async ({
+for (const [isSlow, webmap] of [
+  [true, ''],
+  [false, ''],
+  // The map comes after the pages, in its frame.
+  [true, WEBMAPS.simple],
+] as const)
+  test(`the pages come soon${isSlow ? ', on a slow computer' : ' and leave the screen free'}${webmap && ', with a map of the Portal'}`, async ({
     page,
     portal,
+    context,
   }) => {
     test.setTimeout(60_000);
     const link = (name: string | RegExp) => page.getByRole('link', { name });
     openWorkshop(portal, new Date());
+    if (webmap) await simulateMaps(context, portal);
     portal.before = () => wait(300);
     await listen(page);
-    await page.goto('/new');
+    await page.goto(`/new${webmap && `?webmap=${webmap}`}`);
     await signIn(page);
     if (isSlow) await slowDown(page);
     await link(/Atelier vélo/).click();

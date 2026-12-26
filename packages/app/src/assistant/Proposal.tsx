@@ -98,7 +98,11 @@ export function Proposal({
   return (
     <section aria-label={say.proposal} className={styles.proposal}>
       {createPortal(
-        <Preview {...{ session, proposed, definitionId, metadata, entityName }} onReady={onDrawn} />,
+        <Preview
+          {...{ session, proposed, definitionId, metadata, entityName }}
+          page={tools.page}
+          onReady={onDrawn}
+        />,
         stage,
       )}
       <ol className={styles.list}>

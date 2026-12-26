@@ -2,14 +2,16 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type ApiError,
   type Definition,
+  type DrawnLayer,
   type LayerPolicy,
   type LayerSetting,
   type MapSettings,
   neutralLayer,
   type ProtectedLayer,
   policyProblems,
+  type WebMap,
+  webMapProblems,
 } from '@mapstudio/core';
-import type { Drawn, WebMap } from './web-map.ts';
 
 /** `seen`: the web maps by item. One that is null, or absent, was not seen. */
 export type Rules = {
@@ -70,7 +72,7 @@ export function* refusalsOf(
   definition: Definition,
   { policies, protectedLayers, maps, seen }: Rules,
   before: Definition | null,
-  passed = new Set<Drawn>(),
+  passed = new Set<DrawnLayer>(),
 ): Generator<Refusal> {
   const known = new Map(before && mapsOf(before).map((map) => [map.id, map]));
   for (const map of mapsOf(definition)) {
@@ -80,28 +82,22 @@ export function* refusalsOf(
     const settings = new Map(layers.map((setting) => [setting.key, setting]));
     const oldSettings = new Map(isSameMap ? old.layers.map((setting) => [setting.key, setting]) : []);
 
-    function* judge(path: string, setting: LayerSetting, facts: Drawn['facts'] | 'map-not-seen') {
+    function* judge(path: string, setting: LayerSetting, facts: DrawnLayer['facts'] | 'map-not-seen') {
       for (const problem of policyProblems({ setting, facts }, policies, { ...maps, protectedLayers }))
         yield {
           ...{ block, kind: problem.kind },
-          path: path.startsWith('/layers/') ? `${path}/${problem.path.replaceAll('.', '/')}` : path,
+          path: `${path}/${problem.path.replaceAll('.', '/')}`,
           ...(setting.key && { layer: setting.key.slice(0, 100) }),
         };
     }
     /** What an item brings by itself. */
-    function* judgeItem(path: string, item: string | null, part: (map: WebMap) => Drawn[]) {
+    function* judgeItem(path: string, item: string | null, part: (map: WebMap) => DrawnLayer[]) {
       if (item === null) return;
       const found = seen.get(item);
-      if (found === 'too-large') {
-        if (protectedLayers.length > 0) yield { block, path, kind: 'map-too-large' as const };
-      } else if (found)
-        for (const one of part(found)) {
-          if (passed.has(one)) continue;
-          const refusals = [...judge(path, neutralLayer(one.key, one.facts.url), one.facts)];
-          if (refusals.length === 0) passed.add(one);
-          yield* refusals;
-        }
-      else if (!before && protectedLayers.length > 0) yield { block, path, kind: 'map-not-seen' as const };
+      if (!found && before) return;
+      const drawn = found === 'too-large' ? 'map-too-large' : found ? part(found) : 'map-not-seen';
+      for (const { key, kind } of webMapProblems(drawn, policies, { ...maps, protectedLayers }, passed))
+        yield { block, path, kind, ...(key && { layer: key.slice(0, 100) }) };
     }
 
     const found = webmap === null ? null : seen.get(webmap);

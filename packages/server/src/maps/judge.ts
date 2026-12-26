@@ -1,11 +1,17 @@
 import { setImmediate as pause } from 'node:timers/promises';
-import { type Definition, MAX_MAPS, protectedLayers, refSchema } from '@mapstudio/core';
+import {
+  type Definition,
+  type DrawnLayer,
+  MAX_MAPS,
+  type Page,
+  protectedLayers,
+  refSchema,
+} from '@mapstudio/core';
 import type { FastifyRequest } from 'fastify';
 import type { createCatalogue } from '../catalogue/store.ts';
 import type { Deployment } from '../deployment.ts';
 import { ApiFailure } from '../failure.ts';
 import { itemsOf, mapsOf, type Rules, refusalsOf } from './check.ts';
-import type { Drawn } from './web-map.ts';
 
 /** The exact versions of the indicators that a definition reads, wherever they are in it. */
 function indicatorsOf(value: unknown, found = new Set<string>()): Set<string> {
@@ -27,12 +33,11 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     definition: Definition,
     isFresh: boolean,
   ): Promise<Rules & { isWhole: boolean }> {
-    const items = new Set(
-      itemsOf(definition, maps)
-        // It bounds what one request asks of the Portal: 4 maps and 4 basemaps, with 10 items each.
-        .slice(0, MAX_MAPS)
-        .flatMap(({ items }) => items),
+    // It bounds what one request asks of the Portal: for each page, 4 maps and 4 basemaps, with 10 items each.
+    const shown = definition.pages.flatMap((page) =>
+      itemsOf({ ...definition, pages: [page] }, maps).slice(0, MAX_MAPS),
     );
+    const items = new Set(shown.flatMap(({ items }) => items));
     const seeing = Promise.all([...items].map(async (item) => [item, await seeMap(item, isFresh)] as const));
     const [{ policies, indicators, isWhole }, seen] = await Promise.all([
       catalogue.protection(indicatorsOf(definition.pages), log),
@@ -40,15 +45,19 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     ]);
     return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
   }
-  /** More maps than the editor allows, unless `before` had as many: removing one is always allowed. */
+  /** More maps in a page than the editor allows, blank or not, unless it had as many `before`: one can always go. */
   function refuseMany(definition: Definition, before: Definition | null): void {
-    const shown = itemsOf(definition, maps);
-    const [first] = shown.slice(MAX_MAPS);
-    if (first && !(before && shown.length <= itemsOf(before, maps).length))
-      throw new ApiFailure('style-refused', { block: first.block, path: '/webmap', kind: 'too-many-maps' });
+    const mapsIn = (page: Page) => mapsOf({ ...definition, pages: [page] });
+    for (const page of definition.pages) {
+      const shown = mapsIn(page);
+      const [first] = shown.slice(MAX_MAPS);
+      const old = before?.pages.find(({ id }) => id === page.id);
+      if (first && !(old && shown.length <= mapsIn(old).length))
+        throw new ApiFailure('style-refused', { block: first.id, path: '/webmap', kind: 'too-many-maps' });
+    }
   }
   async function refuse(definition: Definition, rules: Rules, before: Definition | null): Promise<void> {
-    const passed = new Set<Drawn>();
+    const passed = new Set<DrawnLayer>();
     for (const page of definition.pages)
       for (const block of page.blocks) {
         if (block.type !== 'map') continue;

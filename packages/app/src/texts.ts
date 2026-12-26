@@ -98,6 +98,8 @@ export const texts = {
     conflictEmpty:
       'Cette infographie a été modifiée ailleurs depuis votre dernière visite. Voici ce que cet appareil a gardé.',
     rejectedText: 'Le service refuse vos dernières modifications.',
+    styleRefusedText:
+      'Une carte montre une couche d’une façon que son gestionnaire ne permet pas, ou une couche que MapStudio n’a pas pu vérifier. Changez son style ou ses étiquettes, ou retirez-la, pour enregistrer vos dernières modifications.',
     rejectedEmpty:
       'Le service n’ouvre plus cette infographie, peut-être supprimée. Voici ce que cet appareil a gardé.',
     kept: 'Elles sont conservées sur cet appareil.',
@@ -130,11 +132,12 @@ export const texts = {
     keepTitle: 'Garder votre version ?',
     keep: 'Garder ma version',
     notLoaded: 'Les choix possibles n’ont pas pu être chargés. Vérifiez votre connexion, puis réessayez.',
-    copyMeans: 'La copie contient tout ce que vous voyez. La version enregistrée ne change pas.',
+    copyMeans:
+      'La copie contient tout ce que vous voyez, sauf une carte que MapStudio refuse. La version enregistrée ne change pas.',
     styleRefused:
-      'Une carte est refusée : une de ses couches est montrée d’une façon que son gestionnaire ne permet pas, ou MapStudio n’a pas pu la vérifier. Reprenez la version enregistrée. Ensuite, choisissez un autre style ou retirez la couche ; si la carte est trop grande, retirez-en des couches dans le Portal.',
+      'Une carte est refusée : une de ses couches est montrée d’une façon que son gestionnaire ne permet pas, ou MapStudio n’a pas pu la vérifier. Annulez pour changer son style ou ses étiquettes, ou retirer la couche : l’enregistrement reprendra. Si la carte est trop grande, retirez-en des couches dans le Portal. Vous pouvez aussi reprendre la version enregistrée.',
     onlyCopy:
-      'Cette infographie a été supprimée ailleurs : votre version est la seule qui reste. La copie contient tout ce que vous voyez.',
+      'Cette infographie a été supprimée ailleurs : votre version est la seule qui reste. La copie contient tout ce que vous voyez, sauf une carte que MapStudio refuse.',
     reading: 'Lecture de la version enregistrée…',
     notReverted: (cause: string) =>
       `La version enregistrée n’a pas pu être lue : ${cause}. Votre version reste ici.`,
@@ -265,6 +268,8 @@ export const texts = {
     standfirst: 'Chapô',
     quote: 'Citation',
     note: 'Note de méthode',
+    summary: 'Sommaire',
+    method: 'Notes de méthode',
     pictogram: 'Pictogramme',
     image: 'Image',
     shape: 'Forme',
@@ -275,6 +280,7 @@ export const texts = {
       pictures: 'Images et pictogrammes',
       shapes: 'Formes',
       codes: 'QR code',
+      pages: 'Pages',
     },
     describe: 'Décrire l’image',
     empty: 'La page est vide. Commencez par insérer un bloc.',
@@ -297,7 +303,6 @@ export const texts = {
     sources: 'Sources',
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
-    reopen: (count: number) => (count > 1 ? 'Rouvrir les cartes' : 'Rouvrir la carte'),
     mapsNotLoaded: 'Les cartes n’ont pas pu être chargées. Vérifiez votre connexion, puis réessayez.',
     fullOfMaps: 'Quatre cartes au plus par page. Supprimez-en une pour en insérer une autre.',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
@@ -452,6 +457,8 @@ export const texts = {
     notLoaded: 'Le choix du territoire n’a pas pu être chargé.',
   },
   page: {
+    // Of several, one without a title.
+    numbered: (page: number) => `Page ${page}`,
     title: 'Réglages généraux',
     template: 'Gabarit',
     templates: {
@@ -480,10 +487,20 @@ export const texts = {
       institutional: 'Bandeaux pleins, plusieurs couleurs',
       sober: 'Titres fins, une couleur sur fond pâle',
     } satisfies Record<SkinBase, string>,
+    olderSkin: 'Une version plus récente existe.',
+    importedSkin: 'Importé, visible dans votre liste seulement',
+    importSkin: 'Importer un thème…',
     // The label of the history.
     chosen: (skin: string) => `Habillage : ${skin}`,
     firstSkin:
       'Cette infographie garde son habillage d’origine. En choisir un autre change toute la page, sans toucher aux textes ni aux données.',
+    unreadSkin:
+      'L’habillage de cette infographie n’a pas pu être lu : MapStudio ne répond pas. Il réessaie tout seul. En attendant, la page ne peut être ni affichée ni exportée.',
+    lostSkin:
+      'Votre session a expiré : l’habillage de cette infographie n’a pas pu être lu. En attendant, la page ne peut être ni affichée ni exportée.',
+    refusedSkin:
+      'MapStudio a refusé de lire l’habillage de cette infographie. En attendant, la page ne peut être ni affichée ni exportée.',
+    retry: 'Réessayer',
     goneSkin: 'L’habillage de cette infographie n’est plus disponible. Voici l’habillage Éditorial.',
     notLoaded: 'Les réglages de la page n’ont pas pu être chargés.',
   },
@@ -492,16 +509,20 @@ export const texts = {
     blockTitle: 'Exporter un bloc',
     ofBlock: (name: string) => `Le bloc « ${name} » seul, en SVG, à sa taille et avec son texte.`,
     open: 'Exporter…',
+    preview: 'Aperçu…',
     notLoaded: 'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
     title: 'Exporter la page',
     output: 'Fichier',
     outputs: {
       pdf: 'PDF, pour imprimer et partager',
-      'pdf-accessible': 'PDF accessible, pour les lecteurs d’écran',
+      'pdf-accessible': 'PDF accessible et d’archive, pour les lecteurs d’écran',
       'pdf-printer': 'PDF pour un imprimeur, en quatre encres',
       png: 'PNG, une image',
       svg: 'SVG, un dessin vectoriel',
     },
+    onPage: (page: number, problem: string) => `Page ${page}. ${sentence(problem)}`,
+    onlyPage: (page: number) =>
+      `Ce fichier contient seulement la page ${page}, celle qui est affichée. Pour toutes les pages, choisissez un PDF.`,
     accessible: 'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
     printer: {
       note: 'Avec fond perdu et traits de coupe. Conversion contrôlée par l’application, à faire valider par l’imprimeur.',
@@ -515,6 +536,10 @@ export const texts = {
       },
       mapRefused:
         'la carte ne peut pas être mise dans le fichier pour l’imprimeur. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, simplifiez-la : retirez ses dégradés, surtout le long des lignes, puis ses transparences, ses tons directs ou des couches.',
+      tooLong:
+        'la carte dessine trop d’objets pour le fichier de l’imprimeur. Retirez-en des couches, ou montrez une zone plus petite. Sinon, choisissez « PDF, pour imprimer et partager ».',
+      tooLongPage:
+        'Une page dessine trop d’objets pour le fichier de l’imprimeur. Dans ses cartes, retirez des couches ou montrez une zone plus petite. Sinon, choisissez « PDF, pour imprimer et partager ».',
       failures: {
         'map-refused':
           'Les cartes de la page, ensemble, sont trop lourdes pour le fichier de l’imprimeur. Retirez leurs dégradés, surtout le long des lignes, ou retirez-en une, puis réessayez.',
@@ -605,7 +630,7 @@ export const texts = {
         'le Portal n’a pas montré cette carte à MapStudio, qui n’a pas pu la vérifier. Réessayez dans un instant. Si cela recommence, ouvrez-la dans le Portal pour voir si vous y avez encore accès.',
       'map-too-large':
         'cette carte web est trop grande pour être vérifiée. Dans le Portal, retirez-en des couches ou des dessins, puis réessayez.',
-      'too-many-maps': 'la page a plus de quatre cartes. Retirez celles qui sont en trop, puis réessayez.',
+      'too-many-maps': 'sa page a plus de quatre cartes. Retirez celles qui sont en trop, puis réessayez.',
     },
     notMade: 'La page n’a pas pu être préparée. Rechargez l’application, puis réessayez.',
     failures: {
@@ -697,6 +722,7 @@ export const texts = {
       changed: 'Les données ont changé pendant la lecture.',
       refused: 'Cette demande ne peut pas être calculée.',
     },
+    allPages: 'Toutes les pages du document comptent ensemble, comme une seule.',
     refusals: {
       'unknown-field': 'Un champ de cet indicateur n’existe pas dans la couche.',
       'unknown-dimension': 'Ce regroupement n’existe pas pour cet indicateur.',

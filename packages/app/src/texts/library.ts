@@ -5,11 +5,7 @@ export const libraryTexts = {
   // With nothing on it, in the format chosen beside.
   blank: 'Page vide',
   creating: 'Création en cours…',
-  manage: {
-    indicators: 'Gérer les sujets et les indicateurs',
-    policies: 'Gérer les politiques des couches',
-    all: 'Gérer les sujets, les indicateurs et les politiques',
-  },
+  manage: 'Gérer le catalogue',
   tabs: 'Infographies',
   mine: 'Mes infographies',
   shared: 'Partagées avec moi',
@@ -19,7 +15,14 @@ export const libraryTexts = {
     count === 0
       ? 'Aucun titre ne correspond à cette recherche.'
       : `${count} ${count > 1 ? 'infographies trouvées' : 'infographie trouvée'}${hasMore ? ', et d’autres à afficher' : ''}.`,
-  empty: 'Aucune infographie pour l’instant. Créez la première avec « Nouvelle infographie ».',
+  empty:
+    'Aucune infographie pour l’instant. Créez la première avec « Nouvelle infographie », ou partez d’un modèle rempli avec « Voir un exemple ».',
+  examples: {
+    see: 'Voir un exemple',
+    list: 'Exemples',
+    help: 'Données imaginaires. Choisir un exemple en crée une copie à vous, que vous pouvez modifier.',
+    notLoaded: 'L’exemple n’a pas pu être chargé. Rechargez la page, puis réessayez.',
+  },
   emptyShared:
     'Personne n’a encore partagé d’infographie avec vous. Pour partager, l’auteur choisit « Partager » dans sa bibliothèque, puis un groupe du Portal dont vous faites partie.',
   changed: (at: string) => `modifiée ${at}`,

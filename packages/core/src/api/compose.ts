@@ -47,7 +47,7 @@ const blockResultSchema = z.strictObject({
   shapes: zoneShapesSchema.nullable(),
 });
 
-const { name, sentence } = indicatorSchema.shape;
+const { name, definition, sentence } = indicatorSchema.shape;
 /** A page to compose, with its figures: aggregated and already masked. Neither a row, nor a token, nor the address of a layer. */
 export const composeRequestSchema = z
   .unknown()
@@ -81,7 +81,7 @@ export const composeRequestSchema = z
         indicators: z
           .array(
             z.strictObject({
-              ...{ ref: refSchema, name, sentence },
+              ...{ ref: refSchema, name, definition, sentence },
               dimensions: z.array(z.strictObject({ id: idSchema, zoning: idSchema.nullable() })).max(100),
             }),
           )

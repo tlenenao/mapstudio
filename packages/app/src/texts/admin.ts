@@ -12,6 +12,12 @@ const sorts = {
     empty: 'Aucun indicateur pour l’instant.',
     creating: 'Nouvel indicateur',
   },
+  skin: {
+    tab: 'Habillages',
+    create: 'Créer un habillage',
+    empty: 'Aucun habillage de l’organisation pour l’instant. Ceux de MapStudio restent proposés.',
+    creating: 'Nouvel habillage',
+  },
   'layer-policy': {
     tab: 'Politiques des couches',
     create: 'Créer une politique',
@@ -31,9 +37,14 @@ export const texts = {
     'Aucune projection n’est choisie pour les cartes schématiques : chacune garde celle de sa couche. La personne qui installe MapStudio peut en choisir une dans les réglages du déploiement.',
   noAccess: {
     title: 'Vous n’avez pas accès à cet écran',
-    text: 'Il sert à publier les sujets, les indicateurs et les politiques des couches. Demandez ce droit à la personne qui gère MapStudio.',
+    text: 'Il sert à publier les sujets, les indicateurs, les habillages et les politiques des couches. Demandez ce droit à la personne qui gère MapStudio.',
   },
   sorts,
+  charter: { create: 'Écrire la charte de l’organisation', name: 'Charte de l’organisation' },
+  operations: {
+    tab: 'Exploitation',
+    notLoaded: 'Cet onglet n’a pas pu être chargé. Rechargez la page si l’erreur persiste.',
+  },
   // Beside the catalogue: each one is loaded when it is opened.
   screens: { transfer: 'Transfert', audit: 'Journal' },
   noScreen: 'Cet écran n’a pas pu s’ouvrir. Rechargez la page.',

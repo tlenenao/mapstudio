@@ -6,6 +6,7 @@ import {
   type FormatId,
   formatIdSchema,
   layerId,
+  MAP_TEMPLATES,
   type Period,
   readEntry,
   TEMPLATES,
@@ -33,13 +34,19 @@ export type Flow = {
   back: Step | null;
   /** That of the map this person comes from. Only compared with those of the indicators: nothing is asked of it. */
   layer: string | null;
+  /** Of the Portal, for the pages that show a map. Checked before it is used: see `webmap.ts`. */
+  webmap: string | null;
   /** The map had a filter. The figures are without it: this is said at every step. */
   isFilterLeft: boolean;
 };
 export type Offered = Pick<AppSettings, 'subjects' | 'indicators' | 'zonings' | 'thresholds'>;
 
-export const catalogueOf = ({ subjects, indicators, zonings, thresholds }: Offered): Catalogue => ({
-  ...{ subjects, indicators, zonings, thresholds, templates: TEMPLATES },
+export const catalogueOf = (
+  { subjects, indicators, zonings, thresholds }: Offered,
+  webmap: string | null = null,
+): Catalogue => ({
+  ...{ subjects, indicators, zonings, thresholds },
+  templates: webmap === null ? TEMPLATES : [...TEMPLATES, ...MAP_TEMPLATES],
 });
 /** Those that have something to show, from this layer if there is one. */
 export const subjectsOf = ({ subjects, indicators }: Offered, layer: string | null = null) =>
@@ -80,7 +87,7 @@ export function periodFor(
 
 const NOTHING: Flow = {
   ...{ subject: null, entity: null, period: null, format: null, back: null },
-  ...{ layer: null, isFilterLeft: false },
+  ...{ layer: null, webmap: null, isFilterLeft: false },
 };
 const isUnread = (ignored: readonly string[]) => ignored.includes('*') || ignored.includes('v');
 
@@ -107,20 +114,24 @@ export function readFlow(search: string, offered: Offered, isTrusted: (address: 
   const subject = asked ?? (ofLayer.length === 1 ? (ofLayer[0]?.id ?? null) : null);
   const zonings = subject === null ? offered.zonings : zoningsFor(subject, offered);
   const entity = zonings.some(({ id }) => id === entry.entity?.level) ? entry.entity : null;
+  const webmap = oneOf(
+    params.getAll('webmap').filter((id) => /^[\da-f]{32}$/.test(id)),
+    'webmap',
+  );
   const isFilterLeft = entry.filter.length > 0 || entry.ignored.includes('filter');
-  if (subject === null) return { ...NOTHING, entity, layer, isFilterLeft };
+  if (subject === null) return { ...NOTHING, entity, layer, webmap, isFilterLeft };
   // A layer and a place answer the first two questions.
   const usual = asked === null && entity ? periodFor(subject, entity, offered) : null;
   return {
-    ...{ subject, entity, layer, isFilterLeft },
+    ...{ subject, entity, layer, webmap, isFilterLeft },
     period: oneOf(PERIOD_IDS, 'period') ?? usual,
     format: oneOf(formatIdSchema.options, 'format'),
     back: oneOf(STEPS, 'step'),
   };
 }
 export function addressOf(flow: Partial<Flow>): string {
-  const { subject, entity, period, format, back, layer, isFilterLeft } = flow;
-  const said = Object.entries({ subject, ...entity, period, format, step: back, layer });
+  const { subject, entity, period, format, back, layer, webmap, isFilterLeft } = flow;
+  const said = Object.entries({ subject, ...entity, period, format, step: back, layer, webmap });
   const search = new URLSearchParams(said.flatMap(([key, value]) => (value ? [[key, value]] : [])));
   // Without a value, as an application does for a filter that it cannot write.
   if (isFilterLeft) search.set('filter', '');

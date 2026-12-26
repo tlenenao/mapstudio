@@ -2,6 +2,7 @@ import { type CatalogueKind, catalogueContentSchemas } from '@mapstudio/core';
 import { Banner, Button, Dialog } from '@mapstudio/ui';
 import { type ComponentType, type ReactNode, useCallback } from 'react';
 import type { DataSession } from '../data/open.ts';
+import { OnDemand } from '../OnDemand.tsx';
 import { useAnswer } from '../SignedIn.tsx';
 import { texts } from '../texts/admin.ts';
 import { labels } from '../texts/admin-labels.ts';
@@ -30,9 +31,17 @@ function WithData({ load, ...props }: FormProps & { load: () => Promise<DataForm
 const indicatorForm = async () => (await import('./IndicatorCheck.tsx')).IndicatorForm;
 const policyForm = async () => (await import('./PoliciesTab.tsx')).PolicyForm;
 
+const loadSkinForm = () => import('../themes/SkinForm.tsx');
+const SkinPanel = (props: FormProps) => (
+  <OnDemand load={loadSkinForm} notLoaded={texts.form.notLoaded}>
+    {({ default: SkinForm }) => <SkinForm {...props} />}
+  </OnDemand>
+);
+
 /** That of each tab. This module loads on demand: `Admin` only shows the lists at first. */
 export const FORMS: Partial<Record<CatalogueKind, ComponentType<FormProps>>> = {
   subject: SubjectForm,
+  skin: SkinPanel,
   indicator: (props) => <WithData {...props} load={indicatorForm} />,
   'layer-policy': (props) => <WithData {...props} load={policyForm} />,
 };

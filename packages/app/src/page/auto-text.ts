@@ -25,7 +25,7 @@ import { texts } from '../texts.ts';
 import type { BlockProblem, ComposeInput, Composition } from './compose.ts';
 
 /** What the texts say of an indicator: the renderer is given no more. */
-type Named = Pick<Indicator, 'name' | 'sentence'> & {
+type Named = Pick<Indicator, 'id' | 'name' | 'definition' | 'sentence'> & {
   dimensions: readonly Pick<Indicator['dimensions'][number], 'id' | 'zoning'>[];
 };
 /** What the texts need beside the data. */

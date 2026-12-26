@@ -44,6 +44,28 @@ export const createTexts = {
   },
   ofLayer: 'Ces sujets viennent de la couche de votre carte.',
   allSubjects: 'Voir tous les sujets',
+  map: {
+    title: 'Une carte ArcGIS',
+    hint: 'Facultatif. Choisissez-la avant le sujet : les pages la montreront, sur le lieu choisi.',
+    choose: 'Choisir une carte',
+    other: 'Choisir une autre carte',
+    remove: 'Retirer la carte',
+    checking: 'Vérification de la carte…',
+    // The pages come without waiting for it.
+    late: 'Le Portal n’a pas encore montré votre carte. Voici les pages sans elle : choisissez-en une, attendez encore, ou réessayez.',
+    take: 'Voir les pages avec cette carte',
+    chosen: (title: string) => `Carte choisie : ${title || 'sans titre'}.`,
+    refused: {
+      protected:
+        'Cette carte n’est pas reprise : elle montre une couche dont les petits nombres sont protégés. Choisissez-en une autre, ou continuez sans elle.',
+      unknown:
+        'Cette carte n’est pas reprise : MapStudio ne peut pas vérifier une de ses couches, qui montre peut-être des petits nombres protégés. Dans le Portal, retirez cette couche, ou choisissez une autre carte.',
+      'too-large':
+        'Cette carte n’est pas reprise : elle est trop grande pour être vérifiée. Dans le Portal, retirez-en des couches ou des dessins, ou choisissez une autre carte.',
+      unread:
+        'Cette carte n’est pas reprise : le Portal ne la donne pas. Réessayez, choisissez-en une autre, ou continuez sans elle.',
+    },
+  },
   notLoaded: 'Les points de départ n’ont pas pu être préparés.',
   preparing: 'Préparation en cours…',
   ready: (count: number) =>
@@ -56,6 +78,7 @@ export const createTexts = {
   notDrawn: 'Cette page n’a pas pu être dessinée.',
   retry: 'Réessayer',
   retryOne: (name: string) => `Réessayer « ${name} »`,
+  retryMap: (name: string) => `Réessayer la carte de « ${name} »`,
   creating: 'Création en cours…',
   perhapsCreated:
     'MapStudio n’a pas confirmé la création : l’infographie existe peut-être déjà. Regardez dans la bibliothèque avant de recommencer.',

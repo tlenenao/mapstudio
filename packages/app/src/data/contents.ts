@@ -9,6 +9,5 @@ export const contentsOf = ({
 }: Pick<DataSession, 'auth' | 'portalUrl' | 'settings'>): PortalContents =>
   createPortalContents({
     ...{ tokens: auth, portalUrl, trustedUrls: [portalUrl, ...settings.trustedUrls] },
-    // Only for the backgrounds, which nobody asks for yet.
-    ...{ basemap: null, printUrl: null },
+    ...{ basemap: settings.maps.basemap, printUrl: settings.maps.printUrl },
   });

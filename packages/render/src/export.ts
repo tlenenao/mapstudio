@@ -6,8 +6,19 @@ import { failure } from './failure.ts';
 import { pdfToPng, pngSheet } from './png.ts';
 import type { PrinterResult } from './printer.ts';
 
-const exportTimeout = (document: ComputedDocument): number =>
-  formatOf(document).id.startsWith('a3') ? 60_000 : 15_000;
+const mapsOf = ({ pages }: ComputedDocument) =>
+  pages
+    .flatMap(({ blocks }) => blocks)
+    .filter(({ content }) => content.kind === 'map' && content.files.pdf !== null);
+
+// An A4 page should take 15 s, and four of them are twice an A3 one. For a printer, the thousands of drawings of a map
+// are read several times, converted, then checked: 5 to 8 s, and 15 on a busy machine. It has the time of an A3 page.
+const exportTimeout = (document: ComputedDocument, isForPrinter: boolean): number =>
+  document.pages.length > 1 ||
+  formatOf(document).id.startsWith('a3') ||
+  (isForPrinter && mapsOf(document).length > 0)
+    ? 60_000
+    : 15_000;
 
 /** One place and one timeout for the whole file. `signal` cancels it, even while it waits for its turn. */
 function make<File>(
@@ -15,8 +26,9 @@ function make<File>(
   document: ComputedDocument,
   signal: AbortSignal | undefined,
   file: (making: Making) => Promise<File>,
+  isForPrinter = false,
 ): Promise<File> {
-  const timeoutMs = exportTimeout(document);
+  const timeoutMs = exportTimeout(document, isForPrinter);
   return browsers.make(
     async ({ open, signal }) => {
       let printedAt = Number.POSITIVE_INFINITY;
@@ -35,10 +47,8 @@ function make<File>(
         // Otherwise the page itself is slow, and to remove a map would not help.
         const late = (error as { statusCode?: number }).statusCode === 504;
         const slowMaps = performance.now() - printedAt > timeoutMs / 2;
-        const maps = document.pages[0]?.blocks.filter(
-          ({ content }) => content.kind === 'map' && content.files.pdf !== null,
-        );
-        if (late && slowMaps && maps?.length)
+        const maps = mapsOf(document);
+        if (late && slowMaps && maps.length > 0)
           throw Object.assign(failure(422, 'The maps take too long'), {
             block: maps.length === 1 ? maps[0]?.id : undefined,
           });
@@ -69,4 +79,4 @@ export const exportPrinterFile = (
   signal?: AbortSignal,
   profile?: string,
 ): Promise<PrinterResult> =>
-  make(browsers, document, signal, (making) => exportPrinterPdf(making, document, profile));
+  make(browsers, document, signal, (making) => exportPrinterPdf(making, document, profile), true);

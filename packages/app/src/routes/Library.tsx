@@ -2,6 +2,7 @@ import { type DefinitionSummary, type FormatId, formatIdSchema, newDefinition } 
 import { Banner, Button } from '@mapstudio/ui';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
+import { Examples } from '../examples/Examples.tsx';
 import { keepFocus } from '../focus.ts';
 import { Item, linkOf, nameOf } from '../library/Item.tsx';
 import { addressOf, placeOf, Tabs } from '../library/Tabs.tsx';
@@ -18,8 +19,6 @@ import styles from './library.module.css';
 
 // That of the service, which gives more when several have the date of the last one.
 const PAGE = 50;
-// In words: the skins themselves would weigh here.
-const FIRST_SKIN = 'editorial@1';
 const TYPING_MS = 250;
 
 // On demand: few people open it.
@@ -43,9 +42,9 @@ function problemOf(error: unknown, textOf: (cause: string) => string, action?: R
 export default function Library({
   session,
 }: {
-  session: Pick<Session, 'auth' | 'rights' | 'openData'>;
+  session: Pick<Session, 'auth' | 'rights' | 'openData' | 'firstSkin'>;
 }): ReactNode {
-  const { auth, rights } = session;
+  const { auth, rights, firstSkin } = session;
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [, navigate] = useLocation();
   const { scope, search } = placeOf(useSearch());
@@ -60,9 +59,6 @@ export default function Library({
   shownNow.current = shown;
   // Those of the bin, out of the list at once. They keep their place in it, for who changes their mind.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  // The link says what the person finds there.
-  const [indicators, policies] = [rights.includes('indicators'), rights.includes('settings')];
-  const managed = indicators && policies ? 'all' : indicators ? 'indicators' : policies && 'policies';
   const [message, setMessage] = useState<Message & { count: number }>({ text: '', tone: 'info', count: 0 });
   // Apart from `message`: a reading says nothing about the actions, nor they about it.
   const [unread, setUnread] = useState<(Omit<Message, 'tone'> & { turn: number }) | null>(null);
@@ -166,7 +162,7 @@ export default function Library({
       say.creating,
       async () => {
         const definition = newDefinition('page-1', format);
-        definition.parameters.theme = FIRST_SKIN;
+        definition.parameters.theme = firstSkin;
         return (await api.create(definition, null)).id;
       },
       say.notCreated,
@@ -269,7 +265,8 @@ export default function Library({
           </select>
         </label>
         <Button onPress={() => void create()}>{say.blank}</Button>
-        {managed && <Link href="/admin">{say.manage[managed]}</Link>}
+        {rights.length > 0 && <Link href="/admin">{say.manage}</Link>}
+        <Examples api={api} open={open} />
       </div>
       <Tabs scope={scope} search={search} />
       {isBin ? (

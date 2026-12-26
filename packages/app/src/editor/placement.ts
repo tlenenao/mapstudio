@@ -13,14 +13,23 @@ import {
   templateIn,
   withinPage,
 } from '@mapstudio/core';
+import { followed } from '../page/compose.ts';
 
 export type Span = { cols: number; rows: number };
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-const find = (draft: Definition, id: string) => pageOf(draft).blocks.find((block) => block.id === id);
+/** The page that holds a block. */
+export const pageWith = (definition: Definition, id: string): Page =>
+  definition.pages.find(({ blocks }) => blocks.some((block) => block.id === id)) ?? pageOf(definition);
+const find = (draft: Definition, id: string) => pageWith(draft, id).blocks.find((block) => block.id === id);
 
 // Beyond its slot, a size would change nothing on the page.
-export function clampSpan(definition: Definition, slot: SlotId, { cols, rows }: Span): Span {
-  const area = slotsOf(pageOf(definition), templateIn(definition), definition.parameters.format)[slot];
+export function clampSpan(
+  definition: Definition,
+  slot: SlotId,
+  { cols, rows }: Span,
+  page = pageOf(definition),
+): Span {
+  const area = slotsOf(page, templateIn(definition), definition.parameters.format)[slot];
   // A slot that gave its place away has no cells, and one may end within a cell.
   return {
     cols: clamp(cols, 1, Math.max(1, area.cols)),
@@ -36,7 +45,8 @@ const number = (blocks: ReturnType<typeof blocksOfSlot>) =>
 // `index`: the rank of the block once moved. Only the ranks that change are written.
 function place(draft: Definition, block: Block, slot: SlotId, index: number): void {
   if (block.placement.mode !== 'grid') return;
-  const present = blocksOfSlot(pageOf(draft), slot);
+  const page = pageWith(draft, block.id);
+  const present = blocksOfSlot(page, slot);
   const others = present.filter(({ id }) => id !== block.id);
   const rank = clamp(index, 0, others.length);
   if (present[rank]?.id === block.id) return;
@@ -45,7 +55,7 @@ function place(draft: Definition, block: Block, slot: SlotId, index: number): vo
   if (left !== slot) block.placement.slot = slot;
   number(others);
   // Without the gap, the same page is the same definition, whatever the path of the block.
-  if (left !== slot) number(blocksOfSlot(pageOf(draft), left));
+  if (left !== slot) number(blocksOfSlot(page, left));
 }
 
 export function moveBlock(draft: Definition, id: string, slot: SlotId, index: number): void {
@@ -58,8 +68,9 @@ export function stepBlock(draft: Definition, id: string, by: 1 | -1): void {
   const block = find(draft, id);
   if (block?.placement.mode !== 'grid') return;
   const { slot } = block.placement;
-  const count = (of: SlotId) => blocksOfSlot(pageOf(draft), of).length;
-  const index = blocksOfSlot(pageOf(draft), slot).findIndex((other) => other.id === id) + by;
+  const page = pageWith(draft, id);
+  const count = (of: SlotId) => blocksOfSlot(page, of).length;
+  const index = blocksOfSlot(page, slot).findIndex((other) => other.id === id) + by;
   if (index >= 0 && index < count(slot)) {
     place(draft, block, slot, index);
     return;
@@ -71,8 +82,8 @@ export function stepBlock(draft: Definition, id: string, by: 1 | -1): void {
 }
 
 /** Where a block without a place would have one, the largest slot first. Null: nowhere. */
-export function roomFor(definition: Definition): (block: Block) => SlotId | null {
-  const page = pageOf(definition);
+export function roomFor(definition: Definition, rank = 0): (block: Block) => SlotId | null {
+  const page = pageOf(definition, rank);
   const template = templateIn(definition);
   const lostWith = (blocks: Block[]) =>
     layoutPage(
@@ -111,7 +122,7 @@ export function roomFor(definition: Definition): (block: Block) => SlotId | null
 export function resizeBlock(draft: Definition, id: string, span: Span): void {
   const block = find(draft, id);
   if (block?.placement.mode !== 'grid') return;
-  const next = clampSpan(draft, block.placement.slot, span);
+  const next = clampSpan(draft, block.placement.slot, span, pageWith(draft, id));
   const now = block.placement.span;
   if (now?.cols !== next.cols || now.rows !== next.rows) block.placement.span = next;
 }
@@ -129,19 +140,25 @@ export function moveFreeBlock(draft: Definition, id: string, x: number, y: numbe
 }
 
 // A block of the grid is inserted at its own rank.
-export function insertBlock(draft: Definition, block: Block): void {
-  const { blocks } = pageOf(draft);
+export function insertBlock(draft: Definition, block: Block, page = 0): void {
+  const { blocks } = pageOf(draft, page);
   blocks.push(block);
   const added = blocks.at(-1) as Block;
   if (added.placement.mode === 'grid') place(draft, added, added.placement.slot, added.placement.order);
 }
 
 export function removeBlocks(draft: Definition, ids: readonly string[]): void {
-  const { blocks } = pageOf(draft);
-  for (let at = blocks.length - 1; at >= 0; at--)
-    if (ids.includes((blocks[at] as Block).id)) blocks.splice(at, 1);
-  for (const block of blocks)
-    if (block.type === 'map' && block.link && ids.includes(block.link.block)) block.link = null;
+  for (const { blocks } of draft.pages) {
+    for (const block of blocks) {
+      if (block.type !== 'map' || !block.link || !ids.includes(block.link.block)) continue;
+      // What it showed was that of the other one.
+      const { extent } = followed(block, blocks);
+      block.extent = extent === 'auto' ? extent : { ...extent };
+      block.link = null;
+    }
+    for (let at = blocks.length - 1; at >= 0; at--)
+      if (ids.includes((blocks[at] as Block).id)) blocks.splice(at, 1);
+  }
 }
 
 export const spanOf = (grid: Grid, { width, height }: Pick<Rect, 'width' | 'height'>): Span => ({

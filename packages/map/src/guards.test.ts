@@ -483,6 +483,7 @@ test('only the servers of the settings get a token in a printed map, that of now
         additionalTokens: [{ url: LAYER, token: 'before' }, { token: 'before' }],
       },
       { url: LAYER, title: 'without' },
+      { url: OPEN, token: 'before' },
       { url: `${LAYER}?Token=before&a=1#token=before`, Token: 'before' },
       { url: foreign, styleUrl: LAYER, token: 'before' },
       { url: LAYER, styleUrl: foreign, token: 'before' },
@@ -502,6 +503,8 @@ test('only the servers of the settings get a token in a printed map, that of now
     { url: `${foreign}?a=1` },
     { styleUrl: `${foreign}/root.json`, additionalTokens: [{ url: LAYER, token: 'good' }, {}] },
     { url: LAYER, title: 'without' },
+    // A public one is read by the print service without any.
+    { url: OPEN },
     { url: `${LAYER}?a=1`, Token: 'good' },
     { url: foreign, styleUrl: LAYER },
     { url: LAYER, styleUrl: foreign },
@@ -596,9 +599,9 @@ test('a server that has not answered for a while is the one to blame', async () 
   answers[0]?.();
   await first;
   at(20);
-  expect(traffic.isSilent()).toBe(true);
+  expect(traffic.state()).toBe('silent');
 });
-test('requests that are still answered are those of a heavy map', async () => {
+test('requests that are still answered are those of a slow server, or of a map with much to ask', async () => {
   const { traffic, ask, answers, at } = trafficAt();
   const first = ask();
   void ask();
@@ -606,11 +609,20 @@ test('requests that are still answered are those of a heavy map', async () => {
   answers[0]?.();
   await first;
   at(20);
-  expect(traffic.isSilent()).toBe(false);
+  expect(traffic.state()).toBe('slow');
+});
+test('the last answer has just come: the servers took the time, not the drawing', async () => {
+  const { traffic, ask, answers, at } = trafficAt();
+  const only = ask();
+  at(19);
+  answers[0]?.();
+  await only;
+  at(20);
+  expect(traffic.state()).toBe('slow');
 });
 test('nothing is awaited: the drawing itself is slow', async () => {
   const { traffic, at } = trafficAt();
   await expect(traffic.during(() => Promise.reject(new Error('refused')))).rejects.toThrow('refused');
   at(20);
-  expect(traffic.isSilent()).toBe(false);
+  expect(traffic.state()).toBe('idle');
 });

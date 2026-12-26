@@ -1,4 +1,4 @@
-import type { AppSettings } from '@mapstudio/core';
+import { type AppSettings, CHARTER_SKIN, DEFAULT_CHARTER } from '@mapstudio/core';
 import { LOCATED, PARTS } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
 import { test } from './definitions.ts';
@@ -80,6 +80,40 @@ test('four clicks lead from a subject to an infographic open in the editor', asy
   await expectNoLeak(page, portal);
 });
 
+test('an infographic of the first steps takes a second page, which is saved with the first', async ({
+  page,
+  portal,
+  service,
+}) => {
+  openWorkshop(portal);
+  await open(page, AT_VARIANTS);
+  await ready(page);
+  await variants(page)
+    .nth(1)
+    .getByRole('button', { name: /^Choisir/ })
+    .click();
+  await button(page, 'Ajouter une page').click();
+  await expect(page.getByRole('option', { name: 'Page 2', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Titre', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
+  await page.keyboard.type('La suite');
+  await page.keyboard.press('Escape');
+  const pages = () => [...service.definitions.values()].flatMap(({ definition }) => definition.pages);
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => void dispatchEvent(new Event('online')));
+      return JSON.stringify(pages()[1]?.blocks);
+    })
+    .toContain('La suite');
+  expect(pages()).toHaveLength(2);
+  expect(pages()[0]?.blocks.length).toBeGreaterThan(2);
+  await page.getByRole('option').first().click();
+  await expect(page.getByRole('main')).toContainText('+11,1');
+});
+
 test('the keyboard is enough', async ({ page, portal, service }) => {
   openWorkshop(portal);
   await open(page);
@@ -114,6 +148,37 @@ test('the keyboard is enough', async ({ page, portal, service }) => {
   await expect(button(page, 'Exporter…')).toBeVisible();
   const [definition] = [...service.definitions.values()].map(({ definition }) => definition);
   expect(definition?.parameters).toMatchObject({ format: 'slide', entity: { level: 'zone' } });
+});
+
+test('the pages to start from have the charter of the organisation', async ({ page, portal, service }) => {
+  openWorkshop(portal);
+  const RED = '#a01030';
+  const colors = { ...DEFAULT_CHARTER.colors, primary: RED };
+  const { settings } = portal;
+  let version = 3;
+  portal.settings = () => ({
+    ...settings(),
+    skins: [
+      {
+        ...{ id: CHARTER_SKIN, version, name: 'Charte', base: 'institutional' },
+        charter: { ...DEFAULT_CHARTER, colors },
+      },
+    ],
+  });
+  await open(page, '/');
+  await expect(heading(page)).toHaveText('Bibliothèque');
+  // Published since the arrival.
+  version = 4;
+  await button(page, 'Nouvelle infographie').click();
+  await toVariants(page);
+  await ready(page);
+  await expect(drawn(page).first().locator(`[fill="${RED}"]`).first()).toBeAttached();
+  await button(page, /^Choisir/)
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/e\/[^/]+$/);
+  const [record] = service.definitions.values();
+  expect(record?.definition.parameters.theme).toBe(`${CHARTER_SKIN}@4`);
 });
 
 test('another format is composed from what is there', async ({ page, portal }) => {

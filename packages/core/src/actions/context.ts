@@ -20,6 +20,8 @@ import { type ActionName, type AssistContext, MAX_CONTEXT } from './catalogue.ts
 
 export type ContextInput = {
   definition: Definition;
+  /** From 0, the page shown: the only one that is told. */
+  page: number;
   selection: readonly string[];
   request: string;
   can: readonly ActionName[];
@@ -101,10 +103,10 @@ function matchOf({ name, keywords }: Indicator, asked: ReadonlySet<string>): num
 }
 const idOf = (ref: string) => ref.split('@')[0] as string;
 /** Those of the page first: only the first dimensions can be chosen. */
-function rankedIndicators({ definition, settings, request }: ContextInput) {
+function rankedIndicators({ definition, page, settings, request }: ContextInput) {
   // By identifier: the page may use an older version.
   const shown = new Set(
-    pageOf(definition).blocks.flatMap((block) => {
+    pageOf(definition, page).blocks.flatMap((block) => {
       const asked = requestOf(block);
       return asked ? [asked.indicator, ...asked.with].map(idOf) : [];
     }),
@@ -173,7 +175,7 @@ export function contextOf(input: ContextInput): Known {
   const { definition, settings, can, templates, kinds } = input;
   const { format, theme, subject, entity, period } = definition.parameters;
   const chosen = new Set(input.selection);
-  const page = pageOf(definition);
+  const page = pageOf(definition, input.page);
   const kept = new Set(firstWith(inOrder(page), ({ id }) => chosen.has(id)).slice(0, MAX.blocks));
   const blocks = inOrder(page).filter((block) => kept.has(block));
 

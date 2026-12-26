@@ -17,8 +17,7 @@ import {
 import { type DataBlock, isData } from '../data/bindings.ts';
 import { insertBlock } from '../editor/placement.ts';
 
-/** The summary and the method of a publication are not written block by block. */
-export type WrittenRole = Exclude<BlockOf<'text'>['role'], 'summary' | 'method'>;
+export type WrittenRole = BlockOf<'text'>['role'];
 export const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
 
 function groupFor({ dimensions: [dimension], date }: Indicator): GroupBy {
@@ -56,50 +55,56 @@ export function dataBlock(type: DataBlock['type'], id: string, indicator: Indica
 const SLOTS: Record<WrittenRole, SlotId> = {
   ...{ overline: 'banner', title: 'banner', subtitle: 'banner', standfirst: 'banner' },
   ...{ body: 'main', quote: 'main', takeaways: 'side', note: 'footer', sources: 'footer' },
+  ...{ summary: 'main', method: 'main' },
 };
+const AUTO: readonly WrittenRole[] = ['takeaways', 'summary', 'method'];
 export const emptyText = (role: WrittenRole, id: string): Block => ({
-  // The takeaways come from the data. The others are written by the author, who may ask for the automatic one.
-  ...{ id, type: 'text', role, mode: role === 'takeaways' ? 'auto' : 'locked', alt: null, text: [] },
+  // Those come from the data and the pages. The others are written by the author, who may ask for the automatic one.
+  ...{ id, type: 'text', role, mode: AUTO.includes(role) ? 'auto' : 'locked', alt: null, text: [] },
   placement: { mode: 'grid', slot: SLOTS[role], order: 0, span: null },
 });
 /** Those that the page can write from its facts. */
 export const canBeAuto = (block: Block): block is BlockOf<'text'> =>
   block.type === 'text' && ['title', 'subtitle', 'takeaways'].includes(block.role);
 export const isAutoText = (block: Block): boolean => canBeAuto(block) && block.mode === 'auto';
+/** Of the whole document: its pages, or its indicators. Never written by hand: it then becomes a plain text. */
+export const isListing = (block: Block): boolean =>
+  block.type === 'text' && (block.role === 'summary' || block.role === 'method');
 
 /** At the end of the slot where the template expects it, or of its own. */
-export function append(draft: Definition, block: Block): void {
+export function append(draft: Definition, block: Block, at = 0): void {
   const { placement } = block;
   if (placement.mode !== 'grid') return;
-  const page = pageOf(draft);
+  const page = pageOf(draft, at);
   const template = templateIn(draft);
   const slot = template.wants.length > 0 ? slotFor(template, block, page.blocks) : placement.slot;
   const order = blocksOfSlot(page, slot).length;
-  insertBlock(draft, { ...block, placement: { ...placement, slot, order } });
+  insertBlock(draft, { ...block, placement: { ...placement, slot, order } }, at);
 }
 
 /** Automatic: the composition writes their text from the data of the page. */
-export function addSources(draft: Definition, id: string): void {
-  append(draft, {
+export function addSources(draft: Definition, id: string, page = 0): void {
+  const sources: Block = {
     ...{ id, type: 'text', role: 'sources', mode: 'auto', alt: null, text: [] },
     placement: { mode: 'grid', slot: 'footer', order: 0, span: null },
-  });
+  };
+  append(draft, sources, page);
 }
 
 /** The page composes their text: what is typed there would not be shown. */
 export const isAutoSources = (block: Block): boolean =>
   block.type === 'text' && block.role === 'sources' && block.mode === 'auto';
 /** Placed or not: without room on the page, a second one would change nothing. */
-export const hasAutoSources = (definition: Definition): boolean =>
-  pageOf(definition).blocks.some(isAutoSources);
+export const hasAutoSources = (definition: Definition, page = 0): boolean =>
+  pageOf(definition, page).blocks.some(isAutoSources);
 
 /** With the sources, when it is the first one: the author may have removed them since. */
-export function insertData(draft: Definition, block: DataBlock, sourcesId: string): void {
-  const alone = !pageOf(draft).blocks.some(
+export function insertData(draft: Definition, block: DataBlock, sourcesId: string, page = 0): void {
+  const alone = !pageOf(draft, page).blocks.some(
     (other) => isData(other) || (other.type === 'text' && other.role === 'sources'),
   );
-  append(draft, block);
-  if (alone) addSources(draft, sourcesId);
+  append(draft, block, page);
+  if (alone) addSources(draft, sourcesId, page);
 }
 
 const idOf = (ref: string) => ref.slice(0, ref.lastIndexOf('@'));

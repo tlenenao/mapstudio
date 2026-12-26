@@ -315,7 +315,7 @@ test.each<[string, (pdf: PDFDocument) => void, string | string[]]>([
   ],
   // As Ghostscript does with a page that has none.
   ['a BleedBox as large as the sheet', (pdf) => pdf.getPage(0).setBleedBox(0, 0, 600, 847), 'BleedBox moved'],
-  ['a second page', (pdf) => void pdf.addPage(), '2 pages instead of one'],
+  ['a second page', (pdf) => void pdf.addPage(), '2 pages instead of 1'],
   [
     'encryption',
     (pdf) => {

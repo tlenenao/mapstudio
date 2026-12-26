@@ -10,7 +10,7 @@ import { texts as shared } from '../texts.ts';
 import styles from './versions.module.css';
 
 /**
- * A page as the editor shows it, with the data of now, as wide as its place. `record`: the same one for its life.
+ * The pages, one under the other, as the editor shows them, with the data of now, as wide as their place. `record`: the same one for its life.
  * ponytail: a map is only its frame, and the panel says so. With those of the editor, there would be up to six live
  * ones, for two that ADR-71 allows.
  */
@@ -47,19 +47,29 @@ export function PagePreview({
     observer.observe(sheet.current as HTMLDivElement);
     return () => observer.disconnect();
   }, [width]);
-  const page = composition?.document.pages[0];
   return (
     <figure aria-label={label}>
       <figcaption>{label}</figcaption>
-      <div ref={sheet} className={styles.sheet} style={{ aspectRatio: `${width} / ${height}` }}>
-        {page ? (
-          <div className={styles.scaled} style={{ transform: `scale(${scale})` }}>
-            <PageView page={page} document={composition.document} edges="trim" />
+      {definition.pages.map(({ id }, i) => {
+        const page = composition?.document.pages[i];
+        return (
+          <div
+            key={id}
+            // All as wide.
+            ref={i === 0 ? sheet : undefined}
+            className={styles.sheet}
+            style={{ aspectRatio: `${width} / ${height}` }}
+          >
+            {page ? (
+              <div className={styles.scaled} style={{ transform: `scale(${scale})` }}>
+                <PageView page={page} document={composition.document} edges="trim" />
+              </div>
+            ) : (
+              i === 0 && <p>{failed ? texts.notDrawn : shared.loading}</p>
+            )}
           </div>
-        ) : (
-          <p>{failed ? texts.notDrawn : shared.loading}</p>
-        )}
-      </div>
+        );
+      })}
       <div ref={host} className={styles.host} aria-hidden="true" />
     </figure>
   );

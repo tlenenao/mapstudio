@@ -33,6 +33,8 @@ export const texts = {
       'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités, ou un format plus grand.',
     protected:
       'Ces données ont un seuil de protection : elles ne peuvent pas être réunies dans un atlas. En comparant ses pages, on retrouverait les petits nombres masqués.',
+    pages:
+      'Cette infographie a plusieurs pages, et un atlas n’en répète qu’une. Dupliquez-la, gardez dans la copie la seule page à répéter, puis créez l’atlas depuis cette copie.',
     map: 'Cette page contient une carte web : un atlas ne peut pas encore la dessiner pour chaque entité.',
     image: 'Cette page contient une image importée : un atlas ne peut pas encore la reprendre.',
     'no-zoning': 'Les indicateurs de cette page ne se répartissent dans aucun zonage.',

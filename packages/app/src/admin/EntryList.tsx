@@ -1,4 +1,4 @@
-import type { CatalogueKind } from '@mapstudio/core';
+import { type CatalogueKind, CHARTER_SKIN } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { keepFocus } from '../focus.ts';
@@ -20,6 +20,7 @@ export function EntryList({
   message: first,
   takesFocus,
   onCreate,
+  onCreateCharter,
   onEdit,
 }: {
   kind: CatalogueKind & keyof typeof texts.sorts;
@@ -27,6 +28,7 @@ export function EntryList({
   message: Message | null;
   takesFocus: boolean;
   onCreate: () => void;
+  onCreateCharter: () => void;
   onEdit: (entry: Entry) => void;
 }): ReactNode {
   const words = texts.sorts[kind];
@@ -92,6 +94,9 @@ export function EntryList({
         <Button variant="primary" onPress={onCreate}>
           {words.create}
         </Button>
+        {kind === 'skin' && entries && !entries.some(({ id }) => id === CHARTER_SKIN) && (
+          <Button onPress={onCreateCharter}>{texts.charter.create}</Button>
+        )}
         {isUnread && <Button onPress={again}>{texts.retry}</Button>}
       </div>
       {!entries && !isUnread && <p>{common.loading}</p>}

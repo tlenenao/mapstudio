@@ -159,131 +159,171 @@ const visualVariables = z
     error: 'the same variable twice',
   })
   .optional();
-const byDefault = {
-  defaultSymbol: symbolSchema.nullable().optional(),
+const byDefaultOf = <S extends z.ZodType>(symbol: S) => ({
+  defaultSymbol: symbol.nullable().optional(),
   defaultLabel: label.nullable().optional(),
   // Of areas, under proportional symbols.
   backgroundFillSymbol: fillSchema.optional(),
-};
+});
 
-const closedSchema = z.discriminatedUnion('type', [
-  z.strictObject({
-    type: z.literal('simple'),
-    symbol: symbolSchema,
-    label: label.optional(),
-    description: description.optional(),
-    visualVariables,
-  }),
-  z.strictObject({
-    type: z.literal('uniqueValue'),
-    field1: fieldSchema,
-    field2: fieldSchema.nullable().optional(),
-    field3: fieldSchema.nullable().optional(),
-    fieldDelimiter: z.string().max(10).optional(),
-    uniqueValueInfos: z
-      .array(
-        z.strictObject({
-          // A text, even for a field of numbers.
-          value: z.string().max(500),
-          label: label.optional(),
-          description: description.optional(),
-          symbol: symbolSchema,
-        }),
-      )
-      .max(MAX_ENTRIES)
-      .refine((infos) => new Set(infos.map(({ value }) => value)).size === infos.length, {
-        error: 'the same value twice',
-      }),
-    drawInClassOrder: z.boolean().optional(),
-    ...byDefault,
-    legendOptions,
-    visualVariables,
-  }),
-  z
-    .strictObject({
-      type: z.literal('classBreaks'),
-      field: fieldSchema,
-      classificationMethod,
-      normalizationType: z
-        .enum(['esriNormalizeByField', 'esriNormalizeByLog', 'esriNormalizeByPercentOfTotal'])
-        .optional(),
-      normalizationField: fieldSchema.optional(),
-      normalizationTotal: z.number().positive().optional(),
-      // Of the first class. Absent: it has no lowest value.
-      minValue: z.number().optional(),
-      classBreakInfos: z
+const closedOf = <S extends z.ZodType>(symbol: S) =>
+  z.discriminatedUnion('type', [
+    z.strictObject({
+      type: z.literal('simple'),
+      symbol,
+      label: label.optional(),
+      description: description.optional(),
+      visualVariables,
+    }),
+    z.strictObject({
+      type: z.literal('uniqueValue'),
+      field1: fieldSchema,
+      field2: fieldSchema.nullable().optional(),
+      field3: fieldSchema.nullable().optional(),
+      fieldDelimiter: z.string().max(10).optional(),
+      uniqueValueInfos: z
         .array(
-          z
-            .strictObject({
-              // Absent: the end of the class before.
-              classMinValue: z.number().optional(),
-              classMaxValue: z.number(),
-              label: label.optional(),
-              description: description.optional(),
-              symbol: symbolSchema,
-            })
-            .refine(({ classMinValue, classMaxValue }) => (classMinValue ?? classMaxValue) <= classMaxValue, {
-              error: 'from the lowest to the highest',
-            }),
+          z.strictObject({
+            // A text, even for a field of numbers.
+            value: z.string().max(500),
+            label: label.optional(),
+            description: description.optional(),
+            symbol,
+          }),
         )
-        .min(1)
         .max(MAX_ENTRIES)
-        .refine(
-          (infos) =>
-            infos.every((info, i) => i === 0 || info.classMaxValue > (infos[i - 1]?.classMaxValue as number)),
-          { error: 'classes go from the lowest to the highest' },
-        ),
-      ...byDefault,
+        .refine((infos) => new Set(infos.map(({ value }) => value)).size === infos.length, {
+          error: 'the same value twice',
+        }),
+      drawInClassOrder: z.boolean().optional(),
+      ...byDefaultOf(symbol),
       legendOptions,
       visualVariables,
-    })
-    .refine(
-      ({ normalizationType: type, normalizationField: field, normalizationTotal: total }) =>
-        (type === 'esriNormalizeByField') === (field !== undefined) &&
-        (type === 'esriNormalizeByPercentOfTotal') === (total !== undefined),
-      { error: 'a normalisation goes with its field or its total', path: ['normalizationType'] },
-    ),
-  z
-    .strictObject({
-      type: z.literal('heatmap'),
-      field: fieldSchema.nullable().optional(),
-      radius: points,
-      minDensity: z.number().min(0),
-      maxDensity: z.number().positive(),
-      // Of the way of computing before `radius`, still written for old clients.
-      blurRadius: points.optional(),
-      minPixelIntensity: z.number().optional(),
-      maxPixelIntensity: z.number().optional(),
-      referenceScale: scale.nullable().optional(),
-      colorStops: z
-        .array(z.strictObject({ ratio: z.number().min(0).max(1), color: rgbaSchema }))
-        .min(2)
-        .max(MAX_ENTRIES)
-        .refine((all) => ascending(all.map(({ ratio }) => ratio)), {
-          error: 'stops go from the lowest to the highest',
-        }),
-      legendOptions,
-    })
-    .refine(({ minDensity, maxDensity }) => minDensity < maxDensity, {
-      error: 'from the lowest to the highest',
-      path: ['maxDensity'],
     }),
-  z.strictObject({
-    type: z.literal('dotDensity'),
-    attributes: z
-      .array(z.strictObject({ field: fieldSchema, color: rgbaSchema, label: label.optional() }))
-      .min(1)
-      .max(10),
-    backgroundColor: colorSchema.optional(),
-    outline: lineSchema.nullable().optional(),
-    dotValue: z.number().positive(),
-    dotSize: points.optional(),
-    dotBlendingEnabled: z.boolean().optional(),
-    referenceScale: scale.nullable().optional(),
-    // The same seed puts the dots at the same places.
-    seed: z.int().optional(),
-    legendOptions,
-  }),
-]);
+    z
+      .strictObject({
+        type: z.literal('classBreaks'),
+        field: fieldSchema,
+        classificationMethod,
+        normalizationType: z
+          .enum(['esriNormalizeByField', 'esriNormalizeByLog', 'esriNormalizeByPercentOfTotal'])
+          .optional(),
+        normalizationField: fieldSchema.optional(),
+        normalizationTotal: z.number().positive().optional(),
+        // Of the first class. Absent: it has no lowest value.
+        minValue: z.number().optional(),
+        classBreakInfos: z
+          .array(
+            z
+              .strictObject({
+                // Absent: the end of the class before.
+                classMinValue: z.number().optional(),
+                classMaxValue: z.number(),
+                label: label.optional(),
+                description: description.optional(),
+                symbol,
+              })
+              .refine(
+                ({ classMinValue, classMaxValue }) => (classMinValue ?? classMaxValue) <= classMaxValue,
+                {
+                  error: 'from the lowest to the highest',
+                },
+              ),
+          )
+          .min(1)
+          .max(MAX_ENTRIES)
+          .refine(
+            (infos) =>
+              infos.every(
+                (info, i) => i === 0 || info.classMaxValue > (infos[i - 1]?.classMaxValue as number),
+              ),
+            { error: 'classes go from the lowest to the highest' },
+          ),
+        ...byDefaultOf(symbol),
+        legendOptions,
+        visualVariables,
+      })
+      .refine(
+        ({ normalizationType: type, normalizationField: field, normalizationTotal: total }) =>
+          (type === 'esriNormalizeByField') === (field !== undefined) &&
+          (type === 'esriNormalizeByPercentOfTotal') === (total !== undefined),
+        { error: 'a normalisation goes with its field or its total', path: ['normalizationType'] },
+      ),
+    z
+      .strictObject({
+        type: z.literal('heatmap'),
+        field: fieldSchema.nullable().optional(),
+        radius: points,
+        minDensity: z.number().min(0),
+        maxDensity: z.number().positive(),
+        // Of the way of computing before `radius`, still written for old clients.
+        blurRadius: points.optional(),
+        minPixelIntensity: z.number().optional(),
+        maxPixelIntensity: z.number().optional(),
+        referenceScale: scale.nullable().optional(),
+        colorStops: z
+          .array(z.strictObject({ ratio: z.number().min(0).max(1), color: rgbaSchema }))
+          .min(2)
+          .max(MAX_ENTRIES)
+          .refine((all) => ascending(all.map(({ ratio }) => ratio)), {
+            error: 'stops go from the lowest to the highest',
+          }),
+        legendOptions,
+      })
+      .refine(({ minDensity, maxDensity }) => minDensity < maxDensity, {
+        error: 'from the lowest to the highest',
+        path: ['maxDensity'],
+      }),
+    z.strictObject({
+      type: z.literal('dotDensity'),
+      attributes: z
+        .array(z.strictObject({ field: fieldSchema, color: rgbaSchema, label: label.optional() }))
+        .min(1)
+        .max(10),
+      backgroundColor: colorSchema.optional(),
+      outline: lineSchema.nullable().optional(),
+      dotValue: z.number().positive(),
+      dotSize: points.optional(),
+      dotBlendingEnabled: z.boolean().optional(),
+      referenceScale: scale.nullable().optional(),
+      // The same seed puts the dots at the same places.
+      seed: z.int().optional(),
+      legendOptions,
+    }),
+  ]);
+const closedSchema = closedOf(symbolSchema);
 export type Renderer = z.infer<typeof closedSchema>;
 export const rendererSchema: z.ZodType<Renderer> = bounded(closedSchema);
+
+// ---- For a legend only: a style never holds a picture.
+
+/** Dots per inch: those of a print. */
+export const PICTURE_DOTS = 300;
+/** Of a side, in dots: 30 points. */
+export const MAX_PICTURE_SIDE = 125;
+/** Of a path, in letters. */
+export const MAX_OUTLINE = 20_000;
+/**
+ * A symbol as the SDK draws it, when nothing here can. `pixels`: red, green, blue and alpha, by rows from the top.
+ * `outline`: a path around those that are not empty, in millimetres from the corner. Empty: around them all.
+ */
+const pictureSchema = z
+  .strictObject({
+    type: z.literal('picture'),
+    columns: z.int().min(1).max(MAX_PICTURE_SIDE),
+    rows: z.int().min(1).max(MAX_PICTURE_SIDE),
+    pixels: z.base64().max(4 * Math.ceil((4 * MAX_PICTURE_SIDE ** 2) / 3)),
+    outline: z
+      .string()
+      .max(MAX_OUTLINE)
+      .regex(/^[MHVZ\d.,]*$/),
+    // Denominators, as those of a layer: outside them, the map does not draw it. None: no limit.
+    scales: z.strictObject({ min: scale.optional(), max: scale.optional() }).optional(),
+  })
+  .refine(({ columns, rows, pixels }) => pixels.length === 4 * Math.ceil((4 * columns * rows) / 3), {
+    error: 'as many pixels as its size says',
+  });
+export type SymbolPicture = z.infer<typeof pictureSchema>;
+const drawnSchema = closedOf(z.union([symbolSchema, pictureSchema]));
+export type DrawnRenderer = z.infer<typeof drawnSchema>;
+export const drawnRendererSchema: z.ZodType<DrawnRenderer> = bounded(drawnSchema);

@@ -71,6 +71,10 @@ const ELSEWHERE = [
   // The cookie of the job stands for the person: jobs/grants.test.ts.
   'GET /api/jobs/:id/authorize',
   'GET /api/jobs/return',
+  // The skins of the person, and their copy for everyone: catalogue.test.ts.
+  'POST /api/skins',
+  'DELETE /api/skins/:id',
+  'POST /api/skins/:id/promote',
   // For the whole service.
   'GET /api/audit',
   // Of a whole person, never one of them: transfer.test.ts.
