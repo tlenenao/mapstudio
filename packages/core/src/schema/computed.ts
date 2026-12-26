@@ -113,6 +113,12 @@ export const computedPageSchema = z.strictObject({
 });
 export type ComputedPage = z.infer<typeof computedPageSchema>;
 
+/** Of a document, apart from its data. */
+export const writtenSchema = z.strictObject({
+  author: z.string().max(200),
+  date: z.iso.datetime(),
+  revision: z.int().min(1),
+});
 const currentSchema = bounded(
   z
     .strictObject({
@@ -132,10 +138,7 @@ const currentSchema = bounded(
           }),
         )
         .max(40),
-      metadata: z.strictObject({
-        author: z.string().max(200),
-        date: z.iso.datetime(),
-        revision: z.int().min(1),
+      metadata: writtenSchema.extend({
         // Of the data: each source once, and the oldest of their dates. Null: none has any.
         sources: z.array(z.string().min(1).max(300)).max(50),
         dataDate: z.iso.datetime().nullable(),

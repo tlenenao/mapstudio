@@ -129,6 +129,8 @@ export type Composition = {
   // What was composed: the one of the editor may already be newer.
   definition: Definition;
   document: ComputedDocument;
+  // Its page, with the automatic texts as they are written.
+  page: Page;
   layout: PageLayout;
   problems: readonly BlockProblem[];
   // What the page has to say, the best first. None without an automatic text.
@@ -565,6 +567,7 @@ export async function compose(
 
   return {
     definition,
+    page,
     document: {
       version: 2,
       title,
