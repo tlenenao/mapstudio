@@ -499,6 +499,7 @@ test.describe('a failure', () => {
     'in-use': /sert encore ailleurs\. Rechargez/,
     'no-source-access': /Vous ne pouvez pas ouvrir ce fichier.* Demandez-le à la personne/,
     'storage-quota': /fichiers gardés.* Prévenez la personne/,
+    'series-quota': /séries permises.* Revenez demain/,
     'job-running': /Attendez sa fin ou annulez-le/,
     'jobs-off': /Demandez-les à la personne/,
     'style-refused': /gestionnaire.* Changez son style ou retirez-la/,

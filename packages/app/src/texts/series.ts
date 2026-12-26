@@ -4,9 +4,9 @@ const plural = (count: number, one: string, many: string) => `${count} ${count >
 
 // Of one page only: the others go on. The reasons that stop the whole job are told by it.
 const failures: Partial<Record<NonNullable<SeriesItem['failure']>, string>> = {
-  'no-data': 'Les données ne contenaient rien sur cette entité. Relancez-la si elles ont été complétées.',
-  source: 'Ses données n’ont pas pu être lues. Relancez-la.',
-  render: 'Elle n’a pas pu être mise en page. Relancez-la.',
+  'no-data': 'Les données ne contenaient rien sur cette entité. À relancer une fois les données complétées.',
+  source: 'Ses données n’ont pas pu être lues.',
+  render: 'Elle n’a pas pu être mise en page.',
   page: 'Elle est incomplète. Vérifiez l’infographie d’origine, puis refaites une série.',
   'too-many-rows':
     'Une couche a trop de lignes pour cette entité. Limitez la période, puis refaites une série.',
@@ -57,15 +57,15 @@ export const seriesTexts = {
     states,
     gone: 'Supprimée ou transférée',
     goneHelp:
-      'Si elle est dans votre corbeille, restaurez-la. Sinon, relancez-la : une nouvelle infographie sera créée.',
+      'Si elle est dans votre corbeille, restaurez-la. Sinon, la relancer créera une nouvelle infographie.',
     changed: 'Modifiée depuis sa création',
-    seen: 'Déjà regardée dans ce navigateur',
+    seen: 'Déjà regardée',
     named: (name: string, state: string) => `${name}, ${state.toLowerCase()}`,
     noPicture: 'Pas de vignette',
     pictureComing: 'Vignette en cours de lecture…',
     pictureUnread: 'Vignette non lue',
     failures,
-    failed: 'Elle n’a pas été faite. Relancez-la.',
+    failed: 'Elle n’a pas été faite.',
     otherEntity: 'Un texte écrit à la main nomme l’entité de l’infographie d’origine.',
     lostImage: 'Une image a disparu. Ouvrez l’infographie, puis remplacez-la.',
     otherProblem: 'Un bloc est à vérifier.',

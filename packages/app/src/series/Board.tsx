@@ -1,7 +1,8 @@
 import { isMissing, SERIES_DAYS, type Series, type SeriesItem } from '@mapstudio/core';
 import { Banner, Button, type Card, CardGrid } from '@mapstudio/ui';
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
+import { keepFocus } from '../focus.ts';
 import type LaunchDialog from '../jobs/Launch.tsx';
 import { isOver, jobNews, useJob } from '../jobs/useJob.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
@@ -141,6 +142,9 @@ export default function Board({ id, session }: { id: string; session: Session })
   const [ExportAll, setExportAll] = useState<typeof ExportDialog | null>(null);
   const [Launch, setLaunch] = useState<typeof LaunchDialog | null>(null);
   const [isOpening, setIsOpening] = useState(false);
+  const opening = useRef(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const asker = useRef<Element>(null);
   const [message, setMessage] = useState('');
 
   // The job that fills it, whichever it is: its own, or that of a page made again.
@@ -174,6 +178,9 @@ export default function Board({ id, session }: { id: string; session: Session })
       (read) => {
         if (!isLast) return;
         setSeries((before) => kept(before, read));
+        // One that is gone is not chosen any more, even if it is made again.
+        const gone = read.items.filter(({ definition }) => !definition).map(({ n }) => `${n}`);
+        setChosen((all) => (gone.some((n) => all.has(n)) ? all.difference(new Set(gone)) : all));
         setFailure(null);
       },
       (error) => isLast && setFailure(error),
@@ -192,8 +199,11 @@ export default function Board({ id, session }: { id: string; session: Session })
     },
     [id, navigate],
   );
-  /** Told at once: what it opens may still have to come. */
+  /** Told at once: what it opens may still have to come. Its button stays on, to keep the focus: a second press is nothing. */
   const show = useCallback((load: Promise<() => void>) => {
+    if (opening.current) return;
+    opening.current = true;
+    asker.current = document.activeElement;
     setMessage('');
     setIsOpening(true);
     load
@@ -201,7 +211,10 @@ export default function Board({ id, session }: { id: string; session: Session })
         (shown) => shown(),
         () => setMessage(say.notLoaded),
       )
-      .finally(() => setIsOpening(false));
+      .finally(() => {
+        opening.current = false;
+        setIsOpening(false);
+      });
   }, []);
   const askRetry = useCallback(
     (which: number | 'all') =>
@@ -221,6 +234,9 @@ export default function Board({ id, session }: { id: string; session: Session })
   const started = useCallback((job: string) => {
     setJobId(job);
     setRetried(null);
+    // Its button goes away as soon as the job is read: the keyboard goes on from its card, or from the title.
+    const from = asker.current;
+    keepFocus({ current: from?.closest<HTMLElement>('[role=row]') ?? title.current }, from);
   }, []);
   const closeRetry = useCallback(() => {
     setRetried(null);
@@ -287,7 +303,9 @@ export default function Board({ id, session }: { id: string; session: Session })
   return (
     <main className={styles.board}>
       <header className={styles.header}>
-        <h1>{series.title.trim() || say.untitled}</h1>
+        <h1 ref={title} tabIndex={-1}>
+          {series.title.trim() || say.untitled}
+        </h1>
         <SignOut auth={auth} />
       </header>
       <Link href="/">{say.home}</Link>
@@ -311,7 +329,7 @@ export default function Board({ id, session }: { id: string; session: Session })
           {say.all}
         </Button>
         <Button onPress={() => setChosen(new Set())}>{say.none}</Button>
-        <Button variant="primary" isDisabled={picked.length === 0 || isOpening} onPress={openExport}>
+        <Button variant="primary" isDisabled={picked.length === 0} onPress={openExport}>
           {hidden > 0 ? say.exportHidden(hidden) : say.export}
         </Button>
         <span role="status">{isOpening ? say.opening : say.chosen(picked.length)}</span>
@@ -337,6 +355,8 @@ export default function Board({ id, session }: { id: string; session: Session })
           onDone={(n) => setChosen((all) => all.difference(new Set([`${n}`])))}
           onClose={() => {
             setExportAll(null);
+            // All of them exported: the button is off.
+            keepFocus(title);
             again();
           }}
         />

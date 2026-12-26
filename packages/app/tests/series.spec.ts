@@ -57,6 +57,8 @@ async function openBoard(page: Page) {
   await signIn(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Vélos par secteur' })).toBeVisible();
 }
+/** Where the keyboard goes on when what was pressed is off, or gone. */
+const title = (page: Page) => page.getByRole('heading', { level: 1 });
 const agree = async (page: Page) => {
   const opening = page.context().waitForEvent('page');
   await button(page, 'Autoriser et lancer').click();
@@ -245,6 +247,8 @@ test('a series that was stopped says why, and all that is missing is made with o
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(series.retried).toEqual(['all']);
   await expect(page.getByText('Série arrêtée avant la fin')).toHaveCount(0);
+  await expect(button(page, 'Relancer les 2 manquantes')).toHaveCount(0);
+  await expect(title(page)).toBeFocused();
   series.board.items[1] = ready(2, 'Bleuet');
   series.board.items[2] = ready(3, 'Cobalt');
   jobs.end({ state: 'done', done: 2, total: 2 });
@@ -272,6 +276,10 @@ test('a page that failed is made again, and comes on the board', async ({ page, 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(series.retried).toEqual([2]);
   await expect(button(page, 'Relancer Bleuet')).toHaveCount(0);
+  await expect(card(page, 'Bleuet')).toBeFocused();
+  // Nothing to press for it while a job runs.
+  await expect(card(page, 'Bleuet')).toContainText('Ses données n’ont pas pu être lues.');
+  await expect(card(page, 'Bleuet')).not.toContainText('Relancez-la');
   series.board.items[1] = ready(2, 'Bleuet');
   jobs.end({ state: 'done', done: 1, total: 1 });
   await expect(page.getByRole('img', { name: 'Bleuet, prête à la création' })).toBeVisible();
@@ -325,6 +333,50 @@ test.describe('the export of what is chosen', () => {
     await button(page, 'Fermer').last().click();
     await expect(page.getByText('1 infographie choisie')).toBeVisible();
     await expect(card(page, 'Cobalt').getByRole('checkbox')).toBeChecked();
+    await expect(button(page, 'Exporter la sélection')).toBeFocused();
+  });
+  test('pressed twice while it opens, it opens once; the button has the focus again', async ({
+    page,
+    series,
+    service,
+  }) => {
+    seedAll(service, series);
+    const held = Promise.withResolvers<void>();
+    await page.route('**/ExportAll*.js', async (route) => {
+      await held.promise;
+      return route.fallback();
+    });
+    await openBoard(page);
+    await button(page, 'Tout choisir').click();
+    await button(page, 'Exporter la sélection').press('Enter');
+    await expect(page.getByText('Ouverture…')).toBeVisible();
+    await expect(button(page, 'Exporter la sélection')).toBeFocused();
+    await page.keyboard.press('Enter');
+    held.resolve();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(button(page, 'Exporter 3 fichiers')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(button(page, 'Exporter la sélection')).toBeFocused();
+  });
+  test('one that was chosen, then deleted, does not come back chosen', async ({ page, series, service }) => {
+    seedAll(service, series);
+    await openBoard(page);
+    await button(page, 'Tout choisir').click();
+    // Its end reads the series again.
+    const look = async () => {
+      await button(page, 'Exporter la sélection').click();
+      await expect(all(page)).toBeVisible();
+      await page.keyboard.press('Escape');
+    };
+    series.board.items[0] = { ...ready(1, 'Ambre'), definition: null };
+    await look();
+    await expect(page.getByText('2 infographies choisies')).toBeVisible();
+    series.board.items[0] = { ...ready(1, 'Ambre'), definition: madeId(9) };
+    await look();
+    await expect(card(page, 'Ambre, prête à la création')).toBeVisible();
+    await expect(card(page, 'Ambre').getByRole('checkbox')).not.toBeChecked();
+    await expect(page.getByText('2 infographies choisies')).toBeVisible();
   });
   test('data that take their time are waited for', async ({ page, series, service }) => {
     seedAll(service, series);
@@ -343,6 +395,10 @@ test.describe('the export of what is chosen', () => {
     await button(page, 'Exporter 1 fichier').click();
     await expect(all(page)).toContainText('Terminé : 1 sur 1 fichier fait.', { timeout: 60_000 });
     expect(count).toBe(1);
+    // Nothing is chosen any more: the button is off.
+    await button(page, 'Fermer').last().click();
+    await expect(button(page, 'Exporter la sélection')).toBeDisabled();
+    await expect(title(page)).toBeFocused();
   });
   test('one that fails does not hold the others; the quota stops them', async ({ page, series, service }) => {
     seedAll(service, series);
