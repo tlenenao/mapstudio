@@ -122,6 +122,7 @@ const pageOf = (webmap: string, layers: LayerSetting[] = []) => ({
   pages: [
     {
       id: 'page-1',
+      grid: null,
       blocks: [
         {
           ...newMapBlock('map', { mode: 'grid', slot: 'main', order: 0, span: null }, webmap),

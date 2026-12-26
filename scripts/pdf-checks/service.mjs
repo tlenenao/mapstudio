@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
-import { newDefinition, newMapBlock } from '../../packages/core/src/index.ts';
+import { withMapBlocks } from './four-maps.mjs';
 
 export const MB = 1024 * 1024;
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
@@ -63,12 +63,7 @@ async function idFor(who, document) {
   );
   const key = JSON.stringify([who, maps]);
   if (!ids[key]) {
-    const pages = maps.map((all, i) => ({
-      id: `page-${i + 1}`,
-      blocks: all.map((id, order) => newMapBlock(id, { mode: 'grid', slot: 'main', order, span: null })),
-    }));
-    const definition = { ...newDefinition('page-1'), pages };
-    const { file } = await post(who, '/definitions', JSON.stringify({ definition, layout: null }));
+    const { file } = await post(who, '/definitions', JSON.stringify(withMapBlocks(maps)));
     ids[key] = JSON.parse(file).id;
   }
   return ids[key];

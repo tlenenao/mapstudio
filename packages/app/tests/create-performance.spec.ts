@@ -52,7 +52,7 @@ for (const [isSlow, webmap] of [
       Object.assign(window, { times });
     });
     await link('Suivant').click();
-    await expect(page.locator('main li [inert]')).toHaveCount(3, { timeout: 20_000 });
+    await expect(page.locator('main li [inert]')).toHaveCount(4, { timeout: 20_000 });
     await page.waitForTimeout(500);
     const { times, tasks } = await page.evaluate(() => {
       const { times, seen } = window as unknown as { times: number[]; seen: { tasks: number[] } };

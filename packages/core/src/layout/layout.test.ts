@@ -35,6 +35,7 @@ const kpi = (id: string, order = 0, slot: SlotId = 'hero', span: Span = null): B
   type: 'kpi',
   mode: 'auto',
   alt: null,
+  group: null,
   label: null,
   kind: 'figure',
   target: null,
@@ -44,8 +45,8 @@ const kpi = (id: string, order = 0, slot: SlotId = 'hero', span: Span = null): B
     request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
   },
 });
-const common = { mode: 'auto', alt: null } as const;
-const page = (...blocks: Block[]): Page => ({ id: 'page-1', blocks });
+const common = { mode: 'auto', alt: null, group: null } as const;
+const page = (...blocks: Block[]): Page => ({ id: 'page-1', grid: null, blocks });
 const layout = (p: Page, density: 'auto' | 'airy' | 'standard' = 'standard', height = 0) =>
   layoutPage(p, GRID_TEMPLATE, 'a4-portrait', density, () => height);
 const round = (n: number | undefined) => Math.round((n ?? Number.NaN) * 100) / 100;
@@ -119,7 +120,10 @@ test('a rounding error is not an overflow', () => {
 });
 test('a free block keeps its rectangle', () => {
   const rect = { x: 1, y: 2, width: 30, height: 40 };
-  const free: Block = { ...kpi('a'), placement: { mode: 'free', rect, rotation: 0, z: 0 } };
+  const free: Block = {
+    ...kpi('a'),
+    placement: { mode: 'free', slot: null, density: null, rect, rotation: 0, z: 0 },
+  };
   expect(layout(page(free)).rects).toEqual({ a: rect });
 });
 test('snaps to the nearest edge or centre, and shows the guide', () => {
@@ -160,6 +164,7 @@ const chart = (id: string, order = 0, slot: SlotId = 'main'): Block => ({
   options: neutralOptions(),
   mode: 'auto',
   alt: null,
+  group: null,
   placement: { mode: 'grid', slot, order, span: null },
   data: {
     from: 'catalogue',
@@ -388,6 +393,7 @@ const randomPage = (seed: number): Page => {
   const slots = pick([slotIdSchema.options, [pick(slotIdSchema.options)]]);
   return pageSchema.parse({
     id: 'page-1',
+    grid: null,
     blocks: Array.from({ length: count }, (_, i) => ({
       ...common,
       ...pick(contents),
@@ -396,6 +402,8 @@ const randomPage = (seed: number): Page => {
         random() < free
           ? {
               mode: 'free',
+              slot: null,
+              density: null,
               rect: { x: upTo(4000) - 2000, y: upTo(300), width: 1 + upTo(2000), height: 0.1 },
               rotation: upTo(361) - 180,
               z: upTo(1000),

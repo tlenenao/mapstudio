@@ -1,11 +1,11 @@
-import { type Definition, MAX_PAGES, type Page, pageOf } from '@mapstudio/core';
+import { type Definition, MAX_PAGES, type Page, pageOf, rename } from '@mapstudio/core';
 
 /** The definition with this page only, for what works on one. */
 export const alone = (definition: Definition, page: number): Definition =>
   definition.pages.length === 1 ? definition : { ...definition, pages: [pageOf(definition, page)] };
 
 export function addPage({ pages }: Definition, after: number, id: string): void {
-  if (pages.length < MAX_PAGES) pages.splice(after + 1, 0, { id, blocks: [] });
+  if (pages.length < MAX_PAGES) pages.splice(after + 1, 0, { id, grid: null, blocks: [] });
 }
 
 /** Right after it, without its summary: a document has one. */
@@ -13,15 +13,15 @@ export function duplicatePage({ pages }: Definition, index: number, newId: () =>
   const page = pages[index];
   if (!page || pages.length >= MAX_PAGES) return;
   // Of a draft, which cannot be cloned.
-  const { blocks }: Page = JSON.parse(JSON.stringify(page));
+  const { grid, blocks }: Page = JSON.parse(JSON.stringify(page));
   const copied = blocks.filter((block) => !(block.type === 'text' && block.role === 'summary'));
   const ids = new Map(copied.map(({ id }) => [id, newId()]));
   for (const block of copied) {
-    block.id = ids.get(block.id) as string;
+    rename(block, ids.get(block.id) as string);
     // The schema wants it on the same page.
     if (block.type === 'map' && block.link) block.link.block = ids.get(block.link.block) as string;
   }
-  pages.splice(index + 1, 0, { id: newId(), blocks: copied });
+  pages.splice(index + 1, 0, { id: newId(), grid, blocks: copied });
 }
 
 export function movePage({ pages }: Definition, from: number, to: number): void {

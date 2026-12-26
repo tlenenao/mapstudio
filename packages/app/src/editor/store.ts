@@ -11,6 +11,7 @@ import {
   undo,
 } from '@mapstudio/core';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { hasMark, setMark } from '../onboarding/tour.ts';
 import { pageAfter } from './pages.ts';
 
 export type EditorState = {
@@ -24,6 +25,8 @@ export type EditorState = {
   readOnly: boolean;
   // A proposal is over the page: only the assistant writes, once it is applied.
   isHeld: boolean;
+  // Of the person, on this computer: never in the document.
+  isAdvanced: boolean;
 };
 export type EditorActions = {
   /**
@@ -39,6 +42,7 @@ export type EditorActions = {
   // Null: ends the typing. Of a block that is not selected, or read only, does the same.
   edit(id: string | null): void;
   setReadOnly(value: boolean): void;
+  setAdvanced(value: boolean): void;
   /** False: something kept meanwhile no longer fits, and is given up. */
   setHeld(value: boolean): boolean;
   /** Writes what was kept: before the page goes away too. A proposal that is shown is then made again. */
@@ -51,6 +55,8 @@ export type EditorDeps = {
   onChange: (change: Change) => void;
 };
 export type EditorStore = StoreApi<EditorState & EditorActions>;
+
+const ADVANCED = 'mapstudio:advanced';
 
 export function createEditorStore(definition: Definition, deps: EditorDeps): EditorStore {
   return createStore<EditorState & EditorActions>()((set, get) => {
@@ -83,6 +89,7 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
       editing: null,
       readOnly: false,
       isHeld: false,
+      isAdvanced: hasMark(ADVANCED),
       change(label, recipe, mergeKey, author = deps.author) {
         const { readOnly, isHeld } = get();
         if (readOnly) return;
@@ -114,6 +121,10 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
         set({ editing: id !== null && !readOnly && !isHeld && selection.includes(id) ? id : null });
       },
       setReadOnly: (readOnly) => set({ readOnly, ...(readOnly && { editing: null }) }),
+      setAdvanced(isAdvanced) {
+        set({ isAdvanced });
+        setMark(ADVANCED, isAdvanced);
+      },
       setHeld(isHeld) {
         set({ isHeld, ...(isHeld && { editing: null }) });
         if (isHeld) return true;

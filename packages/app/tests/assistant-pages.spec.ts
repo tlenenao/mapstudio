@@ -27,7 +27,7 @@ const LOST = 'https://portal.example/server/rest/services/Synthetic/Lost/MapServ
 /** The page of the other tests, whose data can be held or lost, then one with a chart of its own. */
 function twoPages(): Definition {
   const definition = pageOfBlocks();
-  definition.pages.push({ id: 'page-2', blocks: [dataBlock('chart', 'second-1', LOCATED)] });
+  definition.pages.push({ id: 'page-2', grid: null, blocks: [dataBlock('chart', 'second-1', LOCATED)] });
   const [second] = definition.pages[1]?.blocks ?? [];
   if (second?.type === 'chart' && second.data.from === 'catalogue')
     second.data.request.groupBy = { kind: 'dimension', dimension: 'zone', limit: 10 };

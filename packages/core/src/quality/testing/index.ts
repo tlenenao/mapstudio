@@ -171,11 +171,13 @@ export const freely = (
   z = 0,
 ): Placement => ({
   mode: 'free',
+  slot: null,
+  density: null,
   rect: { x, y, width, height },
   ...{ rotation, z },
 });
 
-const common = { mode: 'auto', alt: null } as const;
+const common = { mode: 'auto', alt: null, group: null } as const;
 const REQUEST: DataRequest = {
   ...neutralRequest(),
   ...{ indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
@@ -227,7 +229,7 @@ export const pageWith = (
 ): Definition => {
   const definition = {
     ...newDefinition('page-1'),
-    pages: [{ id: 'page-1', blocks }] as [Definition['pages'][0]],
+    pages: [{ id: 'page-1', grid: null, blocks }] as [Definition['pages'][0]],
   };
   change(definition);
   return definition;

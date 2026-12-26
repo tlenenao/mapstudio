@@ -46,6 +46,7 @@ const blockOf = (id: string): Block => ({
   type: 'pictogram',
   mode: 'auto',
   alt: null,
+  group: null,
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   icon: 'sun',
   tint: 'text',

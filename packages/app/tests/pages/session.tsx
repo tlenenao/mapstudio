@@ -15,6 +15,7 @@ const kpi = (id: string): Definition['pages'][number]['blocks'][number] => ({
   mode: 'auto',
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   alt: null,
+  group: null,
   label: null,
   ...{ kind: 'figure', target: null },
   data: {

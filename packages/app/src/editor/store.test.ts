@@ -226,9 +226,9 @@ describe('the page shown', () => {
   const three: Definition = {
     ...start,
     pages: [
-      { id: 'p1', blocks: [textBlock('a', 'main', 0)] },
-      { id: 'p2', blocks: [] },
-      { id: 'p3', blocks: [textBlock('c', 'main', 0)] },
+      { id: 'p1', grid: null, blocks: [textBlock('a', 'main', 0)] },
+      { id: 'p2', grid: null, blocks: [] },
+      { id: 'p3', grid: null, blocks: [textBlock('c', 'main', 0)] },
     ],
   };
   const setup = () =>

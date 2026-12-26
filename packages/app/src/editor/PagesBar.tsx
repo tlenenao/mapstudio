@@ -105,7 +105,14 @@ export function PagesBar({
     </Tooltip>
   );
   return (
-    <section ref={bar} className={styles.bar} aria-label={say.bar} data-pages onKeyDownCapture={onKeyDown}>
+    <section
+      ref={bar}
+      className={styles.bar}
+      aria-label={say.bar}
+      data-pages
+      data-commands={texts.editor.page}
+      onKeyDownCapture={onKeyDown}
+    >
       <ThumbnailList
         label={say.bar}
         value={shown.id}

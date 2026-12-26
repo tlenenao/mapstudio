@@ -263,12 +263,13 @@ export function askFor(
   return { ...request, compare, ...own, ...(isPeers ? { entity: null } : {}) };
 }
 
-/** Those of the blocks of every page, each once, in their order. */
+/**
+ * Those of the blocks of every page, each once, in their order. That of a statistic of the author names an indicator that
+ * the catalogue does not have: whoever looks it up there finds nothing, and must refuse.
+ */
 export function requestsIn({ pages }: Definition): DataRequest[] {
   const asked = pages.flatMap(({ blocks }) =>
-    blocks.flatMap((block) =>
-      'data' in block && block.data.from === 'catalogue' ? [block.data.request] : [],
-    ),
+    blocks.flatMap((block) => ('data' in block && block.data.from !== 'table' ? [block.data.request] : [])),
   );
   return [...new Map(asked.map((request) => [JSON.stringify(request), request])).values()];
 }

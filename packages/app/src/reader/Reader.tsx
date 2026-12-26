@@ -5,12 +5,12 @@ import { Link, useLocation } from 'wouter';
 import type { DataSession } from '../data/open.ts';
 import type EditionsPanelComponent from '../editions/EditionsPanel.tsx';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
-import { keepFocus } from '../focus.ts';
+import { arrive, keepFocus } from '../focus.ts';
 import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
 import { causeOf } from '../save/cause.tsx';
 import { copyFailure, makeOnce } from '../save/making.ts';
 import { editionsTexts } from '../texts/editions.ts';
-import { exportTexts } from '../texts/export.ts';
+import { exportEntryTexts } from '../texts/export-entry.ts';
 import { readerTexts as say } from '../texts/reader.ts';
 import { texts as versionsTexts } from '../texts/versions.ts';
 import { texts } from '../texts.ts';
@@ -52,7 +52,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
     if (ExportDialog) return document.querySelector('dialog')?.focus();
     import('../export/ExportDialog.tsx').then(
       (loaded) => setExportDialog(() => loaded.default),
-      () => tell(exportTexts.notLoaded, true),
+      () => tell(exportEntryTexts.notLoaded, true),
     );
   };
   const [EditionsPanel, setEditionsPanel] = useState<typeof EditionsPanelComponent | null>(null);
@@ -67,7 +67,9 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
     <main className={styles.reader} data-tour="reader">
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>{definition.title.text.trim() || say.untitled}</h1>
+          <h1 ref={arrive} className={styles.title} tabIndex={-1}>
+            {definition.title.text.trim() || say.untitled}
+          </h1>
           <p className={styles.mode}>{say.mode(owner)}</p>
         </div>
         {account}
@@ -75,7 +77,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
       <div className={styles.tools}>
         <Link href="/">{say.home}</Link>
         <Button ref={opener} onPress={openExport}>
-          {exportTexts.open}
+          {exportEntryTexts.open}
         </Button>
         <Button ref={editions} onPress={openEditions}>
           {editionsTexts.title}
@@ -167,7 +169,9 @@ export default function Reader({
   return (
     <main className={styles.reader}>
       <header className={styles.header}>
-        <h1 className={styles.title}>{texts.editor.title}</h1>
+        <h1 ref={arrive} className={styles.title} tabIndex={-1}>
+          {texts.editor.title}
+        </h1>
         {account}
       </header>
       {failure ? (

@@ -503,9 +503,10 @@ function seedChart(service: FakeService, kind: ChartKind) {
   definition.pages = [
     {
       id: 'page-1',
+      grid: null,
       blocks: [
         {
-          ...{ id: 'chart', type: 'chart', kind, mode: 'auto', alt: null, title: null },
+          ...{ id: 'chart', type: 'chart', kind, mode: 'auto', alt: null, group: null, title: null },
           placement: { mode: 'grid', slot: 'main', order: 0, span: { cols: 12, rows: 4 } },
           options: neutralOptions(),
           data: {

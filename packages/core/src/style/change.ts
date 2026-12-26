@@ -1,7 +1,7 @@
 import type { LayerFacts } from '../map/layer.ts';
 import { type Palette, type StyleSpec, type StyleType, styleTypeSchema } from '../schema/style.ts';
 import { neutralSpec } from './neutral.ts';
-import type { LayerPolicy } from './policy.ts';
+import type { LayerPolicy } from './policy-schema.ts';
 
 // What the panel of a map and the assistant both do to a style.
 export type AllowedStyles = { policy: LayerPolicy | null; freeColors: boolean };

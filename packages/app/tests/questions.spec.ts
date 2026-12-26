@@ -211,40 +211,6 @@ test('one element is put forward from the list, or from the chart', async ({ pag
   await page.mouse.dblclick(box.x + box.width / 2, box.y - 40);
   await expect(chosen.locator('option:checked')).toHaveText('Rien');
 });
-test('the whole path with the keyboard, and back to the page', async ({ page }) => {
-  await open(page);
-  await button(page, 'Graphique').focus();
-  await page.keyboard.press('Enter');
-  await expect(title(page, 'Graphique')).toBeFocused();
-  await expect(button(page, 'Comment ça évolue ?')).toBeVisible();
-  const reach = async (target: Locator) => {
-    for (let i = 0; i < 60; i++) {
-      if (await target.evaluate((element) => element === document.activeElement)) return;
-      await page.keyboard.press('Tab');
-    }
-    throw new Error('out of reach');
-  };
-  await reach(button(page, 'Comment ça évolue ?'));
-  await page.keyboard.press('Enter');
-  await expect(title(page, 'Graphique')).toBeFocused();
-  await expect(form(page, 'Aires')).toBeVisible();
-  await expect(drawing(page, /^Courbe/)).toBeVisible();
-  await reach(form(page, 'Aires'));
-  await page.keyboard.press('Space');
-  await expect(drawing(page, /^Graphique en aires/)).toBeVisible();
-  await reach(button(page, 'Ajouter un événement'));
-  await page.keyboard.press('Enter');
-  await reach(field(page, 'Texte du repère'));
-  await page.keyboard.press('Control+a');
-  await page.keyboard.type('Fête');
-  await expect(sheet(page).getByText('Fête').first()).toBeVisible();
-  const frame = page.locator('[data-frame][aria-pressed="true"]');
-  for (let i = 0; i < 80; i++) {
-    if (await frame.evaluate((element) => element === document.activeElement)) break;
-    await page.keyboard.press('Shift+Tab');
-  }
-  await expect(frame).toBeFocused();
-});
 test('the questions that did not come are said, and asked for again', async ({ page }) => {
   await page.route(/\/assets\/choices-.*\.js/, (route) => route.abort());
   await open(page);

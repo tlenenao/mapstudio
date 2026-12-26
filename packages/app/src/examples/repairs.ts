@@ -21,7 +21,7 @@ const slot = (slot: string, order: number, cols: number, rows: number): Place =>
   span: { cols, rows },
 });
 const free = (x: number, y: number, width: number, height: number, z: number): Place => ({
-  ...{ mode: 'free', rect: { x, y, width, height } },
+  ...{ mode: 'free', slot: null, density: null, rect: { x, y, width, height } },
   ...{ rotation: 0, z },
 });
 

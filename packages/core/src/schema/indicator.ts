@@ -10,6 +10,9 @@ const simpleMeasureSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('sum'), field: fieldSchema, where: whereSchema.optional() }),
   z.strictObject({ kind: z.literal('mean'), field: fieldSchema, where: whereSchema.optional() }),
   z.strictObject({ kind: z.literal('distinct'), field: fieldSchema, where: whereSchema.optional() }),
+  z.strictObject({ kind: z.literal('min'), field: fieldSchema, where: whereSchema.optional() }),
+  z.strictObject({ kind: z.literal('max'), field: fieldSchema, where: whereSchema.optional() }),
+  z.strictObject({ kind: z.literal('stddev'), field: fieldSchema, where: whereSchema.optional() }),
   z.strictObject({
     kind: z.literal('percentile'),
     field: fieldSchema,

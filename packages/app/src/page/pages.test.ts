@@ -39,10 +39,10 @@ const written = (id: string, role: BlockOf<'text'>['role'], words: string): Bloc
   role,
 });
 const auto = (id: string, role: BlockOf<'text'>['role'], slot: SlotId): Block => ({
-  ...{ id, type: 'text', role, mode: 'auto', alt: null, text: [], placement: place(slot) },
+  ...{ id, type: 'text', role, mode: 'auto', alt: null, group: null, text: [], placement: place(slot) },
 });
 const kpi = (id: string, indicator = 'repairs@1'): Block => ({
-  ...{ id, type: 'kpi', mode: 'auto', alt: null, label: null, kind: 'figure', target: null },
+  ...{ id, type: 'kpi', mode: 'auto', alt: null, group: null, label: null, kind: 'figure', target: null },
   data: {
     from: 'catalogue',
     request: { ...neutralRequest(), indicator, groupBy: { kind: 'none' }, compare: 'none' },
@@ -51,7 +51,7 @@ const kpi = (id: string, indicator = 'repairs@1'): Block => ({
 });
 const documentOf = (...pages: Block[][]): Definition => ({
   ...definitionOf(),
-  pages: pages.map((blocks, i) => ({ id: `page-${i + 1}`, blocks })),
+  pages: pages.map((blocks, i) => ({ id: `page-${i + 1}`, grid: null, blocks })),
 });
 const inputOf = (definition: Definition, results: Record<string, BlockData> = {}): ComposeInput => ({
   ...{
@@ -246,7 +246,7 @@ it('cites on one page the sources of those that do not say theirs', async () => 
   });
   // A page that has its own says its own.
   const own = documentOf([kpi('a'), auto('one', 'sources', 'footer')], [kpi('b')]);
-  own.pages.push({ id: 'page-3', blocks: [written('typed', 'sources', 'Source : rien')] });
+  own.pages.push({ id: 'page-3', grid: null, blocks: [written('typed', 'sources', 'Source : rien')] });
   expect(missingIn(await composed(inputOf(own, results)))).toEqual([]);
   const typed = documentOf([kpi('a')], [written('typed', 'sources', 'Source : Atelier B')]);
   expect(missingIn(await composed(inputOf(typed, results)))).toEqual([

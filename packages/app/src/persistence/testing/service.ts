@@ -47,7 +47,7 @@ export type Fate = 'served' | 'unreachable' | 'lost' | number;
 
 const PAGE = 50;
 const LOCK_MS = 15 * 60_000;
-const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_BYTES = (2 * 1024 + 128) * 1024;
 const CODES: Record<number, ApiError['error']> = {
   401: 'unauthenticated',
   408: 'unavailable',

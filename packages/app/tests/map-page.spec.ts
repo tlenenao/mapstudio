@@ -48,20 +48,34 @@ test.afterEach(async ({ page, portal, maps }) => {
 const map = (webmap: string): Block => ({
   ...newMapBlock(
     'zones',
-    { mode: 'free', rect: { x: 15, y: 40, width: 120, height: 120 }, rotation: 0, z: 1 },
+    {
+      mode: 'free',
+      slot: null,
+      density: null,
+      rect: { x: 15, y: 40, width: 120, height: 120 },
+      rotation: 0,
+      z: 1,
+    },
     webmap,
   ),
   ...{ alt: 'Zones', decor: { legend: 'below', scaleBar: true, north: true, locator: true } },
 });
 const SOURCES: Block = {
-  ...{ id: 'sources', type: 'text', role: 'sources', mode: 'locked', alt: null },
+  ...{ id: 'sources', type: 'text', role: 'sources', mode: 'locked', alt: null, group: null },
   text: [{ kind: 'body', align: 'left', runs: [{ text: 'Relevé de la main de l’auteur' }] }],
-  placement: { mode: 'free', rect: { x: 15, y: 180, width: 150, height: 25 }, rotation: 0, z: 2 },
+  placement: {
+    mode: 'free',
+    slot: null,
+    density: null,
+    rect: { x: 15, y: 180, width: 150, height: 25 },
+    rotation: 0,
+    z: 2,
+  },
 };
 function pageOf(code: string | null, ...blocks: Block[]) {
   const definition = newDefinition('page-1');
   definition.parameters.entity = code ? { level: 'zone', code } : null;
-  return { ...definition, pages: [{ id: 'page-1', blocks }] };
+  return { ...definition, pages: [{ id: 'page-1', grid: null, blocks }] };
 }
 async function open(page: Page, count = 1) {
   await page.goto(`/e/${ID}`);
@@ -207,7 +221,14 @@ const during = (year: number): Partial<BlockOf<'map'>> => ({
 const at = (id: string, x: number, y: number, changes: Partial<BlockOf<'map'>>): Block => ({
   ...(map(WEBMAPS.simple) as BlockOf<'map'>),
   ...{ id, alt: id, decor: { legend: 'below', scaleBar: true, north: false, locator: false } },
-  placement: { mode: 'free', rect: { x, y, width: 85, height: 85 }, rotation: 0, z: 1 },
+  placement: {
+    mode: 'free',
+    slot: null,
+    density: null,
+    rect: { x, y, width: 85, height: 85 },
+    rotation: 0,
+    z: 1,
+  },
   ...changes,
 });
 test('who only reads sees the linked maps as they were made: their places, their periods and their filters', async ({
@@ -259,7 +280,14 @@ test('two linked maps show the same place, each in its own period, and one shows
       at('inset', 15, 135, { extent: close, link: { block: 'before', as: 'inset' } }),
       {
         ...SOURCES,
-        placement: { mode: 'free', rect: { x: 15, y: 230, width: 150, height: 25 }, rotation: 0, z: 2 },
+        placement: {
+          mode: 'free',
+          slot: null,
+          density: null,
+          rect: { x: 15, y: 230, width: 150, height: 25 },
+          rotation: 0,
+          z: 2,
+        },
       },
     ),
   );

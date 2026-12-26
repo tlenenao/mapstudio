@@ -1,0 +1,46 @@
+/* Above every block. The page would cut them. */
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* `--ms-zoom` gives them their size on the screen. */
+.handle,
+.turn {
+  position: absolute;
+  width: calc(24px / var(--ms-zoom));
+  height: calc(24px / var(--ms-zoom));
+  translate: -50% -50%;
+  touch-action: none;
+  pointer-events: auto;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: calc(7px / var(--ms-zoom));
+    border: calc(2px / var(--ms-zoom)) solid var(--ms-color-primary);
+    background: var(--ms-color-surface);
+  }
+}
+.turn {
+  cursor: grab;
+
+  &::after {
+    border-radius: 50%;
+  }
+}
+/* The map that is moved goes up to its own corner. */
+:root:has([data-moving]) .handle {
+  display: none;
+}
+/* What it touches is selected. */
+.lasso {
+  position: absolute;
+  z-index: 2;
+  display: none;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: calc(1px / var(--ms-zoom)) dashed var(--ms-color-primary);
+  background: color-mix(in srgb, var(--ms-color-primary) 12%, transparent);
+}

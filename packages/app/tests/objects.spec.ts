@@ -336,9 +336,9 @@ const at = (
   width: number,
   height: number,
   z = 1,
-): Pick<Block, 'id' | 'mode' | 'alt' | 'placement'> => ({
-  ...{ id, mode: 'auto', alt: null },
-  placement: { mode: 'free', rect: { x, y, width, height }, rotation: 0, z },
+): Pick<Block, 'id' | 'mode' | 'alt' | 'group' | 'placement'> => ({
+  ...{ id, mode: 'auto', alt: null, group: null },
+  placement: { mode: 'free', slot: null, density: null, rect: { x, y, width, height }, rotation: 0, z },
 });
 const WHOLE = { x: 0, y: 0, width: 1, height: 1 };
 /** One of each, with those that a printer finds hard. */
@@ -409,7 +409,7 @@ for (const [skin, name] of [
       ...definition,
       title: { mode: 'auto', text: 'Atelier' },
       parameters: { ...definition.parameters, theme: skin },
-      pages: [{ id: 'page-1', blocks: everything(photograph, logo) }],
+      pages: [{ id: 'page-1', grid: null, blocks: everything(photograph, logo) }],
     });
     await page.goto(`/e/${other}`);
     await expect(blocks(page)).toHaveCount(13);
@@ -506,6 +506,7 @@ test('a saved block that cannot be drawn says so, and can be removed', async ({ 
     pages: [
       {
         id: 'page-1',
+        grid: null,
         blocks: [
           {
             ...at('shape', 10, 90, 50, 30),

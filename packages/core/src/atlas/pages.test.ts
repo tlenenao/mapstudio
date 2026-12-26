@@ -34,7 +34,7 @@ const freeze = <T>(value: T): T => {
   return Object.freeze(value);
 };
 const title: Block = {
-  ...{ id: 'title', mode: 'auto', alt: null, type: 'text', role: 'title', text: [] },
+  ...{ id: 'title', mode: 'auto', alt: null, group: null, type: 'text', role: 'title', text: [] },
   placement: { mode: 'grid', slot: 'banner', order: 0, span: null },
 };
 function baseOf(changes: Partial<Definition> = {}, format: FormatId = 'a4-portrait'): Definition {
@@ -45,7 +45,7 @@ function baseOf(changes: Partial<Definition> = {}, format: FormatId = 'a4-portra
     parameters: { ...start.parameters, theme: 'workshop@3', entity: { level: 'zone', code: 'Z' } },
     mentions: { licence: null, note: 'Provisoire' },
     export: { formats: ['pdf'], profile: 'printer', bleed: 5 },
-    pages: [{ id: 'page-1', blocks: [title] }],
+    pages: [{ id: 'page-1', grid: null, blocks: [title] }],
     ...changes,
   });
 }
@@ -95,7 +95,7 @@ test.each([
 });
 
 const chart = (highlight: string | null, key: string): Block => ({
-  ...{ id: 'chart', mode: 'auto', alt: null, type: 'chart', kind: 'ranking', title: null },
+  ...{ id: 'chart', mode: 'auto', alt: null, group: null, type: 'chart', kind: 'ranking', title: null },
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   data: {
     from: 'catalogue',
@@ -117,7 +117,7 @@ const chart = (highlight: string | null, key: string): Block => ({
 });
 test('a chart highlights and notes the new entity, not that of the base', () => {
   const moved = (block: Block, changes: Partial<Definition> = {}) => {
-    const base = baseOf({ pages: [{ id: 'page-1', blocks: [block] }], ...changes });
+    const base = baseOf({ pages: [{ id: 'page-1', grid: null, blocks: [block] }], ...changes });
     return parseDefinition(entityDefinition(base, 'workshop', WORKSHOP)).pages[0]?.blocks[0];
   };
   const made = moved(chart('Z', 'Z'));
@@ -136,12 +136,12 @@ test('a chart highlights and notes the new entity, not that of the base', () => 
 
 type Runs = { text: string; bold?: boolean; position?: 'super' }[];
 const written = (mode: 'auto' | 'locked', role: 'title' | 'body', ...paragraphs: Runs[]): Block => ({
-  ...{ id: 'head', mode, alt: null, type: 'text', role },
+  ...{ id: 'head', mode, alt: null, group: null, type: 'text', role },
   placement: { mode: 'grid', slot: 'banner', order: 0, span: null },
   text: paragraphs.map((runs) => ({ kind: 'body', align: 'left', runs })),
 });
 const printed = (block: Block, name = 'Atelier 2') => {
-  const base = baseOf({ pages: [{ id: 'page-1', blocks: [block] }] });
+  const base = baseOf({ pages: [{ id: 'page-1', grid: null, blocks: [block] }] });
   const made = parseDefinition(entityDefinition(base, 'workshop', { code: '02', name })).pages[0]?.blocks[0];
   return made?.type === 'text' ? made.text.map(({ runs }) => runs) : [];
 };
@@ -183,7 +183,7 @@ test('each map is framed on the entity, and the other blocks stay', () => {
     ...newMapBlock(id, { mode: 'grid', slot: 'main', order: 0, span: null }, 'a'.repeat(32)),
     extent: { x: 1, y: 2, wkid: 3857, scale: 25_000 },
   });
-  const base = baseOf({ pages: [{ id: 'page-1', blocks: [title, map('a'), map('b')] }] });
+  const base = baseOf({ pages: [{ id: 'page-1', grid: null, blocks: [title, map('a'), map('b')] }] });
   const made = parseDefinition(entityDefinition(base, 'workshop', WORKSHOP));
   expect(made.pages[0]?.blocks).toEqual([
     title,
@@ -203,7 +203,7 @@ test('a map that shows where another one is keeps the place that its author chos
     ...[map('twin', { block: 'where', as: 'same' }), map('other', { block: 'hand', as: 'same' })],
     ...[map('hand'), { ...map('free'), extent: 'auto' as const }],
   ];
-  const base = baseOf({ pages: [{ id: 'page-1', blocks }] });
+  const base = baseOf({ pages: [{ id: 'page-1', grid: null, blocks }] });
   const made = parseDefinition(entityDefinition(base, 'workshop', WORKSHOP));
   const moved = made.pages[0]?.blocks ?? [];
   const extents = moved.map((block) => block.type === 'map' && followed(block, moved).extent);

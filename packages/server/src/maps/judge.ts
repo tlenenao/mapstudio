@@ -4,6 +4,7 @@ import {
   type DrawnLayer,
   type FilterContext,
   MAX_MAPS,
+  ownIn,
   type Page,
   type PrintTemplate,
   protectedLayers,
@@ -61,7 +62,14 @@ export function createJudge(
     );
     // Last: a threshold published while the Portal answers counts.
     const { policies, indicators, isWhole } = await catalogue.protection(indicatorsOf(definition.pages), log);
-    return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
+    // Nobody judged the layer of a statistic of the author: as an indicator that cannot be read.
+    return {
+      policies,
+      maps,
+      isWhole: isWhole && !ownIn(definition),
+      protectedLayers: protectedLayers(indicators),
+      seen: new Map(seen),
+    };
   }
   /** More maps in a page than the editor allows, blank or not, unless it had as many `before`: one can always go. */
   function refuseMany(definition: Definition, before: Definition | null): void {

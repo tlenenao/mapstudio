@@ -365,7 +365,7 @@ test('a check that throws refuses', () => {
 test('of several pages, only the blocks of the one shown', () => {
   const bars = (id: string) => ({ ...chart('bar', REPAIRS, { groupBy: MONTHS }), id });
   const pages = page([bars('main-1')]);
-  pages.pages.push({ id: 'page-2', blocks: [bars('main-2')] });
+  pages.pages.push({ id: 'page-2', grid: null, blocks: [bars('main-2')] });
   const results = new Map([...ready(byMonth([4, 6, 5])), ...ready(byMonth([4, 6, 5]), 'main-2')]);
   const blocks = actionsOf(pages, { page: 1, results }).flatMap((one) => ('block' in one ? [one.block] : []));
   expect(new Set(blocks)).toEqual(new Set(['main-2']));

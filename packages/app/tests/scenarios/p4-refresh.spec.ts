@@ -40,7 +40,7 @@ test('P4 the draft of an infographic to refresh', async ({ page, portal, service
       placement: {
         mode: 'free',
         rect: { x: 15 + 95 * (i % 2), y: 15 + 45 * Math.floor(i / 2), width: 85, height: 40 },
-        ...{ rotation: 0, z: i },
+        ...{ rotation: 0, z: i, slot: null, density: null },
       },
     });
   addSources(definition, 'sources');

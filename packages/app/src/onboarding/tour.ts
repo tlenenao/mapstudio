@@ -24,13 +24,25 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-export function isSeen(username: string): boolean {
-  const key = keyOf(username);
+/** On this device, from one visit to the next. */
+export function hasMark(key: string): boolean {
   try {
-    return ended.has(key) || localStorage.getItem(key) !== null;
+    return localStorage.getItem(key) !== null;
   } catch {
     return false;
   }
+}
+export function setMark(key: string, isOn: boolean): void {
+  try {
+    if (isOn) localStorage.setItem(key, '1');
+    else localStorage.removeItem(key);
+  } catch {
+    // Refused by the browser: as before at the next load.
+  }
+}
+export function isSeen(username: string): boolean {
+  const key = keyOf(username);
+  return ended.has(key) || hasMark(key);
 }
 /** It goes on from one screen to the next, until it ends. `byPerson`: the focus goes to the step. */
 export function goTo(index: number, byPerson: boolean): void {
@@ -49,11 +61,7 @@ export function endTour(username: string): void {
   const key = keyOf(username);
   step = null;
   ended.add(key);
-  try {
-    localStorage.setItem(key, '1');
-  } catch {
-    // Refused by the browser: offered again at the next load.
-  }
+  setMark(key, true);
   tell();
 }
 export const useTour = (): number | null => useSyncExternalStore(subscribe, () => step);

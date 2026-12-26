@@ -256,7 +256,7 @@ describe('insertBlock and removeBlocks', () => {
     );
     const { next } = run(page, (draft) => removeBlocks(draft, ['a']));
     expect(pageOf(next).blocks).toEqual([map('b', 1), map('c', 3)]);
-    const second = { ...page, pages: [{ id: 'page-0', blocks: [] }, ...page.pages] };
+    const second = { ...page, pages: [{ id: 'page-0', grid: null, blocks: [] }, ...page.pages] };
     const { next: other } = run(second, (draft) => removeBlocks(draft, ['a']));
     expect(pageOf(other, 1).blocks).toEqual([map('b', 1), map('c', 3)]);
   });
@@ -327,8 +327,8 @@ describe('on another page than the first one', () => {
   const two: Definition = {
     ...page,
     pages: [
-      { id: 'p1', blocks: [textBlock('a', 'main', 0), textBlock('b', 'main', 1)] },
-      { id: 'p2', blocks: [textBlock('c', 'main', 0), textBlock('d', 'main', 1)] },
+      { id: 'p1', grid: null, blocks: [textBlock('a', 'main', 0), textBlock('b', 'main', 1)] },
+      { id: 'p2', grid: null, blocks: [textBlock('c', 'main', 0), textBlock('d', 'main', 1)] },
     ],
   };
   const orderOn = ({ pages }: Definition, rank: number) =>

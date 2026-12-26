@@ -19,14 +19,22 @@ type Demo = {
   };
 };
 const text = (id: string, role: 'title' | 'body', words: string): Block => ({
-  ...{ id, type: 'text', role, mode: 'locked', alt: null },
+  ...{ id, type: 'text', role, mode: 'locked', alt: null, group: null },
   text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
   placement: { mode: 'grid', slot: role === 'title' ? 'banner' : 'main', order: 0, span: null },
 });
 const PAGES: Definition['pages'] = [
-  { id: 'one', blocks: [text('t1', 'title', 'Les ateliers'), text('b1', 'body', 'Premier texte')] },
-  { id: 'two', blocks: [text('t2', 'title', 'Les délais'), text('b2', 'body', 'Deuxième texte')] },
-  { id: 'three', blocks: [text('b3', 'body', 'Troisième texte')] },
+  {
+    id: 'one',
+    grid: null,
+    blocks: [text('t1', 'title', 'Les ateliers'), text('b1', 'body', 'Premier texte')],
+  },
+  {
+    id: 'two',
+    grid: null,
+    blocks: [text('t2', 'title', 'Les délais'), text('b2', 'body', 'Deuxième texte')],
+  },
+  { id: 'three', grid: null, blocks: [text('b3', 'body', 'Troisième texte')] },
 ];
 async function open(page: Page, pages = PAGES) {
   await page.goto('/tests/pages/editor.html');

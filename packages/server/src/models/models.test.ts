@@ -50,7 +50,16 @@ function page(): Definition {
     },
   ];
   pageOf(definition).blocks.push({
-    ...{ id: 'kpi', type: 'kpi', mode: 'auto', alt: null, kind: 'figure', label: null, target: null },
+    ...{
+      id: 'kpi',
+      type: 'kpi',
+      mode: 'auto',
+      alt: null,
+      group: null,
+      kind: 'figure',
+      label: null,
+      target: null,
+    },
     placement: { mode: 'grid', slot: 'hero', order: 0, span: null },
     data: {
       from: 'catalogue',

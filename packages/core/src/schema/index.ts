@@ -1,10 +1,12 @@
 export * from './address.ts';
 export * from './apportion.ts';
 export * from './catalogue.ts';
+export * from './clip.ts';
 export * from './common.ts';
 export * from './computed.ts';
 export * from './data.ts';
 export * from './definition.ts';
+export * from './filter.ts';
 export * from './format.ts';
 export {
   type FrozenLayout,
@@ -21,6 +23,7 @@ export * from './indicator.ts';
 export * from './map.ts';
 export * from './map-settings.ts';
 export * from './migrate.ts';
+export * from './own.ts';
 export * from './page-theme.ts';
 export * from './period.ts';
 export * from './protected-spread.ts';

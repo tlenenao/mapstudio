@@ -63,7 +63,7 @@ test('without a web map, the drawn map stays, and nothing of the SDK is loaded',
   service,
 }) => {
   await open(page, at('a4-portrait'));
-  await expect(cards(page)).toHaveCount(3, { timeout: 30_000 });
+  await expect(cards(page)).toHaveCount(4, { timeout: 30_000 });
   await page.waitForTimeout(1000);
   await expect(page.locator('[data-map]')).toHaveCount(0);
   expect(heavy(portal.addresses)).toEqual([]);
@@ -92,7 +92,7 @@ test('a web map chosen with the subject is in its place, on the entity, and noth
   await page.getByRole('link', { name: /Atelier vélo/ }).click();
   await page.getByRole('button', { name: 'Suivant' }).click();
   await page.getByRole('link', { name: 'Suivant' }).click();
-  await expect(cards(page)).toHaveCount(3, { timeout: 30_000 });
+  await expect(cards(page)).toHaveCount(4, { timeout: 30_000 });
   await expect(pictures(page).first()).toBeVisible({ timeout: 60_000 });
   await expect(
     cards(page)
@@ -124,7 +124,7 @@ test('a web map with a protected layer is not taken, from the list or from an ad
   portal.indicators.push({ ...hidden, source: { ...LOCATED.source, layerUrl: ADDRESSES.zones } });
   await open(page, at('a4-portrait', WEBMAPS.simple));
   await expect(page.getByText(/Cette carte n’est pas reprise : elle montre une couche/)).toBeVisible();
-  await expect(cards(page)).toHaveCount(3, { timeout: 30_000 });
+  await expect(cards(page)).toHaveCount(4, { timeout: 30_000 });
   await page.waitForTimeout(1000);
   await expect(page.locator('[data-map]')).toHaveCount(0);
   expect(portal.addresses.filter((url) => url.includes('/sdk/'))).toEqual([]);
@@ -143,7 +143,7 @@ test('a Portal that says nothing of the map: the pages come without it, then wit
   ).toBeVisible({
     timeout: 20_000,
   });
-  await expect(cards(page)).toHaveCount(3, { timeout: 30_000 });
+  await expect(cards(page)).toHaveCount(4, { timeout: 30_000 });
   await expect(page.locator('[data-map]')).toHaveCount(0);
   await expectAccessible(page);
   held.resolve();
@@ -175,12 +175,12 @@ test('a map that the Portal did not give is asked for again, by the button or by
   maps.fail.add('webmap');
   await page.goto(at('a4-portrait', WEBMAPS.simple));
   await expect(refused).toBeVisible({ timeout: 20_000 });
-  await expect(cards(page)).toHaveCount(3, { timeout: 30_000 });
+  await expect(cards(page)).toHaveCount(4, { timeout: 30_000 });
   maps.fail.delete('webmap');
   await retry.click();
   await expect(chosen).toBeVisible();
   // The pages did not go away meanwhile.
-  await expect(cards(page)).toHaveCount(3);
+  await expect(cards(page)).toHaveCount(4);
   await expect(page.getByRole('button', { name: 'Voir les pages avec cette carte' })).toBeVisible();
 
   // A Portal that never answers, then does.
@@ -213,7 +213,8 @@ for (const format of ['a4-portrait', 'a4-landscape', 'a3-portrait', 'a3-landscap
   test(`${format}: every map of the pages is drawn in its frame`, async ({ page }) => {
     await page.setViewportSize(SHOTS ? { width: 700, height: 2000 } : { width: 1400, height: 1000 });
     await open(page, at(format, WEBMAPS.simple));
-    await expect(cards(page)).toHaveCount(3, { timeout: 30_000 });
+    // The report of several pages is offered on A4 only.
+    await expect(cards(page)).toHaveCount(format.startsWith('a4') ? 4 : 3, { timeout: 30_000 });
     await expect(page.locator('main li [data-map]').first()).toBeAttached({ timeout: 60_000 });
     // One after the other: as long as each needs on this machine, within the time of the test.
     for (const map of await page.locator('main li [data-map]').all())

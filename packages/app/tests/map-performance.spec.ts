@@ -26,7 +26,7 @@ const map = (id: string, webmap: string, order: number): Block => ({
   alt: id,
 });
 const NOTE: Block = {
-  ...{ id: 'note', type: 'text', role: 'body', mode: 'locked', alt: null },
+  ...{ id: 'note', type: 'text', role: 'body', mode: 'locked', alt: null, group: null },
   text: [{ kind: 'body', align: 'left', runs: [{ text: 'note' }] }],
   ...placed(0, 'side'),
 };
@@ -71,7 +71,13 @@ test('a gesture beside 0, 1 and 2 live maps, and the first map', async ({
   await simulateMaps(context, portal);
   service.seed(ID, {
     ...newDefinition('page-1'),
-    pages: [{ id: 'page-1', blocks: [map('one', WEBMAPS.simple, 0), map('two', WEBMAPS.groups, 1), NOTE] }],
+    pages: [
+      {
+        id: 'page-1',
+        grid: null,
+        blocks: [map('one', WEBMAPS.simple, 0), map('two', WEBMAPS.groups, 1), NOTE],
+      },
+    ],
   });
   await page.goto(`/e/${ID}`);
   await signIn(page);

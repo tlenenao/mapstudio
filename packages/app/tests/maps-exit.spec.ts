@@ -58,10 +58,14 @@ const pageOf = (webmap: string, rect = RECT) => ({
   title: { mode: 'locked' as const, text: 'Bilan' },
   pages: [
     {
-      id: 'page-1',
+      ...{ id: 'page-1', grid: null },
       blocks: [
         {
-          ...newMapBlock('nord', { mode: 'free', rect, rotation: 0, z: 1 }, webmap),
+          ...newMapBlock(
+            'nord',
+            { mode: 'free', rect, rotation: 0, z: 1, slot: null, density: null },
+            webmap,
+          ),
           alt: 'Carte du nord',
         },
       ],

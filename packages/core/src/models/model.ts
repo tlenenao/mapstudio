@@ -50,12 +50,15 @@ function requestOf(request: DataRequest, asks: ReadonlySet<ModelAsk>): DataReque
     ...(period && !(asks.has('period') && isDated(period)) && { period }),
     // Null stays: it is every place, beside that of the page.
     ...(entity !== undefined && !(asks.has('entity') && entity) && { entity }),
+    // Its values are those of the data.
+    filter: null,
   };
 }
 
 const optionsOf = (options: ChartOptions): ChartOptions => ({
   ...options,
   ...{ highlight: null, target: null },
+  axis: { from: null, to: null, title: withoutFigure(options.axis.title) },
   // The others name a value, a period or a group.
   annotations: options.annotations.flatMap((one) =>
     (one.kind === 'line' && one.at === 'mean') || (one.kind === 'band' && one.at === 'previous')
@@ -117,7 +120,10 @@ const altOf = (block: Block): string | null =>
   'data' in block || block.type === 'map' || (block.type === 'text' && FROM_DATA.includes(block.role))
     ? null
     : withoutFigure(block.alt);
-/** Null: a code to scan leads to one content, and has no form without its address. */
+/**
+ * Null: a code to scan leads to one content, and has no form without its address. Nor does a statistic of the author:
+ * its layer, its names and the list of its values are theirs.
+ */
 function blockOf(whole: Block, asks: ReadonlySet<ModelAsk>): Block | null {
   const block = { ...whole, alt: altOf(whole) };
   if (block.type === 'qr') return null;
@@ -126,6 +132,7 @@ function blockOf(whole: Block, asks: ReadonlySet<ModelAsk>): Block | null {
   if (!('data' in block)) return block;
   // One by one: the type of the data goes with that of the block.
   const { data } = block;
+  if (data.from === 'own') return null;
   if (data.from === 'catalogue') data.request = requestOf(data.request, asks);
   if (block.type === 'kpi') return { ...block, target: null, label: withoutFigure(block.label) };
   const title = withoutFigure(block.title);
@@ -258,7 +265,7 @@ function isSame(a: unknown, b: unknown): boolean {
   );
 }
 /** Without its place, nor what the application writes by itself. */
-function writtenOf({ mode, placement: _, ...block }: Block): object {
+function writtenOf({ mode, placement: _, group: _group, ...block }: Block): object {
   if (block.type === 'text' && mode === 'auto' && FROM_DATA.includes(block.role))
     return { ...block, text: [] };
   if (block.type !== 'map') return block;
@@ -271,7 +278,8 @@ function writtenOf({ mode, placement: _, ...block }: Block): object {
 }
 const isChanged = (mine: Block, was: Block | undefined) =>
   !was || (mine.mode === 'locked' && was.mode === 'auto') || !isSame(writtenOf(mine), writtenOf(was));
-const isMoved = (mine: Block, was: Block | undefined) => !isSame(mine.placement, was?.placement);
+const isMoved = (mine: Block, was: Block | undefined) =>
+  !isSame([mine.placement, mine.group], [was?.placement, was?.group]);
 /** Each part that the person changed, and the others as they are now. */
 function mergedOf<T extends object>(mine: T, was: T, next: T): T {
   const own = Object.keys(mine).filter((key) => !isSame(mine[key as keyof T], was[key as keyof T]));
@@ -289,8 +297,8 @@ export function updatedFrom(current: Definition, next: Definition, was: Definiti
   const merged = (block: Block): Block | null => {
     const [own, old] = [mine.get(block.id), before.get(block.id)];
     if (!own) return old ? null : block;
-    const { placement } = isMoved(own, old) ? own : block;
-    return { ...(isChanged(own, old) ? own : block), placement };
+    const { placement, group } = isMoved(own, old) ? own : block;
+    return { ...(isChanged(own, old) ? own : block), placement, group };
   };
   const known = new Set(was.pages.map(({ id }) => id));
   const isThere = ({ id }: { id: string }) => !known.has(id) || current.pages.some((page) => page.id === id);
@@ -299,7 +307,7 @@ export function updatedFrom(current: Definition, next: Definition, was: Definiti
   // One for the whole page, that nobody writes.
   const isSummary = (block: Block) => block.type === 'text' && block.role === 'summary';
   const hasSummary = [...after.values()].some(isSummary);
-  current.pages.forEach(({ id, blocks }, index) => {
+  current.pages.forEach(({ id, grid, blocks }, index) => {
     const left = blocks.filter((block) => {
       const old = before.get(block.id);
       const isOwn = isChanged(block, old) || isMoved(block, old);
@@ -307,7 +315,9 @@ export function updatedFrom(current: Definition, next: Definition, was: Definiti
     });
     const page = pages.find((one) => one.id === id) ?? (known.has(id) ? (pages[index] ?? pages[0]) : null);
     if (page) page.blocks.push(...left);
-    else pages.push({ id, blocks: left });
+    else pages.push({ id, grid, blocks: left });
+    const old = was.pages.find((one) => one.id === id);
+    if (page?.id === id && old && !isSame(grid, old.grid)) page.grid = grid;
   });
   // In the order of the person if they changed it, else of the model. The pages of the other come after their neighbour.
   const ranks = current.pages.map((page) => was.pages.findIndex(({ id }) => id === page.id));

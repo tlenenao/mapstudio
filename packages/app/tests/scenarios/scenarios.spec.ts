@@ -82,7 +82,7 @@ const test = served.extend<{ ready: undefined }>({
 });
 test.setTimeout(isTimed ? 120_000 : 30_000);
 
-const base = (id: string) => ({ id, mode: 'locked', alt: null }) as const;
+const base = (id: string) => ({ id, mode: 'locked', alt: null, group: null }) as const;
 const total = {
   ...neutralRequest(),
   indicator: 'repairs@1',
@@ -128,10 +128,11 @@ const seed = (service: FakeService, count: number, id = ID, title = 'Bilan', pag
   const definition = newDefinition('page-1');
   definition.title = { mode: 'locked', text: title };
   definition.parameters.period = { kind: 'year', year: 2024 };
-  definition.pages = [{ id: 'page-1', blocks: BLOCKS.slice(0, count) }];
+  definition.pages = [{ id: 'page-1', grid: null, blocks: BLOCKS.slice(0, count) }];
   for (let i = 2; i <= pages; i++)
     definition.pages.push({
       id: `page-${i}`,
+      grid: null,
       blocks: BLOCKS.slice(0, 12).map((block) => ({ ...block, id: `${block.id}-${i}` })),
     });
   service.seed(id, definition);

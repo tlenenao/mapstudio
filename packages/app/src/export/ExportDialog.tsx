@@ -220,8 +220,12 @@ export default function ExportDialog({
     }
     return () => {
       if (!dialog?.contains(document.activeElement)) return;
-      const back = [selected.current, button, before].find((element) => element?.isConnected);
-      back?.focus();
+      // Once React has finished: until then it hears no event, and the button would not show that it has the focus.
+      queueMicrotask(() => {
+        // The page may be another one by now, with its own focus.
+        if (document.activeElement !== document.body) return;
+        [selected.current, button, before].find((element) => element?.isConnected)?.focus();
+      });
     };
   }, [opener]);
   // In a small window, it scrolls with the page, and inside. What was in view before it says something more stays there:
