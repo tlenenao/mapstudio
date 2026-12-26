@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Indicator } from '../schema/index.ts';
-import { thresholdsOf, withPageThreshold } from './threshold.ts';
+import { floorOf, isGuarded, thresholdsOf, withPageThreshold } from './threshold.ts';
 
 const REPAIRS: Indicator = {
   ...{ id: 'repairs', version: 1, subject: 'workshop', name: 'Réparations' },
@@ -21,6 +21,23 @@ const at = (layerUrl: string, disclosureThreshold: number | null, changes: Parti
 const plain = (indicator: Indicator) => ({ indicator, spread: false });
 const thresholds = (...page: Indicator[]) =>
   withPageThreshold(page.map(plain), []).map(({ disclosureThreshold }) => disclosureThreshold);
+
+test('a layer is guarded by any threshold of the catalogue that may be its own', () => {
+  const published = [{ layer: LAYER, threshold: 5 }];
+  expect(isGuarded(LAYER, published)).toBe(true);
+  expect(isGuarded(LAYER.replace('Feature', 'Map').replace('https', 'http'), published)).toBe(true);
+  // The whole service holds the layer.
+  expect(isGuarded(LAYER.slice(0, -2), published)).toBe(true);
+  expect(isGuarded(OTHER, published)).toBe(false);
+  // One that nobody can read may be any of them.
+  expect(isGuarded(OTHER, [{ layer: '', threshold: 5 }])).toBe(true);
+  expect(isGuarded('', published)).toBe(true);
+});
+test('a statistic of the author hides as much as the strictest indicator, and never less than five rows', () => {
+  expect(floorOf([])).toBe(5);
+  expect(floorOf([{ layer: LAYER, threshold: 3 }])).toBe(5);
+  expect(floorOf([{ layer: LAYER, threshold: 11 }])).toBe(11);
+});
 
 test('the highest threshold of a layer holds for all that read it, whatever their conditions', () => {
   const page = [at(LAYER, null), at(LAYER, 5), at(LAYER, 11, { where: "kind = 'x'" }), at(OTHER, 3)];

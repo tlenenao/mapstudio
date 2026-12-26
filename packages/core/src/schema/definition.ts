@@ -20,7 +20,9 @@ import {
   periodSchema,
 } from './data.ts';
 import { formatIdSchema } from './format.ts';
+import type { Indicator } from './indicator.ts';
 import { mapContentSchema } from './map.ts';
+import { indicatorOfOwn } from './own.ts';
 import { richTextSchema, textRoleSchema } from './text.ts';
 import { z } from './zod.ts';
 
@@ -438,6 +440,16 @@ export function ownIn({ pages }: Definition): { block: string; path: string } | 
         return { block: block.id, path: `/pages/${p}/blocks/${b}/data` };
   return null;
 }
+
+/** The indicators that the authors of its blocks wrote. */
+export const ownIndicatorsOf = ({ pages }: Definition): Indicator[] =>
+  pages.flatMap(({ blocks }) =>
+    blocks.flatMap((block) =>
+      'data' in block && block.data.from === 'own'
+        ? [indicatorOfOwn(block.data.request.indicator, block.data.indicator)]
+        : [],
+    ),
+  );
 
 /** Gives another identifier to a block, and to the indicator that it holds. */
 export function rename(block: Block, id: string): void {

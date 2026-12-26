@@ -324,14 +324,38 @@ describeWithDatabase('the frozen editions', () => {
     expect(await freeze(someone)).toMatchObject({ status: 500, body: { error: 'unreadable' } });
     expect(asked).toEqual([]);
   });
-  test('refuses a page with a statistic of its author: nobody has judged what it shows', async () => {
-    const definition = structuredClone(WITH_FIGURE);
-    const [block] = definition.pages[0]?.blocks ?? [];
-    if (block?.type === 'kpi') block.data = ownData('figure', { source: INDICATOR.source });
-    const someone = await person(definition);
-    expect(await freeze(someone)).toMatchObject({
-      status: 400,
-      body: { error: 'invalid', path: expect.stringMatching(/^\/pages\/0\/blocks\/\d+\/data$/) },
+  test('a statistic of its author: refused on a protected layer, else its layer is one of the sources', async () => {
+    const pageOn = (source: typeof INDICATOR.source) => {
+      const definition = structuredClone(WITH_FIGURE);
+      const [block] = definition.pages[0]?.blocks ?? [];
+      if (block?.type === 'kpi') block.data = ownData('figure', { source });
+      return definition;
+    };
+    const other = 'https://server.example:6443/arcgis/rest/services/parts/MapServer/0';
+    const source = { layerUrl: other, label: 'Pièces' };
+    const { status, body } = await freeze(await person(pageOn(source)));
+    expect(status).toBe(201);
+    const { sources } = await database
+      .selectFrom('editions')
+      .select('sources')
+      .where('id', '=', body.id)
+      .executeTakeFirstOrThrow();
+    expect(sources).toEqual([other]);
+
+    asked.length = 0;
+    const content = { ...INDICATOR, id: 'parts', source, disclosureThreshold: 5 };
+    const row = {
+      kind: 'indicator' as const,
+      id: 'parts',
+      version: content.version,
+      content: JSON.stringify(content),
+    };
+    await database
+      .insertInto('catalogue_entries')
+      .values({ ...row, retired: false, created_at: new Date() })
+      .execute();
+    expect(await freeze(await person(pageOn(source)))).toMatchObject({
+      ...{ status: 400, body: { error: 'invalid' } },
     });
     expect(asked).toEqual([]);
   });

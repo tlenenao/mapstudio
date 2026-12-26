@@ -62,6 +62,14 @@ export function withPageThreshold<T extends Reader>(
   });
 }
 
+/** Whether an indicator hides its small numbers on this layer, or may. In doubt, it does. */
+export const isGuarded = (layerUrl: string, published: readonly LayerThreshold[]): boolean =>
+  published.some(({ layer }) => sameLayer(layer, layerUrl));
+const LEAST = 5;
+/** For a statistic that the catalogue does not know: its layer may show the rows of any other. */
+export const floorOf = (published: readonly LayerThreshold[]): number =>
+  Math.max(LEAST, ...published.map(({ threshold }) => threshold));
+
 const linkSchema = z.object({ source: z.object({ layerUrl: z.string() }) });
 const readerSchema = z.object({
   source: z.unknown().optional(),

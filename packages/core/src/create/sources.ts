@@ -1,12 +1,14 @@
-import type { Definition, Indicator, Zoning } from '../schema/index.ts';
+import { type Definition, type Indicator, ownIndicatorsOf, type Zoning } from '../schema/index.ts';
 import { requestsIn } from './requests.ts';
 
 const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
 
-/** The references of the indicators that the page reads, each once. */
-export const indicatorsOf = (definition: Definition): string[] => [
-  ...new Set(requestsIn(definition).flatMap((request) => [request.indicator, ...request.with])),
-];
+/** The references of the indicators of the catalogue that the page reads, each once. */
+export function indicatorsOf(definition: Definition): string[] {
+  const own = ownIndicatorsOf(definition).map(refOf);
+  const read = requestsIn(definition).flatMap((request) => [request.indicator, ...request.with]);
+  return [...new Set(read)].filter((ref) => !own.includes(ref));
+}
 
 /** Every text under this name, wherever it is. */
 function textsIn(value: unknown, name: string): string[] {
@@ -27,7 +29,9 @@ export function sourcesOf(
   indicators: readonly Indicator[],
   zonings: readonly Zoning[],
 ): string[] {
-  const known = new Map(indicators.map((indicator) => [refOf(indicator), indicator]));
+  const known = new Map(
+    [...indicators, ...ownIndicatorsOf(definition)].map((indicator) => [refOf(indicator), indicator]),
+  );
   const read = requestsIn(definition).flatMap((request) => {
     const grouped = textsIn(request, 'dimension');
     return [request.indicator, ...request.with].map((ref, i) => {

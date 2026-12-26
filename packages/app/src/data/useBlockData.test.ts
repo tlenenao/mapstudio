@@ -604,18 +604,19 @@ describe('in a page', async () => {
       // What the whole page asks goes with the only request.
       expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
     });
-    test('a statistic of the author is refused, whatever it says, and nothing is asked for it', async () => {
-      const definition = both({}, {}, (block) => ({
-        ...block,
-        data: ownData('b', { source: REPAIRS.source }),
-      }));
-      tab.show(definition);
+    test('a statistic of the author is refused on a layer with a threshold, and read on another', async () => {
+      const own = (source: Indicator['source']) =>
+        both({}, {}, (block) => ({ ...block, data: ownData('b', { source }) }));
+      tab.show(own(REPAIRS.source));
       await tab.expectShown(total(240));
       expect(tab.all().get('b')).toEqual({
         ...{ status: 'error', isLasting: true },
         message: texts.data.refusals['protected-request'],
       });
       expect(tab.run).toHaveBeenCalledTimes(1);
+      tab.show(own({ ...REPAIRS.source, layerUrl: `${REPAIRS.source.layerUrl}7` }));
+      await vi.waitFor(() => expect(tab.all().get('b')).toMatchObject({ status: 'ready' }));
+      expect(tab.run.mock.calls[1]?.[0]).toMatchObject({ name: 'Prix', disclosureThreshold: 5 });
     });
     test('the pages of a document are judged together, as one', async () => {
       const definition = both(zone, month);

@@ -292,13 +292,30 @@ describeWithDatabase('the policies of the layers', () => {
     await publish(dana, indicator({ version: 2 }), 'indicator');
     expect((await exported(reader, url, 2)).status).toBe(200);
   });
-  test('beside a statistic of its author, no map is exported: nobody judged that layer', async () => {
-    const definition = withMap(PLAIN_MAP);
-    definition.pages[0]?.blocks.push({ ...kpi('repairs@1'), id: 'figure', data: ownData('figure') } as never);
+  test('a statistic of its author: no export when its layer is protected, nor with a map that draws it', async () => {
+    const pageOn = (layerUrl: string, map: Parameters<typeof withMap>[0] | null) => {
+      const definition = withMap(map ?? PLAIN_MAP);
+      const [page] = definition.pages;
+      if (!page) throw new Error('no page');
+      if (!map) page.blocks = [];
+      const data = ownData('figure', { source: { layerUrl, label: 'Suivi' } });
+      page.blocks.push({ ...kpi('repairs@1'), id: 'figure', data } as never);
+      return definition;
+    };
     await publish(dana, indicator(), 'indicator');
-    // Whatever was published under a name that looks like it.
-    await publish(dana, indicator({ id: 'own-figure' }), 'indicator');
-    expect((await exported(reader, await open(reader, definition))).status).toBe(503);
+    const status = async (definition: ReturnType<typeof pageOn>) =>
+      (await exported(reader, await open(reader, definition))).status;
+    // Without any map too.
+    expect(await status(pageOn(REPAIRS, null))).toBe(400);
+    expect(await status(pageOn(TOOLS, null))).toBe(200);
+    expect(await status(pageOn('https://maps.example/rest/services/Other/FeatureServer/0', PLAIN_MAP))).toBe(
+      200,
+    );
+    // Its small groups are hidden: the map would show their rows.
+    expect((await exported(reader, await open(reader, pageOn(TOOLS, PLAIN_MAP)))).body).toMatchObject({
+      error: 'style-refused',
+      kind: 'protected',
+    });
   });
   test('a layer compared to a protected one is protected too, until it is signed', async () => {
     const url = await open(reader, withMap(PLAIN_MAP));

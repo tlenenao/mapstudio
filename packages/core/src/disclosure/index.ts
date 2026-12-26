@@ -1,4 +1,6 @@
 export {
+  floorOf,
+  isGuarded,
   type LayerThreshold,
   layerThresholdSchema,
   readersOf,

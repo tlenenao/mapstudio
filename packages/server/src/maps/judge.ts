@@ -3,8 +3,9 @@ import {
   type Definition,
   type DrawnLayer,
   type FilterContext,
+  isGuarded,
   MAX_MAPS,
-  ownIn,
+  ownIndicatorsOf,
   type Page,
   type PrintTemplate,
   protectedLayers,
@@ -62,14 +63,7 @@ export function createJudge(
     );
     // Last: a threshold published while the Portal answers counts.
     const { policies, indicators, isWhole } = await catalogue.protection(indicatorsOf(definition.pages), log);
-    // Nobody judged the layer of a statistic of the author: as an indicator that cannot be read.
-    return {
-      policies,
-      maps,
-      isWhole: isWhole && !ownIn(definition),
-      protectedLayers: protectedLayers(indicators),
-      seen: new Map(seen),
-    };
+    return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
   }
   /** More maps in a page than the editor allows, blank or not, unless it had as many `before`: one can always go. */
   function refuseMany(definition: Definition, before: Definition | null): void {
@@ -207,10 +201,23 @@ export function createJudge(
       prints: readonly PrintTemplate[] = [],
       { isAtlas = false, isAgain = false } = {},
     ): Promise<Set<string>> {
+      const own = ownIndicatorsOf(definition);
+      if (own.length > 0) {
+        const { indicators, isWhole } = await catalogue.protection(new Set(), asked.log);
+        if (!isWhole) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
+        const published = protectedLayers(indicators).map(({ url, threshold }) => ({
+          layer: url,
+          threshold,
+        }));
+        if (own.some(({ source }) => isGuarded(source.layerUrl, published)))
+          throw new ApiFailure('invalid', { reason: 'OWN_STATISTIC' });
+      }
       const maps = new Set(mapsOf(definition).map(({ id }) => id));
       if (maps.size === 0) return maps;
       refuseMany(definition, null);
-      const rules = await rulesFor(asked, definition, !isAgain);
+      const found = await rulesFor(asked, definition, !isAgain);
+      // A map would show the rows of the groups that such a statistic hides.
+      const rules = { ...found, protectedLayers: [...found.protectedLayers, ...protectedLayers(own)] };
       if (!rules.isWhole) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
       await refuse(definition, rules, null);
       await refuseTemplates(asked, definition, rules, prints, isAtlas);

@@ -107,12 +107,46 @@ test.each<[string, Asked, string]>([
   expect(judge([{ indicator: { ...own.indicator, disclosureThreshold: null }, request }])).toEqual([null]);
 });
 
-test('a statistic of the author is refused whatever its threshold, and takes nothing from the others', () => {
-  const free = ask({ groupBy: KINDS });
-  for (const disclosureThreshold of [null, 5, 1000]) {
-    const own = { ...free, own: true, indicator: { ...free.indicator, disclosureThreshold } };
-    expect(judge([own, ask({ groupBy: ZONES })])).toEqual(['protected-request', null]);
+const ownAsk = (changes: Partial<DataRequest> = {}, indicator = PARTS, disclosureThreshold = 5): Asked => ({
+  ...ask(changes, indicator),
+  indicator: { ...guarded(indicator), disclosureThreshold },
+  own: true,
+});
+test('a statistic of the author is refused as soon as its layer has a threshold, and changes nothing else', () => {
+  const published = [{ layer: PARTS.source.layerUrl, threshold: 3 }];
+  for (const threshold of [3, 5, 1000]) {
+    const own = ownAsk({}, PARTS, threshold);
+    expect(judge([own, ask({ groupBy: ZONES })], scope, published)).toEqual(['protected-request', null]);
+    // The threshold may be that of an indicator of the page, of a series beside it, or of the same block.
+    expect(judge([own, ask({}, PARTS)])).toEqual(['protected-request', null]);
+    expect(judgePage([[own, ask({}, PARTS)]], scope, [])).toEqual([{ reason: 'protected-request' }]);
   }
+});
+test('on a free layer, it follows the rules of a layer with a threshold', () => {
+  const values = { ...ZONES };
+  expect(judge([ownAsk(), ownAsk({ groupBy: values })])).toEqual([null, null]);
+  expect(judge([ownAsk({ filter: ONE_OUTCOME })])).toEqual(['protected-request']);
+  expect(judge([ownAsk({ groupBy: ZONES }), ownAsk({ groupBy: MONTHS })])).toEqual([
+    null,
+    'protected-grouping',
+  ]);
+  for (const kind of ['min', 'max', 'stddev', 'distinct'] as const)
+    expect(judge([ownAsk({}, { ...PARTS, measure: { kind, field: 'price' } })])).toEqual([
+      'protected-measure',
+    ]);
+});
+test('its threshold is at least the highest of the catalogue: its layer may be the twin of a protected one', () => {
+  const thresholdOf = (written: number, published: readonly LayerThreshold[]) => {
+    const [found] = judgePage([[ownAsk({}, PARTS, written)]], scope, published);
+    return found && 'asked' in found ? found.asked[0]?.indicator.disclosureThreshold : found?.reason;
+  };
+  expect(thresholdOf(3, [])).toBe(5);
+  expect(
+    thresholdOf(3, [{ layer: 'https://maps.example/rest/services/Other/FeatureServer/3', threshold: 11 }]),
+  ).toBe(11);
+  expect(
+    thresholdOf(20, [{ layer: 'https://maps.example/rest/services/Other/FeatureServer/3', threshold: 11 }]),
+  ).toBe(20);
 });
 
 test('a block is refused as a whole when one of its indicators has not the dimension of its filter', () => {

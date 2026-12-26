@@ -5,10 +5,13 @@
  */
 import {
   type DataRequest,
+  floorOf,
   type Indicator,
+  isGuarded,
   type LayerThreshold,
   layerId,
   mayFilter,
+  thresholdsOf,
   withPageThreshold,
 } from '@mapstudio/core';
 import { bucketsOf, type Compare, type SimpleMeasure, type TimeUnit } from '@mapstudio/core/schema';
@@ -150,8 +153,16 @@ export function judgePage<T extends Asked>(
   published: readonly LayerThreshold[],
 ): ({ asked: (T & { frame: Frame | null })[] } | { reason: Reason })[] {
   const all = blocks.flat();
+  const known = [
+    ...published,
+    ...thresholdsOf(all.filter(({ own }) => !own).map(({ indicator }) => indicator)),
+  ];
+  const floor = floorOf(known);
   const raised = withPageThreshold(
-    all.map(({ indicator, request }) => ({ indicator, spread: request.spread })),
+    all.map(({ indicator, request, own }) => {
+      const disclosureThreshold = Math.max(indicator.disclosureThreshold ?? 0, floor);
+      return { indicator: own ? { ...indicator, disclosureThreshold } : indicator, spread: request.spread };
+    }),
     published,
   );
   const frames = new Map<string, Frame>();
@@ -159,8 +170,9 @@ export function judgePage<T extends Asked>(
   let rank = 0;
   const judged = blocks.map((block) => {
     const asked = block.map((one) => ({ ...one, indicator: raised[rank++] as Indicator }));
-    // ponytail: refused, whatever its threshold, until the judge knows the least one that the configuration allows.
-    if (block.some(({ own }) => own)) return { reason: 'protected-request' as const };
+    // Its fields and its groups are those of its author: beside a rule, they would show what it hides.
+    if (block.some(({ own, indicator }) => own && isGuarded(indicator.source.layerUrl, known)))
+      return { reason: 'protected-request' as const };
     const mine = new Map(frames);
     // One line of a table would hold a zone of one layer, and several of the other.
     const grouped = asked
