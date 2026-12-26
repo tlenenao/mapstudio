@@ -122,6 +122,11 @@ export function createPrints({
     // The version changes with the web map, its filters, and each time that the map is opened again.
     const isCurrent = () => state.isWanted() && live.dataOf(id)?.version === version;
     const key = JSON.stringify([version, format, place]);
+    const refusalOf = (map: Parameters<typeof mapProblems>[1]) =>
+      mapProblems(block, map, settings).find(({ kind }) => kind === 'map-print');
+    // Before a print that is kept or under way: a layer may have become protected since.
+    const known = refusalOf(seen);
+    if (known) return failed(known.detail);
     const old = kept.get(id);
     if (old?.key === key) return { bytes: old.bytes, template: old.template };
     if (old && old.tries >= TRIES) return failed(printTexts.moving, true);
@@ -130,7 +135,7 @@ export function createPrints({
       await map.symbols();
       signal.throwIfAborted();
       const told = toldBy(map);
-      const [refusal] = mapProblems(block, told, settings).filter(({ kind }) => kind === 'map-print');
+      const refusal = refusalOf(told);
       if (refusal) return failed(refusal.detail);
       if (!map.hasBackground()) return failed(mapTexts.background, true);
       const shows = ({ layers, background, home, written }: typeof told) =>
