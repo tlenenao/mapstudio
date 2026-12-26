@@ -16,7 +16,7 @@ import {
   type TurnRequest,
 } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
-import { mapReasons } from '../src/texts/assistant-maps.ts';
+import { mapNotes, mapReasons } from '../src/texts/assistant-maps.ts';
 import { sentence } from '../src/texts.ts';
 import { layerAt } from './arcgis/layers.ts';
 import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
@@ -132,6 +132,20 @@ const acting =
 const set = (layer: string, change: Extract<Actions[number], { do: 'set-style' }>['change']) =>
   ({ do: 'set-style', block: 'map-1', layer, change }) as const;
 const quantiles = (layer: string) => set(layer, { set: 'method', to: 'quantile' });
+/** How far the five classes are from as many zones in each one, as a share of all the zones. */
+function spreadOf(service: Service): number {
+  const { renderer } = layerIn(service)?.style ?? {};
+  if (renderer?.type !== 'classBreaks') throw new Error('no classes');
+  const values = layerAt(ADDRESSES.zones).features.flatMap(({ attributes }) =>
+    typeof attributes.ratio === 'number' ? [attributes.ratio] : [],
+  );
+  const limits = renderer.classBreakInfos.map(({ classMaxValue }) => classMaxValue);
+  const counts = limits.map(
+    (to, i) => values.filter((one) => one <= to && one > (limits[i - 1] ?? -1)).length,
+  );
+  expect(counts).toHaveLength(5);
+  return (Math.max(...counts) - Math.min(...counts)) / values.length;
+}
 const picture = (page: Page) => preview(page).locator('img[src^="blob:"]');
 const drawn = (page: Page) =>
   expect(preview(page)).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
@@ -161,18 +175,7 @@ test('quantiles: the picture first, then the same style as by the panel', async 
   const spec = changeSpec(CLASSED, { set: 'method', to: 'quantile' }, room);
   await send(page);
   await expect.poll(() => layerIn(service)?.style?.spec).toEqual(spec);
-  // As many zones in each class.
-  const { renderer } = layerIn(service)?.style ?? {};
-  if (renderer?.type !== 'classBreaks') throw new Error('no classes');
-  const values = layerAt(ADDRESSES.zones).features.flatMap(({ attributes }) =>
-    typeof attributes.ratio === 'number' ? [attributes.ratio] : [],
-  );
-  const limits = renderer.classBreakInfos.map(({ classMaxValue }) => classMaxValue);
-  const counts = limits.map(
-    (to, i) => values.filter((one) => one <= to && one > (limits[i - 1] ?? -1)).length,
-  );
-  expect(counts).toHaveLength(5);
-  expect(Math.max(...counts) - Math.min(...counts)).toBeLessThan(values.length / 10);
+  expect(spreadOf(service)).toBeLessThan(0.1);
   // What left for the model: neither an address nor a value of the layer.
   const sent = JSON.stringify(assistant.turns);
   expect(sent).not.toContain('portal.example');
@@ -287,4 +290,58 @@ test('cancelled during the statistics: the request stops, and nothing has change
   await expect(preview(page)).toHaveCount(0);
   await expect(words(page)).toBeAttached();
   expect(layerIn(service)?.style?.spec).toEqual(CLASSED);
+});
+
+test('the opacity of a style of the web map: its classes stay', async ({ page, service, assistant }) => {
+  const definition = pageOf(1);
+  for (const block of definition.pages[0]?.blocks ?? []) block.layers = [];
+  service.seed(ID, definition);
+  await open(page);
+  assistant.answers = [
+    acting((layer) => [set(layer, { set: 'opacity', to: 0.5 }), set(layer, { set: 'palette', to: 'blue' })]),
+  ];
+  await tell(page, 'en bleu, à moitié transparent');
+  await drawn(page);
+  await expect(steps(page).nth(1)).toContainText(sentence(mapReasons.ownStyle('Zones')));
+  await apply(page);
+  await send(page);
+  await expect.poll(() => layerIn(service)).toMatchObject({ opacity: 0.5, style: null });
+});
+
+test('the map changes after the request: the steps are those of the map as it is', async ({
+  page,
+  service,
+  assistant,
+}) => {
+  service.seed(ID, pageOf(1));
+  await open(page);
+  const undone = Promise.withResolvers<void>();
+  assistant.answers = [
+    acting((layer) => [
+      {
+        ...{ do: 'filter-layer', block: 'map-1', layer, field: 'ratio' },
+        test: { is: 'between', from: 10, to: 40 },
+      },
+    ]),
+    async (turn) => {
+      await undone.promise;
+      return acting((layer) => [quantiles(layer)])(turn);
+    },
+  ];
+  await tell(page, 'garde les zones de 10 à 40');
+  await drawn(page);
+  await expect(steps(page)).toContainText(mapNotes.unfiltered);
+  await apply(page);
+  await expect(preview(page)).toHaveCount(0);
+  await tell(page, 'passe en 5 quantiles');
+  await expect.poll(() => assistant.turns.length).toBe(2);
+  // The filter goes away while the model writes. Once its proposal is shown, no key changes the page.
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  undone.resolve();
+  await drawn(page);
+  await apply(page);
+  await send(page);
+  await expect.poll(() => layerIn(service)?.style?.spec?.method).toBe('quantile');
+  expect(layerIn(service)?.filters).toEqual([]);
+  expect(spreadOf(service)).toBeLessThan(0.1);
 });

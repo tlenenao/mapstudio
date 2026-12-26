@@ -30,7 +30,7 @@ import { changeLayer, settingOf } from '../map/layer-styles.ts';
 import { applyStyle, obstacleOf } from '../map/library.ts';
 import { ratiosOf } from '../map/recipes.ts';
 import type { SeenMap } from '../page/maps.ts';
-import { mapLabels as labels, mapReasons } from '../texts/assistant-maps.ts';
+import { mapLabels as labels, mapNotes, mapReasons } from '../texts/assistant-maps.ts';
 import { obstacleText } from '../texts/map-library.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import { whyNotStyled } from '../texts/map-style.ts';
@@ -162,8 +162,10 @@ function findingsOf({ chosen, room, maps }: At, style: LayerStyle | null | undef
 
 /** What only this change could mislead with: told, never refused. */
 function notesOf(at: At, style: LayerStyle): string[] {
-  const old = findingsOf(at, at.setting?.style);
-  return findingsOf(at, style).filter((words) => !old.includes(words));
+  const before = at.setting?.style;
+  const old = findingsOf(at, before);
+  const found = findingsOf(at, style).filter((words) => !old.includes(words));
+  return before?.edited ? [mapNotes.retouched, ...found] : found;
 }
 
 type Change = { at: At; recipe: (setting: LayerSetting) => void; style?: LayerStyle };
@@ -174,6 +176,7 @@ function stepOn(
   label: string,
   changes: readonly Change[],
   isReady = true,
+  told: readonly string[] = [],
   ofMap: (block: BlockOf<'map'>) => void = () => {},
 ): Applied | Refused {
   const { block, facts } = map;
@@ -190,7 +193,7 @@ function stepOn(
     if (why) return refusalOf(label, why);
   }
   const notes = isReady ? changes.flatMap(({ at, style }) => (style ? notesOf(at, style) : [])) : [];
-  return { label, blocks: [block.id], recipe, notes: [...new Set(notes)] };
+  return { label, blocks: [block.id], recipe, notes: [...new Set([...told, ...notes])] };
 }
 const withStyle = (at: At, style: LayerStyle): Change => ({
   ...{ at, style },
@@ -213,15 +216,31 @@ export const MAP_APPLIERS: Appliers = {
   'set-style': (action, definition, tools) => {
     const at = layerOf(action, definition, tools);
     if (!at) return null;
-    const old = at.setting?.style?.spec;
-    const spec = changeSpec(old ?? neutralSpec('single'), action.change, at.room);
+    const { chosen, setting, title } = at;
+    const { change } = action;
+    const style = setting?.style;
+    const old = style?.spec;
+    const nameOf = (name: string) => clean(chosen.fields.find((one) => one.name === name)?.alias || name);
+    const label = labels.style(title, change, nameOf);
+    const fade = (opacity: number) => (one: LayerSetting) => {
+      one.opacity = opacity;
+    };
+    // Drawn elsewhere, or by hand: the layer fades as a whole, and its drawing stays.
+    if (change.set === 'opacity' && (!old || (style?.edited && old.opacity === 1)))
+      return stepOn(definition, at, label, [{ at, recipe: fade(change.to) }]);
+    // Its settings are not known: only another type or another field can start from none.
+    if (!old && change.set !== 'type' && change.set !== 'field')
+      return refusalOf(label, mapReasons.ownStyle(title));
+    const spec = changeSpec(old ?? neutralSpec('single'), change, at.room);
     // Nothing to change, as in the panel.
     if (!spec || (old && same(spec, old))) return null;
-    const nameOf = (name: string) => clean(at.chosen.fields.find((one) => one.name === name)?.alias || name);
-    const label = labels.style(at.title, action.change, nameOf);
     const drawn = drawnFor(at, spec, definition);
     if ('why' in drawn) return refusalOf(label, drawn.why);
-    return stepOn(definition, at, label, [withStyle(at, drawn.style)], drawn.isReady);
+    const changes = [withStyle(at, drawn.style)];
+    // Both would count.
+    if (change.set === 'opacity' && (setting?.opacity ?? chosen.opacity ?? 1) !== 1)
+      changes.push({ at, recipe: fade(1) });
+    return stepOn(definition, at, label, changes, drawn.isReady, old ? [] : [mapNotes.replaced]);
   },
   'use-style': (action, definition, tools) => {
     const at = layerOf(action, definition, tools);
@@ -252,18 +271,22 @@ export const MAP_APPLIERS: Appliers = {
       test = { is: 'one-of', values };
     } else test = asked;
     const filter = { field, test };
-    const label = labels.filter(
-      at.title,
-      wordsOf(filter, at.chosen.fields),
-      test.is === 'period' ? test.period : null,
-    );
     const filters = [...(at.setting?.filters ?? [])];
     // Another year or another value: both together would keep nothing.
     const twin = filters.findIndex((one) => one.field === field && one.test.is === test.is);
+    // The words of a period do not say which one.
+    const textOf = (one: LayerFilter) =>
+      one.test.is === 'period' && one.test.period
+        ? labels.period(one.test.period)
+        : wordsOf(one, at.chosen.fields);
+    const replaced = filters[twin];
+    const label = labels.filter(at.title, textOf(filter), replaced ? textOf(replaced) : null);
     if (twin < 0 && filters.length >= MOST) return refusalOf(label, panelTexts.filter.full);
     filters[twin < 0 ? filters.length : twin] = filter;
     const recipe = (setting: LayerSetting) => void Object.assign(setting, { filters });
-    return stepOn(definition, at, label, [{ at, recipe }]);
+    const { type = 'single' } = at.setting?.style?.spec ?? {};
+    const told = type === 'single' ? [] : [mapNotes.unfiltered];
+    return stepOn(definition, at, label, [{ at, recipe }], true, told);
   },
   'print-in-grey': ({ block: id }, definition, tools) => {
     const block = blockOf(definition, id);
@@ -282,14 +305,14 @@ export const MAP_APPLIERS: Appliers = {
       if (!old) return refusalOf(label, mapReasons.ownColors(at.title));
       const spec = inGrey(old, at.room);
       if (!spec) return refusalOf(label, mapReasons.fixedColors(at.title));
-      if (same(spec, old)) continue;
+      if (same(spec, old) && !at.setting?.style?.edited) continue;
       const drawn = drawnFor(at, spec, definition);
       if ('why' in drawn) return refusalOf(label, drawn.why);
       isReady &&= drawn.isReady;
       changes.push(withStyle(at, drawn.style));
     }
     const facts = seen.layers.map((one) => one.facts);
-    return stepOn(definition, { block, maps, seen, facts }, label, changes, isReady, (map) => {
+    return stepOn(definition, { block, maps, seen, facts }, label, changes, isReady, [], (map) => {
       map.basemap.grey = true;
     });
   },
