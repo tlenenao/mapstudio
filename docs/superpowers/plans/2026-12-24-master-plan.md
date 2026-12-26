@@ -94,7 +94,9 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 
 ## Phase 4 : vie des infographies (I4)
 
-**Sortie :** pilote de 4 à 6 semaines avec 5 à 10 auteurs.
+**Sortie :** pilote de 4 à 6 semaines avec 5 à 10 auteurs ([trousse](../../pilot.md)).
+
+**État :** ouverte. Le pilote et les [essais sur un vrai Portal](../../real-portal.md) ne sont pas faits ; aucun critère humain n'est déclaré atteint.
 
 | Id | Tâche | Dépend de | Zone |
 | --- | --- | --- | --- |
