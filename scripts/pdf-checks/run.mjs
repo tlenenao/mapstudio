@@ -81,17 +81,25 @@ async function post(who, path, body, type = 'application/json') {
 }
 // One export at a time for each person: two at once are those of two people.
 // The others share the rest: 30 exports a day are for one person.
+// A file shows only the maps of its infographic, four at most: one infographic for each person and set of maps.
 const ids = {};
-// A file shows only the maps of its infographic: here, those of the references and of `manyMaps`.
-const maps = ['map', 'plain', 'turned', 'one', 'two', ...Array.from({ length: 20 }, (_, i) => `many-${i}`)];
-const blocks = maps.map((id, order) => newMapBlock(id, { mode: 'grid', slot: 'main', order, span: null }));
-const drawn = { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] };
-for (const who of ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth']) {
-  const definition = JSON.stringify({ definition: drawn, layout: null });
-  ids[who] = JSON.parse((await post(who, '/definitions', definition)).file).id;
+async function idFor(who, document) {
+  const maps = document.pages.flatMap(({ blocks }) =>
+    blocks.filter(({ content }) => content.kind === 'map').map(({ id }) => id),
+  );
+  const key = [who, ...maps].join();
+  if (!ids[key]) {
+    const blocks = maps.map((id, order) =>
+      newMapBlock(id, { mode: 'grid', slot: 'main', order, span: null }),
+    );
+    const definition = { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] };
+    const { file } = await post(who, '/definitions', JSON.stringify({ definition, layout: null }));
+    ids[key] = JSON.parse(file).id;
+  }
+  return ids[key];
 }
-const exportOf = (document, output, who = 'first') =>
-  post(who, `/definitions/${ids[who]}/exports`, JSON.stringify({ output, document }));
+const exportOf = async (document, output, who = 'first') =>
+  post(who, `/definitions/${await idFor(who, document)}/exports`, JSON.stringify({ output, document }));
 const twoAtOnce = (document, output, people = ['first', 'second']) =>
   Promise.all(people.map((who) => exportOf(document, output, who)));
 

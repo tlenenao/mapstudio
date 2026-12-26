@@ -363,6 +363,35 @@ describeWithDatabase('the policies of the layers', () => {
     expect((await reader('PATCH', five, retitle('', 2, { patches: remove }))).status).toBe(200);
     expect((await exported(reader, five, 3)).status).toBe(200);
   });
+  test('4 maps in each page: another page has its own', async () => {
+    portal.item = async () => Response.json(mapOf(TOOLS));
+    const maps = (page: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({ ...block(PLAIN_MAP), id: `map-${page}-${i}` }));
+    const url = await open(reader, {
+      ...newDefinition('page-1'),
+      pages: [1, 2, 3, 4].map((page) => ({ id: `page-${page}`, blocks: maps(page, 4) })),
+    });
+    expect((await exported(reader, url)).status).toBe(200);
+    const add = [{ op: 'add', path: '/pages/2/blocks/4', value: { ...block(PLAIN_MAP), id: 'fifth' } }];
+    const refused = { error: 'style-refused', kind: 'too-many-maps', path: '/webmap' };
+    expect(await reader('PATCH', url, retitle('', 1, { patches: add }))).toMatchObject({
+      ...{ status: 422, body: { ...refused, block: 'fifth' } },
+    });
+    // Named by its own place, not by that in the infographic.
+    const { body } = await reader('POST', '/api/definitions', {
+      definition: {
+        ...newDefinition('page-1'),
+        pages: [
+          { id: 'page-1', blocks: maps(1, 1) },
+          { id: 'page-2', blocks: maps(2, 5) },
+        ],
+      },
+      layout: null,
+    });
+    expect(await exported(reader, `/api/definitions/${body.id}`)).toMatchObject({
+      ...{ status: 422, body: { ...refused, block: 'map-2-4' } },
+    });
+  });
   test('an infographic without a map asks nothing of the Portal', async () => {
     let asked = 0;
     portal.item = async () => {

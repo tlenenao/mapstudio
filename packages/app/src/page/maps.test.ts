@@ -12,7 +12,7 @@ import {
   type Period,
   type SvgNode,
 } from '@mapstudio/core';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
 import { type ComposeInput, compose } from './compose.ts';
 import type { EntityPlace, SeenMap } from './maps.ts';
@@ -77,6 +77,7 @@ type Given = {
 async function composed(
   blocks: Block[],
   { maps = seen(), entity = null, about = entity?.entity ?? null, others = {}, period }: Given = {},
+  composer = compose,
 ) {
   const definition = definitionOf(...blocks);
   const input: ComposeInput = {
@@ -89,7 +90,7 @@ async function composed(
     maps: new Map([...(maps ? [['m', maps] as const] : []), ...Object.entries(others)]),
     place: entity,
   };
-  const composition = await compose(input, fakeMeasurer().measurer, null);
+  const composition = await composer(input, fakeMeasurer().measurer, null);
   computedDocumentSchema.parse(composition.document);
   const shown = composition.document.pages[0]?.blocks as ComputedBlock[];
   const of = (id: string) => shown.find((block) => block.id === id);
@@ -231,6 +232,35 @@ test('a locator that could not be read is told, wherever the author has put the 
   // Nothing to read.
   const none = await composed(chosen, { entity: place({ area: null, shapes: null }) });
   expect(none.problems).toEqual([]);
+});
+test('without the file of the filters or of the locator, the map says so, and its filtered layer stays empty', async () => {
+  const missing = () => {
+    throw new Error('not loaded');
+  };
+  vi.resetModules();
+  vi.doMock('@mapstudio/map/where', missing);
+  vi.doMock('./locator.ts', missing);
+  try {
+    const { compose: again } = await import('./compose.ts');
+    const filters = [{ field: 'CODE', test: { is: 'entity' as const } }];
+    const maps = seen({ layers: [layer('Zones', DATED)] });
+    const filtered = [mapBlock({ layers: [setting('Zones', { filters })] }), sources('Relevé')];
+    const lost = await composed(filtered, { maps, entity: place() }, again);
+    expect(lost.wheres.get('m')).toEqual({});
+    expect(lost.problems).toMatchObject([
+      { block: 'm', kind: 'error', detail: expect.stringContaining('chargées') },
+      { block: 'm', kind: 'annotation', detail: expect.stringContaining('localisation') },
+    ]);
+    expect(decorWords(lost.decor)).toContain('Zones');
+    // Neither filters nor locator: nothing is missing.
+    const decor = { legend: 'below', scaleBar: true, north: true, locator: false } as const;
+    const plain = await composed([mapBlock({ decor }), sources('Relevé')], { maps, entity: place() }, again);
+    expect(plain.problems).toEqual([]);
+  } finally {
+    vi.doUnmock('@mapstudio/map/where');
+    vi.doUnmock('./locator.ts');
+    vi.resetModules();
+  }
 });
 const OLD = { legend: 'none', scaleBar: false, north: false, locator: false } as const;
 const EXTENT = { x: 0, y: 0, wkid: 3857, scale: 500_000 };

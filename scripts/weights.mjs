@@ -138,12 +138,19 @@ const budgets = [
     modules: ['src/blocks/ObjectPanel.tsx'],
     with: [...editor, basicCharts],
   },
-  // Comes with them: the legend, the scale bar, the north and the locator.
+  // Comes with them: the legend, the scale bar and the north.
   {
     screen: 'what is around a map',
     limit: 12,
     modules: ['src/page/maps.ts'],
     with: [...editor, basicCharts, choices, 'src/map/open.ts'],
+  },
+  // Few maps have one. The filters come apart too, with the SDK, for the maps that have some.
+  {
+    screen: 'the locator of a map',
+    limit: 2,
+    modules: ['src/page/locator.ts'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts', 'src/page/maps.ts'],
   },
   // Once a map is selected.
   {

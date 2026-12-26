@@ -354,9 +354,17 @@ test.describe('the dialog in the editor', () => {
   test('is reached, used and closed with the keyboard alone', async ({ page }) => {
     await open(page);
     await button(page, 'Annuler (Ctrl+Z)').focus();
-    await page.keyboard.press('End');
-    for (let i = 0; i < 6 && !(await opener(page).evaluate((e) => e === document.activeElement)); i++)
+    // Each button of the bar, one by one, and « Exporter… » the last.
+    const buttons = page
+      .getByRole('toolbar')
+      .filter({ has: opener(page) })
+      .getByRole('button');
+    await expect(buttons).toHaveCount(8);
+    await expect(buttons.nth(6)).toHaveText('Aperçu…');
+    for (const one of (await buttons.all()).slice(1)) {
       await page.keyboard.press('ArrowRight');
+      await expect(one).toBeFocused();
+    }
     await expect(opener(page)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(dialog(page).getByRole('heading', { name: 'Exporter la page' })).toBeFocused();
