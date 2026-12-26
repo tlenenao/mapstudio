@@ -20,11 +20,13 @@ const WARNINGS: readonly BlockProblem['kind'][] = [
   'no-data',
   'annotation',
   'map-legend',
+  'map-image',
   'missing-alt',
   'no-bleed',
 ];
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.
 const WITH_SVG: readonly ExportOutput[] = ['svg', 'pdf-accessible'];
+export const fileOf = (output: ExportOutput) => (WITH_SVG.includes(output) ? 'svg' : 'pdf');
 
 const isWritten = (text: string) => /\S/.test(text);
 const wordsOf = ({ lines }: FrozenParagraph) =>
@@ -118,23 +120,29 @@ function unheard({ format, blocks }: ComputedPage, needsTitle: boolean): BlockPr
   return ofPage ? [{ block: '', kind: ofPage, detail: '' }, ...problems] : problems;
 }
 
-/** What stops the export of a page, and what the person should only know. From `composer.settled()`. */
+/**
+ * What stops the export of a page, and what the person should only know. From `composer.settled()`. `ofMaps`: what the
+ * maps say of their print, whose files come later. Without it, a map without its file stops the export.
+ */
 export function preflight(
   { definition, document, problems: found }: Composition,
   output: ExportOutput,
   // This one alone.
   only?: string,
+  ofMaps?: readonly BlockProblem[],
 ): { blocking: BlockProblem[]; warnings: BlockProblem[] } {
-  const file = WITH_SVG.includes(output) ? 'svg' : 'pdf';
+  const file = fileOf(output);
   // A drawing keeps its place among the blocks: nothing is laid over the page.
-  const problems = found.filter(({ kind }) => file === 'pdf' || kind !== 'map-overlap');
+  const problems = [...found, ...(ofMaps ?? [])].filter(
+    ({ kind }) => file === 'pdf' || kind !== 'map-overlap',
+  );
   const drawn = new Map(document.pages[0]?.blocks.map(({ id, content }) => [id, content]));
   const reported = new Set(problems.filter(({ kind }) => !WARNINGS.includes(kind)).map(({ block }) => block));
   const undrawn = pageOf(definition).blocks.flatMap((block): BlockProblem[] => {
     const { id, type } = block;
     const content = drawn.get(id);
     if (!content || reported.has(id)) return [];
-    if (type !== 'map') return [];
+    if (type !== 'map' || ofMaps) return [];
     return content.kind === 'map' && content.files[file] !== null
       ? []
       : [{ block: id, kind: 'missing-map', detail: '' }];

@@ -34,11 +34,11 @@ export function MapSettings({
   const { live } = maps;
   const isMoving = useSyncExternalStore(live.subscribe, () => live.moving() === id);
   const { change } = store.getState();
-  const edit = (label: string, recipe: (block: BlockOf<'map'>) => void, group?: string) =>
+  const edit = (label: string, recipe: (block: BlockOf<'map'>) => void, group?: string, of = id) =>
     change(
       label,
       (draft: Definition) => {
-        const target = blockOf(draft, id);
+        const target = blockOf(draft, of);
         if (target?.type === 'map') recipe(target);
       },
       group,
@@ -46,9 +46,15 @@ export function MapSettings({
   const onMove = (extent: MapExtent): boolean => {
     const { history } = store.getState();
     try {
-      edit(say.moved, (target) => {
-        target.extent = extent;
-      });
+      edit(
+        say.moved,
+        (target) => {
+          target.extent = extent;
+        },
+        undefined,
+        // The other one, and all that follow it.
+        block.link?.as === 'same' ? block.link.block : id,
+      );
     } catch {
       // Over a limit of the definition.
     }

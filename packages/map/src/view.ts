@@ -27,12 +27,16 @@ export type OpenMap = {
   settle(): void;
   /** From the bottom to the top, groups included, then those of the state that are not there. */
   layers(): readonly LayerFacts[];
+  /** Those of the background, which no setting names. */
+  background(): readonly LayerFacts[];
   /** False: it has one, which is not there or not whole. */
   hasBackground(): boolean;
   /** The browser no longer draws it: `onProblem` has just said so. To be closed. */
   isLost(): boolean;
   /** `drawingInfo.renderer` of the web map, or of the service. Null: none. */
   original(key: string): unknown;
+  /** Another text when the web map was saved with anything else. Says nothing of it. */
+  written(): string;
   printFacts(): PrintFacts;
   attributions(): readonly string[];
   picture(): Promise<Blob>;
@@ -372,9 +376,11 @@ export async function openMap(
       live.view.viewpoint = live.view.viewpoint.clone() as never;
     },
     layers: () => live.sheet.facts(),
+    background: () => live.sheet.backgroundFacts(),
     hasBackground: () => live.sheet.backgroundProblem() === null,
     isLost: () => !!live.view.fatalError,
     original: (key) => live.sheet.original(key),
+    written: () => live.sheet.written,
     printFacts: () => live.sheet.printFacts(),
     // Words only: some services write them in HTML.
     attributions: () =>

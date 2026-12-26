@@ -149,3 +149,43 @@ export function printFactsOf(layer: AnyLayer, key: string): PrintFacts['layers']
     turned: (layer.labelsVisible !== false && (layer.labelingInfo ?? []).length > 0) || isTurned(json),
   };
 }
+
+// ponytail: 32 bits, so one change out of four billion is missed. A digest of the browser if that is too many.
+export const fingerprint = (text: string): string => {
+  let sum = 0;
+  for (let i = 0; i < text.length; i++) sum = (Math.imul(sum, 31) + text.charCodeAt(i)) | 0;
+  return `${text.length} ${sum}`;
+};
+// As the SDK names a layer that has no name: the hour, then a count.
+const INVENTED = /^[\da-f]+-layer-\d+$/;
+/**
+ * The names of the web map. A layer without one is known by what it is, wherever it is in the map: its kind and its
+ * address, or its title. Gives those that nothing tells apart: their names may change places.
+ */
+export function nameLayers(
+  layers: readonly AnyLayer[],
+  written: readonly { id?: string | number }[],
+): ReadonlySet<AnyLayer> {
+  const names = new Set(written.flatMap(({ id }) => (id == null ? [] : [String(id)])));
+  const unnamed = new Map<string, AnyLayer[]>();
+  for (const layer of layers) {
+    // The SDK gives another name to a layer whose kind it does not know, and may keep a number as it is.
+    const { id: own, title } = (layer.type === 'unknown' && layer.resourceInfo) || {};
+    const id = String(own ?? layer.id);
+    Object.assign(layer, { id }, typeof title === 'string' && { title });
+    if (!INVENTED.test(id) || names.has(id)) continue;
+    // Short enough for a setting.
+    const name = `~${layer.type} ${fingerprint(addressOf(layer) ?? `title ${layer.title}`)}`;
+    unnamed.set(name, [...(unnamed.get(name) ?? []), layer]);
+  }
+  const twins = new Set<AnyLayer>();
+  for (const [name, same] of unnamed)
+    if (same.length === 1 && !names.has(name)) Object.assign(same[0] as AnyLayer, { id: name });
+    else
+      for (const [i, layer] of same.entries()) {
+        let id = `${name} ${i}`;
+        while (names.has(id)) id = `~${id}`;
+        twins.add(Object.assign(layer, { id }));
+      }
+  return twins;
+}

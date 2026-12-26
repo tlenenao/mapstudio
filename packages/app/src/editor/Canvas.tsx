@@ -31,7 +31,7 @@ import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import { questionOf } from '../data/bindings.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import type { PageMaps } from '../map/useMaps.ts';
-import { type Composition, decorIdOf } from '../page/compose.ts';
+import { type Composition, decorIdOf, followed } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import type { Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
@@ -623,8 +623,10 @@ export function Canvas({
       if (block?.type !== 'map') return null;
       return (
         <maps.LiveMap
-          {...{ live: maps.live, block, rect, alt, zoom }}
+          {...{ live: maps.live, rect, alt, zoom }}
+          block={followed(block, pageOf(definition).blocks)}
           extent={composition.extents.get(id)}
+          where={composition.wheres.get(id) ?? {}}
           background={composition.document.theme.colors.background}
           onDone={() => focus(id)}
         />
@@ -685,6 +687,12 @@ export function Canvas({
           composition={composition}
           settled={settled}
           saving={saving}
+          prints={maps?.prints}
+          onHide={
+            maps && !readOnly
+              ? (id, layer) => maps.hideLayer(store, id, layer, composition.maps?.get(id))
+              : undefined
+          }
           {...(exported === undefined && { opener })}
           // The bar of an open text would cover it.
           onFocus={() => store.getState().edit(null)}
