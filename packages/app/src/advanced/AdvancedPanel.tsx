@@ -125,6 +125,7 @@ function MapTab({
   );
 }
 
+const loadLayers = () => import('../editor/LayersPanel.tsx');
 const loadChart = () => import('./ChartTab.tsx');
 const loadData = () => import('./data/FilterFields.tsx');
 const loadOwn = () => import('./data/OwnMeasure.tsx');
@@ -217,18 +218,7 @@ function MentionsTab({
   );
 }
 
-/** Under the settings of the simple mode, which stay as they are: all that this mode adds, tab by tab. */
-export function AdvancedPanel({
-  store,
-  block,
-  definition,
-  page,
-  licences,
-  layout,
-  known,
-  session,
-  announce,
-}: {
+type PanelProps = {
   store: EditorStore;
   /** Null: the page. */
   block: Block | null;
@@ -240,7 +230,19 @@ export function AdvancedPanel({
   known: Known;
   session: Pick<DataSession, 'settings' | 'data'> | null;
   announce: (text: string) => void;
-}): ReactNode {
+};
+/** What this mode adds to the settings of the simple one, tab by tab. */
+function Settings({
+  store,
+  block,
+  definition,
+  page,
+  licences,
+  layout,
+  known,
+  session,
+  announce,
+}: PanelProps): ReactNode {
   const id = useId();
   const tabs = tabsOf(block);
   const [asked, setAsked] = useState<Tab | null>(null);
@@ -273,16 +275,7 @@ export function AdvancedPanel({
     announce(say.isReset(name));
   };
   return (
-    <section
-      className={styles.panel}
-      aria-label={say.title}
-      onKeyDown={(event) => {
-        // A list that is open is elsewhere in the document, and closes by itself.
-        if (event.key !== 'Escape' || target === null || !event.currentTarget.contains(event.target as Node))
-          return;
-        document.querySelector<HTMLElement>(`[data-frame="${CSS.escape(target)}"]`)?.focus();
-      }}
-    >
+    <>
       {tabs.length > 1 && (
         <div role="tablist" aria-label={say.title} className={styles.tabs} onKeyDown={move}>
           {tabs.map((one) => (
@@ -365,6 +358,28 @@ export function AdvancedPanel({
           <Button onPress={reset}>{say.reset}</Button>
         )}
       </div>
+    </>
+  );
+}
+
+/** Under the settings of the simple mode, which stay as they are. The list of the blocks stays from one to another. */
+export function AdvancedPanel(props: PanelProps): ReactNode {
+  const { store, block, definition, page, layout, announce } = props;
+  const target = block?.id;
+  return (
+    <section
+      className={styles.panel}
+      aria-label={say.title}
+      onKeyDown={(event) => {
+        // A list that is open is elsewhere in the document, and closes by itself.
+        if (event.key !== 'Escape' || !target || !event.currentTarget.contains(event.target as Node)) return;
+        document.querySelector<HTMLElement>(`[data-frame="${CSS.escape(target)}"]`)?.focus();
+      }}
+    >
+      <Settings key={target ?? `page-${page}`} {...props} />
+      <OnDemand load={loadLayers} notLoaded={texts.blocks.notLoaded}>
+        {({ LayersPanel }) => <LayersPanel {...{ store, definition, page, layout, announce }} />}
+      </OnDemand>
     </section>
   );
 }

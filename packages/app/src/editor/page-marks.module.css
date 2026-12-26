@@ -1,0 +1,42 @@
+/* In millimetres of the page. `--ms-zoom` gives the lines and the figures their size on the screen. */
+.marks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+
+  & path {
+    fill: none;
+    stroke: var(--ms-color-primary);
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+  }
+  & text {
+    fill: var(--ms-color-text);
+    font: calc(2.6px / var(--ms-zoom)) var(--ms-text-font);
+  }
+}
+.marks .cells {
+  opacity: 0.5;
+}
+.marks .safe {
+  stroke-width: 1.5px;
+  stroke-dasharray: 6 4;
+}
+.marks .bleed {
+  stroke: var(--ms-color-danger);
+}
+.top path {
+  transform: scaleY(calc(1 / var(--ms-zoom)));
+}
+.top text {
+  transform: translate(calc(0.5px / var(--ms-zoom)), calc(-2.4px / var(--ms-zoom)));
+}
+.left path {
+  transform: scaleX(calc(1 / var(--ms-zoom)));
+}
+.left text {
+  text-anchor: end;
+  transform: translate(calc(-0.4px / var(--ms-zoom)), calc(-0.5px / var(--ms-zoom)));
+}

@@ -15,6 +15,7 @@ export function Button({
   'aria-label'?: string;
   'aria-haspopup'?: 'menu';
   'aria-expanded'?: boolean;
+  'aria-pressed'?: boolean;
   ref?: Ref<HTMLButtonElement>;
 } & Pick<
   // For its tooltip.

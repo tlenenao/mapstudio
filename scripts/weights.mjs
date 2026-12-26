@@ -251,6 +251,16 @@ const budgets = [
     modules: ['src/editor/ManyLayer.tsx', 'src/editor/ArrangeBar.tsx'],
     with: [...editor, 'src/editor/Handles.tsx', 'src/advanced/AdvancedPanel.tsx'],
   },
+  // Its list of the blocks, with the marks over the page. ManyLayer draws them.
+  {
+    screen: 'advanced mode, list of the blocks',
+    limit: 2,
+    modules: ['src/editor/LayersPanel.tsx'],
+    with: [
+      ...[...editor, 'src/editor/Handles.tsx', 'src/advanced/AdvancedPanel.tsx'],
+      'src/editor/ManyLayer.tsx',
+    ],
+  },
   // Once Ctrl+K is pressed.
   {
     screen: 'palette of commands',

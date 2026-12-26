@@ -637,7 +637,6 @@ export function SidePanel({
             <OnDemand load={loadAdvanced} notLoaded={texts.blocks.notLoaded}>
               {({ AdvancedPanel }) => (
                 <AdvancedPanel
-                  key={block?.id ?? `page-${page}`}
                   {...{ store, definition, page, layout, announce }}
                   block={block ?? null}
                   licences={{ licences, defaultLicence }}
