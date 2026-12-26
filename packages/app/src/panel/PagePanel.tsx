@@ -13,9 +13,9 @@ import {
   rectOf,
   SKINS,
   slotIdSchema,
-  TEMPLATES,
   type Template,
   templateIn,
+  templatesFor,
   type Zoning,
 } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
@@ -173,7 +173,7 @@ export function PagePanel({
       <Sketches
         title={say.template}
         value={ref}
-        options={[...TEMPLATES, GRID_TEMPLATE].map((template) => ({
+        options={[...templatesFor(definition), GRID_TEMPLATE].map((template) => ({
           ...{ ...look, template, value: template.ref, name: template.name },
           note: template === GRID_TEMPLATE ? say.grid : say.templates[template.angle],
         }))}

@@ -43,8 +43,9 @@ const template = (
   shapes: Shapes,
   wants: Want[],
   widths: Widths = ONE,
+  version = 1,
 ): Template => ({
-  ref: `${id}@1`,
+  ref: `${id}@${version}`,
   ...{ name, angle, stacked: ['banner'], even: true },
   maxBlocks: { airy, standard, dense } satisfies Record<Density, number>,
   wants: [title, subtitle, ...wants, sources],
@@ -241,6 +242,70 @@ export const TEMPLATES: readonly Template[] = [
   ),
 ];
 
+/**
+ * For a map of the Portal, which needs 60 mm each way with its legend: those whose first version gives it less. The
+ * others already hold one. No words beside it: long ones would take its height.
+ */
+export const MAP_TEMPLATES: readonly Template[] = [
+  template(
+    'overview',
+    'Panorama',
+    'overview',
+    [8, 10, 12],
+    {
+      tall: () => under(2, rows(3, figures(4), 0, 'main')),
+      square: () => under(2, rows(3, figures(4), 0, 'main')),
+      wide: () => rows(0, cols(4, rows(3, 'banner', 0, 'hero'), 0, rows(2, 'side', 0, 'main')), 1, 'footer'),
+      strip: stripWithColumn,
+    },
+    [
+      want('hero', 'figure'),
+      maybe('side', 'figure', null, 3),
+      want('main', 'map', 'where'),
+      want('main', 'chart', 'what-share'),
+    ],
+    TWO,
+    2,
+  ),
+  template(
+    'comparison',
+    'Comparaison',
+    'comparison',
+    [6, 8, 10],
+    {
+      tall: (isEmpty) => under(2, column(6, 3, false, isEmpty('side'))),
+      square: (isEmpty) => under(2, column(5, 3, false, isEmpty('side'))),
+      wide: (isEmpty, count) => underLow(count, column(5, 2, false, isEmpty('side'))),
+      strip: () => strip(0, 'main', 2, 'hero', 3, 'side'),
+    },
+    [want('hero', 'figure'), want('main', 'chart', 'against', 2), want('side', 'map', 'where')],
+    ONE,
+    2,
+  ),
+  template(
+    'ranking',
+    'Classement',
+    'ranking',
+    [5, 6, 8],
+    {
+      tall: (isEmpty, count) =>
+        under(2, count > 16 ? rows(3, 'hero', 0, 'main', 7, 'side') : column(6, 3, true, isEmpty('side'))),
+      square: (isEmpty) => under(2, column(5, 3, true, isEmpty('side'))),
+      wide: (isEmpty, count) => underLow(count, column(5, 2, true, isEmpty('side'))),
+      strip: () => strip(0, 'main', 2, 'hero', 3, 'side'),
+    },
+    [
+      want('hero', 'figure'),
+      want('main', 'chart', 'who-leads'),
+      want('side', 'map', 'where'),
+      maybe('main', 'takeaways'),
+      maybe('footer', 'note'),
+    ],
+    ONE,
+    2,
+  ),
+];
+
 // Large enough beside a figure that takes half of the page.
 const LARGER = 1.5;
 /** The size of a text, which this template may write larger. */
@@ -258,9 +323,19 @@ export const roleOf = (definition: Definition, role: TextRole): TextRole =>
   role === 'takeaways' && templateIn(definition).even ? 'body' : role;
 
 export const templateOf = (ref: string): Template | null =>
-  [...TEMPLATES, GRID_TEMPLATE].find((one) => one.ref === ref) ?? null;
+  [...TEMPLATES, ...MAP_TEMPLATES, GRID_TEMPLATE].find((one) => one.ref === ref) ?? null;
 /** One that is gone is shown in the grid. The definition keeps its name. */
 export const templateIn = ({ template: { ref } }: Definition): Template => templateOf(ref) ?? GRID_TEMPLATE;
+
+/** Those to choose from, one for each angle: the one that the page has, or the one made for what it shows. */
+export function templatesFor(definition: Definition): Template[] {
+  const hasMap = pageOf(definition).blocks.some(({ type }) => type === 'map');
+  return TEMPLATES.map((first) => {
+    const next = MAP_TEMPLATES.find(({ angle }) => angle === first.angle);
+    const { ref } = definition.template;
+    return next && (next.ref === ref || (hasMap && first.ref !== ref)) ? next : first;
+  });
+}
 
 /** What a template calls it. */
 function kindOf(block: Block): Want['block'] | null {

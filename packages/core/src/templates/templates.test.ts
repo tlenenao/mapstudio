@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { commit, createHistory, undo } from '../history/index.ts';
 import { type Cells, gridOf, layoutPage, slotOrderOf, slotsOf, type Want } from '../layout/index.ts';
@@ -15,8 +16,18 @@ import {
   type SlotId,
   slotIdSchema,
 } from '../schema/index.ts';
-import { changeTemplate, slotFor, TEMPLATES, templateIn, templateOf } from './index.ts';
+import { newMapBlock } from '../style/neutral.ts';
+import {
+  changeTemplate,
+  MAP_TEMPLATES,
+  slotFor,
+  TEMPLATES,
+  templateIn,
+  templateOf,
+  templatesFor,
+} from './index.ts';
 
+const ALL = [...TEMPLATES, ...MAP_TEMPLATES];
 const of = (id: string) => {
   const template = templateOf(`${id}@1`);
   if (!template) throw new Error(id);
@@ -85,47 +96,62 @@ test('one template for each angle, by a name that never changes', () => {
   expect(templateIn(definitionOf([], 'overview@9')).ref).toBe('grid@1');
 });
 
-test.each(TEMPLATES)(
-  '$ref: in every format, whatever is empty, the slots cover the grid once',
-  (template) => {
-    for (const format of formatIdSchema.options)
-      for (let mask = 0; mask < 32; mask++) {
-        const used = slotIdSchema.options.filter((_, i) => mask & (1 << i));
-        const slots = slotsOf(
-          pageOf(definitionOf(used.map((slot) => block('note', slot, slot)))),
-          template,
-          format,
+test('version 1 never moves: the pages that use it stay as they are', () => {
+  const placed = TEMPLATES.flatMap((template) =>
+    formatIdSchema.options.flatMap((format) =>
+      Array.from({ length: 32 }, (_, set) => {
+        const isEmpty = (slot: SlotId) => !(set & (1 << slotIdSchema.options.indexOf(slot)));
+        const page = pageOf(definitionOf(typical(template.wants).filter((_, i) => i % 5 !== set % 6)));
+        const { rects } = layoutPage(page, template, format, 'auto', ({ type }) =>
+          type === 'text' ? 14 : 0,
         );
-        const { rows: rowCount } = gridOf(format, 'standard');
-        const at = `${format}, ${used.join(' ')}`;
-        // By twentieths of a row: a slot may end within a cell, never within a column.
-        const seen = new Set<number>();
-        let count = 0;
-        for (const { col, row, cols, rows } of Object.values<Cells>(slots)) {
-          expect([col, cols].every(Number.isInteger), at).toBe(true);
-          // Not at each cell: these are hundreds of thousands.
-          expect(
-            col >= 0 && col + cols <= 12 && row >= 0 && Math.round(20 * (row + rows)) <= 20 * rowCount,
-            at,
-          ).toBe(true);
-          for (let c = col; c < col + cols; c++)
-            for (let r = Math.round(20 * row); r < Math.round(20 * (row + rows)); r++) {
-              seen.add(12 * r + c);
-              count++;
-            }
-        }
-        expect([seen.size, count], at).toEqual([240 * rowCount, 240 * rowCount]);
-        // Nothing left for the empty ones, unless the page is blank.
-        if (mask > 0)
-          expect(
-            slotIdSchema.options.filter((slot) => slots[slot].cols > 0),
-            at,
-          ).toEqual(used);
-      }
-  },
-);
+        return [template.slots(format, isEmpty), template.order(format, isEmpty), rects];
+      }),
+    ),
+  );
+  expect(createHash('sha256').update(JSON.stringify(placed)).digest('hex')).toBe(
+    'e7f5aabc3da0ce27a94d38f9b2f2d266b9506821ad9f17d32868e363aa7adce8',
+  );
+});
 
-test.each(TEMPLATES)('$ref: all that it expects has a place in every format and density', (template) => {
+test.each(ALL)('$ref: in every format, whatever is empty, the slots cover the grid once', (template) => {
+  for (const format of formatIdSchema.options)
+    for (let mask = 0; mask < 32; mask++) {
+      const used = slotIdSchema.options.filter((_, i) => mask & (1 << i));
+      const slots = slotsOf(
+        pageOf(definitionOf(used.map((slot) => block('note', slot, slot)))),
+        template,
+        format,
+      );
+      const { rows: rowCount } = gridOf(format, 'standard');
+      const at = `${format}, ${used.join(' ')}`;
+      // By twentieths of a row: a slot may end within a cell, never within a column.
+      const seen = new Set<number>();
+      let count = 0;
+      for (const { col, row, cols, rows } of Object.values<Cells>(slots)) {
+        expect([col, cols].every(Number.isInteger), at).toBe(true);
+        // Not at each cell: these are hundreds of thousands.
+        expect(
+          col >= 0 && col + cols <= 12 && row >= 0 && Math.round(20 * (row + rows)) <= 20 * rowCount,
+          at,
+        ).toBe(true);
+        for (let c = col; c < col + cols; c++)
+          for (let r = Math.round(20 * row); r < Math.round(20 * (row + rows)); r++) {
+            seen.add(12 * r + c);
+            count++;
+          }
+      }
+      expect([seen.size, count], at).toEqual([240 * rowCount, 240 * rowCount]);
+      // Nothing left for the empty ones, unless the page is blank.
+      if (mask > 0)
+        expect(
+          slotIdSchema.options.filter((slot) => slots[slot].cols > 0),
+          at,
+        ).toEqual(used);
+    }
+});
+
+test.each(ALL)('$ref: all that it expects has a place in every format and density', (template) => {
   const page = pageOf(definitionOf(typical(template.wants)));
   for (const format of formatIdSchema.options)
     for (const density of densitySchema.options) {
@@ -137,7 +163,7 @@ test.each(TEMPLATES)('$ref: all that it expects has a place in every format and 
     }
   expect(layoutPage(page, template, 'a4-portrait', 'dense', () => 0).crowded).toBe(false);
 });
-test.each(TEMPLATES)('$ref: a text far too long covers nothing else', (template) => {
+test.each(ALL)('$ref: a text far too long covers nothing else', (template) => {
   for (const format of formatIdSchema.options)
     for (const density of densitySchema.options) {
       const page = pageOf(definitionOf(typical(template.wants), template.ref, format));
@@ -151,7 +177,7 @@ test.each(TEMPLATES)('$ref: a text far too long covers nothing else', (template)
         }
     }
 });
-test.each(TEMPLATES)('$ref: each block of its own content goes to the slot that expects it', (template) => {
+test.each(ALL)('$ref: each block of its own content goes to the slot that expects it', (template) => {
   const there: Block[] = [];
   for (const { block: kind, slot, count } of template.wants)
     for (let i = 0; i < count; i++) {
@@ -195,6 +221,25 @@ test('from any template to any other, no block is lost, and one step goes back',
       if (from.ref !== ref) expect((pageOf(next).blocks[2] as Block).placement).toMatchObject({ span: null });
       if (from.ref !== ref) expect(undo(history, info('c2')).history.definition).toEqual(saved);
     }
+});
+test('a page with a map is offered the templates made for it, and always the one that it has', () => {
+  const refs = (definition: Definition) => templatesFor(definition).map(({ ref }) => ref);
+  const map = newMapBlock('m', { mode: 'grid', slot: 'main', order: 0, span: null });
+  const first = TEMPLATES.map(({ ref }) => ref);
+  expect(refs(definitionOf([]))).toEqual(first);
+  expect(refs(definitionOf([], 'ranking@2'))).toEqual(
+    first.map((ref) => (ref === 'ranking@1' ? 'ranking@2' : ref)),
+  );
+  expect(refs(definitionOf([map], 'overview@1'))).toEqual([
+    'overview@1',
+    'change@1',
+    'comparison@2',
+    'portrait@1',
+    'figure@1',
+    'ranking@2',
+    'map@1',
+    'report@1',
+  ]);
 });
 test('the same template, or one that is gone, changes nothing', () => {
   const start = definitionOf(typical(of('map').wants), 'map@1');
@@ -306,7 +351,7 @@ test('any page, in any template and format: a rectangle for each block, or its n
 }, 60_000);
 
 test('the slots are read as they are on the page: down, then to the right', () => {
-  const orders = TEMPLATES.flatMap((template) =>
+  const orders = ALL.flatMap((template) =>
     formatIdSchema.options.flatMap((format) =>
       // Every set of slots with a block.
       Array.from({ length: 32 }, (_, set) => {
@@ -329,7 +374,7 @@ test('the slots are read as they are on the page: down, then to the right', () =
       }),
     ),
   );
-  expect(orders).toHaveLength(8 * formatIdSchema.options.length * 32);
+  expect(orders).toHaveLength(ALL.length * formatIdSchema.options.length * 32);
   // The figures of a place are over its chart.
   const { order } = of('portrait');
   expect(order('a4-portrait').indexOf('hero')).toBeLessThan(order('a4-portrait').indexOf('main'));

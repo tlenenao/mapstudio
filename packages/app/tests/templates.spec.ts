@@ -3,6 +3,7 @@ import {
   type Definition,
   FORMATS,
   formatIdSchema,
+  MAP_TEMPLATES,
   newDefinition,
   pageOf,
   type SlotId,
@@ -19,36 +20,39 @@ const show = (page: Page, shown: Shown) =>
 
 // A directory: also writes what each page looks like, for a person to judge.
 const { SHOTS } = process.env;
-for (const { ref, name } of TEMPLATES)
-  guarded(`${name}: what it expects fits, in every format`, async ({ page }) => {
-    guarded.setTimeout(180_000);
-    await page.goto('/tests/pages/templates.html');
-    await page.waitForFunction(() => 'show' in window);
-    const contents: Content[] = ['typical', 'long', 'sparse'];
-    const wrong: string[] = [];
-    for (const format of formatIdSchema.options)
-      for (const content of contents) {
-        const skin = { typical: 'editorial@1', long: 'sober@1', sparse: 'institutional@1' }[content];
-        const told = await show(page, { template: ref, format, density: 'auto', skin, content });
-        const at = `${format}-${content}`;
-        for (const { block, kind } of told.problems)
-          if (kind !== 'missing-source' && !(content === 'long' && kind === 'chart'))
-            wrong.push(`${at}: ${block} ${kind}`);
-        const written = await page.locator('#root').textContent();
-        expect(written).toContain('Les ateliers');
-        if (/trop petit|…/.test(written ?? '')) wrong.push(`${at}: something is cut or too small`);
-        if (!SHOTS) continue;
-        const { width, height } = FORMATS[format];
-        await page.setViewportSize({ width: 1000, height: Math.ceil((1000 * height) / width) });
-        await page.locator('#root svg, #root > *').first().waitFor();
-        await page.evaluate(() => document.fonts.ready);
-        await page
-          .locator('#root > *')
-          .first()
-          .screenshot({ path: `${SHOTS}/${ref.replace('@', '-')}-${at}.png` });
-      }
-    expect(wrong).toEqual([]);
-  });
+for (const { ref, name } of [...TEMPLATES, ...MAP_TEMPLATES])
+  guarded(
+    `${name}${ref.endsWith('@1') ? '' : ', with a map of the Portal'}: what it expects fits, in every format`,
+    async ({ page }) => {
+      guarded.setTimeout(180_000);
+      await page.goto('/tests/pages/templates.html');
+      await page.waitForFunction(() => 'show' in window);
+      const contents: Content[] = ['typical', 'long', 'sparse'];
+      const wrong: string[] = [];
+      for (const format of formatIdSchema.options)
+        for (const content of contents) {
+          const skin = { typical: 'editorial@1', long: 'sober@1', sparse: 'institutional@1' }[content];
+          const told = await show(page, { template: ref, format, density: 'auto', skin, content });
+          const at = `${format}-${content}`;
+          for (const { block, kind } of told.problems)
+            if (kind !== 'missing-source' && !(content === 'long' && kind === 'chart'))
+              wrong.push(`${at}: ${block} ${kind}`);
+          const written = await page.locator('#root').textContent();
+          expect(written).toContain('Les ateliers');
+          if (/trop petit|…/.test(written ?? '')) wrong.push(`${at}: something is cut or too small`);
+          if (!SHOTS) continue;
+          const { width, height } = FORMATS[format];
+          await page.setViewportSize({ width: 1000, height: Math.ceil((1000 * height) / width) });
+          await page.locator('#root svg, #root > *').first().waitFor();
+          await page.evaluate(() => document.fonts.ready);
+          await page
+            .locator('#root > *')
+            .first()
+            .screenshot({ path: `${SHOTS}/${ref.replace('@', '-')}-${at}.png` });
+        }
+      expect(wrong).toEqual([]);
+    },
+  );
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const text = (id: string, slot: SlotId, order: number, role: 'title' | 'body' = 'body'): Block => ({
