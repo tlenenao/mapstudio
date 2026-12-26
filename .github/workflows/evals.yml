@@ -1,0 +1,28 @@
+# Never a required check: it depends on a model that is not ours, and it costs money. The key reaches one step only.
+# Without it, or when the provider does not answer, the report says that nothing was measured and the job is red.
+name: evals
+on:
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: evals
+jobs:
+  assistant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: node packages/server/src/assistant/testing/run.ts --record captures.json
+        env:
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          EVAL_MODEL: ${{ vars.EVAL_MODEL }}
+          EVAL_PRICE: ${{ vars.EVAL_PRICE }}
+      - run: cat .evals/*.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+      # To be read by someone, then proposed in an ordinary merge request: this job never writes in the repository.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: captures, path: captures.json, if-no-files-found: ignore, retention-days: 14 }
