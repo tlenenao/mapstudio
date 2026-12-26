@@ -1,6 +1,7 @@
 // The journeys of the product with the keys of the keyboard and nothing else: no pointer, no field filled at once, no
 // focus given by the test. What has no way with the keyboard fails here.
-// ponytail: to refresh, to make a series and to set finely are not here: their screens come with their own tests.
+// To refresh (P4) is in refresh.spec.ts, with its data.
+// ponytail: to make a series and to set finely are not here: their screens come with their own tests.
 import { entryUrl, newDefinition } from '@mapstudio/core';
 import { LOCATED, ZONES } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';

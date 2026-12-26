@@ -14,6 +14,7 @@ import type { FakeService } from '../src/persistence/testing/service.ts';
 import { pageThemeOf } from '../src/theme.ts';
 import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
+import { enter, expectSeen, reach, withOnlyKeys } from './keyboard.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const idOf = (i: number) => `00000000-0000-4000-8000-00000000000${i}`;
@@ -158,7 +159,7 @@ test.beforeEach(async ({ page, portal }) => {
   portal.tables = Object.fromEntries(indicators.map((_, i) => [layer(i), rows(1310 - i)]));
 });
 
-test('three are due: counted in the library, compared, then frozen with the keyboard alone', async ({
+test('P4: three are due: counted in the library, compared, then frozen with the keyboard alone', async ({
   page,
   portal,
   service,
@@ -172,56 +173,63 @@ test('three are due: counted in the library, compared, then frozen with the keyb
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   // Nothing is computed before the person asks for it.
   expect(portal.queries).toEqual([]);
-  const start = Date.now();
-  await link(page).press('Enter');
-  await expect(opened(page, 'Bilan Ateliers')).toBeVisible();
-  await expect(draft(page).getByRole('img', { name: 'Ateliers : 1 310, année 2024.' })).toBeVisible();
-  expect(Date.now() - start).toBeLessThan(10_000);
-  await expect(changes(page)).toHaveText(['Ateliers : 1 240 → 1 310']);
-  await expect(page.getByRole('region', { name: /^Édition gardée/ }).getByRole('img')).toBeVisible();
-  // The next ones are made ready meanwhile.
-  await expect(due(page, 'Bilan Vélos')).toContainText('Prête à relire');
-  await expect(due(page, 'Bilan Lampes')).toContainText('Prête à relire');
-  await expectAccessible(page);
-  await shoot(page, 'comparison');
-  expect(written(service)).toEqual([]);
+  await withOnlyKeys(page, async () => {
+    const start = Date.now();
+    await enter(page, link(page));
+    await expect(opened(page, 'Bilan Ateliers')).toBeVisible();
+    await expect(draft(page).getByRole('img', { name: 'Ateliers : 1 310, année 2024.' })).toBeVisible();
+    expect(Date.now() - start).toBeLessThan(10_000);
+    await expect(changes(page)).toHaveText(['Ateliers : 1 240 → 1 310']);
+    await expect(page.getByRole('region', { name: /^Édition gardée/ }).getByRole('img')).toBeVisible();
+    // The next ones are made ready meanwhile.
+    await expect(due(page, 'Bilan Vélos')).toContainText('Prête à relire');
+    await expect(due(page, 'Bilan Lampes')).toContainText('Prête à relire');
+    await expectAccessible(page);
+    await shoot(page, 'comparison');
+    expect(written(service)).toEqual([]);
 
-  await button(page, 'Figer et exporter').press('Enter');
-  const name = dialog(page).getByRole('textbox', { name: 'Nom de l’édition' });
-  await expect(name).toHaveValue('Année 2024, au 15 mars 2025');
-  await expectAccessible(page);
-  await shoot(page, 'freeze');
-  await name.fill(' ');
-  const freeze = dialog(page).getByRole('button', { name: 'Figer et exporter' });
-  await freeze.press('Enter');
-  await expect(dialog(page).getByRole('alert')).toContainText('Donnez un nom à l’édition');
-  expect(written(service)).toEqual([]);
-  await name.fill('Bilan 2024');
-  const download = page.waitForEvent('download');
-  await freeze.press('Enter');
-  expect((await download).suggestedFilename()).toBe('Ateliers, année 2024.pdf');
-  await expect(
-    page.getByText('L’édition « Bilan 2024 » est figée, et son PDF est téléchargé.'),
-  ).toBeVisible();
-  expect(written(service)).toEqual(['POST editions']);
-  const [made] = service.editions;
-  expect(made).toMatchObject({ name: 'Bilan 2024', definitionId: idOf(0), revision: 1 });
-  expect(made?.results.map(({ result }) => result.total)).toEqual([1310]);
+    await enter(page, button(page, 'Figer et exporter'));
+    const name = dialog(page).getByRole('textbox', { name: 'Nom de l’édition' });
+    await expect(name).toHaveValue('Année 2024, au 15 mars 2025');
+    await expectAccessible(page);
+    await shoot(page, 'freeze');
+    await reach(page, name);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type(' ');
+    const freeze = dialog(page).getByRole('button', { name: 'Figer et exporter' });
+    await enter(page, freeze);
+    await expect(dialog(page).getByRole('alert')).toContainText('Donnez un nom à l’édition');
+    expect(written(service)).toEqual([]);
+    await reach(page, name);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Bilan 2024');
+    const download = page.waitForEvent('download');
+    await enter(page, freeze);
+    expect((await download).suggestedFilename()).toBe('Ateliers, année 2024.pdf');
+    await expect(
+      page.getByText('L’édition « Bilan 2024 » est figée, et son PDF est téléchargé.'),
+    ).toBeVisible();
+    expect(written(service)).toEqual(['POST editions']);
+    const [made] = service.editions;
+    expect(made).toMatchObject({ name: 'Bilan 2024', definitionId: idOf(0), revision: 1 });
+    expect(made?.results.map(({ result }) => result.total)).toEqual([1310]);
 
-  // The next one takes its place, from the cache.
-  await expect(opened(page, 'Bilan Vélos')).toBeFocused();
-  await expect(due(page, 'Bilan Ateliers')).toBeDisabled();
-  // The page of that edition does not hold this block: it is said.
-  await expect(page.getByText('Aucun des chiffres comparés ne change.')).toBeVisible();
-  await expect(missed(page)).toHaveText([
-    'Vélos : une partie des données n’a pas pu être comparée.',
-    /ce bloc n’est pas dans l’édition précédente/,
-  ]);
-  await button(page, 'Plus tard').press('Enter');
-  await expect(changes(page)).toHaveText(['Lampes : non diffusé → 1 308']);
-  await button(page, 'Plus tard').press('Enter');
-  await expect(opened(page, 'Rien à actualiser pour le moment.')).toBeFocused();
-  expect(written(service)).toEqual(['POST editions']);
+    // The next one takes its place, from the cache.
+    await expect(opened(page, 'Bilan Vélos')).toBeFocused();
+    await expectSeen(page);
+    await expect(due(page, 'Bilan Ateliers')).toBeDisabled();
+    // The page of that edition does not hold this block: it is said.
+    await expect(page.getByText('Aucun des chiffres comparés ne change.')).toBeVisible();
+    await expect(missed(page)).toHaveText([
+      'Vélos : une partie des données n’a pas pu être comparée.',
+      /ce bloc n’est pas dans l’édition précédente/,
+    ]);
+    await enter(page, button(page, 'Plus tard'));
+    await expect(changes(page)).toHaveText(['Lampes : non diffusé → 1 308']);
+    await enter(page, button(page, 'Plus tard'));
+    await expect(opened(page, 'Rien à actualiser pour le moment.')).toBeFocused();
+    expect(written(service)).toEqual(['POST editions']);
+  });
   await expectNoLeak(page, portal);
 });
 
