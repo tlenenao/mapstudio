@@ -24,6 +24,7 @@ const ACTIONS: { [N in Action['do']]: Extract<Action, { do: N }> } = {
   },
   'add-data': { do: 'add-data', as: 'chart', indicator: 'parts@1', slot: null, kind: 'bar' },
   'add-text': { do: 'add-text', role: 'body' },
+  'write-text': { do: 'write-text', block: 'title-1', text: 'Les ateliers' },
   remove: { do: 'remove', blocks: ['main-1', 'side-1'] },
   move: { do: 'move', block: 'main-1', slot: 'side', index: 0 },
   resize: { do: 'resize', block: 'main-1', cols: 12, rows: 24 },
@@ -250,7 +251,7 @@ test('what needs an empty list is not offered', () => {
   const onBlocks = ['remove', 'move', 'resize', 'set-indicator', 'set-chart', 'set-grouping', 'set-compare'];
   const without = (...names: string[]) =>
     ACTION_NAMES.filter((name) => ![...ofMaps, ...names].includes(name));
-  expect(offeredIn(sampleContext({ blocks: [] }))).toEqual(without(...onBlocks));
+  expect(offeredIn(sampleContext({ blocks: [] }))).toEqual(without('write-text', ...onBlocks));
   expect(offeredIn(sampleContext({ can: [] }))).toEqual([]);
   const none = { subjects: [], indicators: [], entities: [], templates: [], themes: [], kinds: [] };
   expect(offeredIn(sampleContext({ offer: none }))).toEqual(
@@ -259,7 +260,7 @@ test('what needs an empty list is not offered', () => {
   // A table typed by hand: another chart can show it, but it has no grouping.
   const table = { ...(blocks[2] as (typeof blocks)[number]), indicator: null };
   expect(offeredIn(sampleContext({ blocks: [table], offer }))).toEqual(
-    without('set-indicator', 'set-grouping', 'set-compare'),
+    without('write-text', 'set-indicator', 'set-grouping', 'set-compare'),
   );
 });
 test('a key figure has no groups, a table of the catalogue has some', () => {
@@ -268,6 +269,15 @@ test('a key figure has no groups, a table of the catalogue has some', () => {
   const context = sampleContext({ blocks: [...sampleContext().blocks, rows] });
   expect(accepts({ ...ACTIONS['set-grouping'], block: 'rows-1' }, context)).toBe(true);
   expect(accepts({ ...ACTIONS['set-grouping'], block: 'kpi-1' }, context)).toBe(false);
+});
+test('a text is written in a block of text, never in the sources', () => {
+  const [title, ...others] = sampleContext().blocks as [AssistContext['blocks'][number]];
+  const sources = { ...title, id: 'sources-1', role: 'sources', room: 0 } as const;
+  const context = sampleContext({ blocks: [title, sources, ...others] });
+  const write = (block: string, text = 'Les ateliers') => accepts({ do: 'write-text', block, text }, context);
+  expect(['title-1', 'sources-1', 'kpi-1'].map((id) => write(id))).toEqual([true, false, false]);
+  expect([write('title-1', ''), write('title-1', 'a'.repeat(1001))]).toEqual([false, false]);
+  expect(JSON.stringify(replyJsonSchema(sampleContext({ blocks: [sources] })))).not.toContain('write-text');
 });
 test('without a dimension, a grouping is by time', () => {
   const { offer } = sampleContext();

@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
+import type { Fact } from '../facts/index.ts';
+import { figuresIn, fillHoles, shapesFor } from '../phrases/index.ts';
 import { HOSTILE, sampleContext, sampleMapContext } from '../testing/index.ts';
+import { plainText } from '../text/index.ts';
 import {
   type AssistContext,
   MAX_PROBLEMS,
@@ -335,4 +338,79 @@ test('a basemap that stays as it is is no action', () => {
     problems(written({ do: 'set-basemap', block: 'map-1', source, grey }), '', sampleMapContext());
   expect(basemap(null, null)).toEqual(refused('source'));
   expect(basemap(null, true)).toEqual([]);
+});
+
+const factAbout = (name: string): Fact => ({
+  ...{ id: 'change:repairs@1', kind: 'change', indicator: 'repairs@1', word: 'up', sense: 'neutral' },
+  ...{ subject: { name, sentence: null }, provisional: false, score: 1 },
+  values: {
+    change: { kind: 'number', value: 12, unit: '%', decimals: 0 },
+    compared: { kind: 'name', text: 'previous-period' },
+  },
+});
+const SHAPE = '{f1.subject} : {f1.direction} de {f1.change} {f1.compared}';
+const writing = (text: string, name = 'Réparations', request = '') => {
+  const facts = new Map([['f1', factAbout(name)]]);
+  const parsed = parseReply(
+    written({ do: 'write-text', block: 'title-1', text }),
+    sampleContext(),
+    request,
+    facts,
+  );
+  return 'problems' in parsed ? parsed.problems.map(({ code, path }) => `${code} ${path}`) : [];
+};
+test('a text of the page is a sentence of ours, or words without a figure', () => {
+  expect(writing(SHAPE)).toEqual([]);
+  expect(writing('Les ateliers')).toEqual([]);
+  // Not even one of the request: a text of the page would keep it.
+  expect(writing('Une part de 12 %', '', 'écris 12 %')).toEqual([`figure ${at}/text`]);
+  expect(writing('Bilan 2025', '', 'écris Bilan 2025')).toEqual([`figure ${at}/text`]);
+  expect(writing('Voici {f9.change}')).toEqual([`unknown-hole ${at}/text`]);
+  expect(writing('Forte hausse')).toEqual([`claim ${at}/text`]);
+  expect(writing('Enfin {f1.change} de moins')).toEqual([`claim ${at}/text`]);
+  expect(writing('Voir https://a.example/x')).toEqual([`schema ${at}/text`]);
+  expect(writing(' \n')).toEqual([`schema ${at}/text`]);
+});
+test('a text is not longer than its room, once its holes are filled', () => {
+  // That of the title of the sample.
+  expect(writing('a'.repeat(80))).toEqual([]);
+  expect(writing('a'.repeat(81))).toEqual([`too-long ${at}/text`]);
+  expect(writing(SHAPE, 'Réparations '.repeat(6))).toEqual([`too-long ${at}/text`]);
+  // Where the values are not known, the words alone are counted.
+  const long = written({ do: 'write-text', block: 'title-1', text: 'a'.repeat(81) });
+  expect(problems(long)).toEqual([{ code: 'too-long', path: `${at}/text` }]);
+});
+test('a masked value gives no fact, so no sentence', () => {
+  const text = written({ do: 'write-text', block: 'title-1', text: SHAPE });
+  const parsed = parseReply(text, sampleContext({ facts: [] }), '', new Map());
+  expect(parsed).toEqual({ problems: [{ code: 'unknown-hole', path: `${at}/text` }] });
+});
+test('1,000 texts made at random: no number out of a hole', () => {
+  const holes = ['subject', 'moves', 'direction', 'change', 'compared'];
+  const shapes = shapesFor('f1', 'change', holes);
+  const pieces = [...HOSTILE, ...shapes, ...holes.map((hole) => `{f1.${hole}}`)];
+  pieces.push('{f9.change}', '12 %', 'douze', 'XII', '¹²', 'Les ateliers', 'Bilan', '. ', '\n');
+  let seed = 7;
+  const pick = <T>(list: readonly T[]): T => {
+    seed = (seed * 48271) % 2147483647;
+    return list[seed % list.length] as T;
+  };
+  let kept = 0;
+  for (let i = 0; i < 1000; i++) {
+    const text = Array.from({ length: pick([1, 1, 2, 3]) }, () => pick(pieces)).join(pick(['', ' ', '. ']));
+    const facts = new Map([['f1', factAbout(pick(HOSTILE))]]);
+    const context = sampleContext();
+    for (const block of context.blocks) block.room = 5000;
+    const parsed = parseReply(written({ do: 'write-text', block: 'title-1', text }), context, text, facts);
+    if ('problems' in parsed) continue;
+    kept++;
+    const filled = fillHoles(text, facts);
+    if ('problem' in filled) throw new Error(filled.problem);
+    const outside = filled.written.spans.reduceRight(
+      (rest, { start, end }) => `${rest.slice(0, start)}|${rest.slice(end)}`,
+      plainText(filled.written.text),
+    );
+    expect(figuresIn(outside), text).toEqual([]);
+  }
+  expect(kept).toBeGreaterThan(50);
 });

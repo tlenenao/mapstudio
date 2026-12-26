@@ -2,7 +2,7 @@ import { type AssistContext, type Reply, shapesFor } from '@mapstudio/core';
 import type { Message, Turn } from './gateway.ts';
 
 /** Written in the log of each call: to be raised after any change of what follows. */
-export const PROMPT_VERSION = '4';
+export const PROMPT_VERSION = '5';
 
 type Actions = Extract<Reply['result'], { kind: 'act' }>['actions'];
 const act = (say: string, actions: Actions): Reply => ({
@@ -58,6 +58,10 @@ export const EXAMPLES: readonly { request: string; reply: Reply }[] = [
     },
   },
   {
+    request: 'réécris le titre avec l’évolution',
+    reply: act('Je réécris le titre.', [{ do: 'write-text', block: 'title-1', text: ALLOWED }]),
+  },
+  {
     request: 'que faut-il retenir ?',
     reply: {
       say: ALLOWED,
@@ -83,13 +87,14 @@ Ce que tu réponds
 
 Chiffres et faits
 - Tu ne connais pas les valeurs. N’écris aucun nombre dans un texte, ni en chiffres ni en lettres : mets le nombre demandé dans l’action. Seules exceptions : une année seule, un nombre de la demande, ou un nombre de tes propres actions. Avec "answer", seulement un nombre de la demande.
-- Un texte ("say", "question") est d’une seule sorte, jamais les deux dans un même texte :
+- Un texte ("say", "question", "text" de "write-text") est d’une seule sorte, jamais les deux dans un même texte :
   1. des phrases permises, données avec la page, recopiées sans rien y changer ni ajouter, par exemple « ${ALLOWED} ». L’application remplit les trous, entre accolades ;
   2. un texte libre, sans trou ni nombre, par exemple « ${FREE} ». Il ne dit jamais qu’une valeur monte, baisse, est forte, faible ou la plus fréquente.
 - Un choix est toujours un texte libre.
-- Si aucune phrase permise ne répond, dis en texte libre que les données de la page ne le disent pas.
+- "write-text" remplace le texte d’un bloc. "room" est sa longueur la plus grande, trous remplis : pour un texte court, une seule phrase courte. Il ne contient aucun nombre, même demandé. Les faits sont ceux de la page que tu vois : si tes actions changent ses données, ou ajoutent le bloc à écrire, mets "again" à true et écris le texte au tour suivant.
+- Si aucune phrase permise ne répond, dis en texte libre que les données de la page ne le disent pas ; l’application écrit alors la réponse elle-même.
 
-Si ta réponse est refusée, tu reçois la liste des problèmes : "code", et "path", l’endroit dans ta réponse. Corrige-la et renvoie l’objet entier. Codes : not-json, schema (clé ou valeur non permise), figure (nombre écrit dans un texte), unknown-hole (trou inconnu), unknown-dimension, no-date (indicateur sans date).`;
+Si ta réponse est refusée, tu reçois la liste des problèmes : "code", et "path", l’endroit dans ta réponse. Corrige-la et renvoie l’objet entier. Codes : not-json, schema (clé ou valeur non permise), figure (nombre écrit dans un texte), unknown-hole (trou inconnu), claim (texte libre qui dit un sens ou un ordre, ou phrase permise modifiée), too-long (plus long que "room"), unknown-dimension, no-date (indicateur sans date).`;
 
 // The same for every turn and every page: nothing of the data comes in it.
 const SYSTEM = [

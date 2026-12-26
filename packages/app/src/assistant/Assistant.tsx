@@ -32,7 +32,7 @@ import { Proposal, type Ready } from './Proposal.tsx';
 import { createLook, isLoading, type Shown, stepsOf } from './preview.ts';
 import { suggestionsFor } from './suggest.ts';
 import { createConversation, type Keys, type Talk } from './turns.ts';
-import { entitiesNamed, spoken } from './words.ts';
+import { answered, entitiesNamed, spoken } from './words.ts';
 
 // The limit of the service.
 const MAX_REQUEST = 1000;
@@ -275,7 +275,8 @@ export function Assistant({
     if (here === document.body || (isShown && !side.current?.contains(here))) focusField();
   }, [talk, isShown]);
 
-  const said = talk && 'say' in talk && talk.say ? spoken(talk.say, talk.keys.facts) : null;
+  const read = talk?.status === 'answered' ? answered : spoken;
+  const said = talk && 'say' in talk && talk.say ? read(talk.say, talk.keys.facts) : null;
   const question =
     talk && 'question' in talk && talk.question ? spoken(talk.question, talk.keys.facts).text : null;
   return (
@@ -369,7 +370,7 @@ export function Assistant({
         {proposal && tools && stage && (
           <Proposal
             key={asked.id}
-            {...{ session, store, base, tools, definitionId, metadata, stage, readOnly, opened }}
+            {...{ session, store, base, tools, definitionId, metadata, stage, readOnly, opened, factsOf }}
             actions={proposal.actions}
             entityName={(entity) => asked.names.get(keyOf(entity)) ?? entityName ?? entity.code}
             isWhole={!isThinking}

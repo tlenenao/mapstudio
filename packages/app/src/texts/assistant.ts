@@ -77,6 +77,10 @@ export const panel = {
   stop: 'Arrêter',
   close: 'Fermer l’assistant',
   unproven: 'Phrase de l’assistant, non vérifiée.',
+  noFact: 'Les données de la page ne le disent pas.',
+  lasting: 'Ce texte ne changera pas avec les données.',
+  outdated:
+    'Un texte cite un chiffre que la page proposée ne donne pas. Retirez ce texte, ou refaites votre demande.',
   proposal: 'Proposition',
   incomplete: 'La proposition est incomplète. Appliquez-la, puis demandez la suite.',
   asksNext: 'L’assistant demandera ensuite :',
@@ -112,6 +116,7 @@ export const labels = {
   addData: (type: DataBlock['type'], indicator: string, kind: ChartKind | null) =>
     `Ajouter le ${type === 'kpi' ? 'chiffre clé' : 'graphique'} « ${indicator} »${kind ? ` ${into(kind)}` : ''}`,
   addText: (role: WrittenRole) => `Ajouter ${written[role]}`,
+  writeText: (name: string) => `Écrire le texte de « ${name} »`,
   remove: (name: string) => `Supprimer « ${name} »`,
   removeSeveral: (count: number) => `Supprimer ${count} blocs`,
   move: (name: string, slot: SlotId) => `Déplacer « ${name} » dans l’emplacement ${slots[slot]}`,

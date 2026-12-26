@@ -1,4 +1,4 @@
-import type { Action, Definition, Entity } from '@mapstudio/core';
+import type { Action, Definition, Entity, Fact } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -14,7 +14,7 @@ import styles from './assistant.module.css';
 import type { OpenedMaps } from './map-pictures.ts';
 import { named } from './names.ts';
 import { Preview, useProposal } from './Preview.tsx';
-import { isApplied, stepsOf } from './preview.ts';
+import { isApplied, isOutdated, stepsOf } from './preview.ts';
 
 export type Ready = {
   definition: Definition;
@@ -36,6 +36,7 @@ export function Proposal({
   isWhole,
   readOnly,
   opened,
+  factsOf,
   isLed,
   onReady,
   onApplied,
@@ -56,6 +57,7 @@ export function Proposal({
   isWhole: boolean;
   readOnly: boolean;
   opened: OpenedMaps | null;
+  factsOf: (ready: Ready) => Promise<readonly Fact[]>;
   /** Asked from the palette: « Appliquer » takes the focus from the field as soon as it can be pressed. */
   isLed: boolean;
   onReady: ((ready: Ready) => void) | undefined;
@@ -79,10 +81,30 @@ export function Proposal({
     if (isReady) onReady?.({ definition, results, versions });
   }, [isReady, onReady, definition, results, versions]);
 
+  // A text keeps its figures: they must be those of the page that is proposed, whatever was changed or left out.
+  const holdsFacts = steps.some((step) => isApplied(step) && (step.facts?.length ?? 0) > 0);
+  const [found, setFound] = useState<{
+    of: Definition;
+    results: Ready['results'];
+    facts: readonly Fact[];
+  } | null>(null);
+  useEffect(() => {
+    if (!isReady || !holdsFacts) return;
+    let isLate = false;
+    factsOf({ definition, results, versions })
+      .catch(() => [])
+      .then((facts) => isLate || setFound({ of: definition, results, facts }));
+    return () => {
+      isLate = true;
+    };
+  }, [isReady, holdsFacts, definition, results, versions]);
+  const checked = found?.of === definition && found.results === results ? found.facts : null;
+  const isWrong = holdsFacts && checked !== null && isOutdated(steps, checked);
+
   // Only what has been drawn can be applied.
   const [drawn, setDrawn] = useState<Definition | null>(null);
   const onDrawn = useCallback((composition: Composition) => setDrawn(composition.definition), []);
-  const isSeen = isReady && drawn === definition;
+  const isSeen = isReady && drawn === definition && !isWrong && (!holdsFacts || checked !== null);
   const press = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (isLed && isWhole && isSeen && document.activeElement?.matches('input:not([type="checkbox"])'))
@@ -164,6 +186,7 @@ export function Proposal({
           </ul>
         </div>
       )}
+      {isWrong && <p>{say.outdated}</p>}
       {readOnly && <p>{say.readOnly}</p>}
       {applied.length === 0 && <p>{off && off.size === actions.length ? say.noneChosen : say.nothing}</p>}
       <div className={styles.buttons}>

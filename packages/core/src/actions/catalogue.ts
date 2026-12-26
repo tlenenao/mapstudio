@@ -32,6 +32,7 @@ export const ACTION_NAMES = [
   'create',
   'add-data',
   'add-text',
+  'write-text',
   'remove',
   'move',
   'resize',
@@ -150,6 +151,8 @@ function actionsFor({ blocks, offer, layers }: AssistContext) {
   const idsOf = (test: (block: AssistContext['blocks'][number]) => boolean) =>
     blocks.filter(test).map(({ id }) => id);
   const all = idsOf(() => true);
+  // The sources are only what the data say of themselves.
+  const written = idsOf(({ type, role }) => type === 'text' && role !== 'sources');
   const charts = idsOf(({ type }) => type === 'chart');
   const data = idsOf(({ indicator }) => indicator !== null);
   // A key figure only shows a total, and a table typed by hand has nothing to group by.
@@ -185,6 +188,8 @@ function actionsFor({ blocks, offer, layers }: AssistContext) {
       kind: orNull(offer.kinds),
     }),
     act('add-text', [], { role: z.enum(['title', 'subtitle', 'body']) }),
+    // With holes for the figures: see `fillHoles`.
+    act('write-text', [written], { block: oneOf(written), text: z.string().min(1).max(1000) }),
     act('remove', [all], { blocks: z.array(oneOf(all)).min(1).max(8) }),
     act('move', [all], { block: oneOf(all), slot: slotIdSchema, index: z.int().min(0).max(50) }),
     // The limits of the span of a block.

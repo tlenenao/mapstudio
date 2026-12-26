@@ -9,6 +9,7 @@ import {
   type Entity,
   edit,
   type Fact,
+  fillHoles,
   MAP_ACTION_NAMES,
   type MapAction,
   parseDefinition,
@@ -23,11 +24,12 @@ import {
   emptyText,
   insertData,
 } from '../blocks/data-blocks.ts';
+import { writeText } from '../blocks/rich-text.ts';
 import { isData } from '../data/bindings.ts';
 import { type Protection, protectedIn } from '../data/useBlockData.ts';
 import { blockOf } from '../editor/announce.ts';
 import { clampSpan, moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
-import { labels } from '../texts/assistant.ts';
+import { labels, panel as say } from '../texts/assistant.ts';
 import type { MapTools } from './map-actions.ts';
 import { clean, indicatorOf, type Names, named, offered } from './names.ts';
 import { PAGE_APPLIERS, setPageEntity, setPagePeriod } from './page-actions.ts';
@@ -70,6 +72,8 @@ export type Applied = {
   recipe: (draft: Definition) => void;
   /** What a reader of the page could take wrong once it is applied. */
   notes?: readonly string[];
+  /** Those that a text holds, and that the page must still say. */
+  facts?: readonly Fact[];
 };
 /** `label`: what it would have done, for a refusal that has its reason. `why`: that of a map, in words. */
 export type Refused =
@@ -129,6 +133,24 @@ const APPLIERS: { [N in Exclude<ActionName, MapAction['do']>]: Applier<Named<N>>
       label: labels.addText(role),
       blocks: [id],
       recipe: (draft) => append(draft, emptyText(role, id)),
+    };
+  },
+  'write-text': ({ block: id, text }, definition, tools) => {
+    const block = blockOf(definition, id);
+    const filled = fillHoles(text, tools.facts);
+    if (block?.type !== 'text' || block.role === 'sources' || 'problem' in filled) return null;
+    const { written, proven } = filled;
+    return {
+      label: labels.writeText(named(block, tools)),
+      blocks: [id],
+      notes: proven ? [say.lasting] : [say.lasting, say.unproven],
+      facts: [...tools.facts.values()].filter((fact) => written.facts.includes(fact.id)),
+      recipe: (draft) => {
+        const target = blockOf(draft, id);
+        if (target?.type !== 'text') return;
+        target.mode = 'locked';
+        writeText(target.text, written.text);
+      },
     };
   },
   remove: (action, definition, tools) => {

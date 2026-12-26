@@ -57,6 +57,13 @@ export function stepsOf(
   return { steps, definition: history.definition };
 }
 
+const saidBy = ({ id, word, values }: Fact) => JSON.stringify([id, word, values]);
+/** Whether a text that these steps write holds a fact that is not one of `facts`, those of the page they make. */
+export const isOutdated = (steps: readonly Step[], facts: readonly Fact[]): boolean => {
+  const current = new Set(facts.map(saidBy));
+  return steps.filter(isApplied).some((step) => step.facts?.some((fact) => !current.has(saidBy(fact))));
+};
+
 export type Marks = {
   // By identifier of block, on the page that is proposed.
   shown: ReadonlyMap<string, 'added' | 'changed'>;

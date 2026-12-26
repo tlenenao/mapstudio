@@ -1,6 +1,7 @@
 import type { Fact } from '@mapstudio/core';
 import { expect, test } from 'vitest';
-import { entitiesNamed, spoken } from './words.ts';
+import { panel as say } from '../texts/assistant.ts';
+import { answered, entitiesNamed, spoken } from './words.ts';
 
 const fact: Fact = {
   ...{ id: 'change:repairs@1', kind: 'change', indicator: 'repairs@1', word: 'up', sense: 'neutral' },
@@ -28,6 +29,19 @@ test('a figure is only written in a sentence of ours', () => {
   const free = spoken('Enfin {f1.change} de moins.\nVoilà.', facts);
   expect(free).toEqual({ text: 'Enfin … de moins.\nVoilà.', isProven: false });
   expect(spoken('Il y a {f9.change} et {f1.ch', facts).text).toBe('Il y a … et …');
+});
+test('an answer says a fact of the page, or that there is none', () => {
+  const shape = '{f1.subject} : {f1.direction} de {f1.change} {f1.compared}';
+  expect(answered(shape, facts)).toEqual(spoken(shape, facts));
+  // Known, but not checked: said as such.
+  expect(answered(`Voilà. ${shape}`, facts)).toMatchObject({ isProven: false });
+  // A masked value gives no fact.
+  for (const [text, known] of [
+    ['C’est un record absolu.', facts],
+    ['{f1.change} de moins', facts],
+    [shape, new Map()],
+  ] as const)
+    expect(answered(text, known)).toEqual({ text: say.noFact, isProven: true });
 });
 test('the marks of a language stay signs', () => {
   const { text } = spoken('<img onerror=x> **gras** [lien](https://a.example)', facts);

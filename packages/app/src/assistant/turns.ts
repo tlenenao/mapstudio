@@ -103,9 +103,11 @@ function join(keys: AllKeys, known: Known, step: number) {
   const fact = add(keys.facts, known.facts);
   const layer = add(keys.layers, known.layers ?? new Map());
   const value = add(keys.values, known.values ?? new Map());
+  const say = (text: string) => text.replace(/\{([^{}.]*)(?=\.)/g, (_, key: string) => `{${fact(key)}`);
   return {
-    say: (text: string) => text.replace(/\{([^{}.]*)(?=\.)/g, (_, key: string) => `{${fact(key)}`),
+    say,
     action: (action: Action): Action => {
+      if (action.do === 'write-text') return { ...action, text: say(action.text) };
       if ('entity' in action && action.entity !== null) return { ...action, entity: entity(action.entity) };
       if (!('layer' in action)) return action;
       const named = { ...action, layer: layer(action.layer) };
@@ -169,13 +171,13 @@ export async function talk(
         return hear(ask, { request, context, history: [...history], step, repair }, onSay, signal);
       };
       let answer = await askOnce(null);
-      let parsed = parseReply(answer, context, request);
+      let parsed = parseReply(answer, context, request, known.facts);
       if ('problems' in parsed && canRepair) {
         canRepair = false;
         // Its words are refused with it.
         think();
         answer = await askOnce({ answer: repairable(answer), problems: [...parsed.problems] });
-        parsed = parseReply(answer, context, request);
+        parsed = parseReply(answer, context, request, known.facts);
       }
       if ('problems' in parsed) return show({ status: 'fallback', reason: 'not-understood' });
 

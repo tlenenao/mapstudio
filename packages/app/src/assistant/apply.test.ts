@@ -8,11 +8,13 @@ import {
   type Definition,
   type Entity,
   edit,
+  type Fact,
   type Indicator,
   MAP_ACTION_NAMES,
   type Period,
   pageOf,
   parseDefinition,
+  plainText,
   prepareCharts,
   SKINS,
   slotIdSchema,
@@ -26,6 +28,7 @@ import { beforeAll, describe, expect, it, test } from 'vitest';
 import { draw } from '../blocks/advice.ts';
 import { append, dataBlock, emptyText, insertData, refOf } from '../blocks/data-blocks.ts';
 import { type ObjectKind, objectBlock } from '../blocks/objects.ts';
+import { writeText } from '../blocks/rich-text.ts';
 import { chooseInPanel, panelOffers } from '../blocks/testing.ts';
 import type { DataBlock } from '../data/bindings.ts';
 import type { VersionState } from '../data/useBlockData.ts';
@@ -33,6 +36,7 @@ import { blockOf } from '../editor/announce.ts';
 import { moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
+import { panel as say } from '../texts/assistant.ts';
 import { texts } from '../texts.ts';
 import {
   APPLIED,
@@ -167,6 +171,15 @@ const CASES: Case[] = [
       (draft) => append(draft, emptyText(role, 'new-1')),
     ],
   ),
+  [
+    'write-text, as it is typed',
+    { do: 'write-text', block: 'text-1', text: 'Les ateliers' },
+    (draft) => {
+      const block = blockOf(draft, 'text-1');
+      if (block?.type === 'text')
+        writeText(block.text, [{ kind: 'body', align: 'left', runs: [{ text: 'Les ateliers' }] }]);
+    },
+  ],
   [
     'remove',
     { do: 'remove', blocks: ['main-1', 'free-1'] },
@@ -659,6 +672,7 @@ describe('labels', () => {
       'Ajouter un titre',
       'Ajouter un sous-titre',
       'Ajouter un texte',
+      'Écrire le texte de « Texte text-1 »',
       'Supprimer 2 blocs',
       'Déplacer « Réparations » dans l’emplacement latéral',
       'Redimensionner « Réparations » : 4 colonnes sur 3 rangées',
@@ -733,5 +747,66 @@ describe('labels', () => {
       if (block?.type === 'text') block.text = [{ kind: 'body', align: 'left', runs: [{ text: hidden }] }];
     });
     expect(labelOf({ do: 'remove', blocks: ['text-1'] }, blank)).toBe('Supprimer « texte »');
+  });
+});
+
+describe('a text of the page', () => {
+  const change: Fact = {
+    ...{ id: 'change:repairs@1', kind: 'change', indicator: 'repairs@1', word: 'up', sense: 'neutral' },
+    ...{ subject: { name: 'Réparations', sentence: null }, provisional: false, score: 1 },
+    values: {
+      change: { kind: 'number', value: 12, unit: '%', decimals: 0 },
+      compared: { kind: 'name', text: 'previous-period' },
+    },
+  };
+  const tools = toolsOf({ facts: new Map([['f1', change]]) });
+  const SHAPE = '{f1.subject} : {f1.direction} de {f1.change} {f1.compared}';
+  const write = (text: string, block = 'text-1'): Action => ({ do: 'write-text', block, text });
+  const textIn = (definition: Definition, id: string) => {
+    const block = blockOf(definition, id);
+    if (block?.type !== 'text') throw new Error('no text');
+    return { mode: block.mode, text: plainText(block.text) };
+  };
+  test('is written with its figures, once and for all', () => {
+    const auto = edited(base, (draft) => {
+      const block = blockOf(draft, 'text-1');
+      if (block?.type === 'text') Object.assign(block, { role: 'title', mode: 'auto', text: [] });
+    });
+    const { recipe, notes, facts } = applied(write(SHAPE), auto, tools);
+    const { mode, text } = textIn(edited(auto, recipe), 'text-1');
+    expect(mode).toBe('locked');
+    expect(text).toMatch(/^Réparations.*hausse de 12.%/);
+    expect(notes).toEqual([say.lasting]);
+    expect(facts).toEqual([change]);
+  });
+  test('without a fact, nobody checked it', () => {
+    const { recipe, notes, facts } = applied(write('Les ateliers'), base, tools);
+    expect(textIn(edited(base, recipe), 'text-1').text).toBe('Les ateliers');
+    expect(notes).toEqual([say.lasting, say.unproven]);
+    expect(facts).toEqual([]);
+  });
+  test('a hostile name in a hole is written as a text', () => {
+    for (const name of HOSTILE) {
+      const facts = new Map([['f1', { ...change, subject: { name, sentence: null } }]]);
+      const result = applierOf(write(SHAPE), base, toolsOf({ facts }));
+      // One that has nothing to read gives no sentence.
+      if ('refused' in result) continue;
+      const next = edited(base, result.recipe);
+      const block = blockOf(next, 'text-1');
+      expect(block?.type === 'text' && block.text.length).toBe(1);
+      expect(textIn(next, 'text-1').text.length).toBeLessThan(400);
+      expect(parseDefinition(next)).toEqual(next);
+    }
+  });
+  test('nothing for the sources, another block, or a fact that is not there', () => {
+    const sources = edited(base, (draft) => {
+      const block = blockOf(draft, 'text-1');
+      if (block?.type === 'text') block.role = 'sources';
+    });
+    const impossible = { refused: 'impossible' };
+    expect(applierOf(write('Les ateliers'), sources, tools)).toEqual(impossible);
+    expect(applierOf(write('Les ateliers', 'main-1'), base, tools)).toEqual(impossible);
+    expect(applierOf(write(SHAPE), base, toolsOf())).toEqual(impossible);
+    expect(applierOf(write('Une part de 12 %'), base, tools)).toEqual(impossible);
   });
 });

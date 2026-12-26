@@ -1,4 +1,5 @@
 import { type Entity, type Fact, fillHoles, plainText } from '@mapstudio/core';
+import { panel as say } from '../texts/assistant.ts';
 
 /**
  * What the model says, as plain text. A figure is only written in a sentence of ours: elsewhere, its words could make
@@ -19,6 +20,14 @@ export function spoken(text: string, facts: ReadonlyMap<string, Fact>): { text: 
       .join(' '),
   );
   return { text: lines.join('\n'), isProven };
+}
+
+/** The words of an answer. Without a fact of the page they would only be the opinion of a model: ours take their place. */
+export function answered(text: string, facts: ReadonlyMap<string, Fact>): ReturnType<typeof spoken> {
+  const sentences = text.split(/\n|(?<=[.!?…]) /u);
+  return sentences.some((sentence) => spoken(sentence, facts).isProven)
+    ? spoken(text, facts)
+    : { text: say.noFact, isProven: true };
 }
 
 const MAX_ENTITIES = 20;
