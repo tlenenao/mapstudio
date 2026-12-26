@@ -191,6 +191,13 @@ const budgets = [
     modules: ['src/assistant/Assistant.tsx'],
     with: [...editor, basicCharts],
   },
+  // Once the page has maps.
+  {
+    screen: 'maps of the assistant',
+    limit: 25,
+    modules: ['src/assistant/open-maps.ts'],
+    with: [...editor, basicCharts, 'src/assistant/Assistant.tsx'],
+  },
   // Once the page has one of them, and once one is selected.
   {
     screen: 'pictograms, images, shapes and QR codes',

@@ -98,6 +98,8 @@ export function factsOf(
   problem: LayerFacts['problem'],
 ): LayerFacts {
   const all = original ? [original, ...parents] : [];
+  const opacityOf = (some: readonly Original[]) =>
+    some.reduce((product, { opacity }) => product * opacity, 1);
   const closest = Math.max(0, ...all.map(({ maxScale }) => maxScale));
   const farthest = Math.min(...all.map(({ minScale }) => minScale || Number.POSITIVE_INFINITY));
   return {
@@ -113,7 +115,8 @@ export function factsOf(
     isFiltered: layer.type === 'feature',
     sublayers: sublayersOf(layer),
     visible: all.every(({ visible }) => visible),
-    opacity: all.reduce((product, { opacity }) => product * opacity, 1),
+    opacity: opacityOf(all),
+    above: opacityOf(parents),
     scales: { min: closest || null, max: Number.isFinite(farthest) ? farthest : null },
     problem,
   };

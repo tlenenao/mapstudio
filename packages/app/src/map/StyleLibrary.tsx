@@ -9,7 +9,7 @@ import { download, fileNameOf } from '../export/file.ts';
 import { focusHeading } from '../focus.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
 import { causeOf } from '../save/cause.tsx';
-import { libraryTexts as say } from '../texts/map-library.ts';
+import { obstacleText, libraryTexts as say } from '../texts/map-library.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import { texts as common } from '../texts.ts';
 import {
@@ -30,8 +30,6 @@ const NEW = ' ';
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const MAX_GROUPS = 20;
 const LONGEST = 10_000;
-const reasonOf = (kind: NonNullable<ReturnType<typeof obstacleOf>>): string =>
-  Object.hasOwn(say.obstacles, kind) ? say.obstacles[kind as keyof typeof say.obstacles] : say.otherObstacle;
 
 /** `isGone`: the style was retired, and the service never takes its id again. */
 type Refused = { problem: string; isGone?: boolean };
@@ -248,7 +246,7 @@ export function StyleLibrary({
         <ul className={choices.questions} aria-label={title}>
           {shown.map(({ style, mine, owner }) => {
             const obstacle = obstacleOf(style, chosen, judge);
-            const note = obstacle ? reasonOf(obstacle) : say.version(style.version);
+            const note = obstacle ? obstacleText(obstacle) : say.version(style.version);
             return (
               <li key={style.id} className={styles.group}>
                 <Choice
@@ -294,7 +292,7 @@ export function StyleLibrary({
         <div className={styles.alert} role="note">
           <p>{say.newer(newer.name, newer.version)}</p>
           {newerObstacle ? (
-            <p>{reasonOf(newerObstacle)}</p>
+            <p>{obstacleText(newerObstacle)}</p>
           ) : (
             <Button
               onPress={() => {

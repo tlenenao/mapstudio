@@ -1,5 +1,4 @@
 import {
-  CHARTER_SKIN,
   changeTemplate,
   type Definition,
   type Density,
@@ -12,7 +11,6 @@ import {
   gridOf,
   OWN_SKIN,
   rectOf,
-  SKINS,
   type Skin,
   slotIdSchema,
   type Template,
@@ -29,7 +27,7 @@ import type { MapSession } from '../map/open.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import { EVERY, refreshTexts } from '../texts/refresh.ts';
 import { texts } from '../texts.ts';
-import { learnSkins, skinOf, skinTheme } from '../theme.ts';
+import { learnSkins, skinOf, skinsOffered, skinTheme } from '../theme.ts';
 import styles from './panel.module.css';
 import { pageRecipes } from './recipes.ts';
 import { Thumbnail } from './Thumbnail.tsx';
@@ -42,13 +40,7 @@ function skinsFor(session: MapSession | undefined, chosen: string): { skin: Skin
   const { skins = [], ownSkins = [] } = session?.settings ?? {};
   // The settings may have been read again.
   learnSkins([...skins, ...ownSkins]);
-  const isCharter = ({ id }: Skin) => id === CHARTER_SKIN;
-  const offered = [
-    ...skins.filter(isCharter),
-    ...SKINS,
-    ...skins.filter((skin) => !isCharter(skin)),
-    ...ownSkins,
-  ];
+  const offered = [...skinsOffered(skins), ...ownSkins];
   const all = offered.map((skin) => ({ skin, isOld: false }));
   const own = skinOf(chosen);
   // The one of the page is always there: an earlier version, or the skin of someone else.

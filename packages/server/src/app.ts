@@ -19,7 +19,9 @@ import { createStore, MAX_BYTES } from './definitions/store.ts';
 import { release } from './exports/body.ts';
 import { exportRoutes } from './exports/routes.ts';
 import { ApiFailure, reasonOf } from './failure.ts';
+import { createReaders } from './files/readers.ts';
 import { fileRoutes } from './files/routes.ts';
+import { createLayerReader } from './files/sources.ts';
 import { createFiles } from './files/store.ts';
 import { createIdentity } from './identity.ts';
 import { eraseGrant } from './jobs/grants.ts';
@@ -118,7 +120,13 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
   app.register(
     async (api) => {
       const portal = { ...config, fetch: dependencies.fetch, now };
-      security.requireUser(api, createIdentity(portal), createMapReader(portal), now);
+      security.requireUser(
+        api,
+        createIdentity(portal),
+        createMapReader(portal),
+        createLayerReader(portal),
+        now,
+      );
       api.setNotFoundHandler(async () => {
         throw new ApiFailure('not-found');
       });
@@ -170,7 +178,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       quotaRoutes(api, quotas);
       opsRoutes(api, running, dependencies);
       if (config.assistant) assistantRoutes(api, config.assistant, dependencies);
-      fileRoutes(api, createFiles(dependencies), store);
+      fileRoutes(api, createFiles(dependencies), store, createReaders(dependencies, catalogue));
       auditRoutes(api, dependencies.database);
       noticeRoutes(api, dependencies);
       binRoutes(api, createBin(dependencies));

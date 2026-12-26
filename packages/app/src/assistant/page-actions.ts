@@ -74,9 +74,8 @@ export const PAGE_APPLIERS: { [N in OfPage]: Applier<Named<N>> } = {
         const { parameters, template, title, pages } = structuredClone(made);
         const { theme } = draft.parameters;
         Object.assign(draft, { parameters: { ...parameters, theme }, template });
-        const shown = pageOf(draft, page);
-        if (draft.pages.length > 1) shown.blocks = pages.flatMap(({ blocks }) => blocks);
-        else Object.assign(draft, { title, pages });
+        pageOf(draft, page).blocks = pages.flatMap(({ blocks }) => blocks);
+        if (draft.pages.length === 1) draft.title = title;
       },
     };
   },

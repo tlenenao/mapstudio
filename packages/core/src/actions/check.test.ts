@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
-import { HOSTILE, sampleContext } from '../testing/index.ts';
+import type { Fact } from '../facts/index.ts';
+import { figuresIn, fillHoles, shapesFor } from '../phrases/index.ts';
+import { HOSTILE, sampleContext, sampleMapContext } from '../testing/index.ts';
+import { plainText } from '../text/index.ts';
 import {
   type AssistContext,
   MAX_PROBLEMS,
@@ -103,14 +106,43 @@ test('without a date, no comparison and the period of the page are fine', () => 
 });
 
 const says = (say: string) => JSON.stringify({ say, result: { kind: 'answer' } });
-test('a number is one of the request, or it is refused', () => {
+test('a number is refused, even one of the request: nobody would have checked it', () => {
   expect(problems(says('Une hausse de 12 %.'), 'que retenir ?')).toEqual([{ code: 'figure', path: '/say' }]);
-  expect(problems(says('Je garde les 5 premiers.'), 'garde les 5 premiers')).toEqual([]);
+  for (const say of ['Oui, 45 %.', 'Oui, c’est bien 45.', 'Oui, quarante-cinq pour cent.'])
+    expect(problems(says(say), 'est-ce 45 %, quarante-cinq ?'), say).toEqual([
+      { code: 'figure', path: '/say' },
+    ]);
+  // The setting of an action, as before.
+  const first = {
+    do: 'set-grouping',
+    block: 'main-1',
+    by: { kind: 'dimension', dimension: 'sector', limit: 5 },
+  };
+  const keep = JSON.stringify({
+    ...{ say: 'Je garde les 5 premiers.', result: { kind: 'act', actions: [first], again: false } },
+  });
+  expect(problems(keep, 'garde les 5 premiers')).toEqual([]);
   const ask = { kind: 'ask', question: 'Les 12 mois ?', choices: ['Oui', 'Les 24 mois'] };
   expect(problems(JSON.stringify({ say: 'Un détail.', result: ask }))).toEqual([
     { code: 'figure', path: '/result/question' },
     { code: 'figure', path: '/result/choices/1' },
   ]);
+});
+test('a question or a proposal may repeat a number of the request, a text of the page may not', () => {
+  const ask = (question: string, choices: string[], request: string) =>
+    problems(JSON.stringify({ say: 'Un détail.', result: { kind: 'ask', question, choices } }), request);
+  const zones = ['Les 5 premières zones', 'Les 5 premiers secteurs'];
+  expect(ask('Les 5 premières zones, ou les 5 premiers secteurs ?', zones, 'les 5 premières')).toEqual([]);
+  const both = ['2023 et 2024', 'Seulement 2024'];
+  expect(ask('Comparer 2023 et 2024 sur toute la page ?', both, 'compare 2023 et 2024')).toEqual([]);
+  expect(ask('Les 6 premières ?', ['Oui', 'Non'], 'les 5 premières')).toEqual([
+    { code: 'figure', path: '/result/question' },
+  ]);
+  const act = (say: string, ...actions: unknown[]) =>
+    problems(JSON.stringify({ say, result: { kind: 'act', actions, again: false } }), 'les cinq premières');
+  expect(act('Je garde les cinq premières.', top(5))).toEqual([]);
+  const text = { do: 'write-text', block: 'title-1', text: 'Les cinq premières' };
+  expect(act('Voici.', text)).toEqual([{ code: 'figure', path: '/result/actions/0/text' }]);
 });
 test('a hole is one of its fact', () => {
   expect(problems(says('{f1.subject} : {f1.direction} de {f1.change}.'))).toEqual([]);
@@ -249,9 +281,9 @@ test.each([
   const ask = { kind: 'ask', question: text, choices: [text, 'Une autre année'] };
   expect(problems(JSON.stringify({ say: text, result: ask }))).toEqual([]);
   expect(sayWith(text, chart)).toEqual([]);
-  // About the data, no figure.
+  // About the data, no figure, not even that of the request.
   expect(problems(says(text))).toEqual(FIGURE);
-  expect(problems(says(text), text)).toEqual([]);
+  expect(problems(says(text), text)).toEqual(FIGURE);
 });
 test.each([
   ...[
@@ -273,4 +305,174 @@ test.each([
   ],
 ])('is not a year: %s', (say) => {
   expect(sayWith(say, chart)).toEqual(FIGURE);
+});
+
+const onMap = (action: object, request = '') =>
+  problems(written({ block: 'map-1', layer: 'l1', ...action }), request, sampleMapContext());
+const refused = (path: string, code = 'schema') => [{ code, path: `${at}/${path}` }];
+const styled = (change: object, layer = 'l1') => onMap({ do: 'set-style', layer, change });
+const filtered = (field: string, test: object, request = '', layer = 'l1') =>
+  onMap({ do: 'filter-layer', layer, field, test }, request);
+test('of a map, « 5 quantiles » is two actions, whose number the sentence may repeat', () => {
+  const change = (one: object) => ({ do: 'set-style', block: 'map-1', layer: 'l1', change: one });
+  const actions = [change({ set: 'method', to: 'quantile' }), change({ set: 'classes', to: 5 })];
+  const reply = (say: string) => JSON.stringify({ say, result: { kind: 'act', actions, again: false } });
+  expect(problems(reply('En 5 classes.'), 'en quantiles', sampleMapContext())).toEqual([]);
+  expect(problems(reply('En 6 classes.'), 'en quantiles', sampleMapContext())).toEqual([
+    { code: 'figure', path: '/say' },
+  ]);
+});
+test('what is of another layer is refused, and where is told', () => {
+  // Offered, but not for this one.
+  expect(styled({ set: 'type', to: 'categories' }, 'l2')).toEqual(refused('change/to'));
+  expect(styled({ set: 'field', to: 'rate' }, 'l2')).toEqual(refused('change/to'));
+  expect(styled({ set: 'normalise', to: 'people' }, 'l2')).toEqual(refused('change/to'));
+  expect(styled({ set: 'palette', to: 'green' }, 'l2')).toEqual(refused('change/to'));
+  expect(styled({ set: 'normalise', to: null }, 'l2')).toEqual([]);
+  expect(onMap({ do: 'use-style', layer: 'l2', style: 'zones@1' })).toEqual(refused('style'));
+  expect(onMap({ do: 'set-labels', layer: 'l2', field: 'kind' })).toEqual(refused('field'));
+  expect(onMap({ do: 'set-labels', layer: 'l2', field: null })).toEqual([]);
+  expect(filtered('opened', { is: 'entity' })).toEqual(refused('field'));
+});
+test('a layer is of its map', () => {
+  const context = sampleMapContext();
+  const [map] = context.blocks.slice(-1);
+  context.blocks.push({ ...(map as NonNullable<typeof map>), id: 'map-2' });
+  context.layers?.forEach((layer, i) => {
+    layer.block = `map-${i + 1}`;
+  });
+  const labels = (block: string) =>
+    problems(written({ do: 'set-labels', block, layer: 'l1', field: null }), '', context);
+  expect(labels('map-1')).toEqual([]);
+  expect(labels('map-2')).toEqual(refused('layer'));
+});
+test('a filter fits its field', () => {
+  expect(filtered('kind', { is: 'one-of', values: ['v1'] })).toEqual([]);
+  expect(filtered('rate', { is: 'one-of', values: ['v1'] })).toEqual(refused('test/values'));
+  expect(filtered('kind', { is: 'between', from: 1, to: 2 }, 'de 1 à 2')).toEqual(refused('test/is'));
+  expect(filtered('opened', { is: 'period', period: null }, '', 'l2')).toEqual([]);
+  expect(filtered('kind', { is: 'period', period: null })).toEqual(refused('test/is'));
+});
+test('the bounds of a filter are those of the request', () => {
+  const between = (from: number | null, to: number | null, request: string) =>
+    filtered('rate', { is: 'between', from, to }, request);
+  expect(between(10, 2500.5, 'entre 10 et 2 500,5')).toEqual([]);
+  expect(between(10, null, 'plus de 10')).toEqual([]);
+  expect(between(10, null, 'les plus hauts')).toEqual(refused('test/from', 'figure'));
+  expect(between(null, null, '')).toEqual(refused('test'));
+  expect(between(20, 10, 'de 20 à 10')).toEqual(refused('test'));
+});
+test('a basemap that stays as it is is no action', () => {
+  const basemap = (source: string | null, grey: boolean | null) =>
+    problems(written({ do: 'set-basemap', block: 'map-1', source, grey }), '', sampleMapContext());
+  expect(basemap(null, null)).toEqual(refused('source'));
+  expect(basemap(null, true)).toEqual([]);
+});
+
+const factAbout = (name: string): Fact => ({
+  ...{ id: 'change:repairs@1', kind: 'change', indicator: 'repairs@1', word: 'up', sense: 'neutral' },
+  ...{ subject: { name, sentence: null }, provisional: false, score: 1 },
+  values: {
+    change: { kind: 'number', value: 12, unit: '%', decimals: 0 },
+    compared: { kind: 'name', text: 'previous-period' },
+  },
+});
+const SHAPE = '{f1.subject} : {f1.direction} de {f1.change} {f1.compared}';
+const writing = (text: string, name = 'Réparations', request = '') => {
+  const facts = new Map([['f1', factAbout(name)]]);
+  const parsed = parseReply(
+    written({ do: 'write-text', block: 'title-1', text }),
+    sampleContext(),
+    request,
+    facts,
+  );
+  return 'problems' in parsed ? parsed.problems.map(({ code, path }) => `${code} ${path}`) : [];
+};
+test('a text of the page is a sentence of ours, or words without a figure', () => {
+  expect(writing(SHAPE)).toEqual([]);
+  expect(writing('Les ateliers')).toEqual([]);
+  // Not even one of the request: a text of the page would keep it.
+  expect(writing('Une part de 12 %', '', 'écris 12 %')).toEqual([`figure ${at}/text`]);
+  expect(writing('Bilan 2025', '', 'écris Bilan 2025')).toEqual([`figure ${at}/text`]);
+  expect(writing('Voici {f9.change}')).toEqual([`unknown-hole ${at}/text`]);
+  expect(writing('Forte hausse')).toEqual([`claim ${at}/text`]);
+  expect(writing('Enfin {f1.change} de moins')).toEqual([`claim ${at}/text`]);
+  expect(writing('Voir https://a.example/x')).toEqual([`schema ${at}/text`]);
+  expect(writing(' \n')).toEqual([`schema ${at}/text`]);
+});
+test('two sentences of ours follow each other, and nothing else passes with them', () => {
+  const holes = ['subject', 'direction', 'change', 'compared'];
+  const context = sampleContext();
+  for (const block of context.blocks) block.room = 5000;
+  const facts = new Map([['f1', factAbout('Réparations')]]);
+  for (const one of shapesFor('f1', 'change', holes))
+    for (const text of [`${one}. ${one}.`, `${one}. Pour les ateliers.`, `${one}.\n${one}`]) {
+      expect(problems(says(text)), text).toEqual([]);
+      const title = written({ do: 'write-text', block: 'title-1', text });
+      const parsed = parseReply(title, context, '', facts);
+      if (!text.includes('ateliers')) expect(parsed, text).toHaveProperty('reply');
+    }
+  for (const text of [
+    'srv{f1.change}.example',
+    '{f1.change}.portal.example',
+    'http{f1.change}://a',
+    '{f1.change}pwd=abc',
+    '{f1.change} token=abc',
+    'Voir srv . example {f1.change}',
+    // The hole may be read as a space.
+    'token {f1.change}=abc',
+    'token{f1.change}=abc',
+    'token{f1.change}: abc',
+    'mot de passe {f1.change} : abc',
+    'jeton{f1.change}=abc',
+    'authorization {f1.change}: abc',
+    'bearer{f1.change}abc',
+    '{f1.change}@a',
+  ])
+    expect(problems(says(text)), text).toEqual(SCHEMA);
+  for (const text of ['12{f1.change}', '{f1.change}12', '{f1.change}douze', 'mille{f1.change}mille'])
+    expect(problems(says(text)), text).toEqual([{ code: 'figure', path: '/say' }]);
+});
+test('a text is not longer than its room, once its holes are filled', () => {
+  // That of the title of the sample.
+  expect(writing('a'.repeat(80))).toEqual([]);
+  expect(writing('a'.repeat(81))).toEqual([`too-long ${at}/text`]);
+  expect(writing(SHAPE, 'Réparations '.repeat(6))).toEqual([`too-long ${at}/text`]);
+  // Where the values are not known, the words alone are counted.
+  const long = written({ do: 'write-text', block: 'title-1', text: 'a'.repeat(81) });
+  expect(problems(long)).toEqual([{ code: 'too-long', path: `${at}/text` }]);
+});
+test('a masked value gives no fact, so no sentence', () => {
+  const text = written({ do: 'write-text', block: 'title-1', text: SHAPE });
+  const parsed = parseReply(text, sampleContext({ facts: [] }), '', new Map());
+  expect(parsed).toEqual({ problems: [{ code: 'unknown-hole', path: `${at}/text` }] });
+});
+test('1,000 texts made at random: no number out of a hole', () => {
+  const holes = ['subject', 'moves', 'direction', 'change', 'compared'];
+  const shapes = shapesFor('f1', 'change', holes);
+  const pieces = [...HOSTILE, ...shapes, ...holes.map((hole) => `{f1.${hole}}`)];
+  pieces.push('{f9.change}', '12 %', 'douze', 'XII', '¹²', 'Les ateliers', 'Bilan', '. ', '\n');
+  let seed = 7;
+  const pick = <T>(list: readonly T[]): T => {
+    seed = (seed * 48271) % 2147483647;
+    return list[seed % list.length] as T;
+  };
+  let kept = 0;
+  for (let i = 0; i < 1000; i++) {
+    const text = Array.from({ length: pick([1, 1, 2, 3]) }, () => pick(pieces)).join(pick(['', ' ', '. ']));
+    const facts = new Map([['f1', factAbout(pick(HOSTILE))]]);
+    const context = sampleContext();
+    for (const block of context.blocks) block.room = 5000;
+    const parsed = parseReply(written({ do: 'write-text', block: 'title-1', text }), context, text, facts);
+    if ('problems' in parsed) continue;
+    kept++;
+    const filled = fillHoles(text, facts);
+    if ('problem' in filled) throw new Error(filled.problem);
+    const outside = filled.written.spans.reduceRight(
+      (rest, { start, end }) => `${rest.slice(0, start)}|${rest.slice(end)}`,
+      plainText(filled.written.text),
+    );
+    expect(figuresIn(outside), text).toEqual([]);
+  }
+  expect(kept).toBeGreaterThan(50);
 });

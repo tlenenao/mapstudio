@@ -4,7 +4,7 @@ import type { BlockData } from '../data/bindings.ts';
 import { ApiFailure, createApiClient, createRequest } from '../persistence/api.ts';
 import { createEditions, Unsure } from '../persistence/editions.ts';
 import { createFakeService, type Fate } from '../persistence/testing/service.ts';
-import { isUntouched, nameFor, setIn, statusOf } from './run.ts';
+import { figuresOf, isUntouched, nameFor, setIn, statusOf } from './run.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const fresh = async () => ({ token: 'secret', username: 'demo', expiresAt: 0 });
@@ -102,4 +102,18 @@ test('nothing is written in one that is open elsewhere', async () => {
   await expect(setting).rejects.toEqual(new ApiFailure('locked'));
   expect(service.log).toEqual([]);
   expect(service.find(ID).lock?.tab).toBe('other');
+});
+
+test('an edition keeps the figures that came, by block', () => {
+  const [figure] = figures('2026-01-15T09:00:00.000Z');
+  const definition = newDefinition('page-1');
+  const block = { id: 'a', type: 'kpi', data: { from: 'catalogue' } };
+  const page = { ...definition.pages[0], blocks: [block, { ...block, id: 'b' }, { id: 'c', type: 'text' }] };
+  const ready = { status: 'ready', loaded: { result: figure?.result } } as BlockData;
+  const results = new Map<string, BlockData>([
+    ['a', ready],
+    ['b', { status: 'error', message: '' }],
+    ['c', ready],
+  ]);
+  expect(figuresOf({ ...definition, pages: [page] } as never, results)).toEqual([figure]);
 });
