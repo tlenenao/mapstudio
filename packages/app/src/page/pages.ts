@@ -14,7 +14,7 @@ import {
   summaryText,
   type TextRole,
 } from '@mapstudio/core';
-import { isAutoSources, isAutoText } from '../blocks/data-blocks.ts';
+import { isAutoSources, isAutoText } from '../blocks/automatic.ts';
 import { dataBlocksOf } from '../data/bindings.ts';
 import { blockOf } from '../editor/announce.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';

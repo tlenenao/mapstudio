@@ -219,6 +219,8 @@ test('an image is described, cropped with the keyboard and the pointer, and neve
   await expect(cropper(page)).toHaveAccessibleName(/80 % de la largeur, 81 % de la hauteur/);
   await button(page, 'Image entière').click();
   await expect(cropper(page)).toHaveAccessibleName(/100 % de la largeur, 100 % de la hauteur/);
+  // Once the panel no longer moves: a place that is read before is no longer that of the image.
+  await cropper(page).hover();
   const { x, y, width, height } = (await cropper(page).boundingBox()) as {
     x: number;
     y: number;

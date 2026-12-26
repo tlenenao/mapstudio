@@ -129,6 +129,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test('the days of a layer with a time zone of Windows wait for its table, and are asked for again without it', async () => {
+  const described = describedAs({ dateFieldsTimeReference: { timeZone: 'W. Europe Standard Time' } });
+  serve(layerOf(make(3), described));
+  const client = setup();
+  vi.doMock('../planner/windows-zones.json', () => {
+    throw new Error('not loaded');
+  });
+  expect(await errorOf(run(REPAIRS, alone, never, client))).toBe('unreachable');
+  expect(queriesSent()).toEqual([]);
+  vi.doUnmock('../planner/windows-zones.json');
+  expect((await run(REPAIRS, alone, never, client)).total).toBe(3);
+});
+
 describe('on the recordings', () => {
   beforeEach(() => serve(({ url, init }) => replay(url, init)));
   const pointsOf = async (indicator: Indicator, request: DataRequest) =>

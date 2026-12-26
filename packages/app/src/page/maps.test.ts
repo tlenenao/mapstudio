@@ -262,6 +262,35 @@ test('without the file of the filters or of the locator, the map says so, and it
     vi.resetModules();
   }
 });
+test('sizes and colours are told in the legend, and without their file the map says so', async () => {
+  const stops = [
+    { value: 0, color: [255, 255, 255, 255] },
+    { value: 80, color: [200, 30, 30, 255] },
+  ];
+  const renderer = { type: 'simple', symbol, visualVariables: [{ type: 'colorInfo', field: 'rate', stops }] };
+  const maps = seen({ layers: [layer('Zones', {}, renderer), layer('Quartiers')] });
+  const blocks = [mapBlock(), sources('Relevé')];
+  const told = await composed(blocks, { maps, entity: place() });
+  expect(told.problems).toEqual([]);
+  expect(decorWords(told.decor)).toContain('80 ou plus');
+  vi.resetModules();
+  vi.doMock('./ramps.ts', () => {
+    throw new Error('not loaded');
+  });
+  try {
+    const { compose: again } = await import('./compose.ts');
+    const lost = await composed(blocks, { maps, entity: place() }, again);
+    expect(lost.problems).toMatchObject([
+      { block: 'm', kind: 'error', detail: expect.stringContaining('chargées') },
+    ]);
+    expect(decorWords(lost.decor)).toMatch(/non repris/);
+    // Neither sizes nor colours: nothing is missing.
+    expect((await composed(blocks, { entity: place() }, again)).problems).toEqual([]);
+  } finally {
+    vi.doUnmock('./ramps.ts');
+    vi.resetModules();
+  }
+});
 const OLD = { legend: 'none', scaleBar: false, north: false, locator: false } as const;
 const EXTENT = { x: 0, y: 0, wkid: 3857, scale: 500_000 };
 const ZONES = 'https://maps.example/rest/services/Zones/FeatureServer/0';

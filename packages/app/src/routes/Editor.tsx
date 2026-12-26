@@ -18,6 +18,7 @@ import { SaveStatus } from '../save/SaveStatus.tsx';
 import { isGone, isKept } from '../save/status.ts';
 import type { Session } from '../session.ts';
 import { BrowserNotice } from '../shell/BrowserNotice.tsx';
+import { exportTexts } from '../texts/export.ts';
 import { texts } from '../texts.ts';
 import { learnSkins } from '../theme.ts';
 import { useSkin } from '../useSkin.tsx';
@@ -125,7 +126,7 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
           saving={saving}
           view={view}
           onCopied={(copy) => navigate(`/e/${copy}`)}
-          message={isExportLost ? texts.export.lost : ''}
+          message={isExportLost ? exportTexts.lost : ''}
           onMessageClosed={() => setExportLost(false)}
         />
         {/* Not in the page: a restoration opens it again, and its panel must stay to undo it. */}

@@ -220,13 +220,18 @@ export async function composeMap(
     if (drawer) locator = drawer.locatorOf(ready.shapes, ready.entity, theme);
     else warn(say.noLocator);
   }
-  const hasPictures = JSON.stringify(shown).includes('"picture"');
+  const written = JSON.stringify(shown);
+  const hasPictures = written.includes('"picture"');
   // On demand: few maps have a symbol that is drawn by the SDK only. Without it, the legend says that it is not told.
   const kit = hasPictures ? await import('./picture.ts').catch(() => null) : null;
+  // Neither do all have a drawing without classes.
+  const hasRamps = /"(visualVariables|heatmap|dotDensity)"/.test(written);
+  const drawer = hasRamps ? await import('./ramps.ts').catch(() => null) : null;
+  if (hasRamps && !drawer) problems.push({ kind: 'error', detail: texts.blocks.mapsNotLoaded });
   const legendsAt = (scale: number) =>
     // Groups, tiles and images have no drawing to tell.
     shown.flatMap((one) =>
-      one.facts.geometry === null ? [] : (legendOf(one, theme, scale, kit?.paint) ?? []),
+      one.facts.geometry === null ? [] : (legendOf(one, theme, scale, kit?.paint, drawer?.ramps) ?? []),
     );
   const drawnIn = (frame: Size, legends?: ReturnType<typeof legendsAt>) => {
     const extent = extentIn(frame) as MapExtent;

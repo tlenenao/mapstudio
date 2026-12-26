@@ -13,7 +13,7 @@ import {
 import { bucketsOf, type DayRange } from '@mapstudio/core/schema';
 import { type Member, type SharedGroup, sharedGroups } from '../disclosure/groups.ts';
 import { admit, type Frame } from '../disclosure/page.ts';
-import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
+import { type LayerCapabilities, parseCapabilities, zonesOf } from '../planner/capabilities.ts';
 import {
   DataError,
   type DataScope,
@@ -296,7 +296,12 @@ export function createDataClient({
   const trimmed = (layerUrl: string) => layerUrl.replace(/\/+$/, '');
   const addressOf = ({ source }: Pick<Indicator, 'source'>) => trimmed(source.layerUrl);
   async function describe(url: string, signal: AbortSignal) {
-    const read = parseCapabilities(await send(url, {}, signal));
+    const json = await send(url, {}, signal);
+    // Without the table of the time zones, the days would be others: nothing is read, and the block offers to try again.
+    const zones = await zonesOf(json).catch(() => {
+      throw new DataError('unreachable');
+    });
+    const read = parseCapabilities(json, zones);
     const layer = failing.has(url) ? { ...read, percentiles: false } : read;
     known.set(url, layer);
     return layer;

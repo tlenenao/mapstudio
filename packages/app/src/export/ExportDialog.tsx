@@ -17,6 +17,7 @@ import { ApiFailure, type FailureCode } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.tsx';
 import { isGone } from '../save/status.ts';
+import { exportTexts } from '../texts/export.ts';
 import { printTexts } from '../texts/print.ts';
 import { texts } from '../texts.ts';
 import { adviceOf } from './advice.ts';
@@ -24,7 +25,7 @@ import styles from './export.module.css';
 import { download, fileNameOf } from './file.ts';
 import { onlyPage, preflight } from './preflight.ts';
 
-const say = texts.export;
+const say = exportTexts;
 // Before the page is asked for again, when a map is still being drawn.
 const PAUSE = 100;
 // Typed here: a new code without its text does not compile.

@@ -1,6 +1,4 @@
 import { clean } from '../charts/draw.ts';
-import { formatNumber } from '../charts/numbers.ts';
-import { ticks } from '../charts/steps.ts';
 import type { LayerSetting } from '../schema/map.ts';
 import type { PageTheme } from '../schema/page-theme.ts';
 import {
@@ -14,6 +12,8 @@ import { MAX_CATEGORIES } from '../schema/style.ts';
 import { cleanRenderer } from '../style/clean.ts';
 import { isShownAt } from './ground.ts';
 import type { LayerFacts } from './layer.ts';
+import type { Ramps } from './ramps.ts';
+import { blend, channelsOf, type Rgba, rounded } from './values.ts';
 
 /** What an `image` draws, in millimetres. */
 export type Painted = { width: number; height: number; href: string; 'clip-path'?: string };
@@ -45,169 +45,33 @@ export const titlesOf = (legends: readonly Legend[]): string[] =>
     return again && layer !== title ? `${layer} – ${title}` : title;
   });
 
-type Rgba = [number, number, number, number];
-type Marker = Extract<MapSymbol, { type: 'esriSMS' }>;
-type Group = { name: string; unit: string; entries: LegendEntry[] };
+export type Group = { name: string; unit: string; entries: LegendEntry[] };
 
 const MISSING = 'Non disponible';
 const ALL = 'Toutes les valeurs';
 const NOT_TOLD = 'symboles non repris dans cette légende';
-const STEPS = 48;
-// The SDK reads the first ones of a variable, and no more.
-const MOST_STOPS = 8;
 // What tools write for "no limit".
 const ENDLESS = 1e15;
 // Of a symbol whose size says nothing here, in points.
-const USUAL = 8;
-const channelsOf = (hex: string): Rgba => {
-  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
-  return [r, g, b, 255];
-};
-export const hexOf = (color: readonly number[]): string =>
-  `#${color
-    .slice(0, 3)
-    .map((channel) => Math.round(channel).toString(16).padStart(2, '0'))
-    .join('')}`;
-/** A drawing has no transparency: the colour mixed with what is behind it. The only place where it is done. */
-export function blend([r, g, b, a]: Readonly<Rgba>, opacity: number, background: string): Rgba {
-  const behind = channelsOf(background);
-  const share = (a / 255) * opacity;
-  const mix = (channel: number, i: number) =>
-    Math.round((behind[i] as number) + (channel - (behind[i] as number)) * share);
-  return [mix(r, 0), mix(g, 1), mix(b, 2), 255];
-}
-
+export const USUAL = 8;
 // ---- Numbers and words
 
-/** As few decimals as possible, for `allowed`: at most a difference that does not count. */
-function rounded(value: number, allowed: number): string {
-  let decimals = 0;
-  while (decimals < 20 && Math.abs(Number(value.toFixed(decimals)) - value) > allowed) decimals++;
-  return formatNumber(value, { decimals, unit: '' });
-}
-export const written = (value: number, width: number) =>
-  rounded(value, (width || Math.abs(value) || 1) / 1000);
 // Exact, but for the noise of a computation where the width of a class says what counts.
 const limitOf = (value: number, width: number) =>
   rounded(value, Number(value.toPrecision(6)) === value ? 0 : width / 1000);
-// In French, under two is singular. ponytail: only a final « s », on the words before a preposition; the catalogue
-// has a true singular if that is not enough.
-const SAME = /^(mois|fois|repas|cas|pays|bus|temps|avis|colis|accès|décès|corps|logis)$/i;
-function unitFor(value: number, unit: string): string {
-  if (Math.abs(value) >= 2) return unit;
-  const [, start = '', end = ''] =
-    /^(.*?)((?: (?:de|du|des|à|au|aux|en|par|pour|sur) .*| d’.*| d'.*|\/.*)?)$/s.exec(unit) ?? [];
-  const words = start
-    .split(' ')
-    .map((word) => (SAME.test(word) ? word : word.replace(/(?<=\p{L}{3})s$/u, '')));
-  return words.join(' ') + end;
-}
 // A label with a figure may tell other limits than the drawing: only words are kept.
-function named(label: string | undefined, range: string): string {
+export function named(label: string | undefined, range: string): string {
   const words = clean(label ?? '');
   if (words === '' || /\d/.test(words)) return range;
   return range === '' ? words : `${words} (${range})`;
 }
 const withUnit = (name: string, unit: string) => (unit === '' ? name : `${name} (${unit})`);
 
-// ---- What a variable draws for a value. As the SDK does: between two stops in proportion, and the ends beyond them.
-
-export type Stop<T> = { value: number; label?: string | undefined; draws: T };
-export function drawnAt(stops: readonly Stop<number[]>[], value: number): number[] {
-  const [first, last] = [stops[0], stops.at(-1)] as [Stop<number[]>, Stop<number[]>];
-  if (value <= first.value) return first.draws;
-  if (value >= last.value) return last.draws;
-  const next = stops.findIndex((stop) => stop.value > value);
-  const [before, after] = [stops[next - 1], stops[next]] as [Stop<number[]>, Stop<number[]>];
-  const share = (value - before.value) / (after.value - before.value);
-  return before.draws.map((from, i) => from + ((after.draws[i] as number) - from) * share);
-}
-// `whole`: no value goes beyond the ends.
-function endsOf(stops: readonly Stop<number[]>[], whole: boolean): { from: string; to: string } {
-  const [first, last] = [stops[0], stops.at(-1)] as [Stop<number[]>, Stop<number[]>];
-  const width = last.value - first.value;
-  const [low, high] = [written(first.value, width), written(last.value, width)];
-  if (whole) return { from: named(first.label, low), to: width === 0 ? '' : named(last.label, high) };
-  return { from: named(first.label, `${low} ou moins`), to: named(last.label, `${high} ou plus`) };
-}
-function rampOf(
-  given: readonly Stop<number[]>[],
-  recomputed: boolean,
-  color: (draws: number[]) => string,
-  most = MOST_STOPS,
-): LegendEntry {
-  const stops = given.slice(0, most);
-  const whole = recomputed && stops.length === given.length;
-  const [first, last] = [stops[0], stops.at(-1)] as [Stop<number[]>, Stop<number[]>];
-  const width = last.value - first.value;
-  const ends = endsOf(stops, whole);
-  if (width === 0) {
-    const colors = ends.to === '' ? [color(first.draws)] : [color(first.draws), color(last.draws)];
-    return { kind: 'ramp', colors, ...ends, marks: [] };
-  }
-  const colors = Array.from({ length: STEPS }, (_, i) =>
-    color(drawnAt(stops, first.value + (width * i) / (STEPS - 1))),
-  );
-  // The one in the middle: the centre of two colours that go apart.
-  const middle = stops.length % 2 === 1 ? stops[(stops.length - 1) / 2] : undefined;
-  const at = middle ? (middle.value - first.value) / width : 0;
-  const marks = middle && at > 0 && at < 1 ? [{ at, label: written(middle.value, width) }] : [];
-  return { kind: 'ramp', colors, ...ends, marks };
-}
-
-type SizeInfo = Extract<VisualVariable, { type: 'sizeInfo' }>;
-// The schema wants stops, or the four numbers.
-export const sizeStops = (info: SizeInfo): Stop<number[]>[] =>
-  info.stops?.map(({ value, label, size }) => ({ value, label, draws: [size] })) ?? [
-    { value: info.minDataValue as number, draws: [info.minSize as number] },
-    { value: info.maxDataValue as number, draws: [info.maxSize as number] },
-  ];
-function sizesOf(info: SizeInfo, symbol: MapSymbol, recomputed: boolean): LegendEntry {
-  const whole = recomputed && (info.stops?.length ?? 0) <= MOST_STOPS;
-  const stops = sizeStops(info).slice(0, MOST_STOPS);
-  const [low, high] = [stops[0]?.value as number, stops.at(-1)?.value as number];
-  const sizeAt = (value: number) => drawnAt(stops, value)[0] as number;
-  const { from, to } = endsOf(stops, whole);
-  const ends = [
-    { size: stops[0]?.draws[0] as number, label: from },
-    ...(to === '' ? [] : [{ size: stops.at(-1)?.draws[0] as number, label: to }]),
-  ];
-  // Nothing is drawn for a size of zero: nothing to show either.
-  const entry = (sizes: { size: number; label: string }[]): LegendEntry => ({
-    ...{ kind: 'sizes', symbol },
-    sizes: sizes.filter(({ size }) => size > 0),
-  });
-  if (low === high) return entry(ends);
-  const inner = (value: number) => ({ size: sizeAt(value), label: written(value, high - low) });
-  const between = (values: readonly number[]) => values.filter((value) => value > low && value < high);
-  const all = stops.map(({ draws }) => draws[0] as number);
-  const [first, last] = [all[0], all.at(-1)] as [number, number];
-  const goesOneWay = all.every((size, i) => i === 0 || (size - (all[i - 1] as number)) * (last - first) >= 0);
-  // Sizes that go up and down: every turn is told.
-  const values = goesOneWay
-    ? [0.3, 0.6].map((share) =>
-        between(ticks(low, high, 20)).reduce(
-          (best, value) => {
-            const off = (at: number) => Math.abs(sizeAt(at) - first - (last - first) * share);
-            return off(value) < off(best) ? value : best;
-          },
-          (low + high) / 2,
-        ),
-      )
-    : between(stops.map(({ value }) => value));
-  const [start, ...rest] = ends;
-  return entry([
-    start as (typeof ends)[0],
-    ...[...new Set(values)].sort((a, b) => a - b).map(inner),
-    ...rest,
-  ]);
-}
-
 // ---- Symbols
 
-const NEUTRAL_LINE = { type: 'esriSLS', style: 'esriSLSSolid', width: 1.5 } as const;
+export const NEUTRAL_LINE = { type: 'esriSLS', style: 'esriSLSSolid', width: 1.5 } as const;
 // Every colour of a symbol, changed.
-function recolor(symbol: MapSymbol, change: (color: Rgba) => Rgba): MapSymbol {
+export function recolor(symbol: MapSymbol, change: (color: Rgba) => Rgba): MapSymbol {
   const of = (color: Rgba | null) => color && change(color);
   if (symbol.type === 'esriSLS') return { ...symbol, color: of(symbol.color) };
   const { outline } = symbol;
@@ -217,7 +81,7 @@ function recolor(symbol: MapSymbol, change: (color: Rgba) => Rgba): MapSymbol {
 
 // ---- Renderers
 
-type Context = {
+export type Context = {
   facts: LayerFacts;
   theme: PageTheme;
   // Of the legend, where `field` is read.
@@ -231,59 +95,28 @@ type Context = {
   scale: number | null;
   opaque: (color: Readonly<Rgba>, share?: number) => Rgba;
   paint: ((picture: SymbolPicture) => Painted) | null;
+  ramps: Ramps | null;
 };
-type AnySymbol = MapSymbol | SymbolPicture;
+export type AnySymbol = MapSymbol | SymbolPicture;
 // A variable changes a picture, which is drawn without it.
-const UNTOLD = new Error('not told');
+export const UNTOLD = new Error('not told');
 type Normalised = { field?: string | null | undefined; normalizationField?: string | undefined };
 
-function aliasOf({ facts }: Context, field: string): string {
+export function aliasOf({ facts }: Context, field: string): string {
   const known = facts.fields.find(({ name }) => name.toLowerCase() === field.toLowerCase());
   return clean(known?.alias ?? '') || field;
 }
-function nameOf(context: Context, { field, normalizationField: by }: Normalised, title?: string): string {
+export function nameOf(
+  context: Context,
+  { field, normalizationField: by }: Normalised,
+  title?: string,
+): string {
   if (clean(title ?? '') !== '') return clean(title as string);
   const names = [field, by].flatMap((one) => (one ? [aliasOf(context, one)] : []));
   return names.join(' / ');
 }
-const unitOf = ({ unit, field }: Context, read: string | null | undefined) => (read === field ? unit : '');
-
-function variableGroups(
-  context: Context,
-  variables: readonly VisualVariable[],
-  symbols: readonly AnySymbol[],
-): Group[] {
-  const { theme, whole, opaque } = context;
-  const colored = variables.some(({ type }) => type === 'colorInfo');
-  const [symbol] = symbols as [AnySymbol];
-  // The colour of the only symbol, if nothing else changes it.
-  const own = symbols.length === 1 && !colored && symbol.type !== 'picture' ? symbol.color : null;
-  const grey = channelsOf(theme.neutrals[4] as string);
-  return variables.map((variable): Group => {
-    const group = (entry: LegendEntry): Group => ({
-      name: nameOf(context, variable, variable.legendOptions?.title),
-      unit: unitOf(context, variable.field),
-      entries: [entry],
-    });
-    if (variable.type === 'colorInfo') {
-      const stops = variable.stops.map(({ value, label, color }) => ({ value, label, draws: color }));
-      return group(rampOf(stops, whole, (color) => hexOf(opaque(color as Rgba))));
-    }
-    if (variable.type === 'transparencyInfo') {
-      const stops = variable.stops.map(({ value, label, transparency }) => ({
-        ...{ value, label },
-        draws: [1 - transparency / 100],
-      }));
-      return group(rampOf(stops, whole, ([share]) => hexOf(opaque(own ?? grey, share))));
-    }
-    if (symbol.type === 'picture') throw UNTOLD;
-    // Sizes change the edge of an area, not the area.
-    const line = symbol.type === 'esriSFS' ? (symbol.outline ?? { ...NEUTRAL_LINE, color: grey }) : symbol;
-    const kept = symbols.length === 1 && (!colored || symbol.type === 'esriSFS');
-    const drawn = recolor(line, (color) => opaque(color));
-    return group(sizesOf(variable, kept ? drawn : { ...drawn, color: grey }, whole));
-  });
-}
+export const unitOf = ({ unit, field }: Context, read: string | null | undefined) =>
+  read === field ? unit : '';
 
 type ClassBreaks = Extract<DrawnRenderer, { type: 'classBreaks' }>;
 type Swatch = { label: string; symbol: AnySymbol };
@@ -326,52 +159,12 @@ function categoriesOf(renderer: Extract<DrawnRenderer, { type: 'uniqueValue' }>)
 }
 
 function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
-  const { facts, opaque, theme, scale } = context;
+  const { facts, opaque, theme, scale, ramps } = context;
   const isDrawn = ({ symbol }: { symbol: AnySymbol }) =>
     symbol.type !== 'picture' || !symbol.scales || scale === null || isShownAt(scale, symbol.scales);
-  if (renderer.type === 'heatmap') {
-    const stops = renderer.colorStops.map(({ ratio, color }) => ({ value: ratio, draws: color }));
-    const { field, legendOptions } = renderer;
-    const { minLabel, maxLabel, title } = legendOptions ?? {};
-    const ramp = rampOf(stops, true, (color) => hexOf(opaque(color as Rgba)), stops.length);
-    const ends = {
-      from: clean(minLabel ?? '') || 'densité faible',
-      to: clean(maxLabel ?? '') || 'densité forte',
-    };
-    return [
-      {
-        name: nameOf(context, { field }, title),
-        unit: '',
-        entries: [{ ...ramp, ...ends, marks: [] } as LegendEntry],
-      },
-    ];
-  }
-  if (renderer.type === 'dotDensity') {
-    const { attributes, dotSize = 1, dotValue, referenceScale, legendOptions } = renderer;
-    // As the SDK counts.
-    const value = referenceScale && scale ? Math.max(1, (dotValue * scale) / referenceScale) : dotValue;
-    const unit = unitFor(value, clean(legendOptions?.unit ?? '') || context.unit);
-    const dot = `1 point = ${written(value, 0)}${unit && ` ${unit}`}`;
-    const note = referenceScale && !scale ? `${dot} au 1:${written(referenceScale, 0)}` : dot;
-    const labels = attributes.map(({ label, field }) => clean(label ?? '') || aliasOf(context, field));
-    // Large enough for its colour to be seen: the size of a dot says nothing.
-    const symbols = attributes.map(
-      ({ color }): Marker => ({
-        ...{ type: 'esriSMS', style: 'esriSMSSquare', color: opaque(color) },
-        size: Math.max(dotSize, USUAL / 2),
-      }),
-    );
-    const one = symbols.length === 1;
-    const swatches = symbols.map(
-      (symbol, i): LegendEntry => ({ kind: 'swatch', label: one ? note : (labels[i] as string), symbol }),
-    );
-    return [
-      {
-        name: clean(legendOptions?.title ?? '') || (one ? (labels[0] as string) : ''),
-        unit: '',
-        entries: one ? swatches : [...swatches, { kind: 'note', label: note }],
-      },
-    ];
+  if (renderer.type === 'heatmap' || renderer.type === 'dotDensity') {
+    if (!ramps) throw UNTOLD;
+    return ramps.densityGroups(context, renderer);
   }
 
   const variables = renderer.visualVariables ?? [];
@@ -453,9 +246,10 @@ function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
     };
   }
   if (variables.length === 0 || symbols.length === 0) return [group];
+  if (!ramps) throw UNTOLD;
   const order = ['sizeInfo', 'colorInfo', 'transparencyInfo'];
   const sorted = variables.toSorted((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
-  const told = variableGroups(context, sorted, symbols);
+  const told = ramps.variableGroups(context, sorted, symbols);
   told[sorted.findIndex(reads)]?.entries.push(...missing);
   const [symbol] = symbols as [AnySymbol];
   const other = 'defaultSymbol' in renderer ? renderer.defaultSymbol : null;
@@ -495,13 +289,14 @@ function readRenderer(json: unknown): DrawnRenderer | undefined {
  * the web map too. Null: nothing is drawn. `original`: `drawingInfo.renderer` of the layer.
  * `visible` and `opacity` null count as shown and opaque: the caller puts there those of the web map.
  * `scale`: nominal, for the style or the layer that has a range of scales, and the dots whose value follows it.
- * `paint` null: a symbol that is a picture is not told.
+ * `paint` null: a symbol that is a picture is not told. `ramps` null: neither are the variables and the densities.
  */
 export function legendOf(
   { setting, facts, original }: { setting: LayerSetting; facts: LayerFacts; original: unknown },
   theme: PageTheme,
   scale: number | null = null,
   paint: Paint | null = null,
+  ramps: Ramps | null = null,
 ): Legend | null {
   const { style, visible, opacity } = setting;
   if (visible === false || opacity === 0 || facts.problem) return null;
@@ -515,7 +310,7 @@ export function legendOf(
   if (!renderer) return untold;
   let groups: Group[];
   const context: Context = {
-    ...{ facts, theme, scale },
+    ...{ facts, theme, scale, ramps },
     unit: clean(spec?.unit ?? ''),
     field: spec?.field ?? null,
     // Then the ends are those of the data: no value is beyond them.

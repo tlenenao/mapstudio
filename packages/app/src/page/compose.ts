@@ -41,7 +41,7 @@ import {
   templateIn,
   withinPage,
 } from '@mapstudio/core';
-import { isAutoSources, isAutoText } from '../blocks/data-blocks.ts';
+import { isAutoSources, isAutoText } from '../blocks/automatic.ts';
 import { sourcesText } from '../blocks/sources.ts';
 import { type DataBlock, inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';

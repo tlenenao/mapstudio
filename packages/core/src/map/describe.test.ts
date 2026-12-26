@@ -2,11 +2,18 @@ import { expect, test } from 'vitest';
 import { DEFAULT_THEME, type Renderer } from '../schema/index.ts';
 import { describeMap } from './describe.ts';
 import { type Legend, legendOf } from './legend.ts';
+import { ramps } from './ramps.ts';
 import { randomOf, randomRenderer, TYPES, withRenderer, ZONES } from './testing/index.ts';
 
 const extent = { x: 0, y: 5_621_521, wkid: 3857, scale: 25_000 / Math.SQRT1_2 };
 const legendFor = (renderer: Renderer) =>
-  legendOf({ setting: withRenderer(renderer), facts: ZONES, original: null }, DEFAULT_THEME) as Legend;
+  legendOf(
+    { setting: withRenderer(renderer), facts: ZONES, original: null },
+    DEFAULT_THEME,
+    null,
+    null,
+    ramps,
+  ) as Legend;
 const describe = (names: string[], rotation = 0) =>
   describeMap(
     names.map((name) => legendFor(TYPES[name] as Renderer)),

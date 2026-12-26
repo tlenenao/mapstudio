@@ -2,7 +2,7 @@ import { blockSchema, DEFAULT_THEME, newDefinition, pageOf } from '@mapstudio/co
 import { REPAIRS } from '@mapstudio/data/testing';
 import { describe, expect, it } from 'vitest';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
-import { ICON_IDS } from '../icons/icons.ts';
+import { ICON_IDS } from '../icons/ids.ts';
 import { dataBlock } from './data-blocks.ts';
 import {
   addressOf,

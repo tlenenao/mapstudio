@@ -16,6 +16,7 @@ import {
 } from '@mapstudio/core';
 import { type DataBlock, isData } from '../data/bindings.ts';
 import { insertBlock } from '../editor/placement.ts';
+import { isAutoSources } from './automatic.ts';
 
 export type WrittenRole = BlockOf<'text'>['role'];
 export const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
@@ -63,14 +64,6 @@ export const emptyText = (role: WrittenRole, id: string): Block => ({
   ...{ id, type: 'text', role, mode: AUTO.includes(role) ? 'auto' : 'locked', alt: null, text: [] },
   placement: { mode: 'grid', slot: SLOTS[role], order: 0, span: null },
 });
-/** Those that the page can write from its facts. */
-export const canBeAuto = (block: Block): block is BlockOf<'text'> =>
-  block.type === 'text' && ['title', 'subtitle', 'takeaways'].includes(block.role);
-export const isAutoText = (block: Block): boolean => canBeAuto(block) && block.mode === 'auto';
-/** Of the whole document: its pages, or its indicators. Never written by hand: it then becomes a plain text. */
-export const isListing = (block: Block): boolean =>
-  block.type === 'text' && (block.role === 'summary' || block.role === 'method');
-
 /** At the end of the slot where the template expects it, or of its own. */
 export function append(draft: Definition, block: Block, at = 0): void {
   const { placement } = block;
@@ -91,9 +84,6 @@ export function addSources(draft: Definition, id: string, page = 0): void {
   append(draft, sources, page);
 }
 
-/** The page composes their text: what is typed there would not be shown. */
-export const isAutoSources = (block: Block): boolean =>
-  block.type === 'text' && block.role === 'sources' && block.mode === 'auto';
 /** Placed or not: without room on the page, a second one would change nothing. */
 export const hasAutoSources = (definition: Definition, page = 0): boolean =>
   pageOf(definition, page).blocks.some(isAutoSources);

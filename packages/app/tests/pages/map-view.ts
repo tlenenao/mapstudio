@@ -92,6 +92,7 @@ const view = {
     return [...(await Promise.all([one, ended(opened().update(second, NEVER))]))];
   },
   layers: () => opened().layers(),
+  background: () => opened().background(),
   original: (key: string) => opened().original(key),
   symbols: () => opened().symbols(),
   printFacts: () => opened().printFacts(),
