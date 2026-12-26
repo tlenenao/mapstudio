@@ -126,3 +126,38 @@ test('a hidden tab asks nothing, then asks as soon as it is seen', async ({ page
   await show('visible');
   await expect.poll(() => asked(jobs)).toBe(2);
 });
+
+test('of a long list, only what was seen is read', async ({ page, jobs }) => {
+  for (let i = 1; i <= 60; i++)
+    jobs.notices.push(notice({ kind: 'transferred-to-you', detail: { definitions: i + 1 } }));
+  await open(page);
+  await bell(page).click();
+  const unread = () => jobs.notices.filter(({ read }) => !read).length;
+  await expect.poll(unread).toBeLessThan(60);
+  await page.waitForTimeout(300);
+  expect(unread()).toBeGreaterThan(40);
+  await expect(bell(page)).toHaveAccessibleName(`Notifications, ${unread()} non lues`);
+  const last = centre(page).getByRole('listitem').last();
+  await last.scrollIntoViewIfNeeded();
+  await expect.poll(() => jobs.notices.at(-1)?.read).toBe(true);
+  // What was jumped over is not read.
+  expect(unread()).toBeGreaterThan(30);
+});
+
+test('a session that is over leads to the sign-in', async ({ page, jobs, portal }) => {
+  await open(page);
+  await expect.poll(() => asked(jobs)).toBe(1);
+  await bell(page).click();
+  await expect(centre(page)).toContainText('Aucune notification');
+  portal.oauth.accessTokens.clear();
+  await page
+    .context()
+    .route('**/oauth2/token**', (route) =>
+      route.fulfill({ json: { error: { code: 498, error: 'invalid_grant', message: 'x' } } }),
+    );
+  await page.clock.runFor(60_000);
+  await expect(centre(page)).toContainText('Votre session a expiré.');
+  await expect(centre(page)).not.toContainText('réessaie');
+  await expect(centre(page).getByRole('button', { name: 'Se connecter' })).toBeVisible();
+  await expectAccessible(page);
+});

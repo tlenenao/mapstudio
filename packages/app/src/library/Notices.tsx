@@ -1,11 +1,12 @@
 import type { Auth } from '@mapstudio/auth';
 import type { NoticeList } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { download, fileNameOf } from '../export/file.ts';
 import { jobNews } from '../jobs/useJob.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
 import { createJobsClient } from '../persistence/jobs.ts';
+import { problemOf } from '../save/cause.tsx';
 import { momentOf, useNow } from '../save/moment.ts';
 import { jobTexts } from '../texts/jobs.ts';
 import { noticeTexts as say } from '../texts/notices.ts';
@@ -35,9 +36,10 @@ function textOf({ kind, detail, result }: Notice): string {
 export default function Notices({ auth }: { auth: Auth }): ReactNode {
   const [client] = useState(() => createJobsClient(createRequest({ auth, fetch, tab: crypto.randomUUID() })));
   const [items, setItems] = useState<Notice[] | null>(null);
-  const [isSilent, setIsSilent] = useState(false);
+  const [problem, setProblem] = useState<{ text: string; action?: ReactNode } | null>(null);
   const [isOpen, setIsOpen] = useState(false);
-  // Read as soon as it is shown, and still marked as new until the list is closed.
+  const list = useRef<HTMLUListElement>(null);
+  // Read as soon as it is seen, and still marked as new until the list is closed.
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [saved, setSaved] = useState('');
   const now = useNow();
@@ -55,11 +57,11 @@ export default function Notices({ auth }: { auth: Auth }): ReactNode {
         const next = await client.notices();
         if (mine !== turn) return;
         setItems(next);
-        setIsSilent(false);
+        setProblem(null);
       } catch (error) {
         if (mine !== turn) return;
-        setIsSilent(true);
-        // The page says it, and leads to the sign-in.
+        setProblem(problemOf(error, () => say.silent));
+        // Nothing more to ask for until the person signs in.
         if (codeOf(error) === 'unauthenticated') return;
       }
       timer = setTimeout(look, EVERY_MS);
@@ -75,17 +77,24 @@ export default function Notices({ auth }: { auth: Auth }): ReactNode {
     };
   }, [client]);
 
+  // Only those that the person has under their eyes: a long list is read as it scrolls. The date is the last line of each.
   useEffect(() => {
     if (!isOpen) return;
-    const ids = (items ?? []).filter(({ read }) => !read).map((notice) => notice.id);
-    if (ids.length === 0) return;
-    setFresh((old) => new Set([...old, ...ids]));
-    client.see(ids).then(
-      () =>
-        setItems((old) => old?.map((one) => (ids.includes(one.id) ? { ...one, read: true } : one)) ?? null),
-      // Still unread: marked again after the next reading.
-      () => {},
-    );
+    const seen = new IntersectionObserver((entries) => {
+      const ids = entries.flatMap(({ isIntersecting, target }) =>
+        isIntersecting ? [(target as HTMLElement).dataset.notice ?? ''] : [],
+      );
+      if (ids.length === 0) return;
+      setFresh((old) => new Set([...old, ...ids]));
+      client.see(ids).then(
+        () =>
+          setItems((old) => old?.map((one) => (ids.includes(one.id) ? { ...one, read: true } : one)) ?? null),
+        // Still unread: marked again after the next reading.
+        () => {},
+      );
+    });
+    for (const date of list.current?.querySelectorAll('[data-notice]') ?? []) seen.observe(date);
+    return () => seen.disconnect();
   }, [client, isOpen, items]);
 
   const save = async (file: string, title: string) => {
@@ -121,10 +130,15 @@ export default function Notices({ auth }: { auth: Auth }): ReactNode {
           if (newState === 'closed') setFresh(new Set());
         }}
       >
-        {isSilent && <p>{say.silent}</p>}
-        {!isSilent && items?.length === 0 && <p>{say.empty}</p>}
+        {problem && (
+          <>
+            <p>{problem.text}</p>
+            {problem.action}
+          </>
+        )}
+        {!problem && items?.length === 0 && <p>{say.empty}</p>}
         {items && items.length > 0 && (
-          <ul>
+          <ul ref={list}>
             {items.map((notice) => {
               const { result } = notice;
               const file = notice.kind === 'job-done' && result?.file;
@@ -132,7 +146,9 @@ export default function Notices({ auth }: { auth: Auth }): ReactNode {
                 <li key={notice.id}>
                   {fresh.has(notice.id) && <strong className={styles.new}>{say.isNew}</strong>}
                   <p>{textOf(notice)}</p>
-                  <p className={styles.when}>{momentOf(notice.createdAt, now)}</p>
+                  <p className={styles.when} data-notice={notice.read ? undefined : notice.id}>
+                    {momentOf(notice.createdAt, now)}
+                  </p>
                   {file && (
                     <Button
                       aria-label={say.downloadOne(result.title)}
