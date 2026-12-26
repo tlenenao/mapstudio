@@ -33,6 +33,35 @@
   background: var(--ms-color-warning);
   color: var(--ms-color-on-warning);
 }
+.suggested {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-2);
+  height: min(24rem, 60vh);
+
+  /* The room of a message is taken at its end: nothing in it moves. */
+  & > :first-child {
+    display: grid;
+    flex: 1;
+    gap: var(--ms-space-2);
+    align-content: start;
+    min-height: 0;
+    /* Room for the outline of the focus. */
+    padding: 4px;
+    overflow: auto;
+  }
+}
+/* What comes later has its room, and is told by nothing until then. */
+.toCome {
+  visibility: hidden;
+}
+.uncounted p {
+  margin: 0;
+}
+.groups {
+  height: 8rem;
+  overflow: auto;
+}
 .fixes,
 .colors {
   display: flex;

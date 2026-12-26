@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createDrafts, type Draft, type DraftStore } from './draft.ts';
 import type { Opened } from './sync.ts';
 import { createFakeService, type Fate } from './testing/service.ts';
-import { ID, openTab, settle, type Tab } from './testing/tab.ts';
+import { createNotes, ID, openTab, settle, type Tab } from './testing/tab.ts';
 
 // More seeds, or one of them: SYNC_SEEDS=5000, SYNC_SEED=1234.
 const SEEDS = process.env.SYNC_SEED
@@ -74,6 +74,7 @@ async function play(seed: number): Promise<void> {
   // Half of the runs have no cause of a real conflict: none may then be shown.
   const calm = seed % 2 === 0;
   globalThis.indexedDB = new IDBFactory();
+  vi.stubGlobal('localStorage', createNotes());
   const service = createFakeService();
   const initial = newDefinition('page-1');
   service.seed(ID, initial);
@@ -110,6 +111,7 @@ async function play(seed: number): Promise<void> {
       });
     },
     strip: store.strip,
+    leave: store.leave,
     async claim(id, username, tab) {
       if (full) throw new DOMException('full', 'QuotaExceededError');
       const found = await store.claim(id, username, tab);
@@ -251,7 +253,9 @@ async function play(seed: number): Promise<void> {
       async () => {
         if (editors.length === 0) return;
         const editor = random.pick(editors);
-        excuse(editor);
+        // It keeps at once even what is written nowhere yet, as long as the draft is its own.
+        const { readOnly, warnings } = editor.tab.sync.getState();
+        if (full || readOnly || warnings.length > 0 || owner !== editor.tab.id) excuse(editor);
         void editor.tab.sync.close();
         await settle(random.below(6));
         editor.tab.kill();

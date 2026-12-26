@@ -167,9 +167,10 @@ test('compares the drawings of three files of one page', () => {
       for (let x = left * 5; x < left * 5 + 30; x++) data.set(colour, (y * width + x) * 4);
     return { width, height, data };
   };
-  const compare = (accessible, printer) => comparePictures({ standard: picture(), accessible, printer });
-  // Inks give another blue.
-  const inks = [55, 100, 140];
+  // Inks give another blue, and a bright one changes by more than any shift that could be allowed.
+  const inks = [41, 69, 164];
+  const compare = (accessible, printer) =>
+    comparePictures({ standard: picture(), inked: picture(inks), accessible, printer });
   compare(picture(), picture(inks));
   const none = [255, 255, 255];
   assert.throws(
@@ -182,5 +183,7 @@ test('compares the drawings of three files of one page', () => {
   assert.throws(() => compare(picture(undefined, 5), picture(inks)), /accessible: 6 squares/);
   assert.throws(() => compare(picture(inks), picture(inks)), /accessible: 1 squares .* 6, 4 mm/);
   assert.throws(() => compare(picture(), picture([30, 150, 90])), /printer: 9 squares/);
+  // Not converted.
+  assert.throws(() => compare(picture(), picture()), /printer: 1 squares/);
   assert.throws(() => compare(picture(), picture(inks, 5)), /printer: 6 squares/);
 });

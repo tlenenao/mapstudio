@@ -424,9 +424,24 @@ try {
     writeFileSync(resolve(read, `${name}.json`), JSON.stringify(document));
     copyFileSync(resolve(import.meta.dirname, `tags/${name}.tags.txt`), resolve(read, `${name}.tags.txt`));
   };
+  // By the same program and the same profile as the renderer, but from the standard file.
+  const inInks = async (pdf) => {
+    const profile = '/app/packages/render/assets/ISOcoated_v2_bas.ICC';
+    const options = [
+      ...['-q', '-dSAFER', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite', '-dAutoRotatePages=/None'],
+      ...['-sColorConversionStrategy=CMYK', '-sProcessColorModel=DeviceCMYK'],
+      ...[`--permit-file-read=${profile}`, `-sOutputICCProfile=${profile}`, '-o', '-', '-'],
+    ];
+    const run = ['compose', '-f', composeFile, 'run', '--rm', '--no-deps', '-T', 'render', 'gs', ...options];
+    // Not `execFileSync`: other checks go on in the meantime.
+    const converting = promisify(execFile)('docker', run, { encoding: 'buffer', maxBuffer: 2 ** 28 });
+    converting.child.stdin.end(pdf);
+    return (await converting).stdout;
+  };
   const comparePages = async (standard, accessible, printer, at) =>
     comparePictures({
       standard: await pictureOf(standard, 0, at),
+      inked: await pictureOf(await inInks(standard), 0, at),
       accessible: await pictureOf(accessible, 0, at),
       printer: await pictureOf(printer, MARGIN, at),
     });

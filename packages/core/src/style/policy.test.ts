@@ -407,20 +407,21 @@ test('an indicator that hides small numbers protects its layer and those it is c
   expect(protectedLayers([{ ...indicator, disclosureThreshold: null }])).toEqual([]);
 });
 
+const reading = (id: string, threshold: number | null, ...urls: string[]) => {
+  const [source, ...references] = urls.map((layerUrl) => ({ layerUrl, label: '' }));
+  return {
+    ...{
+      id,
+      name: id,
+      disclosureThreshold: threshold,
+      source: source as { layerUrl: string; label: string },
+    },
+    references: references.map((one) => ({ id: 'r', label: 'R', level: null, source: one })),
+  };
+};
+
 test('the map of a layer follows the rule of its figures: a reference to a protected layer protects it', () => {
   const FAR = URL.replace('Repairs', 'Far');
-  const reading = (id: string, threshold: number | null, ...urls: string[]) => {
-    const [source, ...references] = urls.map((layerUrl) => ({ layerUrl, label: '' }));
-    return {
-      ...{
-        id,
-        name: id,
-        disclosureThreshold: threshold,
-        source: source as { layerUrl: string; label: string },
-      },
-      references: references.map((one) => ({ id: 'r', label: 'R', level: null, source: one })),
-    };
-  };
   const at = (url: string, indicator: string, threshold: number) => ({
     url,
     indicator,
@@ -497,3 +498,14 @@ test('a signature is to review when its indicator hides more, or reads another l
   expect(review(pannes(null, OTHER))).toEqual([]);
   expect(review()).toEqual([]);
 });
+
+test.each([
+  [11, 5],
+  [5, 11],
+])(
+  'keeps the highest threshold of an indicator, whatever the order of its versions: %i then %i',
+  (...both) => {
+    const versions = both.map((threshold) => reading('pannes', threshold, URL));
+    expect(protectedLayers(versions).map(({ threshold }) => threshold)).toEqual([11]);
+  },
+);

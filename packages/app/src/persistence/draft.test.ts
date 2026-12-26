@@ -3,6 +3,7 @@ import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { createStore } from 'idb-keyval';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createDrafts, type Draft } from './draft.ts';
+import { createNotes } from './testing/tab.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const draftOf = (tab: string, username = 'demo', title = 'a'): Draft => {
@@ -23,6 +24,7 @@ const draftOf = (tab: string, username = 'demo', title = 'a'): Draft => {
 };
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
+  vi.stubGlobal('localStorage', createNotes());
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -136,4 +138,52 @@ test('signing out: the emptied drafts of that person go, and nothing else', asyn
     expect(await drafts.read(id, username)).toHaveProperty('base');
   await drafts.strip('demo');
   expect(await drafts.read(at(4), 'demo')).toEqual({ tab: 'a' });
+});
+
+const titleOf = (found: unknown) => (found as Draft).base.definition.title.text;
+test('what a page leaves stands for its draft, until the next claim', async () => {
+  const drafts = open();
+  await drafts.write(draftOf('a'));
+  drafts.leave(draftOf('a', 'demo', 'left'));
+  expect(titleOf(await drafts.read(ID, 'demo'))).toBe('left');
+  expect(titleOf(await drafts.claim(ID, 'demo', 'b'))).toBe('left');
+  expect(localStorage.getItem(`mapstudio:leaving:${ID}:demo`)).toBeNull();
+  expect(await drafts.read(ID, 'demo')).toEqual({ ...draftOf('a', 'demo', 'left'), tab: 'b' });
+});
+test('a write made after it replaces it, and not one made before', async () => {
+  const drafts = open();
+  await drafts.claim(ID, 'demo', 'a');
+  const before = drafts.write(draftOf('a', 'demo', 'before'));
+  drafts.leave(draftOf('a', 'demo', 'left'));
+  await before;
+  expect(titleOf(await drafts.read(ID, 'demo'))).toBe('left');
+  await drafts.write(draftOf('a', 'demo', 'after'));
+  expect(titleOf(await drafts.read(ID, 'demo'))).toBe('after');
+});
+test('what a page leaves counts for nothing once another tab has the draft', async () => {
+  const drafts = open();
+  await drafts.write(draftOf('a'));
+  await drafts.claim(ID, 'demo', 'b');
+  drafts.leave(draftOf('a', 'demo', 'left'));
+  expect(titleOf(await drafts.read(ID, 'demo'))).toBe('a');
+});
+test('signing out empties what a page left, unless a change waits there', async () => {
+  const drafts = open();
+  const change = { id: 'c', at: '', author: { kind: 'assistant' as const }, label: 'c', patches: [] };
+  await drafts.write(draftOf('a'));
+  drafts.leave({ ...draftOf('a', 'demo', 'left'), pending: [change] });
+  await drafts.strip('demo');
+  expect(titleOf(await drafts.read(ID, 'demo'))).toBe('left');
+  drafts.leave(draftOf('a', 'demo', 'left'));
+  await drafts.strip('demo');
+  expect(await drafts.read(ID, 'demo')).toEqual({ tab: 'a' });
+});
+test('no room to leave anything, or something unreadable there: the draft stands', async () => {
+  const drafts = open();
+  await drafts.write(draftOf('a'));
+  localStorage.setItem(`mapstudio:leaving:${ID}:demo`, '{');
+  expect(titleOf(await drafts.read(ID, 'demo'))).toBe('a');
+  vi.stubGlobal('localStorage', undefined);
+  drafts.leave(draftOf('a', 'demo', 'left'));
+  expect(titleOf(await drafts.claim(ID, 'demo', 'b'))).toBe('a');
 });
