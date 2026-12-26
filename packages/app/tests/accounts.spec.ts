@@ -181,7 +181,9 @@ test('the audit: who did what, by act, and the rest of it', async ({ page, accou
   ];
   await open(page, 'Journal');
   await expect(rows(page)).toHaveCount(101);
-  await expect(rows(page).nth(1)).toHaveText(/jade.*Transfert.*de amber · à basil/);
+  await expect(rows(page).nth(1)).toHaveText(
+    /le 15 janvier 2026 à 09:30.*jade.*Transfert.*de amber · à basil/,
+  );
   await expect(rows(page).nth(2)).toHaveText(new RegExp(`Export.*${target}.*PNG.*révision 3`));
   await expect(rows(page).nth(3)).toHaveText(/of-another-version.*size : 2/);
   await expectAccessible(page);

@@ -4,7 +4,7 @@ import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { keepFocus } from '../focus.ts';
 import { createRequest } from '../persistence/api.ts';
-import { momentOf, useNow } from '../save/moment.ts';
+import { dateOf } from '../save/moment.ts';
 import { texts } from '../texts/admin.ts';
 import { auditTexts as say } from '../texts/audit.ts';
 import { texts as common } from '../texts.ts';
@@ -24,7 +24,6 @@ export default function Audit({ auth }: { auth: Auth }): ReactNode {
   const [message, tell] = useNotice();
   const title = useRef<HTMLHeadingElement>(null);
   const reads = useRef(0);
-  const now = useNow();
 
   const read = useCallback(
     async (before?: string) => {
@@ -100,7 +99,7 @@ export default function Audit({ auth }: { auth: Auth }): ReactNode {
           <tbody>
             {lines.map((line) => (
               <tr key={line.id}>
-                <td>{momentOf(line.at, now)}</td>
+                <td>{dateOf(line.at)}</td>
                 <td>{line.actor}</td>
                 <td>{say.actOf(line.action)}</td>
                 <td>{line.target ?? say.none}</td>
