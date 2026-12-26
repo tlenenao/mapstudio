@@ -238,7 +238,7 @@ const indicator: Labels = {
     some: 'Protéger les effectifs inférieurs à …',
     inner: 'Seuil',
     amount:
-      'De 3 à 1000. Avec 5, un groupe de 1 à 4 cas est montré avec ses voisins. Une page n’a alors qu’une période et un regroupement, sans second regroupement ni référence. Le seuil vaut pour tous les indicateurs de la couche, et une version suivante ne peut pas le baisser.',
+      'De 3 à 1000. Avec 5, un groupe de 1 à 4 cas est montré avec ses voisins. Une page n’a alors qu’une période et un regroupement, sans second regroupement ni référence. Le seuil vaut pour tous les indicateurs de la couche, et une version suivante ne peut pas le baisser. Donnez le même seuil aux vues d’une même source : l’application ne peut pas savoir qu’elles montrent les mêmes lignes.',
   },
 };
 

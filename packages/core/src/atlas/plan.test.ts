@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { thresholdsOf } from '../disclosure/threshold.ts';
-import { type DataRequest, neutralRequest, newDefinition } from '../schema/index.ts';
+import { type DataRequest, type Indicator, neutralRequest, newDefinition } from '../schema/index.ts';
 import { ownData } from '../schema/testing/own.ts';
 import {
   type AtlasEntity,
@@ -30,6 +30,7 @@ const none: AtlasOptions = {
 const indicatorOf = (id: string, disclosureThreshold: number | null = null, decimals = 0, version = 1) => ({
   ...{ id, version, decimals, disclosureThreshold, references: [] },
   source: { layerUrl: `https://sig.exemple.fr/arcgis/rest/services/${id}/FeatureServer/0`, label: id },
+  measure: { kind: 'count' } as Indicator['measure'],
 });
 const catalogue = { indicators: [indicatorOf('repairs')], thresholds: [] };
 const definition = newDefinition('page-1');
@@ -252,6 +253,27 @@ test('no atlas of a layer that another indicator of the catalogue protects', () 
     );
   expect(plan([indicatorOf('repairs'), indicatorOf('secret', 5)])).toHaveLength(1);
   expect(() => plan([indicatorOf('repairs'), guarded])).toThrow('threshold');
+});
+test('no atlas of few rows in a service that has a threshold', () => {
+  const layer = indicatorOf('repairs').source.layerUrl.replace(/0$/, '7');
+  const plan = (
+    request: Partial<DataRequest>,
+    measure?: Indicator['measure'],
+    thresholds = [{ layer, threshold: 5 }],
+  ) =>
+    planOf(
+      {
+        definition: reading(request),
+        catalogue: { indicators: [{ ...indicatorOf('repairs'), ...(measure && { measure }) }], thresholds },
+      },
+      ...([entities(3), { ...none, indicator: null }, capacity] as const),
+    );
+  const filter = { match: 'all', groups: [] } as DataRequest['filter'];
+  const least = { kind: 'min', field: 'price' } as const;
+  expect(plan({})).toHaveLength(1);
+  expect(plan({ filter }, least, [])).toHaveLength(1);
+  expect(() => plan({ filter })).toThrow(AtlasProtected);
+  expect(() => plan({}, least)).toThrow(AtlasProtected);
 });
 test('values are never shown without the name of their indicator', () => {
   const unnamed = { ...none, indicator: null };

@@ -94,7 +94,13 @@ describeWithDatabase('the atlas of a page', () => {
     judge: createJudge(
       {
         protection: async () => ({
-          ...{ indicators: [...indicators, ...hidden], policies: [], isWhole: true },
+          ...{
+            indicators: [...indicators, ...hidden],
+            policies: [],
+            isWhole: true,
+            offered: indicators,
+            used: new Map(),
+          },
         }),
       } as unknown as Parameters<typeof createJudge>[0],
       config.deployment,

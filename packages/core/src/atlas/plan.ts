@@ -1,6 +1,6 @@
 import { formatNumber } from '../charts/numbers.ts';
 import { requestsIn } from '../create/requests.ts';
-import { type LayerThreshold, withPageThreshold } from '../disclosure/threshold.ts';
+import { type LayerThreshold, ofFewRows, withPageThreshold } from '../disclosure/threshold.ts';
 import { type Definition, type Indicator, ownIn } from '../schema/index.ts';
 
 // Null: the data have nothing about it. Its page is there, and the synthesis says so.
@@ -20,7 +20,7 @@ export type AtlasBase = {
   catalogue: {
     indicators: readonly Pick<
       Indicator,
-      'id' | 'version' | 'decimals' | 'disclosureThreshold' | 'source' | 'references'
+      'id' | 'version' | 'decimals' | 'disclosureThreshold' | 'source' | 'references' | 'measure'
     >[];
     // Of the whole catalogue: an indicator without a threshold may read a layer that another one protects.
     thresholds: readonly LayerThreshold[];
@@ -55,12 +55,18 @@ function checkIndicators({ definition, catalogue }: AtlasBase, options: AtlasOpt
     throw new RangeError('the values need their indicator');
   // Its indicator always has a threshold.
   if (ownIn(definition)) throw new AtlasProtected('an atlas cannot show a statistic of its author');
-  const read = requestsIn(definition).flatMap((request) => [request.indicator, ...request.with]);
-  const found = [...(indicator === null ? [] : [indicator]), ...read].map((ref) => {
-    const one = catalogue.indicators.find(({ id, version }) => `${id}@${version}` === ref);
-    if (!one) throw new RangeError(`the catalogue does not have the indicator ${ref}`);
-    return { indicator: one, spread: false };
-  });
+  const read = requestsIn(definition).flatMap(({ indicator, with: others, filter }) =>
+    [indicator, ...others].map((ref) => ({ ref, filter })),
+  );
+  const found = [...(indicator === null ? [] : [{ ref: indicator, filter: null }]), ...read].map(
+    ({ ref, filter }) => {
+      const one = catalogue.indicators.find(({ id, version }) => `${id}@${version}` === ref);
+      if (!one) throw new RangeError(`the catalogue does not have the indicator ${ref}`);
+      if (ofFewRows(one, filter, catalogue.thresholds))
+        throw new AtlasProtected('an atlas cannot show a few rows beside data that have a threshold');
+      return { indicator: one, spread: false };
+    },
+  );
   if (withPageThreshold(found, catalogue.thresholds).some((one) => one.disclosureThreshold !== null))
     throw new AtlasProtected('an atlas cannot show data that have a threshold');
   return indicator === null ? 0 : (found[0]?.indicator.decimals ?? 0);

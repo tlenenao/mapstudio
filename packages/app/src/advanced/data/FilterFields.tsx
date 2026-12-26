@@ -1,4 +1,11 @@
-import type { Condition, DataFilter, Indicator } from '@mapstudio/core';
+import {
+  type AppSettings,
+  type Condition,
+  type DataFilter,
+  type Indicator,
+  isGuarded,
+  thresholdsOf,
+} from '@mapstudio/core';
 import { filterWords } from '@mapstudio/data';
 import { Button, Select, TextField } from '@mapstudio/ui';
 import { Fragment, type ReactNode, useId, useState } from 'react';
@@ -71,11 +78,14 @@ export type KnownValues = readonly { code: string; label: string }[];
 export function FilterFields({
   filter,
   indicator,
+  isProtected,
   valuesOf,
   onChange,
 }: {
   filter: DataFilter | null;
   indicator: Indicator;
+  /** Its service has a threshold: a filter would be refused. */
+  isProtected: boolean;
   /** Those of a dimension that are already known, without a request. */
   valuesOf: (dimension: string) => KnownValues;
   onChange: (filter: DataFilter | null) => void;
@@ -87,7 +97,7 @@ export function FilterFields({
   const [into, setInto] = useState<string | null>(null);
   const [typed, setTyped] = useState(EMPTY);
   const [error, setError] = useState<string | null>(null);
-  if (indicator.disclosureThreshold !== null && !filter) return <p>{say.protected}</p>;
+  if (isProtected && !filter) return <p>{say.protected}</p>;
   if (!first && !filter) return <p>{say.noDimension}</p>;
   const dimension = indicator.dimensions.find((one) => one.id === chosen) ?? first;
   const groups = filter?.groups ?? [];
@@ -126,7 +136,7 @@ export function FilterFields({
   return (
     <section aria-labelledby={id} className={styles.group}>
       <h3 id={id}>{say.title}</h3>
-      {indicator.disclosureThreshold !== null && <p>{say.protected}</p>}
+      {isProtected && <p>{say.protected}</p>}
       {!filter && <p>{say.none}</p>}
       {filter && groups.length > 1 && matchOf(say.between, filter.match, say.betweens, match)}
       {filter &&
@@ -165,7 +175,7 @@ export function FilterFields({
             </ul>
           </Fragment>
         ))}
-      {indicator.disclosureThreshold !== null || !dimension ? null : target === undefined ? (
+      {isProtected || !dimension ? null : target === undefined ? (
         <p>{say.full}</p>
       ) : (
         <>
@@ -261,10 +271,12 @@ export function knownValues(
 export function DataTab({
   block,
   known: { versions, results },
+  settings: { indicators, thresholds },
   change,
 }: {
   block: DataBlock;
   known: Known;
+  settings: Pick<AppSettings, 'indicators' | 'thresholds'>;
   change: Change;
 }): ReactNode {
   if (block.data.from !== 'catalogue') return null;
@@ -272,9 +284,13 @@ export function DataTab({
   const version = versions.get(ref);
   if (version?.status !== 'ready') return <p>{say.notRead}</p>;
   const { indicator } = version;
+  const isProtected = isGuarded(indicator.source.layerUrl, [
+    ...thresholds,
+    ...thresholdsOf([...indicators, indicator]),
+  ]);
   return (
     <FilterFields
-      {...{ filter, indicator }}
+      {...{ filter, indicator, isProtected }}
       valuesOf={(dimension) => knownValues(indicator, dimension, results)}
       onChange={(filter) =>
         change(say.step, (draft) => {

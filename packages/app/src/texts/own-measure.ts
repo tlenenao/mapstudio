@@ -6,7 +6,7 @@ export const ownMeasureTexts = {
   current: (layer: string) => `Couche actuelle : ${layer}`,
   base: (name: string, layer: string) => `${name} (${layer})`,
   noBase:
-    'Aucune couche du catalogue ne le permet : elles ont toutes un seuil, et une statistique propre y montrerait ce qu’il cache.',
+    'Aucune couche du catalogue ne le permet : leurs services ont tous un seuil, et une statistique propre y montrerait ce qu’il cache.',
   hint: 'Toutes les lignes de la couche comptent, sans la condition de l’indicateur. Pour revenir au catalogue, choisissez un indicateur dans les réglages du bloc.',
   limits:
     'Un filtre, une série ou une autre répartition sont refusés. Une carte de la page qui dessine cette couche empêche l’export. Un modèle ne garde pas ce bloc, et un atlas le refuse.',

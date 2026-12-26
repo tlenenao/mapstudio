@@ -3,6 +3,7 @@ import { fieldSchema, type Indicator, layerSourceSchema } from './indicator.ts';
 import { z } from './zod.ts';
 
 const field = { field: fieldSchema };
+// Near 0 or 1, a percentile is the value of a single row: the median alone.
 const simple = [
   z.strictObject({ kind: z.literal('count') }),
   z.strictObject({ kind: z.literal('sum'), ...field }),
@@ -11,7 +12,7 @@ const simple = [
   z.strictObject({ kind: z.literal('min'), ...field }),
   z.strictObject({ kind: z.literal('max'), ...field }),
   z.strictObject({ kind: z.literal('stddev'), ...field }),
-  z.strictObject({ kind: z.literal('percentile'), ...field, percentile: z.number().gt(0).lt(1) }),
+  z.strictObject({ kind: z.literal('percentile'), ...field, percentile: z.literal(0.5) }),
 ] as const;
 const simpleSchema = z.discriminatedUnion('kind', simple);
 const isOnce = <T>(items: readonly T[], keyOf: (item: T) => string) =>

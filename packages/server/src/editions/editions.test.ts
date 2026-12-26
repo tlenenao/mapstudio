@@ -333,7 +333,19 @@ describeWithDatabase('the frozen editions', () => {
     };
     const other = 'https://server.example:6443/arcgis/rest/services/parts/MapServer/0';
     const source = { layerUrl: other, label: 'Pièces' };
-    const { status, body } = await freeze(await person(pageOn(source)));
+    const publishParts = (version: number, disclosureThreshold: number | null) => {
+      const content = JSON.stringify({ ...INDICATOR, id: 'parts', version, source, disclosureThreshold });
+      const row = { kind: 'indicator' as const, id: 'parts', version, content };
+      return database
+        .insertInto('catalogue_entries')
+        .values({ ...row, retired: false, created_at: new Date() })
+        .execute();
+    };
+    // The catalogue does not offer its layer.
+    expect((await freeze(await person(pageOn(source)))).status).toBe(400);
+    await publishParts(1, null);
+    const author = await person(pageOn(source));
+    const { status, body } = await freeze(author);
     expect(status).toBe(201);
     const { sources } = await database
       .selectFrom('editions')
@@ -343,17 +355,10 @@ describeWithDatabase('the frozen editions', () => {
     expect(sources).toEqual([other]);
 
     asked.length = 0;
-    const content = { ...INDICATOR, id: 'parts', source, disclosureThreshold: 5 };
-    const row = {
-      kind: 'indicator' as const,
-      id: 'parts',
-      version: content.version,
-      content: JSON.stringify(content),
-    };
-    await database
-      .insertInto('catalogue_entries')
-      .values({ ...row, retired: false, created_at: new Date() })
-      .execute();
+    await publishParts(2, 5);
+    // Nor a new file of the edition that was frozen before.
+    const again = await author.call('POST', `/api/editions/${body.id}/files`, { output: 'png' });
+    expect(again).toMatchObject({ status: 400, body: { error: 'invalid' } });
     expect(await freeze(await person(pageOn(source)))).toMatchObject({
       ...{ status: 400, body: { error: 'invalid' } },
     });
