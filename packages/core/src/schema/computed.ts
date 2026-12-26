@@ -6,7 +6,7 @@ import { fontFamilySchema } from './theme.ts';
 import { z } from './zod.ts';
 
 // A drawing: closed list of elements and attributes, so that a document can never carry a script.
-const svgTagSchema = z.enum(['svg', 'g', 'path', 'rect', 'circle', 'line', 'text', 'tspan']);
+const svgTagSchema = z.enum(['svg', 'g', 'path', 'rect', 'circle', 'line', 'text', 'tspan', 'image']);
 const paint = z.union([hexColorSchema, z.literal('none')]);
 // A browser holds these numbers in 32 bits.
 const holds = (value: string) =>
@@ -57,6 +57,17 @@ const svgAttributesSchema = z
     'font-weight': z.union([z.literal(400), z.literal(700)]),
     'text-anchor': z.enum(['start', 'middle', 'end']),
     'word-spacing': coordinate,
+    // Of an image: its own dots, never an address. Its header says that no dot has a transparency, and no chunk stands
+    // between it and the dots.
+    href: z
+      .string()
+      .max(200_000, { abort })
+      .regex(
+        /^data:image\/png;base64,iVBORw0KGgoAAAANSUhEUg[A-Za-z\d+/]{10}CAIAAA[A-Za-z\d+/]{12}lEQVR4[A-Za-z\d+/]+={0,2}$/,
+        {
+          abort,
+        },
+      ),
   })
   .partial();
 export type SvgTag = z.infer<typeof svgTagSchema>;
@@ -66,11 +77,13 @@ export type SvgNode = {
   attributes: SvgAttributes;
   children: (SvgNode | string)[];
 };
-export const svgNodeSchema: z.ZodType<SvgNode> = z.strictObject({
-  tag: svgTagSchema,
-  attributes: svgAttributesSchema,
-  children: z.array(z.union([z.string(), z.lazy(() => svgNodeSchema)])),
-});
+export const svgNodeSchema: z.ZodType<SvgNode> = z
+  .strictObject({
+    tag: svgTagSchema,
+    attributes: svgAttributesSchema,
+    children: z.array(z.union([z.string(), z.lazy(() => svgNodeSchema)])),
+  })
+  .refine(({ tag, attributes }) => (tag === 'image') === (attributes.href !== undefined));
 
 const contentSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('text'), paragraphs: z.array(frozenParagraphSchema) }),

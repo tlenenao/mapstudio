@@ -3,15 +3,23 @@ import { formatNumber } from '../charts/numbers.ts';
 import { ticks } from '../charts/steps.ts';
 import type { LayerSetting } from '../schema/map.ts';
 import type { PageTheme } from '../schema/page-theme.ts';
-import { type MapSymbol, type Renderer, rendererSchema, type VisualVariable } from '../schema/renderer.ts';
+import {
+  type DrawnRenderer,
+  drawnRendererSchema,
+  type MapSymbol,
+  type SymbolPicture,
+  type VisualVariable,
+} from '../schema/renderer.ts';
 import { MAX_CATEGORIES } from '../schema/style.ts';
 import { cleanRenderer } from '../style/clean.ts';
 import type { LayerFacts } from './layer.ts';
 
+/** `opacity`: that of the layer, still to mix with the page. */
+export type LegendSymbol = MapSymbol | (SymbolPicture & { opacity: number });
 // The colours of the symbols are opaque: already mixed with the page.
 export type LegendEntry =
   // Without a label: the symbol goes with the title.
-  | { kind: 'swatch'; label: string; symbol: MapSymbol }
+  | { kind: 'swatch'; label: string; symbol: LegendSymbol }
   // The colours are at equal steps of the value. `at`: from 0 to 1. `to` is empty when there is one value only.
   | {
       kind: 'ramp';
@@ -218,7 +226,11 @@ type Context = {
   second: Normalised | null;
   scale: number | null;
   opaque: (color: Readonly<Rgba>, share?: number) => Rgba;
+  opacity: number;
 };
+type AnySymbol = MapSymbol | SymbolPicture;
+// A variable changes a picture, which is drawn without it.
+class Untold extends Error {}
 type Normalised = { field?: string | null | undefined; normalizationField?: string | undefined };
 
 function aliasOf({ facts }: Context, field: string): string {
@@ -235,13 +247,13 @@ const unitOf = ({ unit, field }: Context, read: string | null | undefined) => (r
 function variableGroups(
   context: Context,
   variables: readonly VisualVariable[],
-  symbols: readonly MapSymbol[],
+  symbols: readonly AnySymbol[],
 ): Group[] {
   const { theme, whole, opaque } = context;
   const colored = variables.some(({ type }) => type === 'colorInfo');
-  const [symbol] = symbols as [MapSymbol];
+  const [symbol] = symbols as [AnySymbol];
   // The colour of the only symbol, if nothing else changes it.
-  const own = symbols.length === 1 && !colored ? symbol.color : null;
+  const own = symbols.length === 1 && !colored && symbol.type !== 'picture' ? symbol.color : null;
   const grey = channelsOf(theme.neutrals[4] as string);
   return variables.map((variable): Group => {
     const group = (entry: LegendEntry): Group => ({
@@ -260,6 +272,7 @@ function variableGroups(
       }));
       return group(rampOf(stops, whole, ([share]) => hexOf(opaque(own ?? grey, share))));
     }
+    if (symbol.type === 'picture') throw new Untold();
     // Sizes change the edge of an area, not the area.
     const line = symbol.type === 'esriSFS' ? (symbol.outline ?? { ...NEUTRAL_LINE, color: grey }) : symbol;
     const kept = symbols.length === 1 && (!colored || symbol.type === 'esriSFS');
@@ -268,8 +281,8 @@ function variableGroups(
   });
 }
 
-type ClassBreaks = Extract<Renderer, { type: 'classBreaks' }>;
-type Swatch = { label: string; symbol: MapSymbol };
+type ClassBreaks = Extract<DrawnRenderer, { type: 'classBreaks' }>;
+type Swatch = { label: string; symbol: AnySymbol };
 function classesOf({ classBreakInfos, minValue }: ClassBreaks, { whole, center }: Context): Swatch[] {
   let end = classBreakInfos[0]?.classMinValue ?? minValue ?? Number.NEGATIVE_INFINITY;
   // The first class that holds a value draws it.
@@ -294,7 +307,7 @@ function classesOf({ classBreakInfos, minValue }: ClassBreaks, { whole, center }
     return { symbol, label: named(label, range) || ALL };
   });
 }
-function categoriesOf(renderer: Extract<Renderer, { type: 'uniqueValue' }>): Swatch[] {
+function categoriesOf(renderer: Extract<DrawnRenderer, { type: 'uniqueValue' }>): Swatch[] {
   const seen = new Set<string>();
   const known = renderer.uniqueValueInfos.map(({ value, label, symbol }) => {
     const text = clean(value);
@@ -308,7 +321,7 @@ function categoriesOf(renderer: Extract<Renderer, { type: 'uniqueValue' }>): Swa
   });
 }
 
-function groupsOf(context: Context, renderer: Renderer): Group[] {
+function groupsOf(context: Context, renderer: DrawnRenderer): Group[] {
   const { facts, opaque, theme, scale } = context;
   if (renderer.type === 'heatmap') {
     const stops = renderer.colorStops.map(({ ratio, color }) => ({ value: ratio, draws: color }));
@@ -363,10 +376,14 @@ function groupsOf(context: Context, renderer: Renderer): Group[] {
     field === renderer.field &&
     (!renderer.normalizationField || by === renderer.normalizationField);
   // What the variables decide is not told by the swatches. They leave alone what has no value for them.
-  const shown = (symbol: MapSymbol, missing = false): MapSymbol => {
+  const shown = (symbol: AnySymbol, missing = false): LegendSymbol => {
     const [colored, sized] = (['colorInfo', 'sizeInfo'] as const).map((type) =>
       variables.some((variable) => variable.type === type && !(missing && reads(variable))),
     );
+    if (symbol.type === 'picture') {
+      if (colored || sized) throw new Untold();
+      return { ...symbol, opacity: context.opacity };
+    }
     const own = recolor(symbol, (color) => opaque(color));
     return {
       ...own,
@@ -391,7 +408,7 @@ function groupsOf(context: Context, renderer: Renderer): Group[] {
   let group: Group;
   // Of the values that no class holds, when the variables alone say something.
   let missing: LegendEntry[] = [];
-  let symbols: readonly MapSymbol[];
+  let symbols: readonly AnySymbol[];
   if (renderer.type === 'simple') {
     const label = clean(renderer.label ?? '');
     const swatches = [{ label: label === clean(facts.title) ? '' : label, symbol: renderer.symbol }];
@@ -435,10 +452,16 @@ function groupsOf(context: Context, renderer: Renderer): Group[] {
   const sorted = variables.toSorted((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
   const told = variableGroups(context, sorted, symbols);
   told[sorted.findIndex(reads)]?.entries.push(...missing);
-  const [symbol] = symbols as [MapSymbol];
+  const [symbol] = symbols as [AnySymbol];
   const other = 'defaultSymbol' in renderer ? renderer.defaultSymbol : null;
   // The only class has its own colour where the variable of colour has no value.
-  if (renderer.type === 'classBreaks' && symbols.length === 1 && symbol.color && other) {
+  if (
+    renderer.type === 'classBreaks' &&
+    symbols.length === 1 &&
+    symbol.type !== 'picture' &&
+    symbol.color &&
+    other
+  ) {
     const own = recolor(symbol, (color) => opaque(color));
     const sample = (label: string): LegendEntry => ({
       ...{ kind: 'swatch', label },
@@ -448,7 +471,7 @@ function groupsOf(context: Context, renderer: Renderer): Group[] {
     if (colors >= 0 && !reads(sorted[colors] as VisualVariable)) told[colors]?.entries.push(sample(MISSING));
     // No variable of colour: every colour is missing, as what has no size, or there is one value only.
     if (colors < 0 && context.second) {
-      const none = `${other.color}` === `${symbol.color}`;
+      const none = other.type !== 'picture' && `${other.color}` === `${symbol.color}`;
       const name = nameOf(context, context.second);
       told.push({ name, unit: '', entries: [sample(none ? MISSING : ALL)] });
     }
@@ -456,9 +479,9 @@ function groupsOf(context: Context, renderer: Renderer): Group[] {
   return [...(group.entries.length > 0 ? [group] : []), ...told];
 }
 
-function readRenderer(json: unknown): Renderer | undefined {
+function readRenderer(json: unknown): DrawnRenderer | undefined {
   const cleaned = cleanRenderer(json);
-  return cleaned.ok ? rendererSchema.safeParse(cleaned.renderer).data : undefined;
+  return cleaned.ok ? drawnRendererSchema.safeParse(cleaned.renderer).data : undefined;
 }
 
 /**
@@ -479,21 +502,27 @@ export function legendOf(
   if (scale !== null && (scale < (min ?? 0) || scale > (max ?? Number.POSITIVE_INFINITY))) return null;
   const layer = clean(facts.title) || clean(facts.key);
   const renderer = style?.renderer ?? readRenderer(original);
-  // Pictures, or the symbols of ArcGIS Pro: one of our own would tell a colour that the map does not have.
-  if (!renderer) return { title: layer, layer, entries: [{ kind: 'note', label: NOT_TOLD }] };
-  const groups: Group[] = groupsOf(
-    {
-      ...{ facts, theme, scale },
-      unit: clean(spec?.unit ?? ''),
-      field: spec?.field ?? null,
-      // Then the ends are those of the data: no value is beyond them.
-      whole: spec?.breaks === 'recompute',
-      center: spec?.type === 'classes' && spec.palette.kind === 'diverging' ? spec.palette.center : null,
-      second: spec?.second ? { field: spec.second, normalizationField: spec.normalise?.field } : null,
-      opaque: (color, share = 1) => blend(color, share * (opacity ?? 1), theme.colors.background),
-    },
-    renderer,
-  );
+  // A symbol that nothing draws: one of our own would tell a colour that the map does not have.
+  const untold: Legend = { title: layer, layer, entries: [{ kind: 'note', label: NOT_TOLD }] };
+  if (!renderer) return untold;
+  let groups: Group[];
+  const context: Context = {
+    ...{ facts, theme, scale },
+    unit: clean(spec?.unit ?? ''),
+    field: spec?.field ?? null,
+    // Then the ends are those of the data: no value is beyond them.
+    whole: spec?.breaks === 'recompute',
+    center: spec?.type === 'classes' && spec.palette.kind === 'diverging' ? spec.palette.center : null,
+    second: spec?.second ? { field: spec.second, normalizationField: spec.normalise?.field } : null,
+    opaque: (color, share = 1) => blend(color, share * (opacity ?? 1), theme.colors.background),
+    opacity: opacity ?? 1,
+  };
+  try {
+    groups = groupsOf(context, renderer);
+  } catch (error) {
+    if (error instanceof Untold) return untold;
+    throw error;
+  }
   // No category at all, and nothing for the others.
   if (groups.every(({ entries }) => entries.length === 0)) return null;
   const [first] = groups as [Group];

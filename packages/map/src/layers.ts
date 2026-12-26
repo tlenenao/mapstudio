@@ -8,6 +8,7 @@ import type { LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
 import { isLayerAddress, rendererSchema, sameExactAddress } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import { type AnyLayer, addressOf, factsOf, isEmptyDrawing, type Original, printFactsOf } from './facts.ts';
+import { withPictures } from './pictures.ts';
 import { onAnswer, tell } from './session.ts';
 import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './state.ts';
 
@@ -25,6 +26,7 @@ export type Sheet = {
   failed: Map<unknown, unknown>;
   facts(): LayerFacts[];
   printFacts(): PrintFacts;
+  /** The drawing of a layer in its web map or its service. A symbol that is not one of ours is a picture. */
   original(key: string): unknown;
   /** Why the background is not there, or not whole. */
   backgroundProblem(): MapError | null;
@@ -101,6 +103,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   );
   const ownBackground = map.basemap ?? null;
   const originals = new Map<AnyLayer, Original>();
+  // Their renderers, once a legend can read them.
+  const readable = new WeakMap<AnyLayer, unknown>();
   const added = new Map<string, AnyLayer>();
   const failed = new Map<unknown, unknown>();
   // The requests that a view made for a layer, and that failed: it draws what it has, and says nothing.
@@ -272,6 +276,17 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
             },
           ),
       ]);
+      const shownNow = (layer: AnyLayer) =>
+        state.layers.find(({ key }) => key === layer.id)?.visible ??
+        originals.get(layer)?.visible ??
+        layer.visible;
+      await Promise.all(
+        [...own, ...next.values()].map(async (layer) => {
+          if (layer.type !== 'feature' || readable.has(layer) || !shownNow(layer)) return;
+          const renderer = originals.get(layer)?.renderer ?? layer.renderer;
+          if (renderer) readable.set(layer, await withPictures(renderer.toJSON(), signal));
+        }),
+      );
       signal.throwIfAborted();
     } catch (error) {
       discard();
@@ -399,7 +414,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     },
     original(key) {
       const layer = added.get(key) ?? own.find(({ id }) => id === key);
-      return (layer && originals.get(layer)?.renderer?.toJSON()) ?? null;
+      return (layer && (readable.get(layer) ?? originals.get(layer)?.renderer?.toJSON())) ?? null;
     },
     backgroundProblem() {
       const errors = [backgroundError, ...basesOf().map((layer) => layer.loadError ?? failed.get(layer))];

@@ -575,6 +575,93 @@ test('a layer that the web map loses, or that draws nothing, is said', async ({ 
     }
   }
 });
+test('a legend gets the picture of a symbol that only the SDK draws', async ({ page, maps }) => {
+  const view = await begin(page);
+  const cim = (type: string, ...symbolLayers: object[]) => ({
+    ...{ type: 'CIMSymbolReference', symbol: { type, symbolLayers } },
+  });
+  const [color, edge] = [
+    [...RED, 255],
+    [...GREEN, 255],
+  ];
+  const stroke = (width: number) => ({ type: 'CIMSolidStroke', enable: true, width, color: edge });
+  const fill = { type: 'CIMSolidFill', enable: true, color };
+  const square = {
+    ...{ type: 'CIMVectorMarker', enable: true, size: 12, frame: { xmin: 0, ymin: 0, xmax: 10, ymax: 10 } },
+    markerGraphics: [
+      {
+        type: 'CIMMarkerGraphic',
+        geometry: {
+          rings: [
+            [
+              [0, 0],
+              [0, 10],
+              [10, 10],
+              [10, 0],
+              [0, 0],
+            ],
+          ],
+        },
+        symbol: { type: 'CIMPolygonSymbol', symbolLayers: [fill] },
+      },
+    ],
+  };
+  const hatch = { type: 'CIMHatchFill', enable: true, separation: 4, rotation: 0 };
+  const picture = { type: 'esriPMS', width: 9, height: 9 };
+  const symbols = {
+    point: cim('CIMPointSymbol', square),
+    line: cim('CIMLineSymbol', stroke(3)),
+    area: cim('CIMPolygonSymbol', stroke(1.5), fill),
+    hatch: cim('CIMPolygonSymbol', {
+      ...hatch,
+      lineSymbol: { type: 'CIMLineSymbol', symbolLayers: [stroke(1)] },
+    }),
+    image: { ...picture, contentType: 'image/png', imageData: png(RED, 9).toString('base64') },
+    foreign: { ...picture, url: 'https://elsewhere.example/a.png' },
+    broken: { ...picture, contentType: 'image/png', imageData: 'AAAA' },
+    ours: { type: 'esriSFS', style: 'esriSFSSolid', color },
+  };
+  const uniqueValueInfos = Object.entries(symbols).map(([value, symbol]) => ({
+    value,
+    label: value,
+    symbol,
+  }));
+  const renderer = { type: 'uniqueValue', field1: 'name', uniqueValueInfos };
+  const layer = { ...ZONES_LAYER, layerDefinition: { drawingInfo: { renderer } } };
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(request.url()));
+  await view.open({ ...STATE, webmap: maps.addWebMap('Pro', { operationalLayers: [layer] }), extent: CLOSE });
+  const read = (await view.original('zones')) as { uniqueValueInfos: { value: string; symbol: unknown }[] };
+  type Drawn = { type: string; columns: number; rows: number; pixels: string };
+  const drawn = Object.fromEntries(
+    read.uniqueValueInfos.map(({ value, symbol }) => [value, symbol as Drawn]),
+  );
+  // Of these dots, the share that is red, green or empty.
+  const told = (name: string) => {
+    const { type, columns, rows, pixels } = drawn[name] as Drawn;
+    if (type !== 'picture') return type;
+    const bytes = Buffer.from(pixels, 'base64');
+    const share = (is: (at: number) => boolean) => {
+      const all = Array.from({ length: columns * rows }, (_, i) => 4 * i);
+      return Math.round((10 * all.filter(is).length) / all.length) / 10;
+    };
+    const near = (at: number, colour: Colour) =>
+      colour.every((one, c) => Math.abs(one - (bytes[at + c] ?? 999)) < 9);
+    const solid = (colour: Colour) => share((at) => bytes[at + 3] === 255 && near(at, colour));
+    return [columns, rows, solid(RED), solid(GREEN), share((at) => bytes[at + 3] === 0)];
+  };
+  // 300 dots per inch: 12 points are 50 dots.
+  expect(Object.fromEntries(Object.keys(symbols).map((name) => [name, told(name)]))).toEqual({
+    point: [50, 50, 0.9, 0, 0],
+    line: [108, 13, 0, 0.7, 0.1],
+    area: [75, 44, 0.5, 0.3, 0],
+    hatch: [75, 44, 0, 0.1, 0.6],
+    image: [38, 38, 0.9, 0, 0],
+    // As they were: the legend says that it does not tell them.
+    ...{ foreign: 'esriPMS', broken: 'esriPMS', ours: 'esriSFS' },
+  });
+  expect(asked.filter((url) => url.includes('elsewhere'))).toEqual([]);
+});
 test('a range of scales is that of the paper, at any zoom', async ({ page, maps }) => {
   const view = await begin(page, [90, 60]);
   const ranged = { layerDefinition: { minScale: 1_000_000, maxScale: 900_000 } };

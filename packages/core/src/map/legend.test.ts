@@ -194,6 +194,36 @@ test('a layer that is not drawn has no legend, one that cannot be read has its n
   expect(legend({ style: null }, {}, served)?.entries).toHaveLength(4);
 });
 
+// A red dot, then nothing.
+const PICTURE = { type: 'picture', columns: 2, rows: 1, pixels: '/wAA/wAAAAA=' };
+const readDrawing = (original: unknown) =>
+  legendOf(
+    { setting: { ...withRenderer(LIMITS_10_20_40), style: null }, facts: ZONES, original },
+    DEFAULT_THEME,
+  );
+test('a symbol that only the SDK draws is told by its picture', () => {
+  const infos = Array.from({ length: 12 }, (_, i) => ({ value: `${i}`, label: `${i}`, symbol: PICTURE }));
+  const kinds = { type: 'uniqueValue', field1: 'kind', uniqueValueInfos: infos };
+  const [first, ...rest] = readDrawing(kinds)?.entries ?? [];
+  expect(first).toEqual({ kind: 'swatch', label: '0', symbol: { ...PICTURE, opacity: 1 } });
+  expect(rest).toHaveLength(9);
+  expect(rest.at(-1)).toEqual({ kind: 'note', label: 'et 3 autres valeurs' });
+});
+test('a picture that would not say the truth, or is not one, gives way to a note', () => {
+  const note = [{ kind: 'note', label: 'symboles non repris dans cette légende' }];
+  const simple = { type: 'simple', symbol: PICTURE };
+  const kinds = {
+    ...{ type: 'uniqueValue', field1: 'kind' },
+    uniqueValueInfos: [{ value: 'a', symbol: PICTURE }],
+  };
+  expect(readDrawing({ ...simple, visualVariables: [sizeInfo] })?.entries).toEqual(note);
+  expect(readDrawing({ ...kinds, visualVariables: [colorInfo] })?.entries).toEqual(note);
+  for (const changes of [{ columns: 3 }, { pixels: 'x' }, { rows: 1000 }, { url: 'https://example.org' }])
+    expect(readDrawing({ ...simple, symbol: { ...PICTURE, ...changes } })?.entries).toEqual(note);
+  // The scale of colours says all of it.
+  expect(readDrawing({ ...simple, visualVariables: [colorInfo] })?.entries).toMatchObject([{ kind: 'ramp' }]);
+});
+
 // ---- The drawings that our own styles make.
 
 const POINTS = { ...ZONES, geometry: 'point' as const };
@@ -408,7 +438,8 @@ test('whatever is drawn, the legend says it', () => {
         near(from, start, classMaxValue - start);
         near(to, classMaxValue, classMaxValue - start);
         end = classMaxValue;
-        if (!color && symbol.color) expect(swatches[i]?.symbol.color).toEqual([...over(symbol.color), 255]);
+        if (!color && symbol.color)
+          expect(swatches[i]?.symbol).toMatchObject({ color: [...over(symbol.color), 255] });
       });
     }
   }
