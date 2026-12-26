@@ -219,10 +219,9 @@ test('the series of institutional keep their hues, and neighbours differ without
         expect(contrastRatio(one, other)).toBeGreaterThanOrEqual(1.2);
   }
 });
-test('two series that somebody would confuse are named', () => {
+test('two series that somebody would confuse are named, and those of the application are not', () => {
   const alike = (series: string[]) => lookAlikes(themed('institutional', { ...DEFAULT_CHARTER, series }));
-  // Even of the charter of the application: a pink and a grey, for who does not see green.
-  expect(alike(DEFAULT_CHARTER.series)).toEqual([[6, 8]]);
+  expect(alike(DEFAULT_CHARTER.series)).toEqual([]);
   // Nothing is left of the hue of a colour as dark as black.
   const black = themed('institutional', {
     ...DEFAULT_CHARTER,

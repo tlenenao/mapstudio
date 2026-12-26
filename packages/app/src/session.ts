@@ -1,6 +1,7 @@
 import { type Auth, AuthError, claimWithLocks, createAuth, randomText } from '@mapstudio/auth';
 import {
   type AppConfig,
+  type AppSettings,
   appConfigSchema,
   appSettingsSchema,
   CHARTER_SKIN,
@@ -23,7 +24,10 @@ export type Session = {
   lacksProjection: boolean;
   /** The skin of a new infographic: the charter of the organisation, if there is one. */
   firstSkin: string;
-  /** Loads the data client and its cache, once. Rejects after a sign-out, even one that came meanwhile. */
+  /**
+   * To call at each opening. Loads the data client and its cache, once, and reads the settings each time: a threshold
+   * may have been published. Rejects if they cannot be read, and after a sign-out, even one that came meanwhile.
+   */
   openData: () => Promise<DataSession>;
 };
 
@@ -100,30 +104,47 @@ export function startAuth(): Promise<Started> {
   return started;
 }
 
+/** In words: the skins themselves would weigh on the library. */
+export function firstSkinOf(skins: AppSettings['skins']): string {
+  const charter = skins.find(({ id }) => id === CHARTER_SKIN);
+  return charter ? `${charter.id}@${charter.version}` : 'editorial@1';
+}
+
 export async function openSession({ auth, config }: Pick<Started, 'auth' | 'config'>): Promise<Session> {
   const askWith = ({ token }: { token: string }) =>
     ask('/api/settings', { 'X-Esri-Authorization': `Bearer ${token}` });
-  const fresh = await auth.freshToken();
-  let response = await askWith(fresh);
-  if (response.status === 401) response = await askWith(await auth.refresh(fresh.token));
-  const settings = await read(response, appSettingsSchema);
-  const load = async () => {
-    const { openData } = await import('./data/open.ts');
+  const readSettings = async () => {
+    const fresh = await auth.freshToken();
+    let response = await askWith(fresh);
+    if (response.status === 401) response = await askWith(await auth.refresh(fresh.token));
+    return read(response, appSettingsSchema);
+  };
+  const settings = await readSettings();
+  const refuseSignedOut = () => {
     if (auth.getState().status === 'signed-out') throw new Error('The person signed out');
-    return openData(auth, config, settings);
+  };
+  let opened: DataSession | null = null;
+  const load = async () => {
+    refuseSignedOut();
+    if (opened) {
+      await opened.renew();
+      refuseSignedOut();
+      return opened;
+    }
+    const [{ openData }, now] = await Promise.all([import('./data/open.ts'), readSettings()]);
+    refuseSignedOut();
+    opened = openData(auth, config, now, readSettings);
+    return opened;
   };
   let opening: Promise<DataSession> | null = null;
   const openData = () => {
-    opening ??= load().catch((error) => {
+    opening ??= load().finally(() => {
       opening = null;
-      throw error;
     });
     return opening;
   };
   const { rights, projection, zonings, skins } = settings;
-  const charter = skins.find(({ id }) => id === CHARTER_SKIN);
-  // In words: the skins themselves would weigh on the library.
-  const firstSkin = charter ? `${charter.id}@${charter.version}` : 'editorial@1';
+  const firstSkin = firstSkinOf(skins);
   const lacksProjection = projection === null && zonings.some(({ hasShapes }) => hasShapes);
   return { auth, rights, lacksProjection, firstSkin, openData };
 }

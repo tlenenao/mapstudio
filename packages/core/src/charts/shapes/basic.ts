@@ -1,5 +1,5 @@
 import type { Pen } from '../draw.ts';
-import { classesOf, MAX_PARTS, type Mark, marksOf, type Part, partsOf, share } from '../points.ts';
+import { classesOf, MAX_PARTS, type Mark, marksOf, partsOf, share } from '../points.ts';
 import type { ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
 import { bars } from './bars.ts';
 import { donut, stacked } from './donut.ts';
@@ -14,9 +14,9 @@ const drawing =
     const reading = readingOf(input.result);
     const { highlight, annotations } = input.options;
     const accent = marks.some(({ key, value }) => key === highlight && value !== null) ? highlight : null;
-    const previous =
-      !input.result.previousTotalMasked &&
-      annotations.some(({ kind, ...band }) => kind === 'band' && 'at' in band && band.at === 'previous');
+    const previous = annotations.some(
+      ({ kind, ...band }) => kind === 'band' && 'at' in band && band.at === 'previous',
+    );
     const look: Look = { ordered: isOrdered(input), accent, previous };
     return (pen: Pen) => draw(pen, marks, reading, look);
   };
@@ -25,13 +25,10 @@ const shares =
   (draw: typeof donut) =>
   ({ result }: ChartInput) => {
     const marks = marksOf(result);
-    // Not null: `problems` has seen to it.
-    const parts = partsOf(marks, result.total) as Part[];
-    // In the order of the parts. What is protected comes last, without a key.
-    const keys = marks.filter(({ masked }) => !masked).map(({ key }) => key);
+    const parts = partsOf(marks);
     return (pen: Pen): Drawn | null => {
       const drawn = draw(pen, parts);
-      return drawn && { nodes: drawn.nodes, keyAt: (point) => keys[drawn.partAt(point)] ?? null };
+      return drawn && { nodes: drawn.nodes, keyAt: (point) => marks[drawn.partAt(point)]?.key ?? null };
     };
   };
 // The rows of a table typed on the page are in the order of its author.

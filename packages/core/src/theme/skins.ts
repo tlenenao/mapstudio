@@ -58,7 +58,8 @@ export const DEFAULT_CHARTER: Charter = {
     ...{ primary: colors.primary, accent: colors.accent, good: colors.good, bad: colors.bad },
     neutrals,
   },
-  series,
+  // The last one is a brown: the grey of the fixed theme is taken for the pink by who does not see green.
+  series: [...series.slice(0, -1), '#5c4033'],
   fonts,
 };
 const SANS: Charter = { ...DEFAULT_CHARTER, fonts: { ...fonts, title: 'Source Sans 3' } };

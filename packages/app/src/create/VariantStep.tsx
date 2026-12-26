@@ -200,8 +200,8 @@ export function VariantStep({
   back: string;
 }): ReactNode {
   const { auth, settings }: { auth: DataSession['auth']; settings: AppSettings } = session;
-  // Before the first page. Learning them again changes nothing.
-  useState(() => learnSkins(settings.skins));
+  // Before the first page made with it. Learning them again changes nothing.
+  useMemo(() => firstSkin && learnSkins(settings.skins), [firstSkin, settings]);
   const [, navigate] = useLocation();
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [variants] = useState(() => variantsOf(choice, catalogueOf(settings)));

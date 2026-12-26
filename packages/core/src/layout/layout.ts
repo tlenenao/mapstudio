@@ -51,7 +51,7 @@ function share(items: readonly Part[], total: number): number[] {
   );
 }
 
-type Item = Span & { block: Block; id: string; fixed: boolean; narrow: number; alone: boolean };
+type Item = Span & { block: Block; id: string; fixed: boolean; narrow: number; low: number; alone: boolean };
 
 // Fills one row after the other, without going back to an earlier one. An automatic block counts for its narrow
 // width in a row that holds an explicit block, whichever comes first, and in every row when `tight`.
@@ -95,6 +95,7 @@ function fillSlot(
   neededRows: ((block: Block, cols: number) => number) | null,
   // Rows as high as a column is wide.
   square: number,
+  least?: (block: Block) => Span,
 ): Map<string, Cells> {
   if (isAbsent(area)) return new Map();
   const items = blocks.map((block): Item => {
@@ -107,22 +108,31 @@ function fillSlot(
       alone: stacked && block.type === 'text' && !fixed,
       rows: Math.min(span.rows, area.rows),
       fixed,
-      narrow: fixed ? span.cols : Math.ceil(span.cols / 2),
+      narrow: fixed ? span.cols : (least?.(block).cols ?? Math.ceil(span.cols / 2)),
+      low: fixed ? 1 : (least?.(block).rows ?? 1),
     };
   });
   const tallest = (shelf: readonly Item[], fixed: boolean) =>
     Math.max(0, ...shelf.filter((item) => item.fixed === fixed).map((item) => item.rows));
-  const floorOf = (shelf: readonly Item[]) => Math.max(1, tallest(shelf, true));
+  const floorOf = (shelf: readonly Item[]) => Math.max(tallest(shelf, true), ...shelf.map(({ low }) => low));
   const fits = (rows: Item[][]) => rows.reduce((sum, shelf) => sum + floorOf(shelf), 0) <= area.rows;
-  const placed = (rows: Item[][]) => rows.slice(0, area.rows).flat().length;
+  // A figure can be lower than it should, a drawing would not be drawn. One shelf is always there.
+  const kept = (rows: Item[][]) => {
+    let left = area.rows;
+    return rows.filter((shelf, i) => {
+      left -= Math.max(1, ...shelf.map(({ block, low }) => (block.type === 'kpi' ? 1 : low)));
+      return i === 0 || left >= 0;
+    });
+  };
+  const placed = (rows: Item[][]) => kept(rows).flat().length;
   let shelves = shelvesOf(items, area.cols, false);
-  if (stacked && !fits(shelves)) return fillSlot(blocks, area, preferred, false, neededRows, square);
+  if (stacked && !fits(shelves)) return fillSlot(blocks, area, preferred, false, neededRows, square, least);
   // Narrower blocks rather than missing ones or a reduced explicit height, but only if it helps.
   if (!fits(shelves)) {
     const tight = shelvesOf(items, area.cols, true);
     if (fits(tight) || placed(tight) > placed(shelves)) shelves = tight;
   }
-  shelves = shelves.slice(0, area.rows);
+  shelves = kept(shelves);
   if (neededRows) shelves = balanced(shelves);
   const widthsOf = (shelf: readonly Item[]) =>
     neededRows && areAlike(shelf)
@@ -288,6 +298,9 @@ function layoutWith(
   const grid = gridOf(format, density);
   const shape = shapeOfFormat(format);
   const slots = slotsOf(page, template, format);
+  const { least } = template;
+  // Every slot has its place.
+  const full = template.slots(format);
   const rects: Record<string, Rect> = {};
   const unplaced: string[] = [];
   const neededRows = (block: Block, cols: number) => {
@@ -298,20 +311,24 @@ function layoutWith(
   };
   for (const slot of slotIdSchema.options) {
     const blocks = blocksOfSlot(page, slot);
+    const fill = (all: typeof blocks, area: Cells, needed: typeof neededRows | null) =>
+      fillSlot(
+        all,
+        area,
+        (block) => template.preferred(block, shape),
+        isStacked,
+        needed,
+        (grid.cellWidth + grid.gutter) / (grid.cellHeight + grid.gutter),
+        least && ((block) => least(block, shape)),
+      );
     const isStacked = template.stacked.includes(slot);
     const stack = isStacked && stackOf(blocks, rectOf(grid, slots[slot]), grid, measure);
     if (stack) {
       Object.assign(rects, stack);
       continue;
     }
-    const cells = fillSlot(
-      blocks,
-      slots[slot],
-      (block) => template.preferred(block, shape),
-      isStacked,
-      template.even ? neededRows : null,
-      (grid.cellWidth + grid.gutter) / (grid.cellHeight + grid.gutter),
-    );
+    const most = least ? fill(blocks, full[slot], null).size : blocks.length;
+    const cells = fill(blocks.slice(0, most), slots[slot], template.even ? neededRows : null);
     for (const { id } of blocks) {
       const cell = cells.get(id);
       if (cell) rects[id] = rectOf(grid, cell);

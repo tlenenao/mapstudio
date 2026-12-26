@@ -3,10 +3,11 @@ import {
   type Catalogue,
   defaultsFor,
   type Entity,
-  entitySchema,
   type FormatId,
   formatIdSchema,
+  layerId,
   type Period,
+  readEntry,
   TEMPLATES,
   variantsOf,
   type Zoning,
@@ -30,15 +31,24 @@ export type Flow = {
   format: FormatId | null;
   /** The step to come back to, whatever is chosen after it. */
   back: Step | null;
+  /** That of the map this person comes from. Only compared with those of the indicators: nothing is asked of it. */
+  layer: string | null;
+  /** The map had a filter. The figures are without it: this is said at every step. */
+  isFilterLeft: boolean;
 };
-export type Offered = Pick<AppSettings, 'subjects' | 'indicators' | 'zonings'>;
+export type Offered = Pick<AppSettings, 'subjects' | 'indicators' | 'zonings' | 'thresholds'>;
 
-export const catalogueOf = ({ subjects, indicators, zonings }: Offered): Catalogue => ({
-  ...{ subjects, indicators, zonings, templates: TEMPLATES },
+export const catalogueOf = ({ subjects, indicators, zonings, thresholds }: Offered): Catalogue => ({
+  ...{ subjects, indicators, zonings, thresholds, templates: TEMPLATES },
 });
-/** Those that have something to show. */
-export const subjectsOf = ({ subjects, indicators }: Offered) =>
-  subjects.filter(({ id }) => indicators.some(({ subject }) => subject === id));
+/** Those that have something to show, from this layer if there is one. */
+export const subjectsOf = ({ subjects, indicators }: Offered, layer: string | null = null) =>
+  subjects.filter(({ id }) =>
+    indicators.some(
+      ({ subject, source }) =>
+        subject === id && (layer === null || layerId(source.layerUrl) === layerId(layer)),
+    ),
+  );
 export const zoningsFor = (subject: string, { zonings, indicators }: Offered): Zoning[] =>
   zonings.filter(({ id }) =>
     indicators.some((one) => one.subject === subject && Object.hasOwn(one.entityFields, id)),
@@ -56,27 +66,78 @@ export function firstPeriod(subject: string, offered: Offered): PeriodId {
   const { period } = defaultsFor(subject, catalogueOf(offered), '');
   return period.kind === 'last-complete' ? period.unit : 'year';
 }
+/** The one asked for, or the usual one, if it has something to show. */
+export function periodFor(
+  subject: string,
+  entity: Entity | null,
+  offered: Offered,
+  asked: PeriodId | null = null,
+): PeriodId {
+  const periods = periodsFor(subject, entity, offered);
+  const wanted = asked ?? firstPeriod(subject, offered);
+  return periods.includes(wanted) ? wanted : (periods[0] ?? wanted);
+}
 
-/** Whether an entity exists is only known with the list of its zoning: see `Create`. */
-export function readFlow(search: string, offered: Offered): Flow {
-  const params = Object.fromEntries(new URLSearchParams(search));
-  const oneOf = <T extends string>(all: readonly T[], value: string | undefined): T | null =>
-    all.find((one) => one === value) ?? null;
-  const subject = subjectsOf(offered).find(({ id }) => id === params.subject)?.id ?? null;
-  if (subject === null) return { subject, entity: null, period: null, format: null, back: null };
-  const { data: entity = null } = entitySchema.safeParse({ level: params.level, code: params.code });
+const NOTHING: Flow = {
+  ...{ subject: null, entity: null, period: null, format: null, back: null },
+  ...{ layer: null, isFilterLeft: false },
+};
+const isUnread = (ignored: readonly string[]) => ignored.includes('*') || ignored.includes('v');
+
+/**
+ * Anybody can forge an address: it only chooses among what is offered. Whether an entity exists is only known with
+ * the list of its zoning: see `Create`.
+ */
+export function readFlow(search: string, offered: Offered, isTrusted: (address: string) => boolean): Flow {
+  const entry = readEntry(search);
+  if (isUnread(entry.ignored)) return NOTHING;
+  const params = new URLSearchParams(search);
+  const oneOf = <T extends string>(all: readonly T[], name: string): T | null => {
+    const [value, ...others] = params.getAll(name);
+    return others.length > 0 ? null : (all.find((one) => one === value) ?? null);
+  };
+  const isKnown =
+    entry.layer !== null && isTrusted(entry.layer) && subjectsOf(offered, entry.layer).length > 0;
+  const layer = isKnown ? entry.layer : null;
+  const ofLayer = layer === null ? [] : subjectsOf(offered, layer);
+  const asked = oneOf(
+    subjectsOf(offered).map(({ id }) => id),
+    'subject',
+  );
+  const subject = asked ?? (ofLayer.length === 1 ? (ofLayer[0]?.id ?? null) : null);
+  const zonings = subject === null ? offered.zonings : zoningsFor(subject, offered);
+  const entity = zonings.some(({ id }) => id === entry.entity?.level) ? entry.entity : null;
+  const isFilterLeft = entry.filter.length > 0 || entry.ignored.includes('filter');
+  if (subject === null) return { ...NOTHING, entity, layer, isFilterLeft };
+  // A layer and a place answer the first two questions.
+  const usual = asked === null && entity ? periodFor(subject, entity, offered) : null;
   return {
-    subject,
-    entity: zoningsFor(subject, offered).some(({ id }) => id === entity?.level) ? entity : null,
-    period: oneOf(PERIOD_IDS, params.period),
-    format: oneOf(formatIdSchema.options, params.format),
-    back: oneOf(STEPS, params.step),
+    ...{ subject, entity, layer, isFilterLeft },
+    period: oneOf(PERIOD_IDS, 'period') ?? usual,
+    format: oneOf(formatIdSchema.options, 'format'),
+    back: oneOf(STEPS, 'step'),
   };
 }
-export function addressOf({ subject, entity, period, format, back }: Partial<Flow>): string {
-  const said = Object.entries({ subject, ...entity, period, format, step: back });
+export function addressOf(flow: Partial<Flow>): string {
+  const { subject, entity, period, format, back, layer, isFilterLeft } = flow;
+  const said = Object.entries({ subject, ...entity, period, format, step: back, layer });
   const search = new URLSearchParams(said.flatMap(([key, value]) => (value ? [[key, value]] : [])));
+  // Without a value, as an application does for a filter that it cannot write.
+  if (isFilterLeft) search.set('filter', '');
   return search.size > 0 ? `/new?${search}` : '/new';
+}
+
+export type LeftOut = 'link' | 'layer' | 'indicator' | 'place';
+/** What the address asked for that is not in the flow, but for the filter. */
+export function leftOut(search: string, flow: Flow): LeftOut[] {
+  const { layer, ignored } = readEntry(search);
+  if (isUnread(ignored)) return ['link'];
+  const params = new URLSearchParams(search);
+  return [
+    ...(ignored.includes('layer') ? (['layer'] as const) : []),
+    ...(layer !== null && flow.layer === null ? (['indicator'] as const) : []),
+    ...(!flow.entity && (params.has('level') || params.has('code')) ? (['place'] as const) : []),
+  ];
 }
 
 /** The first one without an answer, or the one to come back to if it is before. */

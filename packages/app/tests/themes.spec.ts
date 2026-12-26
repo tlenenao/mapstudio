@@ -10,7 +10,7 @@ import {
   type SlotId,
 } from '@mapstudio/core';
 import { REPAIRS } from '@mapstudio/data/testing';
-import type { BrowserContext, Locator, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page, Route } from '@playwright/test';
 import { createFakeCatalogue, type FakeCatalogue } from '../src/admin/testing/catalogue.ts';
 import { dataBlock } from '../src/blocks/data-blocks.ts';
 import { test as served } from './definitions.ts';
@@ -402,6 +402,24 @@ test('a service that hiccups does not change the skin of a page, which waits for
   await expect(button(page, 'Exporter…')).toBeVisible();
 });
 
+test('without the thresholds nor the skin, the page is closed with a single message', async ({
+  page,
+  context,
+  service,
+}) => {
+  service.seed(ID, seeded('own-9@1'));
+  await page.goto('/');
+  await signIn(page);
+  const outage = (route: Route) => route.fulfill({ status: 503, json: { error: 'unavailable' } });
+  await context.route('**/api/settings', outage);
+  await context.route('**/api/catalogue/skin/**', outage);
+  await page.locator(`a[href="/e/${ID}"]`).first().click();
+  await expect(page.getByRole('alert').filter({ hasText: /./ })).toHaveCount(1);
+  await expect(page.getByText(/n’a pas pu être lu : MapStudio/)).toHaveCount(0);
+  await expect(page.locator('[data-block]')).toHaveCount(0);
+  await expect(button(page, 'Exporter…')).toHaveCount(0);
+});
+
 test('the form of a skin shows every colour that the page changes', async ({ page, skins }) => {
   skins.rights = ['settings'];
   await page.goto('/admin');
@@ -415,7 +433,7 @@ test('the form of a skin shows every colour that the page changes', async ({ pag
   await expect(item(/^Traits, couleur 4 : ?#909090 → #[0-9a-f]{6}/)).toBeVisible();
   await expect(item(/^Textes discrets, couleur 3 : ?#a08080 → #[0-9a-f]{6}/)).toBeVisible();
   const series = page.getByRole('textbox', { name: 'Couleurs des graphiques' });
-  await expect(page.getByText(/se ressemblent trop.* : 6 et 8\./)).toBeVisible();
+  await expect(page.getByText(/se ressemblent trop/)).toHaveCount(0);
   await series.fill(Array(8).fill('#ffd400').join('\n'));
   await expect(item(/^Couleur 1 : ?#ffd400 → #[0-9a-f]{6}/)).toBeVisible();
   await expect(page.getByText(/se ressemblent trop.* 1 et 5/)).toBeVisible();

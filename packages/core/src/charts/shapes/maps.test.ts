@@ -14,7 +14,7 @@ import type { ChartInput, ZoneShapes } from '../shape.ts';
 import {
   contextOf,
   faults,
-  masked,
+  missing,
   nodesOf,
   pathPoints,
   read,
@@ -108,15 +108,13 @@ test('a zone that is tiny on the page is a dot that can be seen, whatever is aro
     expect(seen(located, colors.accent)).toBeGreaterThanOrEqual(0.8);
     expect(fills(located).at(-1)).toBe(colors.accent);
   }
-  // Without a value, it is large enough for its hatch or its cross to be read.
-  for (const point of [masked('B'), { key: 'B', label: 'B', value: null }]) {
-    const other = draw(given(point));
-    expect(seen(other, neutrals[0] as string)).toBeGreaterThanOrEqual(1.5);
-    const [mark] = other.children.filter(
-      (node) => typeof node !== 'string' && node.attributes.stroke === colors.muted,
-    ) as SvgNode[];
-    expect(box([mark as SvgNode]).width).toBeGreaterThan(1);
-  }
+  // Without a value, it is large enough for its cross to be read.
+  const other = draw(given(missing('B')));
+  expect(seen(other, neutrals[0] as string)).toBeGreaterThanOrEqual(1.5);
+  const [mark] = other.children.filter(
+    (node) => typeof node !== 'string' && node.attributes.stroke === colors.muted,
+  ) as SvgNode[];
+  expect(box([mark as SvgNode]).width).toBeGreaterThan(1);
 });
 test('a thin zone that its line would hide is seen too', () => {
   const shapes = shapesOf(['A', square(0, 0, 1000)], ['B', square(1000, 0, 1, 1000)]);
@@ -135,7 +133,7 @@ const NEAR = (['B', 'C', 'D', 'E'] as const).map((code, i): [string, [number, nu
 test('zones whose dots cover one another are counted, in the legend and in the text', () => {
   const shapes = shapesOf(['A', square(0, 0, 200_000)], ...NEAR);
   const value = (key: string, value: number | null): DataPoint => ({ key, label: key, value });
-  const points = [value('A', 50), value('B', 20), masked('C'), value('D', null), value('E', 90)];
+  const points = [value('A', 50), value('B', 20), missing('C'), value('D', null), value('E', 90)];
   // The circles are told by their edges: only the two zones without a value are lost under them.
   for (const [result, lost] of [
     [RATE, 3],
@@ -353,9 +351,9 @@ test('the legend of a count: the area of its circles follows what is written bes
   }
   expect(words(drawing)).toContain('De \u221264 à 37');
 });
-test('the legend says the lowest and the highest value shown, never a protected one or one outside', () => {
+test('the legend says the lowest and the highest value shown, never one outside', () => {
   for (const result of [RATE, COUNT]) {
-    const hidden = [masked('Z01'), ...POINTS.slice(1, 7), masked('Z08'), ...POINTS.slice(8)];
+    const hidden = [missing('Z01'), ...POINTS.slice(1, 7), missing('Z08'), ...POINTS.slice(8)];
     const points = [...hidden, { key: 'Z99', label: 'Ailleurs', value: 99 }];
     const text = words(draw(input({ ...result, points })));
     expect(text).toMatch(/De 18(\u202f%)? à 57/);
@@ -438,43 +436,15 @@ test('printed in grey, a minus tells the zones under the reference, and their co
   );
   expect(minuses(small).length).toBeGreaterThan(10);
 });
-test('a masked zone is hatched, one without data is crossed, and both are named', () => {
+test('a zone without data is crossed, and named', () => {
   for (const result of [RATE, COUNT]) {
-    const points = [masked('Z01'), point(1, null), ...POINTS.slice(2)];
-    const drawing = draw(input({ ...result, points }));
-    expect(words(drawing)).toContain('Donnée protégée');
+    const drawing = draw(input({ ...result, points: [point(0, null), ...POINTS.slice(1)] }));
     expect(words(drawing)).toContain('Non disponible');
-    expect(fills(drawing).filter((fill) => fill === neutrals[0])).toHaveLength(2);
+    expect(fills(drawing).filter((fill) => fill === neutrals[0])).toHaveLength(1);
     const strokes = nodesOf(drawing, 'path').filter(({ attributes: a }) => a.stroke === colors.muted);
-    // In the map and in the legend, for each of the two.
-    expect(strokes).toHaveLength(4);
-    expect(draw(input(result)).children).not.toEqual(drawing.children);
-    expect(words(draw(input(result)))).not.toMatch(/protégée|Non disponible/);
-  }
-});
-test('nothing depends on what is masked: neither the classes, nor the scale, nor the text', () => {
-  for (const result of [RATE, COUNT]) {
-    // The data tell nothing but the key, wherever the point comes in the list.
-    const rest = POINTS.slice(1);
-    const orders = [
-      [masked('Z01'), ...rest],
-      [...rest, masked('Z01')],
-      [...rest.slice(0, 5), masked('Z01'), ...rest.slice(5)],
-    ];
-    const drawn = orders.map((points) => input({ ...result, points }));
-    expect(new Set(drawn.map((given) => JSON.stringify(draw(given)))).size).toBe(1);
-    expect(new Set(drawn.map((given) => describeChart('schematic-map', given))).size).toBe(1);
-    // The same colours and the same circles as if the zone were not there.
-    const without = draw(input({ ...result, points: rest }));
-    const [a, b] = [draw(drawn[0] as ChartInput), without].map((node) => ({
-      circles: nodesOf(node, 'g').flatMap((g) => nodesOf(g, 'circle')).length,
-      fills: fills(node).filter((fill) => fill !== neutrals[0] && fill !== colors.background),
-    }));
-    expect(a).toEqual(b);
-    const said = describeChart('schematic-map', drawn[0] as ChartInput);
-    expect(said).toContain('1 valeur protégée');
-    // The total minus the others would give it away.
-    expect(said).not.toMatch(/Total|Ensemble/);
+    // In the map and in the legend.
+    expect(strokes).toHaveLength(2);
+    expect(words(draw(input(result)))).not.toContain('Non disponible');
   }
 });
 test('what has no contour is counted, and a contour without data is not available', () => {
@@ -586,35 +556,21 @@ test('codes that differ are told, with one of each side, and no zero is guessed'
   expect(chartProblems('locator-map', alone)).toEqual(['codes-differ']);
   expect(describeChart('locator-map', alone)).toContain(sentence);
 });
-test('the example of a code never names a protected group, nor a zone without a code', () => {
-  const said = (given: ChartInput) => describeChart('schematic-map', given);
-  const hidden = said(onPair([NOWHERE, masked('1'), masked('2')]));
-  expect(hidden).toContain('Aucune donnée n’a le code d’une zone de la carte.');
-  expect(hidden).not.toContain('«');
-  expect(said(onPair([masked('1'), valued('2', 20)]))).toContain('Données : « 2 »');
-  // Protected in one of the maps only.
-  const points = [valued('1', 10), valued('2', 20)];
-  const series = [
-    { key: 'a', label: 'A', points },
-    { key: 'b', label: 'B', points: [masked('1'), valued('2', 5)] },
-  ];
-  const split = { kind: 'dimension' as const, dimension: 'type', name: 'Type' };
-  const crossed = input(
-    { ...RATE, points, series, split } as DataResult,
-    { shapes: PAIR },
-    { multiples: true },
-  );
-  expect(said(crossed)).toContain('Données : « 2 »');
-  const nameless = said(onPair(points, shapesOf(['__zone 4__', square(0, 0, 100)])));
+test('every zone without a value beside what is out of the list: the codes differ, and none is given as an example', () => {
+  const given = onPair([valued('01', null), valued('02', null), NOWHERE]);
+  expect(chartProblems('schematic-map', given)).toEqual(['codes-differ']);
+  const said = describeChart('schematic-map', given);
+  expect(said).toContain('Aucune donnée n’a le code d’une zone de la carte.');
+  expect(said).not.toContain('«');
+  // Nothing at all is only a lack of data.
+  const empty = onPair([valued('01', null), valued('02', null), { ...NOWHERE, value: null }]);
+  expect(chartProblems('schematic-map', empty)).toEqual(['no-data']);
+});
+test('the example of a code is never that of a zone without a code', () => {
+  const given = onPair([valued('1', 10), valued('2', 20)], shapesOf(['__zone 4__', square(0, 0, 100)]));
+  const nameless = describeChart('schematic-map', given);
   expect(nameless).toContain('Aucune donnée');
   expect(nameless).not.toContain('«');
-});
-test('zones that are all protected are told as such, beside a value without a zone', () => {
-  const given = onPair([NOWHERE, masked('01'), masked('02')]);
-  expect(chartProblems('schematic-map', given)).toEqual(['all-masked']);
-  expect(words(draw(given))).toContain('Donnée protégée');
-  // In the data, and without a value.
-  expect(chartProblems('schematic-map', onPair([NOWHERE, valued('01', null)]))).toEqual(['no-data']);
 });
 test('a zone in two rows, one of which cannot be read, is told as drawn in part', () => {
   const [first, second] = PAIR.zones;
@@ -709,7 +665,7 @@ const quarters = (result: DataResult, count = 4): DataResult => ({
   series: Array.from({ length: count }, (_, s) => ({
     key: `202${Math.floor(s / 4)}-Q${(s % 4) + 1}`,
     label: `202${Math.floor(s / 4)}-Q${(s % 4) + 1}`,
-    points: VALUES.map((value, i) => (s === 1 && i === 2 ? masked(codeOf(i)) : point(i, value + 10 * s))),
+    points: VALUES.map((value, i) => (s === 1 && i === 2 ? missing(codeOf(i)) : point(i, value + 10 * s))),
   })),
 });
 test('one map for each period, with the same classes and one legend', () => {
@@ -717,28 +673,15 @@ test('one map for each period, with the same classes and one legend', () => {
   const drawing = draw(given, 180, 120);
   expect(zonesOf(drawing)).toHaveLength(48);
   expect(textsOf(drawing)).toEqual(expect.arrayContaining(['1er trim. 2020', '4e trim. 2020']));
-  expect(textsOf(drawing).filter((text) => text === 'Donnée protégée')).toHaveLength(1);
+  expect(textsOf(drawing).filter((text) => text === 'Non disponible')).toHaveLength(1);
   expect(textsOf(drawing).filter((text) => text === 'Carte schématique')).toHaveLength(1);
-  // The same value has the same colour in every map: 45 is in the first, 35 + 10 in the second, where a masked
-  // zone comes last.
+  // The same value has the same colour in every map: 45 is in the first, 35 + 10 in the second.
   expect(fills(drawing)[1]).toBe(fills(drawing)[12 + 4]);
   const said = describeChart('schematic-map', given);
   expect(said).toMatch(/4 cartes/);
-  expect(said).toMatch(/Maximum affiché : Garance, 4e trim\. 2020, 94/);
+  expect(said).toMatch(/Maximum : Garance, 4e trim\. 2020, 94/);
   // Without a second grouping, the only map.
   expect(draw(input(RATE, {}, { multiples: true }))).toEqual(draw(input(RATE)));
-});
-test('one map for each series, all of them protected: the total says so, without their number', () => {
-  const hidden = { ...COUNT, split: { kind: 'time' as const, unit: 'month' as const }, series: [] };
-  const given = input({ ...hidden, seriesMasked: true }, {}, { multiples: true });
-  const says = 'Séries protégées : carte de l’ensemble';
-  expect(textsOf(draw(given))).toContain(says);
-  expect(describeChart('schematic-map', given)).toContain(`${says}.`);
-  // No series was asked for, or there is none.
-  for (const other of [input({ ...hidden, seriesMasked: true }), input(hidden, {}, { multiples: true })]) {
-    expect(words(draw(other))).not.toMatch(/Séries/);
-    expect(describeChart('schematic-map', other)).not.toMatch(/Séries/);
-  }
 });
 test('the forms of « where », flat colours first', () => {
   expect(adviseCharts('where', input(RATE, {}, { highlight: 'Z01' }))).toEqual([
@@ -749,7 +692,7 @@ test('the forms of « where », flat colours first', () => {
 });
 
 const SMALL = resultOf({
-  points: [masked('Z01'), point(1, null), ...POINTS.slice(2, 10), { key: 'Q', label: '', value: 3 }],
+  points: [missing('Z01'), point(1, null), ...POINTS.slice(2, 10), { key: 'Q', label: '', value: 3 }],
   unit: 'réparations',
 });
 const CASES: [string, ChartInput][] = [
@@ -868,8 +811,31 @@ test('a contour of a hundred thousand points is thinned until it is accepted', (
   expect(d.length).toBeGreaterThan(20_000);
   expect(svgNodeSchema.safeParse(drawing).success).toBe(true);
   const shapes = shapesOf(['A', ring], ['B', square(2000, 0, 500)]);
-  const points = [masked('A'), { key: 'B', label: 'B', value: 1 }];
+  const points = [missing('A'), { key: 'B', label: 'B', value: 1 }];
   const hidden = draw(input({ ...RATE, points }, { shapes }), 400, 400);
   expect(svgNodeSchema.safeParse(hidden).success).toBe(true);
   expect(nodesOf(hidden, 'path').filter(({ attributes: a }) => a.stroke === colors.muted)).toHaveLength(2);
+});
+
+test('zones that share a value are all painted with it, and the map says so', () => {
+  const [first, second, ...rest] = POINTS as [DataPoint, DataPoint];
+  const shared = { ...first, value: 57, label: 'Amber et Cobalt ensemble', members: [first.key, second.key] };
+  const none = { key: '__none__', label: 'Hors liste', value: 0 };
+  const given = input({ ...COUNT, points: [shared, ...rest, none] });
+  const said = describeChart('schematic-map', given);
+  expect(said).toContain('2 zones regroupées, une valeur par groupe');
+  // Nothing out of the list is not a figure out of the map.
+  expect(said).not.toContain('hors de la carte');
+  expect(said).toContain('12 valeurs');
+  // Never the number of both under the name of one, whichever is put forward.
+  const most = input({ ...COUNT, points: [{ ...shared, value: 570 }, ...rest, none] });
+  expect(describeChart('schematic-map', most)).toContain(`: ${shared.label}, 570. Minimum`);
+  for (const highlight of shared.members)
+    expect(describeChart('schematic-map', { ...given, options: { ...given.options, highlight } })).toContain(
+      `. ${shared.label} : 57.`,
+    );
+  // Where an entity is: a group does not say which one.
+  const located = input({ ...COUNT, points: [shared, none] });
+  expect(chartProblems('locator-map', located)).not.toEqual([]);
+  expect(chartProblems('locator-map', input({ ...COUNT, points: [second, none] }))).toEqual([]);
 });

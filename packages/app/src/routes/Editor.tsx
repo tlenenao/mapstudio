@@ -1,5 +1,5 @@
 import { frozenLayoutOf, pageOf, prepareBlocks } from '@mapstudio/core';
-import { lazy, memo, type ReactNode, Suspense, useLayoutEffect, useMemo, useState } from 'react';
+import { lazy, memo, type ReactNode, Suspense, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { useStore } from 'zustand';
 import { mayWork } from '../blocks/SidePanel.tsx';
@@ -90,13 +90,14 @@ const Page = memo(function Page({
   );
 });
 
-function Opened({ id, session, data }: { id: string; session: Session; data: DataSession }) {
+/** `data`: null until the thresholds are read. The definition is read meanwhile. */
+function Opened({ id, session, data }: { id: string; session: Session; data: DataSession | null }) {
   const { auth } = session;
   const [, navigate] = useLocation();
   const { saving, view } = useSync(id, auth);
-  // Before the first page. Learning them again changes nothing.
-  useState(() => learnSkins([...data.settings.skins, ...data.settings.ownSkins]));
-  const skin = useSkin(view?.content?.definition.parameters.theme, auth);
+  // Before the first page, and before asking for one of them. Learning them again changes nothing.
+  useMemo(() => data && learnSkins([...data.settings.skins, ...data.settings.ownSkins]), [data]);
+  const skin = useSkin(data ? view?.content?.definition.parameters.theme : undefined, auth);
   const state = auth.getState();
   const kept = !view || isKept(view.state);
   const account = useMemo(() => <Account auth={auth} isKept={kept} />, [auth, kept]);
@@ -108,7 +109,11 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
   if (view && isRefused && view.state.pending === 0 && unread !== id)
     return (
       <Suspense fallback={<p role="status">{texts.loading}</p>}>
-        <Reader key={id} id={id} data={data} account={account} onGone={() => setUnread(id)} />
+        {data ? (
+          <Reader key={id} id={id} data={data} account={account} onGone={() => setUnread(id)} />
+        ) : (
+          <p role="status">{texts.loading}</p>
+        )}
       </Suspense>
     );
   return (
@@ -125,7 +130,7 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
         {/* Not in the page: a restoration opens it again, and its panel must stay to undo it. */}
         {saving && view?.content && <ActionsButton key={id} id={id} session={session} saving={saving} />}
       </div>
-      {saving && view?.content && skin.isReady ? (
+      {saving && view?.content && data && skin.isReady ? (
         <Page
           key={view.content.key}
           id={id}
@@ -153,14 +158,10 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
 
 export default function Editor({ session }: { session: Session }) {
   const { id = '' } = useParams<{ id: string }>();
-  const data = useAnswer(session.openData);
-  if (data !== 'waiting') {
-    if (data.failed) return <Unavailable error={data.error} />;
-    return <Opened id={id} session={session} data={data.value} />;
-  }
-  return (
-    <main>
-      <p role="status">{texts.loading}</p>
-    </main>
-  );
+  // At each infographic: a threshold may have been published since the one before.
+  const open = useCallback(async () => ({ id, data: await session.openData() }), [id, session]);
+  const answer = useAnswer(open);
+  const last = answer === 'waiting' ? null : answer;
+  if (last?.failed) return <Unavailable error={last.error} />;
+  return <Opened id={id} session={session} data={last?.value.id === id ? last.value.data : null} />;
 }

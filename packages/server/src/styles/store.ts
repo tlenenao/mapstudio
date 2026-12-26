@@ -78,7 +78,7 @@ export function createStyles({ database, now }: { database: Kysely<Database>; no
           const mine = owner === user.username;
           // The other groups of its author are not to be told.
           const groups = style.groups.filter((group) => mine || user.groups.includes(group));
-          return [{ style: { ...style, groups }, mine }];
+          return [{ style: { ...style, groups }, mine, owner }];
         }),
       };
     },

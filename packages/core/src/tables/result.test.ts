@@ -41,8 +41,8 @@ it('gives a point to each row: two with the same label, and no value for an empt
     period: null,
   });
   expect(result.source.label).toBe('Comptage de l’atelier');
-  // Never hidden, nor compared with a threshold.
-  expect(result.disclosureThreshold).toBeUndefined();
+  // Never hidden: no threshold holds for what the person typed.
+  expect(result).not.toHaveProperty('totalMasked');
   expect(JSON.stringify(result)).not.toContain('asked');
 });
 it('adds up only what is a share, and one row is a figure', () => {

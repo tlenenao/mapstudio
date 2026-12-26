@@ -4,7 +4,8 @@
   gap: var(--ms-space-3);
   min-width: 0;
 
-  & h3 {
+  & h3,
+  & h4 {
     margin: 0;
     font-size: var(--ms-text-body);
   }

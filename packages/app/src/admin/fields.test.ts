@@ -3,6 +3,7 @@ import { FAILURE_RATE, REPAIRS, WAIT_P90 } from '@mapstudio/data/testing';
 import { describe, expect, test } from 'vitest';
 import { texts } from '../texts/admin.ts';
 import { labels } from '../texts/admin-labels.ts';
+import { policyLabels } from '../texts/policy.ts';
 import {
   changedFields,
   check,
@@ -79,6 +80,10 @@ describe('fieldsOf', () => {
       'dimensions.*.field: text',
       'dimensions.*.labelField: text, optional',
       'dimensions.*.zoning: text, nullable, optional',
+      'dimensions.*.values: list, optional',
+      'dimensions.*.values.*: object',
+      'dimensions.*.values.*.code: text',
+      'dimensions.*.values.*.label: text',
       'references: list, optional',
       'references.*: object',
       'references.*.id: text',
@@ -112,6 +117,7 @@ describe('fieldsOf', () => {
 test.each([
   ['subject', subject, labels.subject],
   ['indicator', indicator, labels.indicator],
+  ['policy', catalogueContentSchemas['layer-policy'], policyLabels],
 ] as const)('each field of the %s has a label, and each choice its words', (_, schema, words) => {
   const fields = walk(fieldsOf(schema)).filter(({ path }) => path !== 'version' && path !== 'keywords.*');
   // An object of a list: the words are those of the list.
@@ -264,4 +270,33 @@ test('an identifier from a name', () => {
   expect(identifierOf('Délai d’attente (cœur)')).toBe('delai-d-attente-coeur');
   expect(identifierOf('…')).toBe('');
   expect(identifierOf(`${'a'.repeat(63)} b`)).toBe('a'.repeat(63));
+});
+
+describe('a policy', () => {
+  const policy = catalogueContentSchemas['layer-policy'];
+  const draft: Draft = {
+    ...{ id: 'zones', version: 1, layer: 'https://gis.example/server/rest/services/A/FeatureServer/0' },
+    ...{ types: ['classes'], palettes: null, size: { min: '4', max: '30,5' }, labelFields: null },
+    filterFields: 'ratio\n size ',
+  };
+  const judgeIt = (changes: Draft = {}) => check(policy, { ...draft, ...changes }, policyLabels);
+  test('what is chosen and what is typed become a policy', () => {
+    expect(judgeIt()).toMatchObject({
+      errors: null,
+      content: {
+        ...{ types: ['classes'], palettes: null, size: { min: 4, max: 30.5 } },
+        ...{ filterFields: ['ratio', 'size'], expert: false, showsProtected: [] },
+      },
+    });
+  });
+  test('a limit without an answer is asked for, and never taken for « no limit »', () => {
+    expect(judgeIt({ types: undefined, filterFields: undefined }).errors).toEqual({
+      '/types': errors.required,
+      '/filterFields': errors.required,
+    });
+    expect(judgeIt({ filterFields: [] }).content?.filterFields).toEqual([]);
+  });
+  test('sizes in the wrong order', () => {
+    expect(judgeIt({ size: { min: '9', max: '3' } }).errors).toEqual({ '/size': policyLabels.size?.invalid });
+  });
 });

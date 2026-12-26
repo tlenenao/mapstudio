@@ -121,16 +121,22 @@ test('the pages to start from have the charter of the organisation', async ({ pa
   const RED = '#a01030';
   const colors = { ...DEFAULT_CHARTER.colors, primary: RED };
   const { settings } = portal;
+  let version = 3;
   portal.settings = () => ({
     ...settings(),
     skins: [
       {
-        ...{ id: CHARTER_SKIN, version: 3, name: 'Charte', base: 'institutional' },
+        ...{ id: CHARTER_SKIN, version, name: 'Charte', base: 'institutional' },
         charter: { ...DEFAULT_CHARTER, colors },
       },
     ],
   });
-  await open(page, AT_VARIANTS);
+  await open(page, '/');
+  await expect(heading(page)).toHaveText('Bibliothèque');
+  // Published since the arrival.
+  version = 4;
+  await button(page, 'Nouvelle infographie').click();
+  await toVariants(page);
   await ready(page);
   await expect(drawn(page).first().locator(`[fill="${RED}"]`).first()).toBeAttached();
   await button(page, /^Choisir/)
@@ -138,7 +144,7 @@ test('the pages to start from have the charter of the organisation', async ({ pa
     .click();
   await expect(page).toHaveURL(/\/e\/[^/]+$/);
   const [record] = service.definitions.values();
-  expect(record?.definition.parameters.theme).toBe(`${CHARTER_SKIN}@3`);
+  expect(record?.definition.parameters.theme).toBe(`${CHARTER_SKIN}@4`);
 });
 
 test('another format is composed from what is there', async ({ page, portal }) => {
@@ -307,6 +313,8 @@ for (const cut of [0, 3000])
   }) => {
     openWorkshop(portal);
     await open(page);
+    // The sign-in has a heading too: a cut before it is over would leave no page at all.
+    await expect(link(page, /Atelier vélo/)).toBeVisible();
     await context.setOffline(true);
     await link(page, /Atelier vélo/).click();
     await expect(button(page, 'Suivant')).toBeVisible();

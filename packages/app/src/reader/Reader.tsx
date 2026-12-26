@@ -195,6 +195,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
           <ExportDialog
             {...{ composition, saving, opener }}
             settled={composer.settled}
+            renew={data.renew}
             onSelect={select}
             onClose={() => setExportDialog(null)}
           />

@@ -7,7 +7,6 @@ import {
   cross,
   crosses,
   element,
-  hatch,
   legend,
   MIDDLE,
   max,
@@ -17,7 +16,7 @@ import {
   wrap,
 } from '../draw.ts';
 import { greyed } from '../highlight.ts';
-import { type Mark, marksOf, OTHERS, PROTECTED, valuesOf } from '../points.ts';
+import { type Mark, marksOf, OTHERS, valuesOf } from '../points.ts';
 import { axisOf, type Domain, domainOf, drawLabels, labelRows } from '../scales.ts';
 import type { ChartInput, Drawn } from '../shape.ts';
 import { notesOf, type Reading, readingOf } from './reading.ts';
@@ -44,12 +43,8 @@ function panelsOf(result: DataResult): Panel[] {
     };
   });
   if (result.split?.kind === 'time') return panels;
-  // Among series sorted by size, the place of one that hides a value would tell its size.
-  const hides = ({ marks }: Panel) => marks.some(({ masked }) => masked);
-  const rank = (panel: Panel) => (panel.key === OTHERS ? 2 : hides(panel) ? 1 : 0);
-  return panels.toSorted(
-    (a, b) => rank(a) - rank(b) || (rank(a) === 1 ? (a.key < b.key ? -1 : Number(a.key > b.key)) : 0),
-  );
+  // « Autres » last.
+  return panels.toSorted((a, b) => Number(a.key === OTHERS) - Number(b.key === OTHERS));
 }
 
 /** One panel for each series, all on the same scale. */
@@ -105,8 +100,7 @@ export function describePanels(result: DataResult): string {
   const { format, unitName } = readingOf(result);
   const all = panels.flatMap(({ label, marks }) => marks.map((mark) => ({ ...mark, panel: label })));
   const shown = all.flatMap((mark) => (mark.value === null ? [] : [{ ...mark, value: mark.value }]));
-  const masked = all.filter((mark) => mark.masked).length;
-  const missing = all.length - shown.length - masked;
+  const missing = all.length - shown.length;
   const say = (word: string, sign: number) => {
     const [first] = shown.toSorted((a, b) => sign * (b.value - a.value));
     if (!first) return [];
@@ -117,15 +111,14 @@ export function describePanels(result: DataResult): string {
     `${panels.length} vignettes à la même échelle : ${panels.map(({ label }) => clean(label, 40)).join(', ')}.`,
     ...say('Maximum', 1),
     ...say('Minimum', -1),
-    ...(masked > 0 ? [`${count(masked, 'valeur protégée', 'valeurs protégées')}.`] : []),
     ...(missing > 0 ? [`${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`] : []),
   ].join(' ');
 }
 
 const isEmpty = ({ marks }: Panel) => valuesOf(marks).length === 0;
 // In the place of the marks. Null: it does not fit.
-function sentence(pen: Pen, { marks }: Panel, width: number, top: number, height: number): SvgNode[] | null {
-  const text = marks.some(({ masked }) => masked) ? PROTECTED : 'Non disponible';
+function sentence(pen: Pen, width: number, top: number, height: number): SvgNode[] | null {
+  const text = 'Non disponible';
   const lines = wrap(text, width, 2, pen.measure);
   if (lines.join(' ') !== text || lines.length * pen.line > height) return null;
   const first = top + (height - lines.length * pen.line) / 2 + ASCENT * pen.em;
@@ -170,7 +163,7 @@ function overTime(pen: Pen, look: Look, cells: Cells): SvgNode[] | null {
       );
       nodes.push(moved(0, offset, ticks));
     }
-    const words = isEmpty(panel) ? sentence(pen, panel, width, from, to - from) : null;
+    const words = isEmpty(panel) ? sentence(pen, width, from, to - from) : null;
     if (isEmpty(panel) && !words) return null;
     const grid = axis.ticks.map(({ value }) => `M0,${round(y(value))}H${round(width)}`).join('');
     nodes.push(
@@ -178,7 +171,7 @@ function overTime(pen: Pen, look: Look, cells: Cells): SvgNode[] | null {
         pen.write(0, ASCENT * em, names[i]?.[0] ?? '', { weight: 700 }),
         ...(words ?? [
           element('path', { d: grid, fill: 'none', stroke: theme.colors.line, 'stroke-width': 0.15 }),
-          ...drawMarks(pen, look, panel, { width, from, to, y }),
+          ...drawMarks(pen, look, panel, { width, y }),
           ...drawLabels(
             { ...pen, width },
             panel.marks,
@@ -195,7 +188,7 @@ function drawMarks(
   pen: Pen,
   look: Look,
   panel: Panel,
-  { width, from, to, y }: { width: number; from: number; to: number; y: (value: number) => number },
+  { width, y }: { width: number; y: (value: number) => number },
 ): SvgNode[] {
   const { kind, isStrong } = look;
   const { colors, series } = pen.theme;
@@ -203,11 +196,8 @@ function drawMarks(
   const step = width / marks.length;
   const x = (index: number) => (index + 0.5) * step;
   const colorOf = (strong: boolean) => (strong ? colors.accent : (series[0] as string));
-  const masked = marks.flatMap((mark, i) =>
-    mark.masked ? [{ x: i * step, y: from, width: step, height: to - from }] : [],
-  );
-  const missing = marks.flatMap(({ value, masked }, i) =>
-    value === null && !masked ? [cross(x(i), y(0) - 0.5 * pen.em, Math.min(pen.em, 2 * step))] : [],
+  const missing = marks.flatMap(({ value }, i) =>
+    value === null ? [cross(x(i), y(0) - 0.5 * pen.em, Math.min(pen.em, 2 * step))] : [],
   );
   const round_ = { 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
   const stroke = (d: string, color: string, weight: number) =>
@@ -264,7 +254,6 @@ function drawMarks(
   }
   const zero = `M0,${round(y(0))}H${round(width)}`;
   return [
-    ...(masked.length > 0 ? [hatch(masked, colors.muted)] : []),
     ...drawn,
     element('path', { d: zero, fill: 'none', stroke: colors.muted, 'stroke-width': 0.25 }),
     ...(missing.length > 0 ? [crosses(missing.join(''), colors.muted)] : []),
@@ -309,14 +298,11 @@ function byGroup(pen: Pen, look: Look, cells: Cells): SvgNode[] | null {
           names.map((name, at) => pen.write(0, center(at) + MIDDLE * em, name[0] ?? '')),
         ),
       );
-    const words = isEmpty(panel) ? sentence(pen, panel, width, from, step * groups.length) : null;
+    const words = isEmpty(panel) ? sentence(pen, width, from, step * groups.length) : null;
     if (isEmpty(panel) && !words) return null;
     const thickness = Math.min(0.62 * step, 9);
-    const masked = panel.marks.flatMap((mark, at) =>
-      mark.masked ? [{ x: start, y: center(at) - thickness / 2, width: length, height: thickness }] : [],
-    );
-    const missing = panel.marks.flatMap(({ value, masked }, at) =>
-      value === null && !masked ? [cross(x(0) + 0.6 * em, center(at), em)] : [],
+    const missing = panel.marks.flatMap(({ value }, at) =>
+      value === null ? [cross(x(0) + 0.6 * em, center(at), em)] : [],
     );
     const marks = panel.marks.flatMap((mark, at): SvgNode[] => {
       const { value } = mark;
@@ -360,7 +346,6 @@ function byGroup(pen: Pen, look: Look, cells: Cells): SvgNode[] | null {
       moved(left + column * (width + gapX), offset, [
         pen.write(0, ASCENT * em, titles[i]?.[0] ?? '', { weight: 700 }),
         ...(words ?? [
-          ...(masked.length > 0 ? [hatch(masked, theme.colors.muted)] : []),
           ...marks,
           element('path', { d: line_, fill: 'none', stroke: theme.colors.muted, 'stroke-width': 0.25 }),
           ...(missing.length > 0 ? [crosses(missing.join(''), theme.colors.muted)] : []),

@@ -6,6 +6,7 @@ import {
   indicatorSchema,
   publishResponseSchema,
   SKINS,
+  withPageThreshold,
 } from '@mapstudio/core';
 import { sql } from 'kysely';
 import { describe, expect, test } from 'vitest';
@@ -100,7 +101,6 @@ describeWithDatabase('the catalogue', () => {
     const createdAt = new Date(service.clock.now).toISOString();
     expect(await read(reader, 'indicator', 'repairs', 1)).toEqual({
       ...{ kind: 'indicator', id: 'repairs', version: 1, retired: false, createdAt },
-      raisedThreshold: false,
       content: REPAIRS,
     });
     expect((await settings(reader)).indicators).toEqual([renamed]);
@@ -131,6 +131,47 @@ describeWithDatabase('the catalogue', () => {
     ).toMatchObject(forbidden);
     expect(await count()).toBe(before);
     expect(await listed('repairs')).toBeDefined();
+  });
+  test('the threshold of any version protects its layer, that of a retired indicator too', async () => {
+    const at = (name: string) => `https://server.example/arcgis/rest/services/${name}/MapServer/0`;
+    const [lowered, gone, old, far] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()].map(at);
+    const reading = (layerUrl = '') => ({ source: { layerUrl, label: 'Suivi' } });
+    const first = fresh({ ...reading(lowered), disclosureThreshold: 11 });
+    await publish(dataManager, 'indicator', { base: null, content: first });
+    const second = { ...first, version: 2, disclosureThreshold: null };
+    await publish(dataManager, 'indicator', { base: from(first.id, 1), content: second });
+    const references = [{ id: 'all', label: 'Tout', level: null, ...reading(far) }];
+    const retired = fresh({ ...reading(gone), references, disclosureThreshold: 5 });
+    await publish(dataManager, 'indicator', { base: null, content: retired });
+    await retire(dataManager, retired.id, 1);
+    // Written by another version of the service, and nothing but its threshold can be read.
+    await insert('indicator', `i-${randomUUID()}`, 1, { ...reading(old), disclosureThreshold: 7 });
+    const { thresholds, protectedLayers } = await settings(reader);
+    const found = [lowered, gone, far, old].map(
+      (layer) => thresholds.find((one: { layer: string }) => one.layer === layer)?.threshold,
+    );
+    expect(found).toEqual([11, 5, 5, 7]);
+    // For the maps, with the indicator to sign for.
+    expect(protectedLayers).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({ url: lowered, indicator: first.id, threshold: 11 }),
+        expect.objectContaining({ url: gone, indicator: retired.id, threshold: 5 }),
+      ]),
+    );
+  });
+  test('a threshold that cannot be read closes its layer, for the figures and for the maps', async () => {
+    for (const written of [{ disclosureThreshold: '5' }, {}]) {
+      const layerUrl = `https://server.example/arcgis/rest/services/${randomUUID()}/MapServer/0`;
+      const id = `i-${randomUUID()}`;
+      const { disclosureThreshold: _, ...content } = REPAIRS;
+      await insert('indicator', id, 1, { ...content, ...written, id, source: { layerUrl, label: 'Suivi' } });
+      const { thresholds, protectedLayers } = await settings(reader);
+      const threshold = expect.toSatisfy((found: number) => found > 1e9);
+      expect(thresholds).toContainEqual({ layer: layerUrl, threshold });
+      expect(protectedLayers).toContainEqual(
+        expect.objectContaining({ url: layerUrl, indicator: id, threshold }),
+      );
+    }
   });
   test('without groups in the settings, nobody has a right', async () => {
     const own = startService(database, { config: { ...config, adminGroupId: null, dataGroupId: null } });
@@ -311,63 +352,72 @@ describeWithDatabase('the catalogue', () => {
     for (const body of [{}, { base: null, retired: true }, { base: 2, retired: 'yes' }])
       expect((await dataManager('POST', `/api/catalogue/indicator/${id}/retire`, body)).status).toBe(400);
   });
+  /** The threshold that applies to what an indicator reads. */
+  const appliedTo = async ({ source }: Indicator) =>
+    (await settings(reader)).thresholds.find((one: { layer: string }) => one.layer === source.layerUrl)
+      ?.threshold ?? null;
+  const alone = (disclosureThreshold: number | null) =>
+    fresh({
+      disclosureThreshold,
+      source: {
+        layerUrl: `https://server.example/arcgis/rest/services/${randomUUID()}/MapServer/0`,
+        label: 'Suivi',
+      },
+    });
   test.each([
     [5, 11, 11],
     [11, 5, 11],
     [null, 5, 5],
     [5, null, 5],
     [null, null, null],
-  ])('threshold %s, then %s: the first version is given with %s', async (asked, latest, applied) => {
-    const content = fresh({ disclosureThreshold: asked });
-    const { id } = content;
-    const next = { ...content, version: 2, name: 'Suite', disclosureThreshold: latest };
-    await publish(dataManager, 'indicator', { base: null, content });
-    await publish(dataManager, 'indicator', { base: from(id, 1), content: next });
-    const raisedThreshold = applied !== asked;
-    const given = { raisedThreshold, content: { ...content, disclosureThreshold: applied } };
-    const first = await read(reader, 'indicator', id, 1);
-    expect(first).toMatchObject(given);
-    expect(catalogueEntrySchema(indicatorSchema).parse(first)).toEqual(first);
-    // The last one is as it was published.
-    expect(await read(reader, 'indicator', id, 2)).toMatchObject({ raisedThreshold: false, content: next });
-    // Retired: the same rule.
-    await retire(dataManager, id, 2);
-    expect(await read(reader, 'indicator', id, 1)).toMatchObject({ ...given, retired: true });
-    // Nothing is written again.
-    const rows = await sql<{ content: unknown }>`select content from catalogue_entries
+  ])(
+    'threshold %s, then %s: %s applies, and each version is given as published',
+    async (asked, latest, applied) => {
+      const content = alone(asked);
+      const { id } = content;
+      const next = { ...content, version: 2, name: 'Suite', disclosureThreshold: latest };
+      await publish(dataManager, 'indicator', { base: null, content });
+      expect(await appliedTo(content)).toBe(asked);
+      await publish(dataManager, 'indicator', { base: from(id, 1), content: next });
+      expect(await appliedTo(content)).toBe(applied);
+      const first = await read(reader, 'indicator', id, 1);
+      expect(first).toMatchObject({ content });
+      expect(catalogueEntrySchema(indicatorSchema).parse(first)).toEqual(first);
+      expect(await read(reader, 'indicator', id, 2)).toMatchObject({ content: next });
+      // Retired: the same rule.
+      await retire(dataManager, id, 2);
+      expect(await read(reader, 'indicator', id, 1)).toMatchObject({ content, retired: true });
+      expect(await appliedTo(content)).toBe(applied);
+      // Nothing is written again.
+      const rows = await sql<{ content: unknown }>`select content from catalogue_entries
       where id = ${id} order by version`.execute(database);
-    expect(rows.rows.map((row) => row.content)).toEqual([content, next]);
-  });
-  test('only who publishes reads an old version as it was published', async () => {
-    const content = fresh({ disclosureThreshold: 5 });
-    const { id } = content;
-    await publish(dataManager, 'indicator', { base: null, content });
-    const next = { ...content, version: 2, disclosureThreshold: 11 };
-    await publish(dataManager, 'indicator', { base: from(id, 1), content: next });
-    const path = `/api/catalogue/indicator/${id}/1`;
-    expect(await dataManager('GET', `${path}?published=true`)).toMatchObject({
-      status: 200,
-      body: { raisedThreshold: true, content },
-    });
-    expect((await reader('GET', `${path}?published=true`)).status).toBe(403);
-    for (const query of ['published=false', 'published=', 'published=true&published=true'])
-      expect([query, (await dataManager('GET', `${path}?${query}`)).status]).toEqual([query, 400]);
-  });
+      expect(rows.rows.map((row) => row.content)).toEqual([content, next]);
+    },
+  );
   test('a last version that cannot be read still raises the threshold that it holds', async () => {
-    const content = fresh({ disclosureThreshold: 5 });
-    const { id } = content;
+    const content = alone(5);
+    const { id, source } = content;
     await insert('indicator', id, 1, content);
-    await insert('indicator', id, 2, { disclosureThreshold: 11 });
-    expect((await read(reader, 'indicator', id, 1)).content.disclosureThreshold).toBe(11);
-    // What is no threshold changes nothing.
-    await insert('indicator', id, 3, { disclosureThreshold: 'beaucoup' });
-    expect(await read(reader, 'indicator', id, 1)).toMatchObject({ raisedThreshold: false, content });
+    await insert('indicator', id, 2, { source, disclosureThreshold: 11 });
+    expect(await appliedTo(content)).toBe(11);
+    // One that is no number closes the layer.
+    await insert('indicator', id, 3, { source, disclosureThreshold: 'beaucoup' });
+    expect(await appliedTo(content)).toBeGreaterThan(1e9);
+  });
+  test('without its layer, the threshold of a version that cannot be read holds for every layer', async () => {
+    const content = alone(5);
+    await insert('indicator', content.id, 1, content);
+    await insert('indicator', content.id, 2, { disclosureThreshold: 11 });
+    const { thresholds } = await settings(reader);
+    const [applied] = withPageThreshold([{ indicator: content, spread: false }], thresholds);
+    expect(applied?.disclosureThreshold).toBeGreaterThanOrEqual(11);
+    await sql`delete from catalogue_entries where id = ${content.id}`.execute(database);
   });
   test('the entry of another kind raises nothing', async () => {
-    const content = fresh({ disclosureThreshold: 5 });
+    const content = alone(5);
     await publish(dataManager, 'indicator', { base: null, content });
-    await insert('subject', content.id, 9, { disclosureThreshold: 11 });
-    expect(await read(reader, 'indicator', content.id, 1)).toMatchObject({ raisedThreshold: false, content });
+    await insert('subject', content.id, 9, { source: content.source, disclosureThreshold: 11 });
+    expect(await appliedTo(content)).toBe(5);
   });
   test('retiring and publishing at once: neither is lost', async () => {
     for (let i = 0; i < 10; i++) {
@@ -416,7 +466,7 @@ describeWithDatabase('the catalogue', () => {
     const { body } = await reader('GET', '/api/catalogue/indicator');
     expect(body.items).toContainEqual({
       ...{ kind: 'indicator', id, version: 1, retired: false },
-      ...{ createdAt: expect.any(String), raisedThreshold: false, content: null },
+      ...{ createdAt: expect.any(String), content: null },
     });
     expect(catalogueEntrySchema(indicatorSchema).array().parse(body.items)).toEqual(body.items);
     expect((await reader('GET', `/api/catalogue/indicator/${id}/1`)).status).toBe(503);

@@ -35,6 +35,7 @@ export const TABS: readonly {
   { kind: 'subject', right: 'indicators' },
   { kind: 'indicator', right: 'indicators' },
   { kind: 'skin', right: 'settings' },
+  { kind: 'layer-policy', right: 'settings' },
 ];
 
 const UNTOUCHED = { aside: [], isTyped: false, isDirty: false, unsure: null };

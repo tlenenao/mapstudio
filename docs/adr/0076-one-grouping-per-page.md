@@ -1,0 +1,34 @@
+# ADR-76 · Petits effectifs : une seule répartition par page, et des groupes réunis
+
+- **Statut** : acceptée ; remplace [ADR-73](0073-masking-over-two-groupings.md) et précise [ADR-53](0053-disclosure-threshold.md).
+- **Contexte** : masquer une valeur après l'autre ne tenait pas à l'échelle d'une page. Un total, un second regroupement, une autre période ou une référence redonnaient souvent ce qui était masqué, et le choix même des valeurs masquées renseignait sur elles.
+- **Décision** : pour une source dont un indicateur a un seuil, et pour elle seule :
+  - **La demande est jugée avant toute lecture de données**, pour toute la page, d'après une liste fermée. Ce qui n'y est pas est refusé, et le refus ne dépend jamais des données. Une page demande une seule période, celle de la page, qui s'arrête hier ; un seul territoire, celui de la page ; une seule répartition ; une seule comparaison, avec une période qui ne la chevauche pas. Ni second regroupement, ni référence, ni nombre de valeurs différentes. Deux conditions différentes au plus, par exemple un taux et son dénominateur.
+  - **La liste des groupes est publique et ordonnée** : les entités d'un zonage, les périodes, ou les valeurs écrites dans le catalogue. Une ligne qui n'est dans aucun groupe va dans un dernier groupe, « hors liste ». Un groupe vide reste montré.
+  - **Des groupes voisins sont réunis au lieu d'être masqués.** Les mêmes groupes servent à toute la page. La liste est coupée après un groupe seulement si, de chaque côté, chaque cas possible (période, et combinaison des conditions) compte zéro ligne ou au moins le seuil. Si le total lui-même ne le permet pas, rien n'est montré, sans dire pourquoi.
+  - **Tout le reste est calculé après ce regroupement** : ordre, « Autres », parts, phrases, textes de remplacement.
+  - **Un seul seuil par source** : le plus grand de tout le catalogue, et non de la page. Comptent toutes les versions publiées, même retirées, de tous les indicateurs qui lisent la même couche. Un indicateur sans seuil sur une couche protégée est donc protégé. Au moins 7 si une étendue est demandée.
+  - **Un zéro incertain n'est pas montré.** Dès que des lignes sont hors liste, un groupe sans aucune ligne est « non disponible » : son code est peut-être écrit autrement. Si aucune zone n'a de ligne, la carte dit que les codes diffèrent.
+- **Pourquoi cela suffit** : toute valeur montrée est une somme de groupes réunis. Échanger des lignes à l'intérieur d'un groupe réuni ne change ni les coupures ni ce qui est montré. Les tests rejouent la règle sur le vrai code, essaient toutes les petites tables, et trouvent une fuite dès qu'une des conditions est retirée.
+- **Ce que la règle ne couvre pas** :
+  - Comparer deux pages, ou la même page à deux dates.
+  - Deux tables jumelles, ou la même couche à deux adresses : ce sont deux sources.
+  - La somme d'un champ qui vaut 0 ou 1 : c'est un effectif caché, que rien ne signale. Le compter avec une condition.
+  - Une moyenne, une somme ou un centile d'un groupe assez grand : une valeur extrême peut s'y deviner.
+  - Des groupes réunis disent que l'un des voisins est petit, sans dire lequel ni combien. Un zéro et un « tous » restent montrés.
+  - Un code en partie faux : si une partie des lignes d'une zone est hors liste, l'effectif de la zone est trop petit, et rien d'autre que le groupe « hors liste » ne le signale. Un taux de 0 % est celui des lignes connues. De même, sur une page limitée à la zone `Z03`, des lignes codées `z03` ne sont pas lues : la page montre 0, sans rien signaler, car elle ne demande que les lignes de sa zone.
+  - L'habillage d'une carte qui dessinerait la couche elle-même.
+- **Conséquences** :
+  - Une infographie déjà enregistrée s'ouvre sans rien perdre. Un bloc refusé dit ce qu'il faut retirer de la page, et l'export attend.
+  - Un regroupement qui n'est pas un zonage a besoin de la liste de ses valeurs dans le catalogue.
+  - Un bloc ne peut pas réunir les groupes d'une source protégée et ceux d'une autre source.
+  - **La carte d'une couche suit la règle de ses chiffres.** Une couche qui sert dans un indicateur dont les chiffres sont protégés est protégée, même si elle n'y est qu'une référence ou un dénominateur, et même si l'indicateur n'a pas de seuil à lui : `Outils` sans seuil, comparé à `Réparations` au seuil 5, ferme la carte des deux couches. La carte d'`Outils` s'ouvre en signant, sur `Outils`, l'indicateur sans seuil qui s'y compare, au seuil 5 ; y signer l'indicateur de `Réparations` ne l'ouvre pas. La couche d'un zonage, qui donne les contours et la population, n'est la source d'aucun indicateur et reste ouverte.
+  - Sur une couche, un seuil ne baisse plus : une valeur saisie trop haut y reste. Il en est de même pour les cartes : toutes les versions publiées protègent leur couche, et seule une signature l'ouvre. L'administration dit combien d'autres indicateurs sont touchés. Un seuil publié vaut pour une page déjà ouverte à sa prochaine ouverture.
+  - Les seuils sont relus à chaque ouverture (éditeur, lecture, versions comparées) et avant chaque export. Si l'un d'eux a monté, la page est jugée de nouveau et l'export n'est pas lancé : la personne relit la page, puis recommence. Si les seuils ne peuvent pas être relus, rien ne s'ouvre et rien n'est exporté, avec un message.
+  - Si l'adresse d'un indicateur protégé est illisible ou absente, son seuil vaut pour toutes les couches.
+  - Un seuil illisible ou absent du catalogue ferme sa couche, pour les chiffres et pour les cartes, jusqu'à ce que la donnée soit corrigée.
+  - Le centile de « Autres » est calculé sur les lignes, donc jamais refusé d'après les données.
+  - Le nombre de zones sans code, écrit sous un bloc, est celui de la table publique du zonage. Il ne dépend d'aucune ligne protégée, et reste donc montré.
+  - « Autres » par habitant n'est donné que si rien n'est hors liste : personne ne sait où habitent ces lignes, et le quotient serait faux.
+  - Les données sans seuil gardent toutes leurs possibilités.
+- **Écartées** : masquer des cellules (ADR-73) ; plusieurs répartitions par page, dont la preuve demande des conditions sur le catalogue que rien ne vérifie ; arrondir ou bruiter.

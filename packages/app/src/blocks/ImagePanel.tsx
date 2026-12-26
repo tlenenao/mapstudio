@@ -43,7 +43,8 @@ function Cropper({
   const [address, setAddress] = useState<string>();
   // While the pointer draws: the page changes once, at the end.
   const [drawn, setDrawn] = useState<Crop | null>(null);
-  const start = useRef<{ x: number; y: number; crop: Crop | null } | null>(null);
+  // Not in the state: the release may come before the move is drawn.
+  const start = useRef<{ x: number; y: number; crop: Crop | null; hasMoved: boolean } | null>(null);
   useEffect(() => {
     if (!(source instanceof Blob)) {
       const { width, height } = boxOfDrawing(source);
@@ -98,11 +99,15 @@ function Cropper({
         const point = at(event);
         const isInside =
           point.x >= x && point.x <= x + width && point.y >= y && point.y <= y + height && !isWhole;
-        start.current = { ...point, crop: isInside ? crop : null };
+        start.current = { ...point, crop: isInside ? crop : null, hasMoved: false };
       }}
-      onPointerMove={(event) => start.current && setDrawn(drag(event))}
+      onPointerMove={(event) => {
+        if (!start.current) return;
+        start.current.hasMoved = true;
+        setDrawn(drag(event));
+      }}
       onPointerUp={(event) => {
-        const next = drawn && drag(event);
+        const next = start.current?.hasMoved ? drag(event) : null;
         start.current = null;
         setDrawn(null);
         // A press without a move is not a crop.

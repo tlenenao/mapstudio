@@ -191,11 +191,13 @@ export function createSync(
     newId: () => string;
     username: string;
     tab: string;
+    /** Of a tab of this browser: that its page no longer exists. */
+    isGone: (tab: string) => Promise<boolean>;
     /** The frozen lines of the last composed document: the same object until the next one. */
     layout: () => FrozenLayout | null;
   },
 ): Sync {
-  const { api, drafts, now, newId, username, tab } = deps;
+  const { api, drafts, now, newId, username, tab, isGone } = deps;
   const listeners = new Set<() => void>();
 
   let base: DefinitionRecord | null = null;
@@ -494,12 +496,28 @@ export function createSync(
     later: null,
   });
 
+  /**
+   * The last page here wrote its tab in the draft, and may hold the lock although it is gone: after a reload, its
+   * last requests can arrive after the first ones of this page, or never. True once its lock is given back.
+   */
+  async function releaseGone(): Promise<boolean> {
+    try {
+      const last = ((await drafts.read(id, username)) as Partial<Draft> | undefined)?.tab;
+      if (!last || last === tab || !(await isGone(last))) return false;
+      await api.unlock(id, last);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const replaced = (turn: number) => turn !== opening || closed;
   async function reach(takeOver: boolean, turn: number): Promise<Outcome> {
     const check = () => {
       if (replaced(turn)) throw new OpeningReplaced();
     };
-    const { holder } = await api.lock(id, takeOver);
+    let { holder } = await api.lock(id, takeOver);
+    if (holder === 'other-tab' && !replaced(turn) && (await releaseGone()))
+      ({ holder } = await api.lock(id, takeOver));
     // Perhaps granted after the closing gave it back.
     if (closed) void api.unlock(id).catch(() => {});
     check();

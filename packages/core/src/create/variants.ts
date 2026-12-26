@@ -1,6 +1,7 @@
 import type { ChartInput, Question } from '../charts/index.ts';
 import { marksOf, valuesOf } from '../charts/points.ts';
 import { adviseCharts, availableCharts, shapeOf } from '../charts/registry.ts';
+import type { LayerThreshold } from '../disclosure/index.ts';
 import type { Angle } from '../facts/index.ts';
 import type { Template, Want } from '../layout/index.ts';
 import {
@@ -32,6 +33,8 @@ export type Catalogue = {
   // Without the retired ones, as the settings give them.
   indicators: readonly Indicator[];
   zonings: readonly Zoning[];
+  // Of every version, as the settings give them: the rule of a page depends on them.
+  thresholds: readonly LayerThreshold[];
   templates: readonly Template[];
 };
 // What the template wants of a block of data.
@@ -305,8 +308,6 @@ function formOf(question: Question, input: ChartInput, mayBeAlone: boolean): Cha
   const plain = grouping.kind === 'time' ? 'over-time' : 'who-leads';
   return adviseCharts(question, input)[0] ?? adviseCharts(plain, input)[0] ?? null;
 }
-// The data show the total, but it is that of the only masked group.
-const givesAway = ({ result }: ChartInput) => result.points.filter(({ masked }) => masked).length === 1;
 
 /** What a chart that is not a map shows, and of which groups. */
 function barsOf(block: Block): string | null {
@@ -339,7 +340,7 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     const isLeft = entity !== undefined || period !== undefined || figures.includes(indicator);
     const kind = block.type === 'chart' ? formOf(role.question, input, isLeft && !role.optional) : null;
     if (block.type === 'chart' && kind) return { ...block, kind };
-    if (role.optional || givesAway(input) || isLeft) return asIs;
+    if (role.optional || isLeft) return asIs;
     const { id, mode, alt, placement, data } = block;
     return { id, mode, alt, placement, ...figure(data) };
   };

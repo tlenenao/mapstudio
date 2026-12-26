@@ -44,6 +44,12 @@ Un filtre est pris **en entier ou pas du tout** : à moitié repris, il donnerai
 | `*` | Plus de 2 000 caractères : rien n'est lu |
 | `?` | Un paramètre inconnu dont le nom n'est pas montrable |
 
+## Ce que la création en fait
+
+- La couche désigne les sujets dont un indicateur est publié dessus. Un seul : il est choisi. Plusieurs : eux seuls sont proposés d'abord. Aucun : création ordinaire, et l'écran le dit.
+- Avec un seul sujet et un lieu connu, la création s'ouvre sur le choix du support.
+- **Le filtre n'est pas encore repris** : il est écarté en entier. Chaque étape le dit, avec ce sur quoi portent les chiffres.
+
 ## Sécurité
 
 N'importe qui peut fabriquer une telle adresse : elle propose un choix, elle n'ouvre aucun droit.
@@ -51,7 +57,7 @@ N'importe qui peut fabriquer une telle adresse : elle propose un choix, elle n'o
 - **Aucun jeton, aucune identité.** `token` est écarté comme tout paramètre inconnu ; l'application demande sa propre connexion.
 - **Aucune donnée personnelle.** Une adresse reste dans l’historique du navigateur et dans des journaux : ni nom, ni courriel, ni identifiant de personne, dans `code` comme dans `filter`. `readEntry` ne peut pas les reconnaître : c’est à l’application de ne pas les écrire. Le widget ne transmet le filtre que si son auteur l’a demandé.
 - **L'hôte de `layer` n'est pas vérifié ici** : `core` ne connaît pas la configuration. Trois contrôles sont ailleurs :
-  - l'écran qui reçoit l'adresse doit comparer la couche au Portal et à `trustedUrls` avant toute requête ; cet écran n'est pas encore écrit ;
+  - l'écran de création (`packages/app/src/create/flow.ts`) écarte une couche hors du Portal et de `trustedUrls` ; il ne lui adresse jamais de requête, il la compare seulement à celles des indicateurs publiés ;
   - `createTokenGate` (`packages/data/src/runtime/token.ts`) ne donne le jeton qu'à ces mêmes adresses ;
   - `connect-src`, dans les en-têtes du service (`packages/server/src/security.ts`), empêche le navigateur de joindre un autre hôte.
 - Un nom de champ a la forme d'un nom, mais rien ne dit ici qu'il existe : à l'accueil de vérifier champs et types sur la couche.

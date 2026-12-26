@@ -9,7 +9,6 @@ import {
   crosses,
   type DrawContext,
   element,
-  hatch,
   hollowBar,
   legend,
   message,
@@ -90,13 +89,8 @@ function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | 
   const points = marks.map(({ value }, i) => (value === null ? null : { x: x(i), y: y(value) }));
   type Point = (typeof points)[number];
   const isThere = (point: Point) => point !== null;
-  const bands = marks.flatMap(({ masked }, i) => {
-    if (!masked) return [];
-    const [from, to] = [Math.max(x(i - 0.5), 0), Math.min(x(i + 0.5), width)];
-    return [{ x: from, y: top, width: to - from, height: bottom - top }];
-  });
-  const gaps = marks.flatMap(({ value, masked }, i) =>
-    value === null && !masked
+  const gaps = marks.flatMap(({ value }, i) =>
+    value === null
       ? [
           cross(
             Math.min(Math.max(x(i), 0.2 * em), width - 0.2 * em),
@@ -113,7 +107,6 @@ function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | 
   return [
     ...written.nodes,
     element('path', { d: areaPath(points, y(0)), fill: tint(color, background) }),
-    ...(bands.length > 0 ? [hatch(bands, muted)] : []),
     ...(gaps.length > 0 ? [crosses(gaps.join(''), muted)] : []),
     element('path', {
       ...{ d: linePath(points), fill: 'none', stroke: color },
@@ -271,12 +264,10 @@ export function describeFigure(kind: FigureKind, label: string, input: ChartInpu
   if (kind === 'sparkline') {
     const marks = marksOf(result);
     const known = marks.filter(({ value }) => value !== null);
-    const masked = marks.filter((mark) => mark.masked).length;
     const { label: when, value } = known.at(-1) as (typeof known)[number];
     const text = formatNumber(value as number, { decimals: result.decimals, unit: clean(result.unit, 60) });
     said.push(`Courbe de ${known.length} valeurs, la dernière en ${clean(when, 100)} : ${text}.`);
-    if (masked > 0) said.push(`${masked} ${masked > 1 ? 'valeurs protégées' : 'valeur protégée'}.`);
-    const missing = marks.length - known.length - masked;
+    const missing = marks.length - known.length;
     if (missing > 0)
       said.push(`${missing} ${missing > 1 ? 'valeurs non disponibles' : 'valeur non disponible'}.`);
     return said.join(' ');

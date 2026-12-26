@@ -109,9 +109,25 @@ const budgets = [
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.
   {
-    screen: 'admin, a form open',
+    screen: 'admin, an indicator open',
     limit: 200,
-    modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+    modules: [
+      ...['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+      'src/admin/IndicatorCheck.tsx',
+    ],
+  },
+  {
+    screen: 'admin, the policy of a layer open',
+    limit: 200,
+    modules: [
+      ...['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+      'src/admin/PoliciesTab.tsx',
+    ],
+  },
+  {
+    screen: 'admin, a skin open',
+    limit: 200,
+    modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/themes/SkinForm.tsx'],
   },
   // Once the page has a map, without the SDK, which comes after it.
   {

@@ -131,6 +131,7 @@ function Demo() {
               return compositionOf(state.title, state.settled ?? state.problems);
             }}
             saving={saving}
+            renew={undefined}
             onSelect={(block) => selected.push(block)}
             onClose={() => setIsOpen(false)}
           />

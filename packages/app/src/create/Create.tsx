@@ -1,12 +1,12 @@
 import type { Entity, Zoning } from '@mapstudio/core';
 import { asksFor, variantsOf } from '@mapstudio/core';
-import type { DataClient } from '@mapstudio/data';
+import { createTrust, type DataClient } from '@mapstudio/data';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import type { DataSession } from '../data/open.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import { Unavailable, useAnswer } from '../SignedIn.tsx';
-import type { Session } from '../session.ts';
+import { firstSkinOf, type Session } from '../session.ts';
 import { createTexts as say } from '../texts/create.ts';
 import { texts } from '../texts.ts';
 import styles from './create.module.css';
@@ -16,6 +16,7 @@ import {
   catalogueOf,
   type Flow,
   firstPeriod,
+  leftOut,
   PERIODS,
   readFlow,
   STEPS,
@@ -57,16 +58,18 @@ function useEntityName(data: DataClient, zonings: readonly Zoning[], entity: Ent
   return { entities, name, isWaiting: entity !== null && rows === undefined };
 }
 
-function Steps({ session, firstSkin }: { session: DataSession; firstSkin: string }): ReactNode {
-  const { settings, data } = session;
+function Steps({ session }: { session: DataSession }): ReactNode {
+  const { settings, data, portalUrl } = session;
   const search = useSearch();
   const [, navigate] = useLocation();
-  const flow = useMemo(() => readFlow(search, settings), [search, settings]);
+  const flow = useMemo(
+    () => readFlow(search, settings, createTrust([portalUrl, ...settings.trustedUrls])),
+    [search, settings, portalUrl],
+  );
   const { subject, entity, format } = flow;
-  const isPlaceLeftOut = !entity && ['level', 'code'].some((key) => new URLSearchParams(search).has(key));
   const { entities, name, isWaiting } = useEntityName(data, settings.zonings, entity);
   const isKnown = entity === null || name !== undefined;
-  const last = !isKnown && !isWaiting ? 'place' : stepOf({ ...flow, back: null });
+  const last = subject && !isKnown && !isWaiting ? 'place' : stepOf({ ...flow, back: null });
   const asked = stepOf(flow);
   const step = STEPS.indexOf(asked) > STEPS.indexOf(last) ? last : asked;
 
@@ -117,7 +120,9 @@ function Steps({ session, firstSkin }: { session: DataSession; firstSkin: string
           <VariantStep
             // Nothing of another choice stays on the screen.
             key={search}
-            {...{ session, firstSkin, entityName: name, back: addressOf({ ...flow, back: 'place' }) }}
+            // Of the settings read since: a charter may have been published.
+            firstSkin={firstSkinOf(settings.skins)}
+            {...{ session, entityName: name, back: addressOf({ ...flow, back: 'place' }) }}
             choice={{ ...choice, format }}
           />
         )}
@@ -159,7 +164,10 @@ function Steps({ session, firstSkin }: { session: DataSession; firstSkin: string
               {say.titles[step]}
             </h1>
             <p className={styles.hint}>{say.hints[step]}</p>
-            {subject && isPlaceLeftOut && <p>{say.unknownPlace}</p>}
+            {leftOut(search, flow).map((what) => (
+              <p key={what}>{say.leftOut[what]}</p>
+            ))}
+            {flow.isFilterLeft && <p>{say.filterLeft(entity && { name: name ?? null })}</p>}
           </div>
           {shown()}
         </>
@@ -174,11 +182,7 @@ function Steps({ session, firstSkin }: { session: DataSession; firstSkin: string
 export default function Create({ session }: { session: Session }): ReactNode {
   const data = useAnswer(session.openData);
   if (data !== 'waiting')
-    return data.failed ? (
-      <Unavailable error={data.error} />
-    ) : (
-      <Steps session={data.value} firstSkin={session.firstSkin} />
-    );
+    return data.failed ? <Unavailable error={data.error} /> : <Steps session={data.value} />;
   return (
     <main>
       <p role="status">{texts.loading}</p>

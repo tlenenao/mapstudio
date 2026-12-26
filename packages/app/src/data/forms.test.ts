@@ -8,19 +8,16 @@ import {
   type DataPoint,
   type DataResult,
   describeChart,
-  describeTable,
   loadTable,
   neutralOptions,
   prepareCharts,
   renderChart,
-  renderTable,
   type SvgNode,
   svgToString,
 } from '@mapstudio/core';
 import { beforeAll, expect, test } from 'vitest';
 import { byMonth, contextOf, resultOf } from '../../../core/src/charts/testing/index.ts';
 import { chartInputOf, type Loaded } from './bindings.ts';
-import { togetherOf } from './together.ts';
 
 const context = contextOf(170, 120);
 const kinds = chartKindSchema.options;
@@ -139,40 +136,6 @@ test.each(kinds)(
 /** What a reader sees, without the marks: a position is not a figure. */
 const wordsOf = (node: SvgNode): string =>
   node.children.map((child) => (typeof child === 'string' ? child : ` ${wordsOf(child)} `)).join('');
-const figuresIn = (text: string) => new Set(text.match(/\d+/g)?.map(Number));
-const protectedIn = (loaded: Loaded, i: number): Loaded => ({
-  ...loaded,
-  others: loaded.others.map((other, at) =>
-    at === 0
-      ? {
-          ...other,
-          ...{ total: null, totalMasked: true as const },
-          points: other.points.map(({ key, label, ...one }, rank) =>
-            rank === i ? { key, label, value: null, masked: true as const } : { key, label, ...one },
-          ),
-        }
-      : other,
-  ),
-});
-test.each([...kinds, 'table'] as const)('%s: a group protected for one indicator is told by none', (kind) => {
-  for (const main of mains) {
-    const loaded = togetherOf(protectedIn(besideOf(main), 1));
-    const secrets = [main, ...besideOf(main).others].flatMap(({ points, total, series = [] }) => [
-      ...[total, points[1]?.value],
-      ...series.map((one) => one.points[1]?.value),
-    ]);
-    const input = chartInputOf(loaded, kind === 'table' ? neutralOptions() : optionsOf(kind));
-    const decor = { bars: true, arrows: true, heat: true, sparkline: true };
-    const said =
-      kind === 'table'
-        ? wordsOf(renderTable(input, decor, context)) + describeTable('', input, decor)
-        : wordsOf(renderChart(kind, input, context)) + describeChart(kind, input, context);
-    const figures = figuresIn(said);
-    expect(secrets.filter((value) => value != null && figures.has(value))).toEqual([]);
-    if (kind !== 'table' && USES[kind] !== 'needs-zones')
-      expect(chartProblems(kind, input)).toEqual(['all-masked']);
-  }
-});
 
 test.each([
   ['Son secteur', '', 'Son secteur', 'Moyenne simple'],

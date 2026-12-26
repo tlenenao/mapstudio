@@ -1,5 +1,6 @@
 import { formatNumber } from '../charts/numbers.ts';
 import { requestsIn } from '../create/requests.ts';
+import { type LayerThreshold, withPageThreshold } from '../disclosure/threshold.ts';
 import type { Definition, Indicator } from '../schema/index.ts';
 
 // Null: the data have nothing about it. Its page is there, and the synthesis says so.
@@ -17,7 +18,12 @@ export type AtlasBase = {
   definition: Definition;
   // With the versions that the definition names.
   catalogue: {
-    indicators: readonly Pick<Indicator, 'id' | 'version' | 'decimals' | 'disclosureThreshold'>[];
+    indicators: readonly Pick<
+      Indicator,
+      'id' | 'version' | 'decimals' | 'disclosureThreshold' | 'source' | 'references'
+    >[];
+    // Of the whole catalogue: an indicator without a threshold may read a layer that another one protects.
+    thresholds: readonly LayerThreshold[];
   };
 };
 // Lines on one page.
@@ -46,11 +52,11 @@ function checkIndicators({ definition, catalogue }: AtlasBase, options: AtlasOpt
   const found = [...(indicator === null ? [] : [indicator]), ...read].map((ref) => {
     const one = catalogue.indicators.find(({ id, version }) => `${id}@${version}` === ref);
     if (!one) throw new RangeError(`the catalogue does not have the indicator ${ref}`);
-    if (one.disclosureThreshold !== null)
-      throw new RangeError('an atlas cannot show data that have a threshold');
-    return one;
+    return { indicator: one, spread: false };
   });
-  return indicator === null ? 0 : (found[0]?.decimals ?? 0);
+  if (withPageThreshold(found, catalogue.thresholds).some((one) => one.disclosureThreshold !== null))
+    throw new RangeError('an atlas cannot show data that have a threshold');
+  return indicator === null ? 0 : (found[0]?.indicator.decimals ?? 0);
 }
 
 export const MAX_VOLUME_PAGES = 300;

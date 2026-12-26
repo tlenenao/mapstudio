@@ -111,6 +111,9 @@ export function EntryList({
               <li key={entry.id} className={styles.item}>
                 <div>
                   <strong>{name}</strong>
+                  {entry.content && 'layer' in entry.content && (
+                    <div className={styles.help}>{entry.content.layer}</div>
+                  )}
                   <div className={styles.help}>
                     {say.details(entry.version, momentOf(entry.createdAt, now))}
                     {entry.retired && ` · ${say.retired}`}

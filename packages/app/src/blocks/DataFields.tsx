@@ -373,11 +373,7 @@ export function OtherFields({
             data.with.splice(i, 1, ...(next === none ? [] : [next]));
           })
         }
-        description={
-          i > 0
-            ? ''
-            : [fields.othersDrawnBy, others.length > 0 ? fields.wholeFirst : ''].filter(Boolean).join('\n')
-        }
+        description={i > 0 ? '' : fields.othersDrawnBy}
       />
     );
   });
