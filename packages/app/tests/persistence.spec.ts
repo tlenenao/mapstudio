@@ -749,6 +749,17 @@ test.describe('the editor', () => {
       .poll(() => JSON.stringify(service.find(ID).definition.pages.map(({ blocks }) => blocks.length)))
       .toBe('[3,1]');
   });
+  test('keeps the last letters typed across a reload at once', async ({ page, service }) => {
+    await edit(page);
+    await page.getByRole('button', { name: 'Titre', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
+    await page.keyboard.type('La suite');
+    await page.reload();
+    await expect(block(page, 'intro').first()).toBeVisible();
+    await expect(page.locator('[data-block]').filter({ hasText: 'La suite' }).first()).toBeVisible();
+    await online(page);
+    await expect.poll(() => JSON.stringify(service.find(ID).definition)).toContain('La suite');
+  });
   // The browser orders nothing between the last requests of a page and the first ones of the next.
   test('a reload whose last requests arrive late: the change is there, and the page is still editable', async ({
     page,

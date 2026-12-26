@@ -241,6 +241,43 @@ export const TEMPLATES: readonly Template[] = [
   ),
 ];
 
+const evenGrid = template(
+  'grid',
+  'Grille équilibrée',
+  'overview',
+  [Infinity, Infinity, Infinity],
+  {
+    // Side by side over the main slot, which keeps the whole width.
+    tall: () => under(2, rows(3, figures(7), 0, 'main')),
+    square: () => under(2, rows(3, figures(7), 0, 'main')),
+    // A low page has no height to give: the figures are under the title, beside the rest.
+    wide: (isEmpty, count) => {
+      const body = rows(0, 'main', 2, 'side');
+      if (isEmpty('hero')) return underLow(count, body);
+      return rows(0, cols(4, rows(count > 8 ? 3 : 2, 'banner', 0, 'hero'), 0, body), 1, 'footer');
+    },
+    strip: () => strip(4, rows(2.4, 'hero', 0, 'side'), 0, 'main'),
+  },
+  [],
+  TWO,
+);
+/** The grid of the new pages. Those of `grid@1` keep it, and nothing moves on them. */
+export const EVEN_GRID: Template = {
+  ...evenGrid,
+  ref: 'grid@2',
+  // It expects nothing: a block goes to the slot of its type.
+  wants: [],
+  preferred: (block, shape) =>
+    // On a high page, a map leads the rest over the whole width.
+    block.type === 'map' && shape === 'tall' ? { cols: 12, rows: 6 } : evenGrid.preferred(block, shape),
+  least: (block, shape) => {
+    const isStrip = shape === 'strip';
+    if (block.type === 'kpi') return { cols: isStrip ? 1 : 2, rows: shape === 'wide' ? 1.6 : 1 };
+    const { cols } = evenGrid.preferred(block, shape);
+    return isStrip && block.type !== 'text' ? { cols, rows: 2 } : { cols: Math.ceil(cols / 2), rows: 1 };
+  },
+};
+
 // Large enough beside a figure that takes half of the page.
 const LARGER = 1.5;
 /** The size of a text, which this template may write larger. */
@@ -260,7 +297,7 @@ export const roleOf = (definition: Definition, role: TextRole): TextRole =>
   role === 'takeaways' && templateIn(definition).even ? 'body' : role;
 
 export const templateOf = (ref: string): Template | null =>
-  [...TEMPLATES, GRID_TEMPLATE].find((one) => one.ref === ref) ?? null;
+  [...TEMPLATES, EVEN_GRID, GRID_TEMPLATE].find((one) => one.ref === ref) ?? null;
 /** One that is gone is shown in the grid. The definition keeps its name. */
 export const templateIn = ({ template: { ref } }: Definition): Template => templateOf(ref) ?? GRID_TEMPLATE;
 
