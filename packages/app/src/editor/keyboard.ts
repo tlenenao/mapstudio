@@ -82,6 +82,8 @@ export type CommandContext = {
   shown: Pick<Composition, 'definition' | 'layout'>;
   /** Null until it is loaded: a page without a detached block has no use for it. */
   free?: Pick<typeof import('./free.ts'), 'runFree'> | null;
+  /** For several blocks. Null out of the advanced mode, where one alone is selected. */
+  many?: Pick<typeof import('./many.ts'), 'runMany' | 'removedText'> | null;
   announce: (text: string) => void;
   // Null: no block is left, the page takes the focus.
   focus: (id: string | null) => void;
@@ -89,7 +91,7 @@ export type CommandContext = {
 
 export function runCommand(
   command: Exclude<Command, { kind: 'zoom' }>,
-  { store, shown, free, announce, focus }: CommandContext,
+  { store, shown, free, many, announce, focus }: CommandContext,
 ): void {
   const { history, page, selection, readOnly, isHeld, change, undo, redo, select } = store.getState();
   const { definition } = history;
@@ -145,10 +147,15 @@ export function runCommand(
   }
   const block = id === undefined ? undefined : blockOf(definition, id);
   if (!block) return;
+  const isMany = selection.length > 1;
 
   if (command.kind === 'delete') {
     change(actions.remove, (draft) => removeBlocks(draft, selection));
-    sayAndGoOn(says.removed(nameOf(block)));
+    sayAndGoOn((isMany && many?.removedText(selection.length)) || says.removed(nameOf(block)));
+    return;
+  }
+  if (isMany) {
+    many?.runMany(command, { store, announce });
     return;
   }
   const { placement } = block;

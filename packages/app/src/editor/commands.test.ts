@@ -13,7 +13,14 @@ function setup() {
     author: { kind: 'person', name: 'Amber' },
     onChange: () => {},
   });
-  const context: PaletteContext = { store, run: vi.fn(), zoom: vi.fn(), openExport: vi.fn() };
+  const context: PaletteContext = {
+    store,
+    run: vi.fn(),
+    zoom: vi.fn(),
+    openExport: vi.fn(),
+    many: null,
+    announce: vi.fn(),
+  };
   const found = (typed: string) => commandsFor(typed, context).map(({ id }) => id);
   return { store, context, found };
 }
@@ -80,4 +87,18 @@ test('each one does what it says', () => {
   ]);
   expect(vi.mocked(context.zoom).mock.calls).toEqual([['in'], ['out'], ['actual'], ['fit']]);
   expect(vi.mocked(context.openExport as () => void).mock.calls).toEqual([['b'], []]);
+});
+
+test('several blocks have the commands of all, and those of the advanced mode only in it', async () => {
+  const { store, context, found } = setup();
+  store.getState().select(['a', 'b']);
+  expect(found('bloc')).toEqual(['delete', 'deselect']);
+  context.many = await import('./ManyLayer.tsx');
+  expect(found('')).toEqual(expect.arrayContaining(['select-all', 'duplicate', 'copy', 'copy-style']));
+  expect(found('style')).toEqual(['copy-style']);
+  store.getState().select(['a']);
+  COMMANDS.find(({ id }) => id === 'copy-style')?.run(context);
+  expect(found('style')).toEqual(['copy-style', 'apply-style']);
+  store.getState().setReadOnly(true);
+  expect(found('')).not.toContain('duplicate');
 });

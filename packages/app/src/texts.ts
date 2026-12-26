@@ -306,6 +306,7 @@ export const texts = {
     toAutomatic: 'Revenir au texte automatique',
     side: 'Réglages',
     advanced: 'Avancé',
+    many: (count: number) => `${count} blocs sélectionnés`,
     sources: 'Sources',
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',

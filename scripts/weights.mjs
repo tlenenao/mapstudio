@@ -200,6 +200,13 @@ const budgets = [
     modules: ['src/editor/Handles.tsx', 'src/editor/PlacementFields.tsx'],
     with: editor,
   },
+  // Several blocks: to select, to align and to copy them.
+  {
+    screen: 'advanced mode, several blocks',
+    limit: 12,
+    modules: ['src/editor/ManyLayer.tsx', 'src/editor/ArrangeBar.tsx'],
+    with: [...editor, 'src/editor/Handles.tsx', 'src/editor/PlacementFields.tsx'],
+  },
   // Once Ctrl+K is pressed.
   {
     screen: 'palette of commands',

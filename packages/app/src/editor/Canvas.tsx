@@ -83,6 +83,8 @@ type Step = {
   at: Rect;
   // When the gesture turns it.
   rotation?: number;
+  // The other blocks that move with it.
+  others?: ReadonlyMap<string, Pick<Step, 'at'>>;
   marks: readonly Rect[];
   write: (() => void) | null;
 };
@@ -98,6 +100,8 @@ const loadFreezeDialog = () => import('../editions/FreezeDialog.tsx');
 const loadPagesBar = () => import('./PagesBar.tsx');
 // Once the page has a detached block.
 const loadFree = () => import('./Handles.tsx');
+// In the advanced mode.
+const loadMany = () => import('./ManyLayer.tsx');
 const loadPreview = () => import('../export/PrintPreview.tsx');
 
 function hide(marks: Element) {
@@ -154,6 +158,7 @@ export function Canvas({
   const selection = useStore(store, (state) => state.selection);
   const readOnly = useStore(store, (state) => state.readOnly);
   const editing = useStore(store, (state) => state.editing);
+  const isAdvanced = useStore(store, (state) => state.isAdvanced);
   const current = useStore(store, (state) => state.page);
   const [zoom, setZoom] = useState(1);
   const scroller = useRef<HTMLDivElement>(null);
@@ -275,6 +280,16 @@ export function Canvas({
       () => announce(texts.blocks.notLoaded),
     );
   }, [hasFree, readOnly, free, announce]);
+  // For several blocks at once.
+  const [ofMany, setMany] = useState<Awaited<ReturnType<typeof loadMany>> | null>(null);
+  useEffect(() => {
+    if (!isAdvanced || ofMany) return;
+    loadMany().then(
+      (loaded) => setMany(loaded),
+      () => announce(texts.blocks.notLoaded),
+    );
+  }, [isAdvanced, ofMany, announce]);
+  const many = isAdvanced ? ofMany : null;
 
   const focus = useCallback((id: string | null) => {
     const frame = id && overlay.current?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
@@ -285,12 +300,12 @@ export function Canvas({
       runCommand(command, {
         store,
         shown: { definition: shown.current.composition.definition, layout: shown.current.layout },
-        free,
+        ...{ free, many },
         announce,
         focus: focuses ? focus : () => {},
       });
     },
-    [store, announce, focus, free],
+    [store, announce, focus, free, many],
   );
   useEffect(() => {
     const view = scroller.current;
@@ -377,14 +392,15 @@ export function Canvas({
   useEffect(() => () => gesture.current?.cancel(), []);
 
   const select = (id: string) => {
-    if (store.getState().selection[0] === id) return;
+    const { selection } = store.getState();
+    if (selection.length === 1 && selection[0] === id) return;
     store.getState().select([id]);
     announce(placeOf(store.getState().history.definition, id));
   };
 
   const [TextEditor, setTextEditor] = useState<typeof TextEditorComponent | null>(null);
   const isWaiting = editing !== null && !TextEditor;
-  const [first] = selection;
+  const first = selection.length === 1 ? selection[0] : undefined;
   // The one chosen is live, and moves only while it is chosen.
   const isMap = first !== undefined && blockOf(definition, first)?.type === 'map';
   useEffect(() => {
@@ -509,6 +525,28 @@ export function Canvas({
               },
       };
     }
+    // On the lines of the page and of the blocks that do not move.
+    const snapTo = (box: Rect, moving: readonly string[]) => {
+      const line = 1 / (shown.current.zoom * PX_PER_MM);
+      const others = Object.entries(layout.rects).flatMap(([other, rect]) =>
+        moving.includes(other) ? [] : [uprightOf(other, rect)],
+      );
+      const { dx, dy, guides } = snap(box, [{ x: 0, y: 0, width, height }, ...others], SNAP_PX * line);
+      const marks = guides.map(({ axis, position }) =>
+        axis === 'x'
+          ? { x: position - line / 2, y: 0, width: line, height }
+          : { x: 0, y: position - line / 2, width, height: line },
+      );
+      return { dx, dy, marks };
+    };
+    // As the eye sees it, when it is turned.
+    const uprightOf = (other: string, rect: Rect) => {
+      const placement = blockOf(definition, other)?.placement;
+      const rotation = placement?.mode === 'free' ? placement.rotation : 0;
+      return free && rotation !== 0 ? free.boundsOf({ rect, rotation }) : rect;
+    };
+    if (many && store.getState().selection.length > 1)
+      return many.moveStep({ store, announce }, id, from, by, snapTo);
     const says = () => announce(placeOf(store.getState().history.definition, id));
     const near = { ...from, x: from.x + by.x, y: from.y + by.y };
     if (block.placement.mode === 'grid') {
@@ -522,26 +560,12 @@ export function Canvas({
         },
       };
     }
-    // As the eye sees it, when it is turned.
-    const uprightOf = (other: string, rect: Rect) => {
-      const placement = blockOf(definition, other)?.placement;
-      const rotation = placement?.mode === 'free' ? placement.rotation : 0;
-      return free && rotation !== 0 ? free.boundsOf({ rect, rotation }) : rect;
-    };
-    const line = 1 / (shown.current.zoom * PX_PER_MM);
-    const others = Object.entries(layout.rects).flatMap(([other, box]) =>
-      other === id ? [] : [uprightOf(other, box)],
-    );
     const kept = clampFree(definition, near);
-    const aligned = snap(uprightOf(id, kept), [{ x: 0, y: 0, width, height }, ...others], SNAP_PX * line);
-    const at = clampFree(definition, { ...kept, x: kept.x + aligned.dx, y: kept.y + aligned.dy });
+    const { dx, dy, marks } = snapTo(uprightOf(id, kept), [id]);
+    const at = clampFree(definition, { ...kept, x: kept.x + dx, y: kept.y + dy });
     return {
       at,
-      marks: aligned.guides.map(({ axis, position }) =>
-        axis === 'x'
-          ? { x: position - line / 2, y: 0, width: line, height }
-          : { x: 0, y: position - line / 2, width, height: line },
-      ),
+      marks,
       write: () => {
         change(actions.move, (draft) => moveFreeBlock(draft, id, at.x, at.y));
         says();
@@ -551,7 +575,8 @@ export function Canvas({
 
   const begin = (event: PointerEvent<HTMLElement>, id: string, kind: 'move' | 'resize' | FreeKind) => {
     if (!event.isPrimary || event.button !== 0) return;
-    select(id);
+    if (kind !== 'move' || !store.getState().selection.includes(id)) select(id);
+    const { selection: ids } = store.getState();
     const sheet = overlay.current;
     const frame = sheet?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
     const spots = marks.current;
@@ -578,11 +603,16 @@ export function Canvas({
         ? stepOf(id, kind, from, { x: point.x - start.x, y: point.y - start.y }, point, keys)
         : null;
     };
+    const placeIn = (step: Step, one: string): Place | undefined =>
+      one === id ? step : step.others?.get(one);
     gesture.current = track(event.nativeEvent, frame, {
       frame(pointer) {
         const step = stepAt(pointer);
         if (!step) return;
-        put(id, step);
+        for (const one of ids) {
+          const place = placeIn(step, one);
+          if (place) put(one, place);
+        }
         show(spots, step.marks);
       },
       end(pointer) {
@@ -591,17 +621,20 @@ export function Canvas({
         const step = pointer && stepAt(pointer);
         step?.write?.();
         const { definition } = store.getState().history;
-        if (step && store.getState().history !== history) {
-          const drop = { ...step, age: ages.current.of.get(definition) ?? 0 };
-          dropped.current.set(id, drop);
-          // No page will come: back to its place on the last one.
-          settled().catch(() => {
-            if (dropped.current.get(id) !== drop) return;
-            dropped.current.delete(id);
-            put(id, null);
-          });
+        for (const one of ids) {
+          const place = step && placeIn(step, one);
+          if (place && store.getState().history !== history) {
+            const drop = { ...place, age: ages.current.of.get(definition) ?? 0 };
+            dropped.current.set(one, drop);
+            // No page will come: back to its place on the last one.
+            settled().catch(() => {
+              if (dropped.current.get(one) !== drop) return;
+              dropped.current.delete(one);
+              put(one, null);
+            });
+          }
+          put(one, dropped.current.get(one) ?? null);
         }
-        put(id, dropped.current.get(id) ?? null);
       },
     });
   };
@@ -735,7 +768,8 @@ export function Canvas({
         aria-pressed={isSelected}
         // The editor laid over it takes its place.
         tabIndex={isTyped ? -1 : undefined}
-        onFocus={() => select(id)}
+        // Among several, the focus goes from block to block, and the selection stays.
+        onFocus={() => (many && selection.length > 0) || select(id)}
         onClick={() => select(id)}
         onDoubleClick={() => open(id)}
         onKeyDown={(event) => {
@@ -746,7 +780,7 @@ export function Canvas({
         onPointerDown={(event) => begin(event, id, 'move')}
       >
         {isBlank && <span className={styles.invitation}>{invitation}</span>}
-        {isSelected && !isTyped && !readOnly && block.placement.mode === 'grid' && (
+        {id === first && !isTyped && !readOnly && block.placement.mode === 'grid' && (
           <span
             className={styles.handle}
             data-handle
@@ -756,7 +790,7 @@ export function Canvas({
             }}
           />
         )}
-        {free && isSelected && !isTyped && !readOnly && block.placement.mode === 'free' && (
+        {free && id === first && !isTyped && !readOnly && block.placement.mode === 'free' && (
           <free.Handles
             {...{ rect, rotation, zoom }}
             turns={block.type !== 'map'}
@@ -808,7 +842,6 @@ export function Canvas({
       );
     });
   // Slow to render, and the same at each press of a key on the page.
-  const alone = selection.length === 1 ? selection[0] : undefined;
   const toolbar = useMemo(() => {
     const { zoom: labels, tools } = texts.editor;
     // Never disabled: a button that goes out under the focus loses it.
@@ -845,8 +878,8 @@ export function Canvas({
           {/* Of the block selected: the bar of the page is the one it has. Its room is kept: another line in the bar
               would move the page under the pointer, or the block that has the focus out of a small window. */}
           {saving && (
-            <span style={{ visibility: alone === undefined ? 'hidden' : undefined }}>
-              <Button onPress={() => openExport(alone)}>{exportTexts.openBlock}</Button>
+            <span style={{ visibility: first === undefined ? 'hidden' : undefined }}>
+              <Button onPress={() => openExport(first)}>{exportTexts.openBlock}</Button>
             </span>
           )}
           <Button onPress={openPreview}>{exportTexts.preview}</Button>
@@ -858,7 +891,7 @@ export function Canvas({
         </div>
       </Toolbar>
     );
-  }, [run, zoomBy, zoom, saving, openExport, openPreview, alone]);
+  }, [run, zoomBy, zoom, saving, openExport, openPreview, first]);
   return (
     <>
       {toolbar}
@@ -872,6 +905,8 @@ export function Canvas({
             run: (command) => run(command, true),
             zoom: zoomBy,
             openExport: saving && openExport,
+            many,
+            announce,
           }}
           asking={palette.asking}
           onClose={() => setPalette(null)}
@@ -956,6 +991,15 @@ export function Canvas({
                       <div className={styles.mark} data-marker />
                       <div className={styles.mark} data-marker />
                     </div>
+                    {many && (
+                      <many.ManyLayer
+                        {...{ layout, width }}
+                        writing={{ store, announce }}
+                        keeps={KEEPS_KEYS}
+                        origin={freezing}
+                        run={(command) => run(command, true)}
+                      />
+                    )}
                   </div>
                 }
               />

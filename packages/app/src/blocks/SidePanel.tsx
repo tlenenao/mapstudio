@@ -75,15 +75,7 @@ const loadTables = () => import('../import/TablePanel.tsx');
 const loadPlacement = () => import('../editor/PlacementFields.tsx');
 const loadPagePanel = () => import('../panel/PagePanel.tsx');
 
-// Of the person, on this computer: never in the document.
-const ADVANCED = 'mapstudio:advanced';
-const isAdvancedKept = () => {
-  try {
-    return localStorage.getItem(ADVANCED) !== null;
-  } catch {
-    return false;
-  }
-};
+const loadArrange = () => import('../editor/ArrangeBar.tsx');
 
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
 export function SidePanel({
@@ -127,7 +119,9 @@ export function SidePanel({
 }): ReactNode {
   const definition = useStore(store, ({ history }) => history.definition);
   const readOnly = useStore(store, (state) => state.readOnly);
-  const selected = useStore(store, ({ selection }) => selection[0]);
+  // The settings are those of one block.
+  const selected = useStore(store, ({ selection }) => (selection.length === 1 ? selection[0] : undefined));
+  const count = useStore(store, ({ selection }) => selection.length);
   const editing = useStore(store, (state) => state.editing);
   const page = useStore(store, (state) => state.page);
   const side = useRef<HTMLElement>(null);
@@ -147,16 +141,7 @@ export function SidePanel({
   // Without the forms of chart, which many pages never need.
   useEffect(() => void loadPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
-  const [isAdvanced, setIsAdvanced] = useState(isAdvancedKept);
-  const toggleAdvanced = () => {
-    setIsAdvanced(!isAdvanced);
-    try {
-      if (isAdvanced) localStorage.removeItem(ADVANCED);
-      else localStorage.setItem(ADVANCED, '1');
-    } catch {
-      // Refused by the browser: closed again at the next load.
-    }
-  };
+  const isAdvanced = useStore(store, (state) => state.isAdvanced);
   // The dialog of the tables. `edited`: one of the page.
   const [tables, setTables] = useState<{ edited: string | null } | null>(null);
   // Asked for: the text alternative of the block selected.
@@ -579,7 +564,19 @@ export function SidePanel({
       {isChoosing && choosing.type === 'chart' && picker()}
       {isChoosing && choosing.type === 'map' && session && mapPicker(session, choosing.into)}
       {isChoosing && choosing.type === 'qr' && newQr()}
-      {!readOnly && !isChoosing && !block && pagePanel()}
+      {!readOnly && !isChoosing && count === 0 && pagePanel()}
+      {!readOnly &&
+        !isChoosing &&
+        count > 1 &&
+        section(
+          'many',
+          texts.blocks.many(count),
+          <OnDemand load={loadArrange} notLoaded={texts.blocks.notLoaded}>
+            {({ ArrangeBar }) => (
+              <ArrangeBar {...{ store, announce }} onLeave={() => side.current?.focus()} />
+            )}
+          </OnDemand>,
+        )}
       {!readOnly &&
         !isChoosing &&
         isData(block) &&
@@ -605,7 +602,7 @@ export function SidePanel({
       {!readOnly && !isChoosing && session && isObjectBlock(block) && objectPanel(block, session)}
       {!readOnly && !isChoosing && block && (
         <>
-          <Button aria-expanded={isAdvanced} onPress={toggleAdvanced}>
+          <Button aria-expanded={isAdvanced} onPress={() => store.getState().setAdvanced(!isAdvanced)}>
             {texts.blocks.advanced}
           </Button>
           {isAdvanced && (
