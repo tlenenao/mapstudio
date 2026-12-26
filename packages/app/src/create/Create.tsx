@@ -1,7 +1,7 @@
 import type { Entity, Zoning } from '@mapstudio/core';
 import { asksFor, variantsOf } from '@mapstudio/core';
 import { createTrust, type DataClient } from '@mapstudio/data';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import type { DataSession } from '../data/open.ts';
 import { OnDemand } from '../OnDemand.tsx';
@@ -26,6 +26,10 @@ import {
 import { PlaceStep } from './PlaceStep.tsx';
 import { dataOf, loadLayers, loadVariants, Preload } from './preload.ts';
 import { SubjectStep } from './SubjectStep.tsx';
+
+const loadModel = () => import('../models/UseModel.tsx');
+// Beside the subjects: without it, they still lead to a page.
+const ModelList = lazy(() => import('../models/ModelList.tsx').catch(() => ({ default: () => null })));
 
 // The keyboard and the screen readers follow from one step to the next.
 const focus = (heading: HTMLElement | null) => heading?.focus();
@@ -170,17 +174,31 @@ function Steps({ session }: { session: DataSession }): ReactNode {
           {shown()}
         </>
       )}
+      {(step === 'subject' || !subject) && (
+        <Suspense>
+          <ModelList auth={session.auth} />
+        </Suspense>
+      )}
       {isPlaced &&
         pages.map((page) => <Preload key={page.template.ref} session={session} definition={page} />)}
     </main>
   );
 }
 
-/** From a subject to an infographic open in the editor. The address holds every answer. */
+/** From a subject, or a model, to an infographic open in the editor. The address holds every answer. */
 export default function Create({ session }: { session: Session }): ReactNode {
   const data = useAnswer(session.openData);
+  const model = new URLSearchParams(useSearch()).get('model');
+  if (data !== 'waiting' && data.failed) return <Unavailable error={data.error} />;
+  if (data !== 'waiting' && model === null) return <Steps session={data.value} />;
   if (data !== 'waiting')
-    return data.failed ? <Unavailable error={data.error} /> : <Steps session={data.value} />;
+    return (
+      <main className={styles.screen}>
+        <OnDemand load={loadModel} notLoaded={say.notLoaded}>
+          {({ default: UseModel }) => <UseModel key={model} id={model ?? ''} session={data.value} />}
+        </OnDemand>
+      </main>
+    );
   return (
     <main>
       <p role="status">{texts.loading}</p>
