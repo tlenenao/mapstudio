@@ -1,0 +1,113 @@
+.board {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--ms-space-3);
+  padding: var(--ms-space-4);
+
+  & h1 {
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--ms-text-title);
+  }
+  & p {
+    margin: 0;
+  }
+  & > [role="presentation"] {
+    justify-self: stretch;
+  }
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-2);
+  justify-self: stretch;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-2) var(--ms-space-3);
+
+  & label {
+    display: flex;
+    align-items: center;
+    gap: var(--ms-space-2);
+    min-height: 2rem;
+  }
+}
+.help,
+.seen {
+  color: var(--ms-color-muted);
+  font-size: var(--ms-text-small);
+}
+.picture,
+.blank {
+  box-sizing: border-box;
+  width: 100%;
+  height: 12rem;
+  border: 1px solid var(--ms-color-line);
+  background: var(--ms-color-hover);
+}
+.picture {
+  object-fit: contain;
+}
+.blank {
+  display: grid;
+  place-items: center;
+  color: var(--ms-color-muted);
+  font-size: var(--ms-text-small);
+}
+.waiting,
+.ready,
+.review,
+.failed {
+  justify-self: start;
+  padding: 0 var(--ms-space-2);
+  border-radius: var(--ms-radius);
+  font-size: var(--ms-text-small);
+}
+.waiting {
+  background: var(--ms-color-hover);
+}
+.ready {
+  background: var(--ms-color-info);
+  color: var(--ms-color-on-info);
+}
+.review {
+  background: var(--ms-color-warning);
+  color: var(--ms-color-on-warning);
+}
+.failed {
+  background: var(--ms-color-error);
+  color: var(--ms-color-on-error);
+}
+.told {
+  font-size: var(--ms-text-small);
+}
+.export {
+  display: grid;
+  gap: var(--ms-space-3);
+
+  & p,
+  & ul {
+    margin: 0;
+  }
+  & progress {
+    width: 100%;
+    accent-color: var(--ms-color-primary);
+  }
+}
+.preview {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 45vh;
+}
+.host {
+  position: absolute;
+  visibility: hidden;
+  contain: strict;
+}

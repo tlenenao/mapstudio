@@ -31,7 +31,7 @@ function Holder({ session: { auth } }: { session: Session }) {
       {isOpen && (
         <Launch
           client={client}
-          plan={plan}
+          create={() => client.create(plan)}
           onStarted={(id) => {
             setStarted(id);
             setIsOpen(false);

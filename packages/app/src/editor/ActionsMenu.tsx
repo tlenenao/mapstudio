@@ -40,6 +40,11 @@ const ACTIONS: readonly Action[] = [
     isOffered: ({ jobs }) => jobs,
   },
   {
+    ...{ id: 'series', label: texts.series, needs: 'own' },
+    load: () => import('../series/SeriesLaunch.tsx'),
+    isOffered: ({ jobs }) => jobs,
+  },
+  {
     ...{ id: 'model', label: texts.saveModel, needs: 'edit' },
     load: () => import('../models/SaveModel.tsx'),
   },

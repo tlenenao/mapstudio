@@ -2,6 +2,7 @@ import type { Auth } from '@mapstudio/auth';
 import type { NoticeList } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'wouter';
 import { download, fileNameOf } from '../export/file.ts';
 import { jobNews } from '../jobs/useJob.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
@@ -18,6 +19,7 @@ type Notice = NoticeList['items'][number];
 function textOf({ kind, detail, result }: Notice): string {
   if (kind === 'job-done') {
     if (!result) return say.doneAndGone;
+    if (result.series) return say.doneSeries(result.title);
     return result.file ? say.done(result.title) : say.doneWithoutFile(result.title);
   }
   if (kind === 'job-failed') {
@@ -156,6 +158,11 @@ export default function Notices({ auth }: { auth: Auth }): ReactNode {
                     >
                       {jobTexts.progress.download}
                     </Button>
+                  )}
+                  {result?.series && (
+                    <Link href={`/s/${result.series}`} aria-label={say.boardOne(result.title)}>
+                      {say.board}
+                    </Link>
                   )}
                 </li>
               );

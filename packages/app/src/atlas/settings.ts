@@ -36,9 +36,13 @@ export function zoningsOf(definition: Definition, { zonings, indicators }: Offer
 export function refusalOf({ access, definition }: DefinitionRecord, offered: Offered): string | null {
   if (access !== 'own') return say['not-own'];
   if (undrawnIn(definition)) return say.pages;
-  if (pagesOf(definition, offered, []) === 'protected') return say.protected;
+  if (isProtected(definition, offered)) return say.protected;
   return zoningsOf(definition, offered).length === 0 ? say['no-zoning'] : null;
 }
+
+/** A small count hidden for one entity could be found again with the others. */
+export const isProtected = (definition: Definition, offered: Offered): boolean =>
+  pagesOf(definition, offered, []) === 'protected';
 
 function pagesOf(definition: Definition, { indicators, thresholds }: Offered, entities: readonly Entity[]) {
   const options = {

@@ -2,6 +2,7 @@ export const texts = {
   actions: 'Actions',
   editions: 'Éditions',
   atlas: 'Créer un atlas…',
+  series: 'Créer une série…',
   saveModel: 'Enregistrer comme modèle…',
   panelNotLoaded: 'Cette fenêtre n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
   title: 'Versions',

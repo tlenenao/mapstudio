@@ -1,0 +1,260 @@
+import { SERIES_DAYS, type Series, type SeriesItem } from '@mapstudio/core';
+import { Banner, Button, type Card, CardGrid } from '@mapstudio/ui';
+import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'wouter';
+import Launch from '../jobs/Launch.tsx';
+import { isOver, jobNews, useJob } from '../jobs/useJob.ts';
+import { codeOf, createRequest } from '../persistence/api.ts';
+import { createJobsClient } from '../persistence/jobs.ts';
+import { createSeriesClient, type SeriesClient } from '../persistence/series.ts';
+import { SignOut } from '../SignOut.tsx';
+import { problemOf } from '../save/cause.tsx';
+import { dateOf } from '../save/moment.ts';
+import type { Session } from '../session.ts';
+import { seriesTexts } from '../texts/series.ts';
+import { texts } from '../texts.ts';
+import { toldOf } from './advice.ts';
+import type { ExportAllProps } from './ExportAll.tsx';
+import { markSeen, readSeen } from './seen.ts';
+import styles from './series.module.css';
+
+const say = seriesTexts.board;
+const stateOf = ({ state, definition }: SeriesItem) =>
+  (state === 'ready' || state === 'review') && !definition ? say.gone : say.states[state];
+
+function Thumbnail({
+  client,
+  series,
+  item,
+}: {
+  client: SeriesClient;
+  series: string;
+  item: SeriesItem;
+}): ReactNode {
+  const { n, hasThumbnail } = item;
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!hasThumbnail) return;
+    const stop = new AbortController();
+    let made: string | null = null;
+    client.thumbnail(series, n, stop.signal).then(
+      (picture) => {
+        if (stop.signal.aborted) return;
+        made = URL.createObjectURL(picture);
+        setUrl(made);
+      },
+      // Its name and its state are there without it.
+      () => {},
+    );
+    return () => {
+      stop.abort();
+      if (made) URL.revokeObjectURL(made);
+      setUrl(null);
+    };
+  }, [client, series, n, hasThumbnail]);
+  if (!url) return <div className={styles.blank}>{say.noPicture}</div>;
+  return <img className={styles.picture} src={url} alt={say.named(item.name, stateOf(item))} />;
+}
+
+/** The pages of a series, as they come: what each one is worth, those to look at, and their export together. */
+export default function Board({ id, session }: { id: string; session: Session }): ReactNode {
+  const { auth, jobs: hasJobs } = session;
+  const [{ client, jobs }] = useState(() => {
+    const request = createRequest({ auth, fetch, tab: crypto.randomUUID() });
+    return { client: createSeriesClient(request), jobs: createJobsClient(request) };
+  });
+  const [, navigate] = useLocation();
+  const [series, setSeries] = useState<Series | null>(null);
+  const [failure, setFailure] = useState<unknown>(null);
+  const [turn, setTurn] = useState(0);
+  const again = useCallback(() => setTurn((count) => count + 1), []);
+  const [isReview, setIsReview] = useState(false);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [seen] = useState(() => readSeen(id));
+  const [retried, setRetried] = useState<number | null>(null);
+  const [ExportAll, setExportAll] = useState<ComponentType<ExportAllProps> | null>(null);
+  const [message, setMessage] = useState('');
+
+  // The job that fills it, whichever it is: its own, or that of a page made again.
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [asks, setAsks] = useState(0);
+  useEffect(() => {
+    const look = () => setAsks((count) => count + 1);
+    jobNews.addEventListener('change', look);
+    return () => jobNews.removeEventListener('change', look);
+  }, []);
+  // `asks` looks again.
+  useEffect(() => {
+    if (!hasJobs) return;
+    const stop = new AbortController();
+    jobs.active(stop.signal).then(
+      (job) => {
+        if (!stop.signal.aborted && job?.series === id) setJobId(job.id);
+      },
+      () => {},
+    );
+    return () => stop.abort();
+  }, [jobs, id, hasJobs, asks]);
+  const { job } = useJob(jobs, jobId);
+  const isRunning = job !== null && !isOver(job);
+  const moment = job ? `${job.id} ${job.state} ${job.done}` : '';
+
+  // `moment`, `turn`: a page was made since.
+  useEffect(() => {
+    let isLast = true;
+    client.read(id).then(
+      (read) => {
+        if (!isLast) return;
+        setSeries(read);
+        setFailure(null);
+      },
+      (error) => isLast && setFailure(error),
+    );
+    return () => {
+      isLast = false;
+    };
+  }, [client, id, moment, turn]);
+
+  const open = (definition: string) => {
+    markSeen(id, definition);
+    navigate(`/e/${definition}`);
+  };
+  const retry = useMemo(
+    () => (retried === null ? null : () => client.retry(id, retried)),
+    [client, id, retried],
+  );
+  const started = useCallback((job: string) => {
+    setJobId(job);
+    setRetried(null);
+  }, []);
+  const closeRetry = useCallback(() => {
+    setRetried(null);
+    again();
+  }, [again]);
+
+  const problem = failure
+    ? problemOf(failure, say.notRead, <Button onPress={again}>{say.again}</Button>)
+    : null;
+  if (!series)
+    return (
+      <main className={styles.board}>
+        <h1>{seriesTexts.board.grid}</h1>
+        <Link href="/">{say.home}</Link>
+        {codeOf(failure) === 'not-found' ? (
+          <p role="alert">{say.notFound}</p>
+        ) : problem ? (
+          <Banner tone="error" action={problem.action}>
+            {problem.text}
+          </Banner>
+        ) : (
+          <p role="status">{texts.loading}</p>
+        )}
+      </main>
+    );
+
+  const { items } = series;
+  const review = items.filter(({ state, definition }) => state === 'review' && definition);
+  const shown = isReview ? review : items;
+  const picked = items.filter(({ n, definition }) => definition && chosen.has(`${n}`));
+  const cards = shown.map((item): Card => {
+    const { n, name, definition } = item;
+    const state = stateOf(item);
+    return {
+      ...{ id: `${n}`, label: say.named(name, state), isChoosable: definition !== null },
+      content: (
+        <>
+          <Thumbnail key={definition} client={client} series={id} item={item} />
+          <strong>{name}</strong>
+          <span className={styles[item.state]}>{state}</span>
+          {definition && seen.has(definition) && <span className={styles.seen}>{say.seen}</span>}
+          {definition || item.state === 'failed'
+            ? toldOf(item).map((told) => (
+                <span key={told} className={styles.told}>
+                  {told}
+                </span>
+              ))
+            : null}
+          {definition && (
+            <Button aria-label={say.openOne(name)} onPress={() => open(definition)}>
+              {say.open}
+            </Button>
+          )}
+          {!definition && hasJobs && !isRunning && (
+            <Button aria-label={say.retryOne(name)} onPress={() => setRetried(n)}>
+              {say.retry}
+            </Button>
+          )}
+        </>
+      ),
+    };
+  });
+  const openExport = () => {
+    setMessage('');
+    import('./ExportAll.tsx').then(
+      (loaded) => setExportAll(() => loaded.default),
+      () => setMessage(say.notLoaded),
+    );
+  };
+  return (
+    <main className={styles.board}>
+      <header className={styles.header}>
+        <h1>{series.title.trim() || say.untitled}</h1>
+        <SignOut auth={auth} />
+      </header>
+      <Link href="/">{say.home}</Link>
+      <p>{say.about(dateOf(series.createdAt), SERIES_DAYS)}</p>
+      <p role="status">{say.made(items.filter(({ definition }) => definition).length, items.length)}</p>
+      {problem && (
+        <Banner tone="error" action={problem.action}>
+          {problem.text}
+        </Banner>
+      )}
+      <div className={styles.tools}>
+        <label>
+          <input type="checkbox" checked={isReview} onChange={({ target }) => setIsReview(target.checked)} />
+          {say.review(review.length)}
+        </label>
+        <Button
+          onPress={() =>
+            setChosen(chosen.union(new Set(shown.flatMap((one) => (one.definition ? [`${one.n}`] : [])))))
+          }
+        >
+          {say.all}
+        </Button>
+        <Button onPress={() => setChosen(new Set())}>{say.none}</Button>
+        <Button variant="primary" isDisabled={picked.length === 0} onPress={openExport}>
+          {say.export}
+        </Button>
+        <span role="status">{say.chosen(picked.length)}</span>
+      </div>
+      {message && <Banner tone="error">{message}</Banner>}
+      <p className={styles.help}>
+        {say.keys} {say.maps}
+      </p>
+      {shown.length === 0 ? (
+        <p>{say.noneToReview}</p>
+      ) : (
+        <CardGrid
+          label={say.grid}
+          items={cards}
+          chosen={chosen}
+          onChoose={setChosen}
+          onOpen={(n) => {
+            const definition = items.find((item) => `${item.n}` === n)?.definition;
+            if (definition) open(definition);
+          }}
+        />
+      )}
+      {retry && <Launch client={jobs} create={retry} onStarted={started} onClose={closeRetry} />}
+      {ExportAll && (
+        <ExportAll
+          {...{ session, client, series, items: picked }}
+          onClose={() => {
+            setExportAll(null);
+            again();
+          }}
+        />
+      )}
+    </main>
+  );
+}
