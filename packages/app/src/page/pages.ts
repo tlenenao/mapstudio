@@ -141,7 +141,7 @@ export async function composePages(
     const old = parts.get(page.id) ?? before?.get(page.id);
     // The page alone of before is the first one of now, or another.
     const last =
-      old?.composition ?? (previous && pageOf(previous.definition).id === page.id ? previous : null);
+      old?.composition ?? (previous && pageOf(previous.definition, 0).id === page.id ? previous : null);
     const composition =
       old && same(old.input, own) && !isToRetry(old.composition)
         ? old.composition

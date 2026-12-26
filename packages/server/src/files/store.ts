@@ -53,7 +53,8 @@ export type KeptFile = { id: string; sha256: string; size: number };
 type Files = SelectQueryBuilder<Database, 'files', { id: string }>;
 /** A few of those that `which` keeps. Returns their number: to ask again until there are none. */
 export async function removeFiles(db: Kysely<Database>, which: (files: Files) => Files): Promise<number> {
-  const some = which(db.selectFrom('files').select('id')).limit(REMOVED_AT_ONCE);
+  // In one order, as a transfer takes them: neither then waits for the other for ever.
+  const some = which(db.selectFrom('files').select('id')).orderBy('id').limit(REMOVED_AT_ONCE).forUpdate();
   const { numDeletedRows } = await db.deleteFrom('files').where('id', 'in', some).executeTakeFirstOrThrow();
   return Number(numDeletedRows);
 }
@@ -85,6 +86,19 @@ export function createFiles({ database, now, newId }: Pick<Dependencies, 'databa
     let [filled, count, total, isBegun] = [0, 0, 0, false];
     let failure: unknown = null;
 
+    /** Since it was begun, its infographic may have been given to someone else: the file goes with it. */
+    async function ownerNow(trx: Kysely<Database>): Promise<string> {
+      if (file.definition === null) return file.owner;
+      const row = await trx
+        .selectFrom('definitions')
+        .select('owner')
+        .where('id', '=', file.definition)
+        // Held until the end: a transfer waits for this file, and takes it.
+        .forShare()
+        .executeTakeFirst();
+      if (!row) throw new ApiFailure('unavailable', { reason: 'FILE_LOST' });
+      return row.owner;
+    }
     async function store(db: Kysely<Database>): Promise<void> {
       if (filled === 0) return;
       const bytes = piece.subarray(0, filled);
@@ -130,17 +144,18 @@ export function createFiles({ database, now, newId }: Pick<Dependencies, 'databa
         if (failure) throw failure;
         if (total === 0 || (size !== undefined && total !== size))
           throw new ApiFailure('unavailable', { reason: 'FILE_SIZE' });
+        const owner = await ownerNow(trx);
         await store(trx);
         // One at a time for each person: two sent together would both take the last place.
-        await sql`select pg_advisory_xact_lock(hashtextextended(${`files/${file.owner}`}, 0))`.execute(trx);
+        await sql`select pg_advisory_xact_lock(hashtextextended(${`files/${owner}`}, 0))`.execute(trx);
         const sha256 = hash.digest('hex');
         const { numUpdatedRows } = await trx
           .updateTable('files')
-          .set({ sha256, size: total, edition_id: file.edition, expires_at: file.expiresAt })
+          .set({ owner, sha256, size: total, edition_id: file.edition, expires_at: file.expiresAt })
           .where('id', '=', id)
           .executeTakeFirstOrThrow();
         if (numUpdatedRows !== 1n) throw new ApiFailure('unavailable', { reason: 'FILE_LOST' });
-        if ((await used(file.owner, trx)) > MAX_TOTAL_BYTES) throw new ApiFailure('storage-quota');
+        if ((await used(owner, trx)) > MAX_TOTAL_BYTES) throw new ApiFailure('storage-quota');
         return { id, sha256, size: total };
       },
       async drop(): Promise<void> {

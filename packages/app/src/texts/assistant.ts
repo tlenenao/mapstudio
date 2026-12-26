@@ -34,7 +34,7 @@ export const angles: Record<Angle, string> = {
   reference: 'référence complète',
 };
 
-function periodText(period: Period): string {
+export function periodText(period: Period): string {
   switch (period.kind) {
     case 'last-complete':
       return periods[period.unit].toLowerCase();
@@ -79,6 +79,16 @@ export const panel = {
   stop: 'Arrêter',
   close: 'Fermer l’assistant',
   unproven: 'Phrase de l’assistant, non vérifiée.',
+  noFact: 'Les données de la page ne le disent pas.',
+  early: 'Les données de la page n’étaient pas encore arrivées. Redemandez dans un instant.',
+  failed:
+    'Des données de la page ne sont pas arrivées. Rechargez l’application, puis redemandez. Si cela recommence, prévenez la personne qui gère MapStudio.',
+  changed: 'Les données ont changé depuis : cette phrase ne parle pas de la page affichée.',
+  arriving: 'Les données de la page arrivent : cette phrase parle de celles d’avant.',
+  choices: 'Réponses proposées',
+  lasting: 'Ce texte ne changera pas avec les données.',
+  outdated:
+    'Un texte cite un chiffre que la page proposée ne donne pas. Retirez ce texte, ou refaites votre demande.',
   proposal: 'Proposition',
   incomplete: 'La proposition est incomplète. Appliquez-la, puis demandez la suite.',
   asksNext: 'L’assistant demandera ensuite :',
@@ -114,6 +124,7 @@ export const labels = {
   addData: (type: DataBlock['type'], indicator: string, kind: ChartKind | null) =>
     `Ajouter le ${type === 'kpi' ? 'chiffre clé' : 'graphique'} « ${indicator} »${kind ? ` ${into(kind)}` : ''}`,
   addText: (role: WrittenRole) => `Ajouter ${written[role]}`,
+  writeText: (name: string) => `Écrire le texte de « ${name} »`,
   remove: (name: string) => `Supprimer « ${name} »`,
   removeSeveral: (count: number) => `Supprimer ${count} blocs`,
   move: (name: string, slot: SlotId) => `Déplacer « ${name} » dans l’emplacement ${slots[slot]}`,
@@ -137,9 +148,9 @@ export const labels = {
   pagePeriod: (period: Period) => `Période de la page : ${periodText(period)}`,
   pageEntity: 'Changer l’entité de la page',
   noPageEntity: 'Ne plus limiter la page à une entité',
-  // `missing`: the angle that was asked for, and that this subject cannot have.
-  create: (subject: string, angle: Angle, missing: Angle | null) =>
-    `Remplacer toute la page, textes compris, par « ${subject} » : ${angles[angle]}${missing ? ` (« ${angles[missing]} » n’est pas possible pour ce thème)` : ''}`,
+  // `missing`: the angle that was asked for, and that this subject cannot have. `isOfSeveral`: the document has other pages.
+  create: (subject: string, angle: Angle, missing: Angle | null, isOfSeveral: boolean) =>
+    `Remplacer toute la page, textes compris, par « ${subject} » : ${angles[angle]}${isOfSeveral ? ', avec la période, l’entité et le format du document' : ''}${missing ? ` (« ${angles[missing]} » n’est pas possible pour ce thème)` : ''}`,
   andOthers: (label: string, count: number) =>
     `${label}, et ${count > 1 ? `${count} autres changements` : 'un autre changement'}`,
   several: (count: number) => `${count} changements de l’assistant`,

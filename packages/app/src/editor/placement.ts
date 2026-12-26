@@ -19,7 +19,7 @@ export type Span = { cols: number; rows: number };
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 /** The page that holds a block. */
 export const pageWith = (definition: Definition, id: string): Page =>
-  definition.pages.find(({ blocks }) => blocks.some((block) => block.id === id)) ?? pageOf(definition);
+  definition.pages.find(({ blocks }) => blocks.some((block) => block.id === id)) ?? pageOf(definition, 0);
 const find = (draft: Definition, id: string) => pageWith(draft, id).blocks.find((block) => block.id === id);
 
 // Beyond its slot, a size would change nothing on the page.
@@ -27,7 +27,7 @@ export function clampSpan(
   definition: Definition,
   slot: SlotId,
   { cols, rows }: Span,
-  page = pageOf(definition),
+  page = pageOf(definition, 0),
 ): Span {
   const area = slotsOf(page, templateIn(definition), definition.parameters.format)[slot];
   // A slot that gave its place away has no cells, and one may end within a cell.

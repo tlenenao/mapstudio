@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { type AnyLayer, nameLayers } from './facts.ts';
+import { type AnyLayer, factsOf, nameLayers } from './facts.ts';
 
 type Written = { id?: string; type?: string; title?: string; url?: string };
 let openings = 0;
@@ -40,4 +40,29 @@ test('two layers that nothing tells apart are never taken for the one that was a
   const { ids, twins } = open([roads, zones, roads]);
   expect(twins).toEqual([true, false, true]);
   expect(ids).not.toContain(name);
+});
+test('the opacity of the groups is told apart from that of the layer', () => {
+  const at = (opacity: number) => ({
+    ...{ visible: true, opacity, minScale: 0, maxScale: 0, place: 0, filter: null, renderer: null },
+    labels: { labelingInfo: null, labelsVisible: true },
+  });
+  const layer = { type: 'feature', id: 'a' } as unknown as AnyLayer;
+  expect(factsOf(layer, 'a', at(0.5), [at(0.5), at(0.8)], null)).toMatchObject({ opacity: 0.2, above: 0.4 });
+  expect(factsOf(layer, 'a', at(0.5), [], null)).toMatchObject({ opacity: 0.5, above: 1 });
+});
+
+test('a group draws nothing but its layers, which are judged one by one', () => {
+  const sublayersOf = (layer: object) =>
+    factsOf(
+      { visible: true, opacity: 1, title: '', ...layer } as unknown as AnyLayer,
+      'g',
+      undefined,
+      [],
+      null,
+    ).sublayers;
+  expect(sublayersOf({ type: 'group', layers: [zones] })).toEqual([]);
+  // Nobody can say what it draws.
+  expect(sublayersOf({ type: 'group', layers: [] })).toBeNull();
+  expect(sublayersOf({ type: 'group' })).toBeNull();
+  expect(sublayersOf({ type: 'wms', layers: [zones] })).toBeNull();
 });

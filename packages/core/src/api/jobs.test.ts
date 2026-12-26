@@ -76,7 +76,7 @@ test('an atlas with maps: one template for each, without a token anywhere', () =
   const drawn = (original: unknown) => ({ ...print, seen: { ...seen, layers: [{ facts, original }] } });
   expect(accepts(atlas(drawn({ type: 'simple' })))).toBe(true);
   // In a group, or added by its setting.
-  const all = [{ facts: { ...facts, group: 'g', isOn: true, added: true }, original: null }];
+  const all = [{ facts: { ...facts, group: 'g', isOn: true, added: true, above: 0.5 }, original: null }];
   expect(accepts(atlas({ ...print, seen: { ...seen, layers: all } }))).toBe(true);
   expect(accepts(atlas(drawn({ url: 'https://a.example/x?token=abc' })))).toBe(false);
 });

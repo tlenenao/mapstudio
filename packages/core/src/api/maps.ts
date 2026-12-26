@@ -22,6 +22,7 @@ const layerFactsSchema: z.ZodType<LayerFacts> = z.strictObject({
   isOn: z.exactOptional(z.boolean()),
   added: z.exactOptional(z.literal(true)),
   opacity: z.exactOptional(z.number().min(0).max(1)),
+  above: z.exactOptional(z.number().min(0).max(1)),
   scales: z.exactOptional(z.strictObject({ min: scale, max: scale })),
   problem: z
     .enum(['forbidden', 'sign-in-needed', 'redirected', 'missing', 'unreachable', 'unsupported'])

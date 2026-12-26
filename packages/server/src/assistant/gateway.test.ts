@@ -293,9 +293,9 @@ const FACT: Fact = {
 };
 // The facts of `sampleContext` with all that this one can fill.
 const FACTS = [{ id: 'f1', kind: FACT.kind, indicator: 'repairs@1', holes: holesOf(FACT) }];
-test('the seven examples of the prompt are valid answers for the sample page', () => {
+test('the eight examples of the prompt are valid answers for the sample page', () => {
   const [system] = messagesOf(turnOf());
-  expect(EXAMPLES).toHaveLength(7);
+  expect(EXAMPLES).toHaveLength(8);
   for (const { request, reply } of EXAMPLES) {
     const text = JSON.stringify(reply);
     expect(system?.content).toContain(`${request}\n${text}`);
@@ -307,6 +307,8 @@ test('a text of the examples is one of the allowed sentences, or has no gap and 
   const allowed = shapesFor('f1', FACT.kind, holesOf(FACT));
   const kinds = EXAMPLES.flatMap(({ reply: { say, result } }) => {
     const texts = result.kind === 'ask' ? [say, result.question, ...result.choices] : [say];
+    if (result.kind === 'act')
+      texts.push(...result.actions.flatMap((action) => (action.do === 'write-text' ? action.text : [])));
     return texts.map((text) => {
       const filled = fillHoles(text, new Map([['f1', FACT]]));
       if ('problem' in filled) throw new Error(`${filled.problem}: ${text}`);
@@ -323,7 +325,7 @@ test('a text of the examples is one of the allowed sentences, or has no gap and 
 });
 test('the application accepts the sentences of the recordings', () => {
   for (const { text } of RECORDINGS)
-    expect(fillHoles(JSON.parse(text).say, new Map()), text).toHaveProperty('written');
+    expect(fillHoles(JSON.parse(text).say, new Map([['f1', FACT]])), text).toHaveProperty('written');
 });
 test('the rule on the two kinds of text comes with an example of each', () => {
   const rules = messagesOf(turnOf())[0]?.content.split('Exemples, pour une autre page')[0] ?? '';

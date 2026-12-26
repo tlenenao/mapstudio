@@ -1,5 +1,13 @@
-import { type Action, type Fact, type Known, type TurnRequest, turnRequestSchema } from '@mapstudio/core';
-import { HOSTILE, sampleContext } from '@mapstudio/core/testing';
+import {
+  type Action,
+  type Fact,
+  fillHoles,
+  type Known,
+  plainText,
+  type TurnRequest,
+  turnRequestSchema,
+} from '@mapstudio/core';
+import { HOSTILE, sampleContext, sampleMapContext } from '@mapstudio/core/testing';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiFailure } from '../persistence/api.ts';
 import { type Ask, createConversation, type Keys, SILENCE_MS, type Talk, talk } from './turns.ts';
@@ -515,6 +523,71 @@ test('a key that stands for something else in another turn: each action and each
   expect(states.some((state) => state.status === 'thinking' && state.say === end.say)).toBe(true);
   // The second look applies the first actions: it needs their keys, and only those.
   expect(look.mock.calls[1]?.[1].entities).toEqual(new Map(Object.entries(seen[0]?.entities ?? {})));
+});
+const factOf = (name: string): Fact => ({
+  ...{ id: `change:${name}`, kind: 'change', indicator: 'repairs@1', word: 'up', sense: 'neutral' },
+  ...{ subject: { name, sentence: null }, provisional: false, score: 1 },
+  values: {
+    change: { kind: 'number', value: 12, unit: '%', decimals: 0 },
+    compared: { kind: 'name', text: 'previous-period' },
+  },
+});
+test('a text that is too long once filled is asked for again', async () => {
+  const text = '{f1.subject} : {f1.direction} de {f1.change} {f1.compared}';
+  const write: Action = { do: 'write-text', block: 'title-1', text };
+  const { look, calls, deps } = setup(
+    acting('Bien.', [write]),
+    acting('Bien.', [{ ...write, text: 'Les ateliers' }]),
+  );
+  look.mockResolvedValue({
+    ...known({ facts: FACTS }),
+    facts: new Map([['f1', factOf('Réparations '.repeat(8))]]),
+  });
+  const end = await talk('x', deps);
+  expect(end).toMatchObject({ status: 'proposed', actions: [{ text: 'Les ateliers' }] });
+  // Only the browser knows how long the sentence is, and it does not say more.
+  expect(calls[1]?.repair?.problems).toEqual([{ code: 'too-long', path: '/result/actions/0/text' }]);
+  expect(JSON.stringify(calls)).not.toContain('Réparations Réparations');
+});
+test('a text of the page names the fact of its own turn', async () => {
+  const write: Action = { do: 'write-text', block: 'title-1', text: 'Les ateliers' };
+  const holes: Action = { ...write, text: '{f1.subject} : {f1.direction} de {f1.change} {f1.compared}' };
+  const { look, deps } = setup(acting('Bien.', [holes], true), acting('Ensuite.', [holes, write]));
+  look.mockImplementation(async (actions) => ({
+    ...known({ facts: FACTS }),
+    facts: new Map([['f1', factOf(actions.length > 0 ? 'Après' : 'Avant')]]),
+  }));
+  const end = await talk('x', deps);
+  if (end.status !== 'proposed') throw new Error(end.status);
+  const read = end.actions.map((action) => {
+    const filled = action.do === 'write-text' && fillHoles(action.text, end.keys.facts);
+    return filled && 'written' in filled && plainText(filled.written.text).replace(/\s.*/su, '');
+  });
+  expect(read).toEqual(['Avant', 'Après', 'Les']);
+});
+test('a layer or a value that has another key in the next turn is still the same one', async () => {
+  const filter: Action = {
+    ...{ do: 'filter-layer', block: 'map-1', layer: 'l1', field: 'kind' },
+    test: { is: 'one-of', values: ['v1'] },
+  };
+  const { look, deps } = setup(acting('Bien.', [filter], true), acting('Ensuite.', [filter]));
+  look.mockImplementation(async (actions) => ({
+    ...known(),
+    context: sampleMapContext(),
+    layers: new Map([['l1', { block: 'map-1', layer: actions.length > 0 ? 'roads' : 'zones' }]]),
+    values: new Map([['v1', actions.length > 0 ? 'moto' : 'vélo']]),
+  }));
+  const end = await talk('x', deps);
+  if (end.status !== 'proposed') throw new Error(end.status);
+  const read = end.actions.map((action) =>
+    action.do === 'filter-layer' && action.test.is === 'one-of'
+      ? [end.keys.layers?.get(action.layer)?.layer, end.keys.values?.get(action.test.values[0] ?? '')]
+      : null,
+  );
+  expect(read).toEqual([
+    ['zones', 'vélo'],
+    ['roads', 'moto'],
+  ]);
 });
 test('a hole does not go back to the model: its key is that of another context', async () => {
   const say = '{f1.subject} : {f1.direction} de {f1.change}';

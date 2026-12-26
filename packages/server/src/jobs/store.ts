@@ -1,5 +1,5 @@
 import type { JobFailure, JobPlan, JobResult, JobState, JobStep, JobView } from '@mapstudio/core';
-import { type ColumnType, type Kysely, type Selectable, sql } from 'kysely';
+import { type ColumnType, type Kysely, type Selectable, sql, type Transaction } from 'kysely';
 import type { Database } from '../database.ts';
 import { ApiFailure } from '../failure.ts';
 import { removeFiles } from '../files/store.ts';
@@ -71,6 +71,8 @@ type Outcome =
   | { state: 'failed'; failure: JobFailure; result?: JobResult }
   | { state: 'cancelled' };
 
+type Only = { run?: string; state?: JobState };
+
 const MINUTE = 60_000;
 export const PREPARED_MS = 10 * MINUTE;
 export const LIMIT_MS = 120 * MINUTE;
@@ -115,34 +117,36 @@ export function createJobs({
    * The only way out of an active state. The token goes and the author is told in the same transaction. False: the job had already ended, or is
    * no longer what `only` says.
    */
-  const end = (
+  const end = (id: string, outcome: Outcome, only: Only = {}): Promise<boolean> =>
+    database.transaction().execute((trx) => endIn(trx, id, outcome, only));
+  async function endIn(
+    trx: Transaction<Database>,
     id: string,
     outcome: Outcome,
-    only: { run?: string; state?: JobState } = {},
-  ): Promise<boolean> =>
-    database.transaction().execute(async (trx) => {
-      let query = trx
-        .updateTable('jobs')
-        .set({
-          state: outcome.state,
-          failure: outcome.state === 'failed' ? outcome.failure : null,
-          result: 'result' in outcome ? JSON.stringify(outcome.result) : null,
-          ...{ step: null, run: null, beat_at: null, ended_at: now() },
-        })
-        .where('id', '=', id)
-        .where('state', 'in', ACTIVE);
-      if (only.run) query = query.where('run', '=', only.run);
-      if (only.state) query = query.where('state', '=', only.state);
-      const ended = await query.returning('author').executeTakeFirst();
-      if (!ended) return false;
-      await destroy(trx, id);
-      const notice = { id: newId(), person: ended.author, target: id, at: now() };
-      // Nobody is told of what they cancelled.
-      if (outcome.state === 'done') await notify(trx, { ...notice, kind: 'job-done' });
-      if (outcome.state === 'failed')
-        await notify(trx, { ...notice, kind: 'job-failed', detail: { failure: outcome.failure } });
-      return true;
-    });
+    only: Only = {},
+  ): Promise<boolean> {
+    let query = trx
+      .updateTable('jobs')
+      .set({
+        state: outcome.state,
+        failure: outcome.state === 'failed' ? outcome.failure : null,
+        result: 'result' in outcome ? JSON.stringify(outcome.result) : null,
+        ...{ step: null, run: null, beat_at: null, ended_at: now() },
+      })
+      .where('id', '=', id)
+      .where('state', 'in', ACTIVE);
+    if (only.run) query = query.where('run', '=', only.run);
+    if (only.state) query = query.where('state', '=', only.state);
+    const ended = await query.returning('author').executeTakeFirst();
+    if (!ended) return false;
+    await destroy(trx, id);
+    const notice = { id: newId(), person: ended.author, target: id, at: now() };
+    // Nobody is told of what they cancelled.
+    if (outcome.state === 'done') await notify(trx, { ...notice, kind: 'job-done' });
+    if (outcome.state === 'failed')
+      await notify(trx, { ...notice, kind: 'job-failed', detail: { failure: outcome.failure } });
+    return true;
+  }
 
   /** Ends the jobs that nothing else will, and erases what an unfinished one had already made. */
   async function sweep(): Promise<void> {
@@ -232,6 +236,13 @@ export function createJobs({
     async cancel(author: string, id: string): Promise<void> {
       await read(author, id);
       await end(id, { state: 'cancelled' });
+    },
+
+    /** The one in progress, with the rest of a transaction. */
+    async cancelAll(trx: Transaction<Database>, author: string): Promise<void> {
+      const active = trx.selectFrom('jobs').select('id').where('author', '=', author);
+      for (const { id } of await active.where('state', 'in', ACTIVE).execute())
+        await endIn(trx, id, { state: 'cancelled' });
     },
 
     /** Authorised. False: it was cancelled or expired meanwhile. */

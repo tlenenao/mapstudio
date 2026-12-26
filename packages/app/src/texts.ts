@@ -48,6 +48,11 @@ export const texts = {
   loading: 'Chargement…',
   formats,
   about: 'À propos',
+  help: {
+    open: 'Aide',
+    tour: 'Découvrir en une minute',
+    notLoaded: 'L’aide n’a pas pu être chargée. Rechargez la page, puis réessayez.',
+  },
   save: {
     at: (time: string) => `à ${time}`,
     on: (day: string, time: string) => `le ${day} à ${time}`,
