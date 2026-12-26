@@ -1,17 +1,16 @@
-import { type LayerPolicy, neutralSpec, styleSpecSchema, styleTypeSchema } from '@mapstudio/core';
-import { expect, test } from 'vitest';
 import {
   forOtherMeasure,
-  isLost,
-  moveLimit,
+  type LayerPolicy,
+  neutralSpec,
   paletteKeyOf,
   palettesFor,
-  ratiosOf,
-  stepOf,
-  toLimits,
+  styleSpecSchema,
+  styleTypeSchema,
   toType,
   typesFor,
-} from './recipes.ts';
+} from '@mapstudio/core';
+import { expect, test } from 'vitest';
+import { isLost, moveLimit, ratiosOf, stepOf, toLimits } from './recipes.ts';
 
 const ALL = { policy: null, freeColors: true };
 const policy = (changes: Partial<LayerPolicy>): LayerPolicy => ({

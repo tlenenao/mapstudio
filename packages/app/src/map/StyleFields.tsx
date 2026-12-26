@@ -1,12 +1,21 @@
 import {
   colorsOf,
+  DIVIDED,
   diagnose,
+  forOtherMeasure,
   type LayerFacts,
   type PageTheme,
+  paletteKeyOf,
+  paletteOf,
+  palettesFor,
   type Renderer,
   type StyleContext,
   type StyleFinding,
   type StyleSpec,
+  sizesOf,
+  toType,
+  typesFor,
+  VARYING,
 } from '@mapstudio/core';
 import { Button, Select } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useRef } from 'react';
@@ -14,17 +23,6 @@ import { focusHeading } from '../focus.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import { Committed, NumberField } from './Committed.tsx';
 import styles from './map-panel.module.css';
-import {
-  DIVIDED,
-  forOtherMeasure,
-  paletteKeyOf,
-  paletteOf,
-  palettesFor,
-  sizesOf,
-  toType,
-  typesFor,
-  VARYING,
-} from './recipes.ts';
 import type { MapSection } from './section.ts';
 
 const say = panelTexts.settings;

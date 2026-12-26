@@ -3,6 +3,7 @@ import { bounded } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { holdsAddress, withoutInvisible } from './address.ts';
 import { type Action, type AssistContext, type Reply, replySchemaFor } from './catalogue.ts';
+import { mapProblems, numbersOfMap } from './map.ts';
 
 export const replyProblemSchema = z.enum([
   'not-json',
@@ -37,8 +38,13 @@ export const numbersOf = (actions: readonly Action[]): string[] =>
     .flatMap((action): (string | number)[] => {
       if (action.do === 'resize') return [action.cols, action.rows];
       if (action.do === 'set-grouping') return action.by.kind === 'dimension' ? [action.by.limit] : [];
-      if (action.do !== 'create' && action.do !== 'set-period') return [];
-      const { period } = action;
+      if (action.do === 'set-style') return numbersOfMap(action);
+      const own = action.do === 'filter-layer' ? numbersOfMap(action) : [];
+      const period =
+        action.do === 'filter-layer'
+          ? action.test.is === 'period' && action.test.period
+          : (action.do === 'create' || action.do === 'set-period') && action.period;
+      if (!period) return own;
       if (period.kind === 'last-months') return [period.count];
       if (period.kind === 'year') return [period.year];
       if (period.kind === 'last-complete') return [];
@@ -97,7 +103,7 @@ function inSentences({ say, result }: Reply, context: AssistContext, request: st
   });
 }
 // What crosses two lists, which a JSON Schema cannot say.
-function inActions({ result }: Reply, { blocks, offer }: AssistContext): Problem[] {
+function inActions({ result }: Reply, { blocks, offer, layers }: AssistContext, request: string): Problem[] {
   if (result.kind !== 'act') return [];
   const indicators = new Map(offer.indicators.map((one) => [one.key, one]));
   const shown = new Map(blocks.map(({ id, indicator }) => [id, indicator]));
@@ -123,6 +129,16 @@ function inActions({ result }: Reply, { blocks, offer }: AssistContext): Problem
         return action.compare === 'none' ? [] : needsDate(action.block, 'compare');
       case 'set-period':
         return action.target === 'page' ? [] : needsDate(action.target, 'period');
+      case 'set-style':
+      case 'use-style':
+      case 'filter-layer':
+      case 'set-basemap':
+      case 'set-labels':
+      case 'print-in-grey':
+        return mapProblems(action, layers ?? [], request).map(({ code, path }) => ({
+          code,
+          path: at + path,
+        }));
       default:
         return [];
     }
@@ -147,6 +163,6 @@ export function parseReply(
     const paths = new Set(error.issues.map(({ path }) => path.map((step) => `/${String(step)}`).join('')));
     return { problems: [...paths].slice(0, MAX_PROBLEMS).map((path) => ({ code: 'schema', path })) };
   }
-  const problems = [...inSentences(data, context, request), ...inActions(data, context)];
+  const problems = [...inSentences(data, context, request), ...inActions(data, context, request)];
   return problems.length > 0 ? { problems } : { reply: data };
 }

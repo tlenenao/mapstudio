@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { HOSTILE, sampleContext } from '../testing/index.ts';
+import { HOSTILE, sampleContext, sampleMapContext } from '../testing/index.ts';
 import {
   type AssistContext,
   MAX_PROBLEMS,
@@ -273,4 +273,66 @@ test.each([
   ],
 ])('is not a year: %s', (say) => {
   expect(sayWith(say, chart)).toEqual(FIGURE);
+});
+
+const onMap = (action: object, request = '') =>
+  problems(written({ block: 'map-1', layer: 'l1', ...action }), request, sampleMapContext());
+const refused = (path: string, code = 'schema') => [{ code, path: `${at}/${path}` }];
+const styled = (change: object, layer = 'l1') => onMap({ do: 'set-style', layer, change });
+const filtered = (field: string, test: object, request = '', layer = 'l1') =>
+  onMap({ do: 'filter-layer', layer, field, test }, request);
+test('of a map, « 5 quantiles » is two actions, whose number the sentence may repeat', () => {
+  const change = (one: object) => ({ do: 'set-style', block: 'map-1', layer: 'l1', change: one });
+  const actions = [change({ set: 'method', to: 'quantile' }), change({ set: 'classes', to: 5 })];
+  const reply = (say: string) => JSON.stringify({ say, result: { kind: 'act', actions, again: false } });
+  expect(problems(reply('En 5 classes.'), 'en quantiles', sampleMapContext())).toEqual([]);
+  expect(problems(reply('En 6 classes.'), 'en quantiles', sampleMapContext())).toEqual([
+    { code: 'figure', path: '/say' },
+  ]);
+});
+test('what is of another layer is refused, and where is told', () => {
+  // Offered, but not for this one.
+  expect(styled({ set: 'type', to: 'categories' }, 'l2')).toEqual(refused('change/to'));
+  expect(styled({ set: 'field', to: 'rate' }, 'l2')).toEqual(refused('change/to'));
+  expect(styled({ set: 'normalise', to: 'people' }, 'l2')).toEqual(refused('change/to'));
+  expect(styled({ set: 'palette', to: 'green' }, 'l2')).toEqual(refused('change/to'));
+  expect(styled({ set: 'normalise', to: null }, 'l2')).toEqual([]);
+  expect(onMap({ do: 'use-style', layer: 'l2', style: 'zones@1' })).toEqual(refused('style'));
+  expect(onMap({ do: 'set-labels', layer: 'l2', field: 'kind' })).toEqual(refused('field'));
+  expect(onMap({ do: 'set-labels', layer: 'l2', field: null })).toEqual([]);
+  expect(filtered('opened', { is: 'entity' })).toEqual(refused('field'));
+});
+test('a layer is of its map', () => {
+  const context = sampleMapContext();
+  const [map] = context.blocks.slice(-1);
+  context.blocks.push({ ...(map as NonNullable<typeof map>), id: 'map-2' });
+  context.layers?.forEach((layer, i) => {
+    layer.block = `map-${i + 1}`;
+  });
+  const labels = (block: string) =>
+    problems(written({ do: 'set-labels', block, layer: 'l1', field: null }), '', context);
+  expect(labels('map-1')).toEqual([]);
+  expect(labels('map-2')).toEqual(refused('layer'));
+});
+test('a filter fits its field', () => {
+  expect(filtered('kind', { is: 'one-of', values: ['v1'] })).toEqual([]);
+  expect(filtered('rate', { is: 'one-of', values: ['v1'] })).toEqual(refused('test/values'));
+  expect(filtered('kind', { is: 'between', from: 1, to: 2 }, 'de 1 à 2')).toEqual(refused('test/is'));
+  expect(filtered('opened', { is: 'period', period: null }, '', 'l2')).toEqual([]);
+  expect(filtered('kind', { is: 'period', period: null })).toEqual(refused('test/is'));
+});
+test('the bounds of a filter are those of the request', () => {
+  const between = (from: number | null, to: number | null, request: string) =>
+    filtered('rate', { is: 'between', from, to }, request);
+  expect(between(10, 2500.5, 'entre 10 et 2 500,5')).toEqual([]);
+  expect(between(10, null, 'plus de 10')).toEqual([]);
+  expect(between(10, null, 'les plus hauts')).toEqual(refused('test/from', 'figure'));
+  expect(between(null, null, '')).toEqual(refused('test'));
+  expect(between(20, 10, 'de 20 à 10')).toEqual(refused('test'));
+});
+test('a basemap that stays as it is is no action', () => {
+  const basemap = (source: string | null, grey: boolean | null) =>
+    problems(written({ do: 'set-basemap', block: 'map-1', source, grey }), '', sampleMapContext());
+  expect(basemap(null, null)).toEqual(refused('source'));
+  expect(basemap(null, true)).toEqual([]);
 });

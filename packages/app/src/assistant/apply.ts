@@ -9,6 +9,7 @@ import {
   type Entity,
   edit,
   type Fact,
+  type MapAction,
   parseDefinition,
   type Variant,
 } from '@mapstudio/core';
@@ -82,7 +83,9 @@ const onRequest = (id: string, label: string, change: (request: DataRequest) => 
   },
 });
 
-const APPLIERS: { [N in ActionName]: Applier<Named<N>> } = {
+// Those of the maps are not offered yet.
+type Applicable = Exclude<ActionName, MapAction['do']>;
+const APPLIERS: { [N in Applicable]: Applier<Named<N>> } = {
   ...PAGE_APPLIERS,
   'add-data': ({ as, indicator: ref, slot, kind }, _, tools) => {
     const indicator = offered(ref, tools);
@@ -259,8 +262,8 @@ export function applierOf(
   isJudged = true,
 ): Applied | Refused {
   if (blocksNamedBy(action).some((id) => !blockOf(definition, id))) return { refused: 'gone' };
-  const applier = APPLIERS[action.do] as Applier<Action>;
-  const applied = applier(action, definition, tools);
+  const applier = APPLIERS[action.do as Applicable] as Applier<Action> | undefined;
+  const applied = applier?.(action, definition, tools);
   if (!applied) return { refused: 'impossible' };
   const { next, patches } = edit(definition, applied.recipe);
   if (patches.length === 0 || !isValid(withoutRows(next))) return { refused: 'impossible' };

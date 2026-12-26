@@ -1,13 +1,15 @@
 import { expect, test } from 'vitest';
 import type { Angle, FactKind } from '../facts/index.ts';
-import { blockSchema, chartKindSchema, textRoleSchema } from '../schema/index.ts';
-import { HOSTILE, sampleContext } from '../testing/index.ts';
+import { blockSchema, chartKindSchema, styleTypeSchema, textRoleSchema } from '../schema/index.ts';
+import { HOSTILE, sampleContext, sampleMapContext } from '../testing/index.ts';
 import {
   ACTION_NAMES,
   type Action,
   type AssistContext,
   angleSchema,
   assistContextSchema,
+  HUES,
+  MAP_ACTION_NAMES,
   MAX_CONTEXT,
   replyJsonSchema,
   replySchemaFor,
@@ -38,6 +40,15 @@ const ACTIONS: { [N in Action['do']]: Extract<Action, { do: N }> } = {
   'set-density': { do: 'set-density', density: 'dense' },
   'set-theme': { do: 'set-theme', theme: 'night@1' },
   'set-format': { do: 'set-format', format: 'square' },
+  'set-style': { ...{ do: 'set-style', block: 'map-1', layer: 'l1' }, change: { set: 'classes', to: 5 } },
+  'use-style': { do: 'use-style', block: 'map-1', layer: 'l1', style: 'zones@1' },
+  'filter-layer': {
+    ...{ do: 'filter-layer', block: 'map-1', layer: 'l1', field: 'kind' },
+    test: { is: 'one-of', values: ['v1'] },
+  },
+  'set-basemap': { do: 'set-basemap', block: 'map-1', source: 'none', grey: null },
+  'set-labels': { do: 'set-labels', block: 'map-1', layer: 'l1', field: 'kind' },
+  'print-in-grey': { do: 'print-in-grey', block: 'map-1' },
 };
 const reply = (...actions: unknown[]) => ({ say: 'Voici.', result: { kind: 'act', actions, again: false } });
 const accepts = (action: unknown, context: AssistContext = sampleContext()) =>
@@ -59,8 +70,8 @@ test('there is one example of each action', () => {
   expect(Object.keys(ACTIONS)).toEqual([...ACTION_NAMES]);
 });
 test.each(Object.values(ACTIONS))('accepts $do with values that are offered', (action) => {
-  expect(accepts(action)).toBe(true);
-  expect(accepts({ ...action, url: 'x' })).toBe(false);
+  expect(accepts(action, sampleMapContext())).toBe(true);
+  expect(accepts({ ...action, url: 'x' }, sampleMapContext())).toBe(false);
 });
 test.each<[string, unknown]>([
   ['a block that is not there', { ...ACTIONS['set-chart'], block: 'main-9' }],
@@ -72,6 +83,29 @@ test.each<[string, unknown]>([
   ['more rows than a block may have', { ...ACTIONS.resize, rows: 25 }],
 ])('refuses %s', (_, action) => {
   expect(accepts(action)).toBe(false);
+});
+const style = (change: unknown) => ({ ...ACTIONS['set-style'], change });
+const filter = (test: unknown) => ({ ...ACTIONS['filter-layer'], test });
+test.each<[string, unknown]>([
+  ['eight classes', style({ set: 'classes', to: 8 })],
+  ['a type that the policy forbids', style({ set: 'type', to: 'heatmap' })],
+  ['a field that no layer has', style({ set: 'field', to: 'gone' })],
+  ['limits by hand', style({ set: 'method', to: 'manual' })],
+  ['a colour', style({ set: 'palette', to: '#1f5a96' })],
+  ['two changes at once', style({ set: 'classes', to: 5, method: 'quantile' })],
+  ['a layer that is not there', { ...ACTIONS['set-style'], layer: 'l9' }],
+  ['a block that is no map', { ...ACTIONS['print-in-grey'], block: 'main-1' }],
+  ['a value that was not found', filter({ is: 'one-of', values: ["'); DROP"] })],
+  ['a condition', filter({ is: 'where', where: '1=1' })],
+  ['an expression', { ...ACTIONS['set-labels'], field: '$feature.kind' }],
+])('of a map, refuses %s', (_, action) => {
+  expect(accepts(action, sampleMapContext())).toBe(false);
+});
+test('without a value in the request, a filter has no list', () => {
+  const layers = sampleMapContext().layers?.map((one) => ({ ...one, values: [] })) ?? [];
+  const sent = JSON.stringify(replyJsonSchema(sampleMapContext({ layers })));
+  expect(sent).not.toContain('one-of');
+  expect(sent).toContain('between');
 });
 test('the largest rank, and the most blocks removed at once', () => {
   expect(accepts({ ...ACTIONS.move, index: 50 })).toBe(true);
@@ -140,6 +174,28 @@ const largest = largePage(
   (i) => range(8, (j) => `d-${i}-${j}`),
 );
 
+// Ten layers, each with fields of its own as far as the context lets them.
+const withMaps = (context: AssistContext, count: number): AssistContext => {
+  const [layer] = sampleMapContext().layers ?? [];
+  const blocks = context.blocks.slice(0, 36);
+  const own = range(20, (i) => `field_${i}`);
+  return {
+    ...context,
+    blocks: blocks.map((block, i) =>
+      i < count ? { ...block, type: 'map', kind: null, indicator: null } : block,
+    ),
+    layers: range(10, (i) => ({
+      ...(layer as NonNullable<typeof layer>),
+      ...{ key: `l${i + 1}`, block: blocks[i % count]?.id as string },
+      fields: own.map((key) => ({ key, name: 'x', kind: 'number' as const })),
+      ...{ types: [...styleTypeSchema.options], palettes: ['sequential', 'diverging', 'series', ...HUES] },
+      ...{ labels: own, filters: own, style: null },
+      styles: range(2, (j) => ({ key: `style-${i}-${j}@1`, name: 'x' })),
+      values: range(2, (j) => ({ key: `v${2 * i + j}`, name: 'x', field: 'field_0' })),
+    })),
+  };
+};
+
 // The common ground of the documented "strict" modes: see https://developers.openai.com/api/docs/guides/structured-outputs
 const KEYWORDS = new Set([
   ...['type', 'properties', 'required', 'additionalProperties', 'items', 'anyOf', 'enum'],
@@ -151,6 +207,9 @@ test.each([
   ['no action', sampleContext({ can: [] })],
   ['a large page', usual],
   ['the largest page', largest],
+  ['a page with a map', sampleMapContext()],
+  ['a large page of maps', withMaps(usual, 1)],
+  ['the largest page of maps', withMaps(largest, 10)],
 ])('the JSON Schema of %s holds in what the providers accept', (_, context) => {
   expect(assistContextSchema.safeParse(context).error).toBeUndefined();
   const root = replyJsonSchema(context) as Schema;
@@ -182,10 +241,15 @@ const offeredIn = (context: AssistContext) =>
     return name ? name.enum : [];
   });
 test('what needs an empty list is not offered', () => {
-  expect(offeredIn(sampleContext())).toEqual([...ACTION_NAMES]);
+  expect(offeredIn(sampleMapContext())).toEqual([...ACTION_NAMES]);
+  const ofMaps = [...MAP_ACTION_NAMES];
+  expect(offeredIn(sampleMapContext({ layers: [] }))).toEqual(
+    ACTION_NAMES.filter((name) => !['set-style', 'use-style', 'filter-layer', 'set-labels'].includes(name)),
+  );
   const { offer, blocks } = sampleContext();
   const onBlocks = ['remove', 'move', 'resize', 'set-indicator', 'set-chart', 'set-grouping', 'set-compare'];
-  const without = (...names: string[]) => ACTION_NAMES.filter((name) => !names.includes(name));
+  const without = (...names: string[]) =>
+    ACTION_NAMES.filter((name) => ![...ofMaps, ...names].includes(name));
   expect(offeredIn(sampleContext({ blocks: [] }))).toEqual(without(...onBlocks));
   expect(offeredIn(sampleContext({ can: [] }))).toEqual([]);
   const none = { subjects: [], indicators: [], entities: [], templates: [], themes: [], kinds: [] };
@@ -232,6 +296,13 @@ test.each(HOSTILE)('a hostile name changes nothing of what may be answered: %.40
     },
   });
   expect(JSON.stringify(replyJsonSchema(context))).toBe(JSON.stringify(replyJsonSchema(sampleContext())));
+});
+test.each(HOSTILE)('nor does that of a layer, a field, a style or a value: %.40s', (name) => {
+  const renamed = <T extends object>(list: T[]) => list.map((one) => ({ ...one, name }));
+  const layers = renamed(sampleMapContext().layers ?? []).map((one) => ({
+    ...{ ...one, fields: renamed(one.fields), styles: renamed(one.styles), values: renamed(one.values) },
+  }));
+  expect(replyJsonSchema(sampleMapContext({ layers }))).toEqual(replyJsonSchema(sampleMapContext()));
 });
 test('the hostile texts: twelve, one of 5,000 characters', () => {
   expect(new Set(HOSTILE).size).toBe(12);

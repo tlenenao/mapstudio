@@ -14,7 +14,8 @@ import {
   timeUnitSchema,
 } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
-import { holdsAddress } from './address.ts';
+import { MAP_ACTION_NAMES, MAX_BLOCKS_BESIDE_MAPS, mapActions, mapLayersSchema } from './map.ts';
+import { act, keysOf, named, oneOf, orNull, text } from './shape.ts';
 
 export const angleSchema = z.enum([
   'overview',
@@ -44,6 +45,7 @@ export const ACTION_NAMES = [
   'set-density',
   'set-theme',
   'set-format',
+  ...MAP_ACTION_NAMES,
 ] as const;
 export type ActionName = (typeof ACTION_NAMES)[number];
 
@@ -61,14 +63,6 @@ const choiceOfDensity = z.enum(['auto', ...densitySchema.options]);
 
 /** The most characters of a context, once written in JSON. */
 export const MAX_CONTEXT = 64_000;
-// What a source wrote. `contextOf` removes addresses; this refuses those that are left.
-const text = (max: number) =>
-  z
-    .string()
-    .max(max)
-    .refine((value) => !holdsAddress(value), { error: 'address or token' });
-const named = <T extends z.ZodType>(key: T) => z.strictObject({ key, name: text(120) });
-
 /**
  * All that the model knows of the page. No value of the data, no token, no address, no name of a person, and nothing
  * that the author typed. The blocks are in the order of reading.
@@ -139,29 +133,20 @@ export const assistContextSchema = bounded(
           }),
         )
         .max(24),
+      // Only for a page with a map.
+      layers: mapLayersSchema.optional(),
     })
-    .refine((context) => JSON.stringify(context).length <= MAX_CONTEXT, { error: 'too long' }),
+    .refine((context) => JSON.stringify(context).length <= MAX_CONTEXT, { error: 'too long' })
+    .refine(({ blocks, layers }) => !layers || blocks.length <= MAX_BLOCKS_BESIDE_MAPS, {
+      error: 'too many blocks beside maps',
+    }),
 );
 export type AssistContext = z.infer<typeof assistContextSchema>;
-
-const oneOf = (keys: readonly string[]) => z.enum(keys as [string, ...string[]]);
-const orNull = (keys: readonly string[]) => (keys.length > 0 ? oneOf(keys).nullable() : z.null());
-/** `needs`: the lists that must not be empty. Otherwise the action is not offered at all. */
-const act = <N extends ActionName, S extends z.ZodRawShape>(
-  name: N,
-  needs: readonly (readonly string[])[],
-  shape: S,
-) => ({
-  name,
-  isOffered: needs.every((keys) => keys.length > 0),
-  schema: z.strictObject({ do: z.literal(name), ...shape }),
-});
-const keysOf = (list: readonly { key: string }[]) => list.map(({ key }) => key);
 
 // Providers take 1,000 values of enumerations in a schema: the largest context needs some 900 without these.
 const MAX_DIMENSIONS = 60;
 
-function actionsFor({ blocks, offer }: AssistContext) {
+function actionsFor({ blocks, offer, layers }: AssistContext) {
   const idsOf = (test: (block: AssistContext['blocks'][number]) => boolean) =>
     blocks.filter(test).map(({ id }) => id);
   const all = idsOf(() => true);
@@ -217,6 +202,7 @@ function actionsFor({ blocks, offer }: AssistContext) {
     act('set-density', [], { density: choiceOfDensity }),
     act('set-theme', [themes], { theme: oneOf(themes) }),
     act('set-format', [], { format: formatIdSchema }),
+    ...mapActions(layers ? idsOf(({ type }) => type === 'map') : [], layers ?? []),
   ] as const;
 }
 type AnyAction = ReturnType<typeof actionsFor>[number]['schema'];
