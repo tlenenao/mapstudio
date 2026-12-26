@@ -435,6 +435,57 @@ test('under a preview, no key and no gesture changes the page', async ({ page, s
   await expect(page.getByText('Une proposition est affichée')).toBeVisible();
 });
 
+for (const end of ['Appliquer', 'Annuler', 'reload'])
+  test(`an image that is sent under a proposal is on the page afterwards: ${end}`, async ({
+    page,
+    context,
+    service,
+    images,
+    assistant,
+  }) => {
+    const definition = pageOfBlocks();
+    pageOf(definition).blocks = [objectBlock('image', 'image-1', { icon: '', url: '' }) as Block];
+    service.seed(ID, definition);
+    const sent = Promise.withResolvers<void>();
+    let isSent = false;
+    await page.goto(`/e/${ID}`);
+    await signIn(page);
+    const frame = page.locator('[data-frame="image-1"]');
+    // The first page of a machine that is busy.
+    await expect(frame).toBeVisible({ timeout: 15_000 });
+    await frame.click({ timeout: 15_000 });
+    await context.route('**/api/assets', async (route) => {
+      isSent = true;
+      await sent.promise;
+      await route.fallback();
+    });
+    const drawing =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 6"><rect width="12" height="6"/></svg>';
+    const file = { name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(drawing) };
+    await page.locator('input[type=file]').setInputFiles(file);
+    await expect.poll(() => isSent).toBe(true);
+    await openPanel(page);
+    assistant.answers = [act('Au carré.', [{ do: 'set-format', format: 'square' }])];
+    await tell(page, 'au carré');
+    await expect(preview(page)).toHaveAttribute('aria-busy', 'false');
+    const done = page.waitForResponse('**/api/assets');
+    sent.resolve();
+    await (await done).finished();
+    expect(images.sent).toHaveLength(1);
+    // Read by the page.
+    await page.waitForTimeout(300);
+    const asset = () => saved(service).map((block) => 'asset' in block && block.asset);
+    expect(asset()).toEqual([null]);
+    if (end === 'reload') await page.reload();
+    else await button(page, end).click();
+    await expect(preview(page)).toHaveCount(0);
+    if (end !== 'reload') await send(page);
+    await expect.poll(asset).toEqual([expect.any(String)]);
+    expect(service.find(ID).definition.parameters.format).toBe(
+      end === 'Appliquer' ? 'square' : 'a4-portrait',
+    );
+  });
+
 test('read only: the proposal can be seen, and not applied', async ({ page, service }) => {
   service.find(ID).lock = { tab: 'another device', expires: Date.parse('2030-01-01') };
   await open(page);

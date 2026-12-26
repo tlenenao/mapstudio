@@ -211,9 +211,10 @@ export function Assistant({
     [keys, settings, versions, asked],
   );
   useLayoutEffect(() => {
-    store.getState().setHeld(isShown);
-    return () => store.getState().setHeld(false);
+    // Such as an image that was being sent.
+    if (!store.getState().setHeld(isShown)) setError(say.notKept);
   }, [store, isShown]);
+  useLayoutEffect(() => () => void store.getState().setHeld(false), [store]);
   const focusField = () => side.current?.querySelector('input')?.focus();
   useEffect(focusField, []);
   // Never lost with a button that goes away, nor left on the page that cannot be used.

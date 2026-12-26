@@ -97,6 +97,7 @@ export const panel = {
     count > 1
       ? `${count} modifications appliquées. Elles s’annulent une par une.`
       : 'Modification appliquée. Elle peut s’annuler.',
+  notKept: 'La page a trop changé : ce qui était en cours n’a pas pu y être ajouté. Recommencez.',
   failures: {
     address: 'Votre demande semble contenir une adresse ou un mot de passe : retirez-le.',
     unavailable: 'L’assistant ne répond pas.',

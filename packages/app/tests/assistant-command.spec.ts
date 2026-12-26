@@ -30,6 +30,8 @@ test('a command by its name, then the block has the focus again', async ({ page,
   await page.keyboard.press('ArrowUp');
   await openBar(page);
   await expect(bar(page)).toContainText('À propos de : ');
+  // There before its words, or they may not be announced.
+  await expect(bar(page).locator('[role="status"]')).toHaveCSS('display', 'block');
   await expectAccessible(page);
   await info.attach('palette', { body: await page.screenshot(), contentType: 'image/png' });
   await typed(page).fill('annuler');
@@ -101,6 +103,38 @@ test('a proposal that comes while the bar is open closes it', async ({ page, ass
   await expect(preview(page)).toBeVisible();
   await expect(bar(page)).toHaveCount(0);
   await expect(field(page)).toBeFocused();
+});
+
+test('a bar that is still loading when the proposal comes does not open over it', async ({
+  page,
+  context,
+  assistant,
+}) => {
+  const [chunk, shown] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let isAsked = false;
+  await context.route(/\/Palette-[^/]*\.js/, async (route) => {
+    isAsked = true;
+    await chunk.promise;
+    await route.continue();
+  });
+  assistant.answers = [
+    async () => {
+      await shown.promise;
+      return act('Au carré.', [{ do: 'set-format', format: 'square' }]);
+    },
+  ];
+  await open(page);
+  await openPanel(page);
+  await tell(page, 'au carré');
+  await page.keyboard.press('Control+k');
+  await expect.poll(() => isAsked).toBe(true);
+  shown.resolve();
+  await expect(preview(page)).toHaveAttribute('aria-busy', 'false');
+  chunk.resolve();
+  await expect(page.getByText('Une proposition est affichée')).toBeVisible();
+  await expect(bar(page)).toHaveCount(0);
+  await button(page, 'Appliquer').click();
+  await expect(preview(page)).toHaveCount(0);
 });
 
 test('without a block, nothing is said of one; Escape and a click beside change nothing', async ({

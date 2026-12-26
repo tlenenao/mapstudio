@@ -21,10 +21,6 @@
 
   & p {
     margin: 0;
-
-    &:empty {
-      display: none;
-    }
   }
   & input {
     box-sizing: border-box;

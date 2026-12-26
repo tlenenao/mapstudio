@@ -554,7 +554,9 @@ export function Canvas({
     if (store.getState().isHeld) return announce(texts.editor.announce.held);
     Promise.all([loadPalette(), onAsk && loadAsking()]).then(
       ([{ Palette }, assistant]) => {
-        const { selection, history } = store.getState();
+        const { selection, history, isHeld } = store.getState();
+        // A proposal came while it was loading.
+        if (isHeld) return announce(texts.editor.announce.held);
         const names = selection.flatMap((id) => {
           const block = blockOf(history.definition, id);
           return block ? [nameOf(block)] : [];
