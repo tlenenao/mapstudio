@@ -30,6 +30,8 @@ export type Sheet = {
    * from the first to the second.
    */
   fit(ratio: number): void;
+  /** The layers whose labels are those of MapStudio, and the ratio that these are written for. */
+  labels(): { ratio: number; keys: readonly string[] };
   /** The layers that the view could not draw. */
   failed: Map<unknown, unknown>;
   facts(): LayerFacts[];
@@ -425,6 +427,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       for (const layer of ranges.keys()) setRange(layer);
       for (const layer of labels.keys()) write(layer);
     },
+    labels: () => ({ ratio, keys: [...labels.keys()].map(({ id }) => id) }),
     facts() {
       const known = all().map((layer) =>
         placed(layer, factsOf(layer, layer.id, originals.get(layer), parentsOf(layer), problemOf(layer))),

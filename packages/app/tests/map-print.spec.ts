@@ -136,6 +136,30 @@ test('the request is the same at any zoom of the page and any density', async ({
   for (const other of sent.slice(1)) expect(other).toEqual(sent[0]);
 });
 
+test('the labels of an added layer are printed at the size of the paper, with its filter, at any zoom of the page', async ({
+  page,
+  maps,
+}) => {
+  const labels: LayerSetting['labels'] = {
+    ...{ text: { from: 'field', field: 'name' }, font: 'Example Sans', bold: false, size: 14 },
+    ...{ color: '#000000', halo: { color: '#ffffff', width: 1 }, placement: 'auto', once: true },
+    scales: { min: null, max: SCALE * 2 },
+  };
+  for (const element of [1, 0.5, 2]) {
+    const mine = { ...neutralLayer('mine', zones), added: true, labels } as const;
+    await show(page, { webmap: null, where: { mine: 'ratio > 44' }, layers: [mine] }, { element });
+    await printOn(page);
+    const printed = JSON.stringify(mapOf(maps).operationalLayers.find(({ url }) => url === zones));
+    expect(printed).toContain('ratio > 44');
+    const labelling = printed.slice(printed.indexOf('"labelingInfo"'));
+    for (const [name, wanted] of Object.entries({ size: 14, haloSize: 1, minScale: SCALE * 2 })) {
+      const sent = Number(new RegExp(`"${name}":([\\d.]+)`).exec(labelling)?.[1]);
+      // The block has whole pixels on the page.
+      expect(Math.abs(sent / wanted - 1), name).toBeLessThan(1e-3);
+    }
+  }
+});
+
 test('the layers are those of the scale of the paper, at any zoom of the page', async ({ page, maps }) => {
   const far = { min: SCALE * 1.5, max: null };
   const near = { min: SCALE * 0.9, max: SCALE * 1.1 };

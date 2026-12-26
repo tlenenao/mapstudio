@@ -53,13 +53,14 @@ const LONGEST = 20_000;
 const STILL = 150;
 const WEB_MERCATOR = 3857;
 
-const views = new WeakMap<OpenMap, () => { view: MapView; state: MapState | null }>();
+type Shown = { view: MapView; state: MapState | null; labels: ReturnType<Sheet['labels']> };
+const views = new WeakMap<OpenMap, () => Shown>();
 /** For the other files of this package: never given out of it. */
 export function viewOf(map: OpenMap): MapView {
   return shownBy(map).view;
 }
 /** With its state, which is another object after each change. Null once closed. */
-export function shownBy(map: OpenMap): { view: MapView; state: MapState | null } {
+export function shownBy(map: OpenMap): Shown {
   const shown = views.get(map);
   if (!shown) throw new Error('Not an open map');
   return shown();
@@ -412,7 +413,10 @@ export async function openMap(
       live.root.remove();
     },
   };
-  views.set(map, () => ({ view: live.view, state: closed.signal.aborted ? null : applied }));
+  views.set(map, () => ({
+    ...{ view: live.view, labels: live.sheet.labels() },
+    state: closed.signal.aborted ? null : applied,
+  }));
   sayBackground();
   return map;
 }

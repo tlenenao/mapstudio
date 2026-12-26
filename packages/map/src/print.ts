@@ -63,9 +63,33 @@ function parametersOf(map: OpenMap, { widthMm, heightMm, dpi, format }: PrintReq
   return new PrintParameters({ view: onPaper(view, scale), template, ...{ extent } });
 }
 
-/** What the SDK cannot be asked: no background, and no legend at all. */
-function finished(written: string): string {
+type Labelling = {
+  minScale?: number;
+  maxScale?: number;
+  symbol?: { haloSize?: number; font?: { size: number } };
+};
+type Written = {
+  id?: string;
+  layers?: Written[];
+  featureCollection?: Written;
+  layerDefinition?: { drawingInfo?: { labelingInfo?: Labelling[] } };
+};
+/** The labels that MapStudio writes follow the zoom of the page: they go back to the size of the paper. */
+function toPaper(layer: Written, { ratio, keys }: ReturnType<typeof shownBy>['labels'], isIn = false): void {
+  const isOurs = isIn || keys.includes(layer.id ?? '');
+  for (const one of (isOurs && layer.layerDefinition?.drawingInfo?.labelingInfo) || []) {
+    const { minScale = 0, maxScale = 0, symbol } = one;
+    Object.assign(one, { minScale: minScale / ratio, maxScale: maxScale / ratio });
+    if (symbol?.haloSize) symbol.haloSize *= ratio;
+    if (symbol?.font) symbol.font.size *= ratio;
+  }
+  for (const inside of [...(layer.layers ?? []), ...(layer.featureCollection?.layers ?? [])])
+    toPaper(inside, { ratio, keys }, isOurs);
+}
+/** What the SDK cannot be asked: no background, no legend at all, and labels for the paper. */
+function finished(written: string, labels: ReturnType<typeof shownBy>['labels']): string {
   const { mapOptions, layoutOptions: _, ...map } = JSON.parse(written);
+  toPaper({ layers: map.operationalLayers }, labels);
   return JSON.stringify({ ...map, mapOptions: { ...mapOptions, background: { color: [0, 0, 0, 0] } } });
 }
 
@@ -76,11 +100,15 @@ async function writtenFor(
   service: Awaited<ReturnType<typeof getPrintCache>>,
 ): Promise<Awaited<ReturnType<typeof getGpPrintParams>>> {
   for (;;) {
-    const { state } = shownBy(map);
+    const { state, labels } = shownBy(map);
     // An empty page would come back for it.
     if (state === null) throw new MapError('print-failed', null, 'a closed map');
     const parameters = await getGpPrintParams(parametersOf(map, request), service);
-    if (shownBy(map).state === state) return parameters;
+    const now = shownBy(map);
+    // The zoom of the page may change alone.
+    if (now.state !== state || now.labels.ratio !== labels.ratio) continue;
+    parameters.Web_Map_as_JSON = finished(String(parameters.Web_Map_as_JSON), labels);
+    return parameters;
   }
 }
 
@@ -90,7 +118,6 @@ async function run(map: OpenMap, request: PrintRequest, signal: AbortSignal): Pr
   const { url } = request;
   const service = await getPrintCache(url, { signal });
   const parameters = await writtenFor(map, request, service);
-  parameters.Web_Map_as_JSON = finished(String(parameters.Web_Map_as_JSON));
   signal.throwIfAborted();
   let value: unknown;
   if ((await getMode(url)) === 'sync')
