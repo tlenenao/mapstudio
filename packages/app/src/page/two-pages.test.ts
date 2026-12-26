@@ -1,5 +1,5 @@
 import { type Block, DEFAULT_THEME, type SvgNode } from '@mapstudio/core';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { definitionOf } from '../editor/testing.ts';
 import { type compose, createComposer } from './compose.ts';
 import { fakeMeasurer } from './testing.ts';
@@ -15,7 +15,6 @@ const image = (id: string, asset: string): Block =>
     crop: { x: 0, y: 0, width: 1, height: 1 },
     placement: { mode: 'free', rect: { x: 10, y: 10, width: 60, height: 40 }, rotation: 0, z: 1 },
   }) as Block;
-const wait = () => new Promise((resolve) => setTimeout(resolve, 200));
 
 /** As `useComposition`: one screen, composed again when its source says so. */
 function screen(key: object, blocks: Block[], read: (id: string) => Promise<SvgNode>) {
@@ -44,15 +43,13 @@ test('two pages compared both get their image', async () => {
   const auth = {};
   const present = screen(auth, [image('logo', 'x')], slow);
   const old = screen(auth, [image('logo', 'x')], slow);
-  await wait();
-  expect([present(), old()]).toEqual([[], []]);
+  await vi.waitFor(() => expect([present(), old()]).toEqual([[], []]), 10_000);
 });
 test('two pages compared both get their own image', async () => {
   const auth = {};
   const present = screen(auth, [image('logo', 'x')], slow);
   const old = screen(auth, [image('logo', 'y')], slow);
-  await wait();
-  expect([present(), old()]).toEqual([[], []]);
+  await vi.waitFor(() => expect([present(), old()]).toEqual([[], []]), 10_000);
 });
 test('an image of an old version, once the version is back, is there', async () => {
   const auth = {};
@@ -61,12 +58,11 @@ test('an image of an old version, once the version is back, is there', async () 
     if (!isNamed) throw Object.assign(new Error('not-found'), { code: 'not-found' });
     return drawing;
   };
-  screen(auth, [image('logo', 'x')], read);
-  await wait();
+  const before = screen(auth, [image('logo', 'x')], read);
+  await vi.waitFor(() => expect(before()).toEqual(['error']), 10_000);
   isNamed = true;
   const restored = screen(auth, [image('logo', 'x')], read);
-  await wait();
-  expect(restored()).toEqual([]);
+  await vi.waitFor(() => expect(restored()).toEqual([]), 10_000);
 });
 test('an image that does not come is asked for once by each of two pages, not in turn for ever', async () => {
   const auth = {};
@@ -76,7 +72,22 @@ test('an image that does not come is asked for once by each of two pages, not in
     throw new Error('offline');
   };
   const pages = [1, 2].map(() => screen(auth, [image('logo', 'x')], read));
-  await wait();
+  await vi.waitFor(() => expect(pages.map((shown) => shown())).toEqual([['error'], ['error']]), 10_000);
   expect(reads).toBeLessThanOrEqual(2);
-  expect(pages.map((problems) => problems())).toEqual([['error'], ['error']]);
 });
+test('the editor and two versions, full of different images, read each of them once', async () => {
+  const auth = {};
+  let reads = 0;
+  const read = async () => {
+    reads++;
+    await slow();
+    // Otherwise a failure of this test would never end.
+    return reads > 200 ? new Promise<never>(() => {}) : drawing;
+  };
+  const pages = ['a', 'b', 'c'].map((name) => {
+    const images = Array.from({ length: 20 }, (_, i) => image(`${name}${i}`, `${name}${i}`));
+    return screen(auth, images, read);
+  });
+  await vi.waitFor(() => expect(pages.map((shown) => shown())).toEqual([[], [], []]), 10_000);
+  expect(reads).toBe(60);
+}, 15_000);
