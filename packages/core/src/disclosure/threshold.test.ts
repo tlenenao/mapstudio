@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Indicator } from '../schema/index.ts';
-import { thresholdsOf, withPageThreshold } from './threshold.ts';
+import { floorOf, isGuarded, mayWriteOn, ofFewRows, thresholdsOf, withPageThreshold } from './threshold.ts';
 
 const REPAIRS: Indicator = {
   ...{ id: 'repairs', version: 1, subject: 'workshop', name: 'Réparations' },
@@ -21,6 +21,50 @@ const at = (layerUrl: string, disclosureThreshold: number | null, changes: Parti
 const plain = (indicator: Indicator) => ({ indicator, spread: false });
 const thresholds = (...page: Indicator[]) =>
   withPageThreshold(page.map(plain), []).map(({ disclosureThreshold }) => disclosureThreshold);
+
+test('a layer is guarded by any threshold of its service', () => {
+  const published = [{ layer: LAYER, threshold: 5 }];
+  expect(isGuarded(LAYER, published)).toBe(true);
+  expect(isGuarded(LAYER.replace('Feature', 'Map').replace('https', 'http'), published)).toBe(true);
+  // The whole service holds the layer.
+  expect(isGuarded(LAYER.slice(0, -2), published)).toBe(true);
+  // Another layer of the service may show the same rows, and that of maps may number them in another way.
+  expect(isGuarded(LAYER.replace(/0$/, '3'), published)).toBe(true);
+  expect(isGuarded(LAYER.replace(/Repairs.*/, 'REPAIRS/mapserver/3'), published)).toBe(true);
+  expect(isGuarded(OTHER, published)).toBe(false);
+  // One that nobody can read may be any of them.
+  expect(isGuarded(OTHER, [{ layer: '', threshold: 5 }])).toBe(true);
+  expect(isGuarded('', published)).toBe(true);
+});
+test('an author writes a statistic on the layer of an offered indicator without a threshold, and on no other', () => {
+  const offered = [at(LAYER, null), at(OTHER, null)];
+  expect(mayWriteOn(OTHER, offered, [])).toBe(true);
+  expect(mayWriteOn(OTHER, [], [])).toBe(false);
+  // Not even another writing of its address: the panel copies it.
+  for (const url of [OTHER.replace('Feature', 'Map'), OTHER.replace(/0$/, '1'), `${OTHER}/`, '', 'x'])
+    expect(mayWriteOn(url, offered, []), url).toBe(false);
+  expect(mayWriteOn(OTHER, [at(OTHER, 5)], [])).toBe(false);
+  expect(mayWriteOn(LAYER, offered, [{ layer: LAYER.replace(/0$/, '7'), threshold: 5 }])).toBe(false);
+});
+test('a filter, a least, a greatest and a deviation are of few rows: none in a service with a threshold', () => {
+  const published = [{ layer: LAYER.replace(/0$/, '7'), threshold: 5 }];
+  const filter = { match: 'all' as const, groups: [] };
+  const least = { kind: 'min', field: 'price' } as const;
+  const rate = { kind: 'rate', numerator: least, denominator: { kind: 'count' }, per: 1 } as const;
+  const all = { id: 'all', label: 'Tout', level: null, source: { layerUrl: LAYER, label: 'Atelier' } };
+  expect(ofFewRows(at(LAYER, null), null, published)).toBeNull();
+  expect(ofFewRows(at(LAYER, null), filter, published)).toBe('filter');
+  for (const measure of [least, { ...least, kind: 'max' }, { ...least, kind: 'stddev' }, rate] as const) {
+    expect(ofFewRows(at(LAYER, null, { measure }), null, published)).toBe('measure');
+    expect(ofFewRows(at(OTHER, null, { measure, references: [all] }), null, published)).toBe('measure');
+    expect(ofFewRows(at(OTHER, null, { measure }), filter, published)).toBeNull();
+  }
+});
+test('a statistic of the author hides as much as the strictest indicator, and never less than five rows', () => {
+  expect(floorOf([])).toBe(5);
+  expect(floorOf([{ layer: LAYER, threshold: 3 }])).toBe(5);
+  expect(floorOf([{ layer: LAYER, threshold: 11 }])).toBe(11);
+});
 
 test('the highest threshold of a layer holds for all that read it, whatever their conditions', () => {
   const page = [at(LAYER, null), at(LAYER, 5), at(LAYER, 11, { where: "kind = 'x'" }), at(OTHER, 3)];

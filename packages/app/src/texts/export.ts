@@ -15,14 +15,6 @@ export const exportTexts = {
   accessible: 'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
   printer: {
     note: 'Avec fond perdu et traits de coupe. Conversion contrôlée par l’application, à faire valider par l’imprimeur.',
-    warnings: {
-      'gradient-rasterized':
-        'Un dégradé d’une carte est devenu une image : ses bords peuvent être moins nets une fois imprimés.',
-      'transparency-shift':
-        'Une carte ou une image a une transparence : ses couleurs peuvent un peu changer, et le noir placé dessous peut s’imprimer en plusieurs encres.',
-      'hidden-content':
-        'Une carte a des calques masqués ou du texte invisible. Ils sont dans le fichier : l’imprimeur peut les voir. Retirez-les de la carte avant d’envoyer le fichier, s’ils ne doivent pas sortir.',
-    },
     mapRefused:
       'la carte ne peut pas être mise dans le fichier pour l’imprimeur. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, simplifiez-la : retirez ses dégradés, surtout le long des lignes, puis ses transparences, ses tons directs ou des couches.',
     tooLong:
@@ -94,6 +86,13 @@ export const exportTexts = {
     mapOverlap: 'il est sur une carte et sous une autre. Déplacez-le, ou changez l’ordre des blocs.',
     mapRefused:
       'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
+    // `what`: in words that a reader does not find for this block.
+    unsaidFilter: (what: string, isApart: boolean) =>
+      `ses chiffres sont filtrés (« ${what} »), et ${isApart ? 'rien ne le relie à ce bloc' : 'un lecteur ne le sait pas'}. Dites-le dans son nom, ou dans les sources avec son nom.`,
+    unsaidOwn: (name: string) =>
+      `« ${name} » est une statistique propre à cette infographie, et le fichier ne la cite pas. Citez-la dans les sources, et exportez-les avec ce bloc.`,
+    ownCause: (name: string) =>
+      `des valeurs sont protégées à cause de la statistique propre du bloc « ${name} ». Pour les revoir, redonnez à celui-ci un indicateur du catalogue.`,
     noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
     noBleed:
       'il touche le bord de la page, et ce qu’il dessine s’arrête là où l’imprimeur coupe : un filet blanc peut apparaître. Faites-le dépasser de la page de 3 mm, ou éloignez-le du bord.',

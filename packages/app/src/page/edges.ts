@@ -5,13 +5,13 @@ import {
   type ComputedBlock,
   type ComputedPage,
   FORMATS,
+  lineSize,
   type Matrix,
   type Rect,
   ringsIn,
   type SvgNode,
   transformed,
 } from '@mapstudio/core';
-import { lineSize } from './layers.ts';
 
 /** From the corner of the block, before it is turned. */
 export type Area = Rect & { fill: string };

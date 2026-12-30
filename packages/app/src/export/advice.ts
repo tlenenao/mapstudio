@@ -9,7 +9,7 @@ const ADVICE: Partial<Record<string, string>> = {
   [texts.data.unknownIndicator]: say.problems.unknownIndicator,
   [texts.data.errors.token]: say.problems.token,
   [texts.data.errors.denied]: say.problems.denied,
-  [texts.data.refusals['unknown-entity']]: say.problems.unknownEntity,
+  [texts.data.unknownEntity]: say.problems.unknownEntity,
 };
 
 /** What is wrong, and what to do about it. Said after the name of the block, or alone when it is of the page. */

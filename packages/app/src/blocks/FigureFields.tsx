@@ -22,7 +22,7 @@ export function FigureFields({
   data: BlockData | null;
 }): ReactNode {
   const { kind, target } = block;
-  const ref = block.data.from === 'catalogue' ? block.data.request.indicator : '';
+  const ref = block.data.from !== 'table' ? block.data.request.indicator : '';
   const version = versions.get(ref);
   const indicator =
     indicators.find((one) => refOf(one) === ref) ??
@@ -46,7 +46,7 @@ export function FigureFields({
           edit((block) => {
             if (block.type !== 'kpi') return;
             block.kind = kind;
-            if (block.data.from === 'catalogue')
+            if (block.data.from !== 'table')
               block.data.request.groupBy = kind === 'sparkline' && time ? time : { kind: 'none' };
           })
         }

@@ -228,6 +228,7 @@ test.each<[string, DataBlock, DataResult, Partial<Definition['parameters']>?]>([
   ['the whole, on the page of an entity', kpi('k', { entity: null }), figure, { entity: CODE }],
   ['a rate, under the name of the count', kpi('k', { normaliseBy: 'residents' }), figure],
   ['the groups of a chart that is cut twice', chart('c', { splitBy: { kind: 'time', unit: 'year' } }), zones],
+  ['the rows that a filter keeps', kpi('k'), { ...figure, filter: 'Issue : réparé' }],
   ['a map that only shows a place', { ...chart('c'), kind: 'locator-map' }, zones],
 ])('says nothing of %s', (_, block, result, parameters) => {
   expect(write([[block, result]], parameters).facts).toEqual([]);

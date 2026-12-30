@@ -24,7 +24,4 @@ export const readerTexts = {
   retry: 'Réessayer',
   notLoaded: 'L’infographie n’a pas pu être ouverte. Rechargez la page.',
   notRead: (cause: string) => `L’infographie n’a pas pu être ouverte : ${cause}.`,
-  browser:
-    'L’éditeur n’est garanti que dans Edge et Chrome récents. La bibliothèque et les exports fonctionnent partout.',
-  hide: 'Ne plus afficher',
 } as const;

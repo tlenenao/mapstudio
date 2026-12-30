@@ -295,11 +295,11 @@ export function same(a: unknown, b: unknown): boolean {
   );
 }
 
-const textOf = (paragraphs: readonly FrozenParagraph[]) =>
+export const textOf = (paragraphs: readonly FrozenParagraph[]) =>
   paragraphs.flatMap(({ lines }) => lines.flatMap(({ runs }) => runs.map(({ text }) => text))).join('');
 // Spaces, hyphens and apostrophes differ between a label and its frozen lines, and an accent may be a character of
 // its own.
-const letters = (text: string) => text.normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '');
+export const letters = (text: string) => text.normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '');
 
 export function missingIn(content: ComputedBlock['content'], theme: PageTheme): string {
   const missing = new Set<string>();

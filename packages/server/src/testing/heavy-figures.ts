@@ -32,7 +32,7 @@ const signal = new AbortController().signal;
 const read = () =>
   readFigures(page, {
     ...{ lease: tokens, trustedUrls: common.trustedUrls, now, signal, indicators: indicatorsOf(P90) },
-    settings: { zonings: [], projection: null, thresholds: [], timeZone: 'Etc/UTC' },
+    settings: { zonings: [], projection: null, thresholds: [], timeZone: 'Etc/UTC', indicators: [] },
   });
 
 // Two at once, as the jobs of the service.

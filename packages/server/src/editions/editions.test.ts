@@ -324,14 +324,43 @@ describeWithDatabase('the frozen editions', () => {
     expect(await freeze(someone)).toMatchObject({ status: 500, body: { error: 'unreadable' } });
     expect(asked).toEqual([]);
   });
-  test('refuses a page with a statistic of its author: nobody has judged what it shows', async () => {
-    const definition = structuredClone(WITH_FIGURE);
-    const [block] = definition.pages[0]?.blocks ?? [];
-    if (block?.type === 'kpi') block.data = ownData('figure', { source: INDICATOR.source });
-    const someone = await person(definition);
-    expect(await freeze(someone)).toMatchObject({
-      status: 400,
-      body: { error: 'invalid', path: expect.stringMatching(/^\/pages\/0\/blocks\/\d+\/data$/) },
+  test('a statistic of its author: refused on a protected layer, else its layer is one of the sources', async () => {
+    const pageOn = (source: typeof INDICATOR.source) => {
+      const definition = structuredClone(WITH_FIGURE);
+      const [block] = definition.pages[0]?.blocks ?? [];
+      if (block?.type === 'kpi') block.data = ownData('figure', { source });
+      return definition;
+    };
+    const other = 'https://server.example:6443/arcgis/rest/services/parts/MapServer/0';
+    const source = { layerUrl: other, label: 'Pièces' };
+    const publishParts = (version: number, disclosureThreshold: number | null) => {
+      const content = JSON.stringify({ ...INDICATOR, id: 'parts', version, source, disclosureThreshold });
+      const row = { kind: 'indicator' as const, id: 'parts', version, content };
+      return database
+        .insertInto('catalogue_entries')
+        .values({ ...row, retired: false, created_at: new Date() })
+        .execute();
+    };
+    // The catalogue does not offer its layer.
+    expect((await freeze(await person(pageOn(source)))).status).toBe(400);
+    await publishParts(1, null);
+    const author = await person(pageOn(source));
+    const { status, body } = await freeze(author);
+    expect(status).toBe(201);
+    const { sources } = await database
+      .selectFrom('editions')
+      .select('sources')
+      .where('id', '=', body.id)
+      .executeTakeFirstOrThrow();
+    expect(sources).toEqual([other]);
+
+    asked.length = 0;
+    await publishParts(2, 5);
+    // Nor a new file of the edition that was frozen before.
+    const again = await author.call('POST', `/api/editions/${body.id}/files`, { output: 'png' });
+    expect(again).toMatchObject({ status: 400, body: { error: 'invalid' } });
+    expect(await freeze(await person(pageOn(source)))).toMatchObject({
+      ...{ status: 400, body: { error: 'invalid' } },
     });
     expect(asked).toEqual([]);
   });

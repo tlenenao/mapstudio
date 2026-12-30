@@ -5,6 +5,7 @@ export const advancedTexts = {
   title: 'Réglages avancés',
   tabs: {
     layout: 'Mise en page',
+    data: 'Données',
     chart: 'Graphique',
     map: 'Carte',
     text: 'Mentions',

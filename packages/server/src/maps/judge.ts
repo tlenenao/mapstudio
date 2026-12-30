@@ -3,13 +3,17 @@ import {
   type Definition,
   type DrawnLayer,
   type FilterContext,
+  type LayerThreshold,
   MAX_MAPS,
-  ownIn,
+  mayWriteOn,
+  ofFewRows,
+  ownIndicatorsOf,
   type Page,
   type PrintTemplate,
   protectedLayers,
   type RefusalKind,
   refSchema,
+  requestsIn,
   type Source,
   USUAL_BASEMAP,
   type WebMap,
@@ -36,6 +40,8 @@ function indicatorsOf(value: unknown, found = new Set<string>()): Set<string> {
 const PRINTED = 'template';
 const WHOLE = { source: { from: 'web-map' }, opacity: 1, grey: false } as const;
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
+// It may be the threshold of any layer.
+const ANY: readonly LayerThreshold[] = [{ layer: '', threshold: 1 }];
 const DAY_MS = 86_400_000;
 
 type Asked = Pick<FastifyRequest, 'log' | 'seeMap'>;
@@ -62,14 +68,7 @@ export function createJudge(
     );
     // Last: a threshold published while the Portal answers counts.
     const { policies, indicators, isWhole } = await catalogue.protection(indicatorsOf(definition.pages), log);
-    // Nobody judged the layer of a statistic of the author: as an indicator that cannot be read.
-    return {
-      policies,
-      maps,
-      isWhole: isWhole && !ownIn(definition),
-      protectedLayers: protectedLayers(indicators),
-      seen: new Map(seen),
-    };
+    return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
   }
   /** More maps in a page than the editor allows, blank or not, unless it had as many `before`: one can always go. */
   function refuseMany(definition: Definition, before: Definition | null): void {
@@ -207,10 +206,34 @@ export function createJudge(
       prints: readonly PrintTemplate[] = [],
       { isAtlas = false, isAgain = false } = {},
     ): Promise<Set<string>> {
+      const own = ownIndicatorsOf(definition);
+      const refs = indicatorsOf(definition.pages);
+      if (own.length + refs.size > 0) {
+        const { indicators, isWhole, offered, used } = await catalogue.protection(refs, asked.log);
+        const hasFewRows = (published: readonly LayerThreshold[]) =>
+          requestsIn(definition).some(({ indicator, with: others, filter }) =>
+            [indicator, ...others].some((ref) => {
+              const read = used.get(ref);
+              return read && ofFewRows(read, filter, published) !== null;
+            }),
+          );
+        const isFiltered = requestsIn(definition).some(({ filter }) => filter !== null);
+        if (!isWhole && (own.length > 0 || isFiltered || hasFewRows(ANY)))
+          throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
+        const published = protectedLayers(indicators).map(({ url, threshold }) => ({
+          layer: url,
+          threshold,
+        }));
+        if (own.some(({ source }) => !mayWriteOn(source.layerUrl, offered, published)))
+          throw new ApiFailure('invalid', { reason: 'OWN_STATISTIC' });
+        if (hasFewRows(published)) throw new ApiFailure('invalid', { reason: 'FEW_ROWS' });
+      }
       const maps = new Set(mapsOf(definition).map(({ id }) => id));
       if (maps.size === 0) return maps;
       refuseMany(definition, null);
-      const rules = await rulesFor(asked, definition, !isAgain);
+      const found = await rulesFor(asked, definition, !isAgain);
+      // A map would show the rows of the groups that such a statistic hides.
+      const rules = { ...found, protectedLayers: [...found.protectedLayers, ...protectedLayers(own)] };
       if (!rules.isWhole) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
       await refuse(definition, rules, null);
       await refuseTemplates(asked, definition, rules, prints, isAtlas);

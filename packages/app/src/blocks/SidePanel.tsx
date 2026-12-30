@@ -290,16 +290,23 @@ export function SidePanel({
   const block = selected === undefined ? undefined : blockOf(definition, selected);
   const settings = counter?.of(definition, selected ?? null, page) ?? 0;
   const edit: Edit = useCallback(
-    (recipe, field) =>
+    (recipe, field) => {
+      const filterOf = ({ data }: DataBlock) => (data.from === 'catalogue' ? data.request.filter : null);
+      let isUnfiltered = false;
       change(
         actions.edit,
         (draft) => {
           const target = blockOf(draft, selected ?? '');
-          if (isData(target)) recipe(target);
+          if (!isData(target)) return;
+          const before = filterOf(target) !== null;
+          recipe(target);
+          isUnfiltered = before && filterOf(target) === null;
         },
         field && `block-${selected}-${field}`,
-      ),
-    [store, selected],
+      );
+      if (isUnfiltered) announce(texts.blocks.unfiltered);
+    },
+    [store, selected, announce],
   );
   // The button goes away once it has worked: the focus must not go with it.
   const retries = mayRetry || problems.some(mayWork);
@@ -641,10 +648,11 @@ export function SidePanel({
             <OnDemand load={loadAdvanced} notLoaded={texts.blocks.notLoaded}>
               {({ AdvancedPanel }) => (
                 <AdvancedPanel
-                  key={block?.id ?? `page-${page}`}
                   {...{ store, definition, page, layout, announce }}
                   block={block ?? null}
                   licences={{ licences, defaultLicence }}
+                  known={{ versions, results }}
+                  session={session ?? null}
                 />
               )}
             </OnDemand>

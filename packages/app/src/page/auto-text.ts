@@ -91,8 +91,14 @@ function inputFrom(
   const { request } = block.data;
   const page = parameters.entity;
   const { entity = page, splitBy, spread, normaliseBy } = request;
-  // Their groups are not drawn as such, and a rate has the name of its count.
-  if (splitBy || spread || normaliseBy || (block.type === 'chart' && block.kind === 'locator-map'))
+  // Their groups are not drawn as such, a rate has the name of its count, and no sentence says a filter.
+  if (
+    result.filter ||
+    splitBy ||
+    spread ||
+    normaliseBy ||
+    (block.type === 'chart' && block.kind === 'locator-map')
+  )
     return null;
   const version = versions.get(request.indicator);
   const indicator = version?.status === 'ready' ? version.indicator : null;

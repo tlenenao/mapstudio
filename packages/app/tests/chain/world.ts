@@ -144,9 +144,13 @@ export async function createWorld({ hasShapes = true } = {}) {
         method,
         headers: {
           ...{ 'x-esri-authorization': `Bearer seed-${who}`, 'x-tab': randomUUID() },
-          ...(body !== undefined && { 'content-type': 'application/json' }),
+          ...(body !== undefined && {
+            'content-type': body instanceof Uint8Array ? 'application/octet-stream' : 'application/json',
+          }),
         },
-        ...(body !== undefined && { body: JSON.stringify(body) }),
+        ...(body !== undefined && {
+          body: body instanceof Uint8Array ? new Uint8Array(body) : JSON.stringify(body),
+        }),
       }),
     /** A page of the browser, followed as it is: no simulated answer. */
     get: (path: string, headers: Record<string, string>) =>

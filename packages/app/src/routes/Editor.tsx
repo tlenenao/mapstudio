@@ -31,7 +31,6 @@ import { isGone } from '../save/cause.tsx';
 import { SaveStatus } from '../save/SaveStatus.tsx';
 import { isKept } from '../save/status.ts';
 import type { Session } from '../session.ts';
-import { BrowserNotice } from '../shell/BrowserNotice.tsx';
 import { exportEntryTexts } from '../texts/export-entry.ts';
 import { texts } from '../texts.ts';
 import { learnSkins } from '../theme.ts';
@@ -41,6 +40,13 @@ import { useSkin } from '../useSkin.tsx';
 const Reader = lazy(() => import('../reader/Reader.tsx'));
 // It only tells that there is something newer: without it, the page is whole.
 const ModelBanner = lazy(() => import('../models/ModelBanner.tsx').catch(() => ({ default: () => null })));
+
+const BrowserNotice = lazy(() => import('../shell/BrowserNotice.tsx').catch(() => ({ default: () => null })));
+// No list of versions to keep: what is not made from Chromium was never tried.
+function isKnown(): boolean {
+  const { userAgentData } = navigator as { userAgentData?: { brands?: readonly { brand: string }[] } };
+  return userAgentData?.brands?.some(({ brand }) => brand === 'Chromium') ?? false;
+}
 
 /** One definition, from its opening to the next one, which takes a new `key`. Not rendered at each step of a save. */
 const Page = memo(function Page({
@@ -150,7 +156,11 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
     );
   return (
     <div className={styles.editor}>
-      <BrowserNotice />
+      {!isKnown() && (
+        <Suspense>
+          <BrowserNotice />
+        </Suspense>
+      )}
       <div className={styles.top}>
         <SaveStatus
           saving={saving}

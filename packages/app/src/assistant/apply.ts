@@ -12,6 +12,7 @@ import {
   fillHoles,
   MAP_ACTION_NAMES,
   type MapAction,
+  mayFilter,
   parseDefinition,
   type Variant,
 } from '@mapstudio/core';
@@ -188,9 +189,10 @@ const APPLIERS: { [N in Exclude<ActionName, MapAction['do']>]: Applier<Named<N>>
     const fields = fieldsOf(id, definition, tools);
     const next = offered(ref, tools);
     if (!fields || !next) return null;
-    return onRequest(id, labels.indicator(fields.name, clean(next.name)), (request) =>
-      changeIndicator(request, next),
-    );
+    const block = blockOf(definition, id);
+    const filter = isData(block) && block.data.from === 'catalogue' ? block.data.request.filter : null;
+    const label = labels.indicator(fields.name, clean(next.name), !mayFilter(filter, next.dimensions));
+    return onRequest(id, label, (request) => changeIndicator(request, next));
   },
   'set-chart': ({ block: id, kind }, definition, tools) => {
     const block = blockOf(definition, id);

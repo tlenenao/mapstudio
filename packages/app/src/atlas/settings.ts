@@ -73,6 +73,7 @@ const NEUTRAL = {
   decimals: 0,
   disclosureThreshold: null,
   references: [],
+  measure: { kind: 'count' as const },
   source: { layerUrl: '', label: '' },
 };
 

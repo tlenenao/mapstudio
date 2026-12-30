@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { apiErrorCodeSchema, exportRequestSchema } from '@mapstudio/core';
 import type { Page, Request, Route } from '@playwright/test';
 import { blockOf, lineOf, paragraphOf, textOf } from '../../render/src/testing/documents.ts';
+import { refusalTexts } from '../src/texts/refusals.ts';
 import { texts } from '../src/texts.ts';
 import { expect, expectAccessible, listbox, test } from './fixtures.ts';
 import type { Kit } from './pages/export.tsx';
@@ -241,8 +242,8 @@ test.describe('a page that is not ready', () => {
         problem('chart', 'no-comparison'),
         problem('error', texts.data.unknownIndicator),
         problem('error', texts.data.errors.token),
-        problem('error', texts.data.refusals['unknown-entity']),
-        { ...problem('error', texts.data.refusals['no-date-field']), isLasting: true },
+        problem('error', refusalTexts.refusals['unknown-entity']),
+        { ...problem('error', refusalTexts.refusals['no-date-field']), isLasting: true },
         problem('partial', 'L’indicateur « A » n’est pas affiché.'),
         { ...problem('partial', 'L’indicateur « A » n’est pas affiché.'), isLasting: true },
         problem('too-long', '', 'gone'),

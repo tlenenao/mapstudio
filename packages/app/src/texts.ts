@@ -9,7 +9,6 @@ import {
   type SlotId,
 } from '@mapstudio/core';
 
-const GUARDED = 'Ces données protègent les petits effectifs :';
 export const slots: Record<SlotId, string> = {
   banner: 'bandeau',
   hero: 'chiffre',
@@ -86,15 +85,10 @@ export const texts = {
       `${changes(count)} de votre dernière visite, ${count > 1 ? 'gardées' : 'gardée'} sur cet appareil : votre travail est repris.`,
     copied: 'Votre version est gardée. Vous travaillez maintenant dans la copie.',
     close: 'Fermer',
-    cancel: 'Annuler',
     retry: 'Réessayer',
     reload: 'Recharger la page',
     takeOver: 'Reprendre ici',
-    takeOverWithout: 'Reprendre ici sans elles',
     choose: 'Choisir la version à garder',
-    copy: 'Garder ma version dans une copie',
-    revert: 'Reprendre la version enregistrée',
-    copying: 'Copie en cours…',
     dropDraft: 'Supprimer ces anciennes modifications',
     home: 'Revenir à la bibliothèque',
     conflictText: 'Cette infographie a été modifiée ailleurs : vos dernières modifications ne partent plus.',
@@ -134,31 +128,8 @@ export const texts = {
         'MapStudio ne sait plus lire cette infographie. Elle est conservée : signalez-la à la personne qui gère MapStudio.',
       other: (cause: string) => `L’infographie n’a pas pu être ouverte : ${cause}.`,
     },
-    chooseTitle: 'Quelle version garder ?',
-    keepTitle: 'Garder votre version ?',
     keep: 'Garder ma version',
     notLoaded: 'Les choix possibles n’ont pas pu être chargés. Vérifiez votre connexion, puis réessayez.',
-    copyMeans:
-      'La copie contient tout ce que vous voyez, sauf une carte que MapStudio refuse. La version enregistrée ne change pas.',
-    styleRefused:
-      'Une carte est refusée : une de ses couches est montrée d’une façon que son gestionnaire ne permet pas, ou MapStudio n’a pas pu la vérifier. Annulez pour changer son style ou ses étiquettes, ou retirer la couche : l’enregistrement reprendra. Si la carte est trop grande, retirez-en des couches dans le Portal. Vous pouvez aussi reprendre la version enregistrée.',
-    onlyCopy:
-      'Cette infographie a été supprimée ailleurs : votre version est la seule qui reste. La copie contient tout ce que vous voyez, sauf une carte que MapStudio refuse.',
-    reading: 'Lecture de la version enregistrée…',
-    notReverted: (cause: string) =>
-      `La version enregistrée n’a pas pu être lue : ${cause}. Votre version reste ici.`,
-    revertMeans: (count: number) =>
-      count > 1
-        ? `Reprendre la version enregistrée abandonne vos ${count} dernières modifications.`
-        : 'Reprendre la version enregistrée abandonne votre dernière modification.',
-    takeOverTitle: 'Garder vos dernières modifications ?',
-    takeOverText: (count: number) =>
-      count > 1
-        ? `${count} modifications de cet onglet ne sont écrites nulle part. Reprendre ici les abandonne, sauf dans une copie.`
-        : 'Une modification de cet onglet n’est écrite nulle part. Reprendre ici l’abandonne, sauf dans une copie.',
-    notCopied: (cause: string) => `La copie n’a pas été créée : ${cause}. Rien n’est perdu.`,
-    perhapsCopied:
-      'MapStudio n’a pas confirmé la copie : elle existe peut-être déjà. Regardez dans la bibliothèque avant de recommencer. Votre version reste ici.',
     signOutAnyway:
       'Des modifications ne sont enregistrées nulle part et seront perdues. Se déconnecter quand même ?',
   },
@@ -293,6 +264,7 @@ export const texts = {
     },
     describe: 'Décrire l’image',
     empty: 'La page est vide. Commencez par insérer un bloc.',
+    unfiltered: 'Ce bloc n’a plus de filtre : son nouvel indicateur ne peut pas le suivre.',
     noIndicator: 'Aucun indicateur n’est configuré : ni chiffre clé ni graphique ne peuvent être insérés.',
     write: 'Pour modifier ce texte, double-cliquez dessus ou appuyez sur Entrée.',
     lost: (count: number) =>
@@ -346,6 +318,7 @@ export const texts = {
       drawnBy:
         'Dessinée par les formes «\u00a0Barres avec référence\u00a0» et «\u00a0Barres avec objectif\u00a0».',
       gone: 'Indicateur supprimé',
+      own: (name: string) => `Statistique propre : ${name}`,
       unread: 'Indicateur non lu',
       numbered: (name: string, version: number) => `${name} (version ${version})`,
       older: (name: string, version: number) => `${name} (version ${version}, ancienne)`,
@@ -544,6 +517,7 @@ export const texts = {
     },
   },
   data: {
+    unknownEntity: 'Ce territoire est introuvable : il a été supprimé, ou son code a changé.',
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
     someRefused:
       'Une partie des données vous est fermée : l’infographie montre le reste, avec vos propres droits.',
@@ -573,50 +547,15 @@ export const texts = {
       changed: 'Les données ont changé pendant la lecture.',
       refused: 'Cette demande ne peut pas être calculée.',
     },
-    allPages: 'Toutes les pages du document comptent ensemble, comme une seule.',
-    refusals: {
-      'unknown-field': 'Un champ de cet indicateur n’existe pas dans la couche.',
-      'unknown-dimension': 'Ce regroupement n’existe pas pour cet indicateur.',
-      'unknown-zoning': 'Cet indicateur ne peut pas être limité à cette entité.',
-      'unknown-entity': 'Ce territoire est introuvable : il a été supprimé, ou son code a changé.',
-      'no-date-field': 'Cet indicateur n’a pas de date : ni évolution, ni comparaison.',
-      'period-not-started': 'Cette période n’a pas encore commencé.',
-      'unknown-time-zone': 'Le fuseau horaire de la couche n’est pas reconnu.',
-      'no-pagination': 'La couche ne peut pas donner toutes ses données.',
-      'too-many-queries': 'Cette demande est trop détaillée. Choisissez une période plus courte.',
-      'too-many-rows': 'Cette demande porte sur trop de données. Choisissez une période plus courte.',
-      'too-many-entities':
-        'La liste des territoires est trop longue pour être lue. Choisissez un autre découpage.',
-      'too-detailed':
-        'Ce découpage est trop détaillé pour une carte schématique. Choisissez un regroupement en zones moins nombreuses.',
-      'entities-denied': 'Vous n’avez pas accès à la liste des territoires.',
-      'others-not-computable': 'Le groupe « Autres » ne peut pas être calculé. Augmentez la limite.',
-      'split-not-computable': 'Ce croisement ne peut pas être calculé. Choisissez une autre répartition.',
-      'spread-not-computable': 'La dispersion ne peut pas être calculée ici. Retirez-la de la demande.',
-      'not-normalisable':
-        'Cette valeur ne peut pas être rapportée à ce dénominateur. Choisissez une entité, ou un regroupement par entité.',
-      'filter-not-computable':
-        'Un des indicateurs de ce bloc n’a pas le critère du filtre. Changez le filtre, ou retirez cet indicateur.',
-      'not-computable': 'Cette demande ne peut pas encore être calculée.',
-      // Of a source with a threshold: what to take away.
-      'protected-period': `${GUARDED} une seule période pour toute la page. Donnez à ce bloc la période de la page.`,
-      'protected-entity': `${GUARDED} un seul territoire pour toute la page. Donnez à ce bloc celui de la page.`,
-      'protected-split': `${GUARDED} pas de second regroupement. Retirez celui de ce bloc.`,
-      'protected-reference': `${GUARDED} pas de référence. Retirez celle de ce bloc.`,
-      'protected-grouping': `${GUARDED} un seul regroupement pour toute la page. Prenez ici celui du premier bloc, ou retirez l’un des deux.`,
-      'protected-list': `${GUARDED} seulement les regroupements dont la liste est connue d’avance. Choisissez-en un autre, ou demandez cette liste à la personne qui gère MapStudio.`,
-      'protected-measure': `${GUARDED} ni valeurs différentes, ni minimum, ni maximum, ni écart type. Retirez cet indicateur de la page.`,
-      'protected-conditions': `${GUARDED} trop d’indicateurs différents sur la page. Retirez celui-ci, ou un autre.`,
-      'protected-compare': `${GUARDED} une seule comparaison pour toute la page, entre deux périodes de même forme. Retirez celle de ce bloc.`,
-      'protected-fields': `${GUARDED} une seule date et un seul découpage. Cet indicateur en a d’autres : retirez-le de la page.`,
-      'protected-mixed': `${GUARDED} pas de groupes d’une autre source dans le même bloc. Retirez l’un des indicateurs de ce bloc.`,
-      'protected-request': `${GUARDED} cette demande n’est pas prévue. Retirez ce bloc.`,
-    },
   },
   sources: {
     updated: (label: string, day: string) => `Source : ${label} (données du ${day}).`,
     queried: (label: string, day: string) => `Source : ${label} (données interrogées le ${day}).`,
     typed: (label: string, day: string) => `Source : ${label} (donnée saisie, ${day}).`,
+    // Not of all its rows.
+    filtered: (name: string) => `Chiffres filtrés : ${name}`,
+    // Not in the catalogue.
+    own: (name: string) => `Statistique propre à cette infographie : ${name}`,
   },
   notFound: { title: 'Page introuvable', home: 'Revenir à la bibliothèque' },
 } as const;

@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import {
   type AtlasPrint,
   type ComposeRequest,
+  type ComputedBlock,
   type ComputedDocument,
   type Definition,
   type Indicator,
@@ -41,6 +42,9 @@ describeWithDatabase('the atlas of a page', () => {
   let warned: object[];
   let problems: { block: string; kind: string; detail: string }[];
   let rendered: ComputedDocument[];
+  let outputs: string[];
+  /** On each page. */
+  let blocks: ComputedBlock[];
   let render: (title: string) => Response | null;
   let thresholds: { layer: string; threshold: number }[];
   let indicators: Indicator[];
@@ -64,6 +68,7 @@ describeWithDatabase('the atlas of a page', () => {
   beforeEach(() => {
     layers = layersOf();
     [composed, joined, steps, warned, problems, thresholds, rendered] = [[], [], [], [], [], [], []];
+    [outputs, blocks] = [[], []];
     [indicators, hidden] = [[LOCATED], []];
     render = () => null;
     vi.stubGlobal('fetch', layers.fetch);
@@ -95,7 +100,13 @@ describeWithDatabase('the atlas of a page', () => {
     judge: createJudge(
       {
         protection: async () => ({
-          ...{ indicators: [...indicators, ...hidden], policies: [], isWhole: true },
+          ...{
+            indicators: [...indicators, ...hidden],
+            policies: [],
+            isWhole: true,
+            offered: indicators,
+            used: new Map(),
+          },
         }),
       } as unknown as Parameters<typeof createJudge>[0],
       config.deployment,
@@ -112,6 +123,7 @@ describeWithDatabase('the atlas of a page', () => {
       if (url.pathname === '/render') {
         const { title } = sent.document;
         rendered.push(sent.document);
+        outputs.push(sent.output);
         const file = `[${title}]`;
         return (
           render(title) ?? new Response(file, { headers: { 'content-length': `${Buffer.byteLength(file)}` } })
@@ -132,7 +144,13 @@ describeWithDatabase('the atlas of a page', () => {
         document: {
           ...{ version: 1, title: entity?.code ?? 'service', language: 'fr', bleed: 0, theme, metadata },
           files: [],
-          pages: [{ title: 'Page 1', format: 'a4-portrait', blocks: (maps?.seen ?? []).map(blankMap) }],
+          pages: [
+            {
+              title: 'Page 1',
+              format: 'a4-portrait',
+              blocks: [...(maps?.seen ?? []).map(blankMap), ...blocks],
+            },
+          ],
         },
       });
     }) as unknown as typeof fetch,
@@ -560,6 +578,101 @@ describeWithDatabase('the atlas of a page', () => {
     return Buffer.concat(rows.map(({ bytes }) => bytes));
   };
   const namesIn = (zip: Buffer) => zip.toString().match(/\d{3}-[^\0[]*?\.pdf(?=\[)/g);
+  const heading = (tag: 'h1' | 'h2', id: string): ComputedBlock => ({
+    ...{ id, rect: { x: 10, y: 10, width: 100, height: 20 }, rotation: 0, alt: null },
+    content: {
+      kind: 'text',
+      paragraphs: [
+        {
+          ...{ tag, y: 0, height: 5, key: 'k' },
+          style: { family: 'Source Sans 3', size: 10, lineHeight: 1.4, weight: 400, color: '#112233' },
+          lines: [{ runs: [{ text: 'Vélos' }], x: 0, width: 30, baseline: 4, wordSpacing: 0 }],
+        },
+      ],
+    },
+  });
+  const ACCESSIBLE = { pdf: 'pdf-accessible' };
+  const often = (): AtlasDeps => ({
+    ...deps(),
+    quotas: { of: async () => 9 } as unknown as AtlasDeps['quotas'],
+  });
+  test('for screen readers: every page is, in one file or in an archive', async () => {
+    const definition = await stored(model());
+    blocks = [heading('h1', 'title')];
+    await atlasKind(often())(runOf(definition, ACCESSIBLE));
+    // A cover, a summary, three entities, an index.
+    expect(outputs).toEqual(Array.from({ length: 6 }, () => 'pdf-accessible'));
+    expect(joined).toHaveLength(1);
+    outputs = [];
+    await atlasKind(often())(runOf(definition, { ...ACCESSIBLE, ...ZIP }));
+    expect(outputs).toEqual(Array.from({ length: 3 }, () => 'pdf-accessible'));
+    const traces = [{ output: 'pdf-accessible' }, { output: 'zip' }];
+    expect((await pool.query('select output from exports order by output')).rows).toEqual(traces);
+    expect((await pool.query('select detail from audit')).rows.map(({ detail }) => detail)).toMatchObject(
+      traces,
+    );
+  });
+  test('for screen readers: what they would not be told stops the atlas, with the checks of an export', async () => {
+    const definition = await stored(model());
+    const failure = (more: object = {}) =>
+      failureOf(atlasKind(often())(runOf(definition, { ...ZIP, ...more })));
+    for (const [some, reason] of [
+      [[], 'nothing-to-read'],
+      [[heading('h2', 'early'), heading('h1', 'title')], 'title-order'],
+      [
+        [heading('h1', 'title'), { ...blankMap({ block: 'image' }), alt: ' ' } as ComputedBlock],
+        'missing-alt',
+      ],
+    ] as const) {
+      [blocks, warned] = [[...some], []];
+      expect(await failure(ACCESSIBLE)).toEqual(['not-accessible', expect.any(String)]);
+      expect(warned).toMatchObject([{ reason }]);
+      // Nothing of it stops an ordinary PDF.
+      expect(await failure()).toBe('no error');
+    }
+  });
+  const PRINTER = { pdf: 'pdf-printer' };
+  const warnedOf = (title: string, warnings: string) =>
+    new Response(`[${title}]`, {
+      headers: { 'content-length': `${title.length + 2}`, 'x-export-warnings': warnings },
+    });
+  test('for a printer: every page is, and what changed in its colours is told once, in both files', async () => {
+    const definition = await stored(model());
+    const changed: Record<string, string> = {
+      Z05: 'transparency-shift',
+      Z06: 'transparency-shift,gradient-rasterized',
+    };
+    render = (title) => (changed[title] ? warnedOf(title, changed[title]) : null);
+    const warnings = ['gradient-rasterized', 'transparency-shift'];
+    const run = runOf(definition, PRINTER);
+    // The job is there, and only waits for its end.
+    await pool.query(
+      `insert into jobs (id, author, kind, title, state, plan, total, run, beat_at, created_at, started_at)
+        values ($1, 'amber', 'atlas', '', 'running', '{}', 3, $1, now(), now(), now())`,
+      [run.id],
+    );
+    const { file } = await atlasKind(often())(run);
+    expect(outputs).toEqual(Array.from({ length: 6 }, () => 'pdf-printer'));
+    // Taken again after its end: they are not forgotten.
+    expect(await atlasKind(often())(run)).toEqual({ file, warnings });
+    const zip = await atlasKind(often())(runOf(definition, { ...PRINTER, ...ZIP }));
+    expect(zip).toEqual({ file: expect.any(String), warnings });
+    // Nothing to say: nothing said.
+    render = () => null;
+    expect(await atlasKind(often())(runOf(definition, PRINTER))).toEqual({ file: expect.any(String) });
+  });
+  test('for a printer: a conversion that fails is tried again, and the page is only named in the end', async () => {
+    const definition = await stored(model());
+    const asked = () => rendered.filter(({ title }) => title === 'Z05').length;
+    // The renderer answers the same when Ghostscript was killed once.
+    render = (title) => (title === 'Z05' && asked() === 1 ? new Response('{}', { status: 422 }) : null);
+    expect(await atlasKind(often())(runOf(definition, PRINTER))).toEqual({ file: expect.any(String) });
+    expect(asked()).toBe(2);
+    rendered.length = 0;
+    render = (title) => (title === 'Z05' ? new Response('{}', { status: 422 }) : null);
+    expect(await failureOf(atlasKind(often())(runOf(definition, PRINTER)))).toEqual(['not-printable', 'Z05']);
+    expect(asked()).toBe(3);
+  });
   test('one file for each entity: no other page, one archive, one line in the audit', async () => {
     const definition = await stored(model());
     const run = runOf(definition, ZIP);

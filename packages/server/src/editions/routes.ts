@@ -13,7 +13,6 @@ import {
   indicatorsOf,
   MAX_EXPORT_BYTES,
   MAX_RESULTS_BYTES,
-  ownIn,
   type PrintTemplate,
   sourcesOf,
 } from '@mapstudio/core';
@@ -154,9 +153,6 @@ export function editionRoutes(
           return known.summary;
         }
         const { definition, revision } = present;
-        // Nothing says yet what may be shown of its layer, nor who may read it.
-        const own = ownIn(definition);
-        if (own) throw new ApiFailure('invalid', { path: own.path, reason: 'OWN_STATISTIC' });
         const judged = await allow(request, definition);
         const whole = await place.read();
         const { name, results, prints, summary: asked, document } = readRequest(whole);

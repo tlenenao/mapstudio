@@ -1,10 +1,13 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Block, type Definition, neutralLayer, newMapBlock, pageOf } from '@mapstudio/core';
 import { LOCATED } from '@mapstudio/data/testing';
 import { type BrowserContext, test as base, expect, type Page } from '@playwright/test';
+import { loadPdf } from '../../../render/src/pdf.ts';
+import { verifyPrinterPdf } from '../../../render/src/printer/verify.ts';
+import { countProfiles } from '../../../render/src/testing/printer-pdf.ts';
 import { kpi, pageWith } from '../../../server/src/testing/figures.ts';
 import { ADDRESSES, CENTER, WEBMAPS } from '../arcgis.ts';
 import { connect, createWorld, REPAIRS, type World } from './world.ts';
@@ -49,10 +52,16 @@ async function saved(world: World, definition = model()): Promise<string> {
   return (await made.json()).id;
 }
 /** The agreement of the author, without a screen. */
-async function launched(world: World, output?: 'zip'): Promise<string> {
-  const plan = { kind: 'atlas', definition: await saved(world), revision: 1, level: 'zone', order: 'name' };
+async function launched(world: World, more: object = {}, page = model()): Promise<string> {
+  const plan = {
+    kind: 'atlas',
+    definition: await saved(world, page),
+    revision: 1,
+    level: 'zone',
+    order: 'name',
+  };
   const made = await world.ask('demo', 'POST', '/api/jobs', {
-    ...{ ...plan, ...(output && { output }) },
+    ...{ ...plan, ...more },
     codes: REPAIRS.map(([code]) => code),
   });
   expect(made.status).toBe(201);
@@ -92,6 +101,8 @@ async function wordsOf(file: Buffer): Promise<string[]> {
   const pages: { text: string }[][] = await (await import(reader)).readPages(file);
   return pages.map((lines) => lines.map(({ text }) => text.replace(/\s+/g, ' ')).join(' | '));
 }
+// As in the render image: see deploy/render.Dockerfile. CI must have it.
+const hasNoGhostscript = () => !process.env.CI && spawnSync('gs', ['--version']).error !== undefined;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 test('from the screen to the PDF: every page says what is true of its entity', async ({
@@ -159,8 +170,48 @@ test('from the screen to the PDF: every page says what is true of its entity', a
   for (const { tablename } of tables)
     expect(JSON.stringify(await world.query(`select t::text from "${tablename}" t`))).not.toMatch(secret);
 });
+test('for screen readers: the joined file is PDF/UA-1 and PDF/A-2u, by veraPDF, with its summary and bookmarks', async ({
+  world,
+}) => {
+  const job = await launched(world, { pdf: 'pdf-accessible' });
+  expect(await endOf(world, job)).toEqual({ state: 'done', failure: null, done: 6 });
+  expect(await leftIn(world)).toEqual(WHOLE);
+  const [{ id, output }] = await world.query('select id, output from files');
+  expect(output).toBe('pdf-accessible');
+  const file = Buffer.from(await (await world.ask('demo', 'GET', `/api/files/${id}`)).arrayBuffer());
+  const checks = (name: string) =>
+    import(new URL(`../../../../scripts/pdf-checks/${name}.mjs`, import.meta.url).href);
+  const { readBookmarks, readPages } = await checks('tags');
+  const pages: { role: string; text: string }[][] = await readPages(file);
+  const names = ['Amber', 'Cobalt', 'Émeraude', 'Indigo', 'Ochre', 'Slate'];
+  const headings = pages.map((tags) => tags.find(({ role }) => role === 'H1')?.text);
+  const titles = ['Vélos', 'Sommaire', ...names.map((name) => `Les réparations — ${name}`), 'Index'];
+  expect(headings).toEqual(titles);
+  expect(await readBookmarks(file)).toEqual(titles.map((title, i) => ({ title, page: i + 1 })));
+  // What is told of the drawing of each list: every entity, and its page.
+  const lines = names.map((name, i) => `${name}, page ${i + 3}`).join(' ; ');
+  for (const [at, list] of [
+    [1, 'Sommaire'],
+    [8, 'Index'],
+  ] as const)
+    expect(pages[at]?.find(({ role }) => role === 'Figure')?.text).toBe(`${list} : ${lines}`);
+  const { validate } = await checks('verapdf');
+  const folder = mkdtempSync(join(tmpdir(), 'atlas-'));
+  try {
+    const path = join(folder, 'atlas.pdf');
+    writeFileSync(path, file);
+    for (const flavour of ['ua1', '2u'])
+      expect(validate([path], flavour)).toEqual([{ file: path, compliant: true, broken: [] }]);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
 test('one PDF for each entity, taken out of the archive by another program', async ({ world }) => {
-  expect(await endOf(world, await launched(world, 'zip'))).toEqual({ state: 'done', failure: null, done: 6 });
+  expect(await endOf(world, await launched(world, { output: 'zip' }))).toEqual({
+    state: 'done',
+    failure: null,
+    done: 6,
+  });
   expect(await leftIn(world)).toEqual(WHOLE);
   expect(world.rendered).not.toContain('/join');
   const [{ id }] = await world.query('select id from files');
@@ -263,6 +314,108 @@ test('a page with maps: each entity has its own, printed by the service', async 
   expect(await leftIn(world)).toEqual(WHOLE);
   const secret = /(access|refresh|code|server)-\d/;
   expect(world.lines.filter((line) => secret.test(line))).toEqual([]);
+});
+test('for a printer: one file for all the pages, with their maps, their cuts and one profile of colours', async ({
+  page,
+  context,
+  world,
+}) => {
+  test.skip(hasNoGhostscript(), 'no Ghostscript here');
+  await connect(context, world);
+  const dialog = await openPanel(page, world, mapped());
+  await expect(button(page, 'Continuer')).toBeEnabled({ timeout: 60_000 });
+  await dialog.getByRole('combobox', { name: 'Type de PDF' }).selectOption('PDF pour l’imprimeur');
+  const id = await agreed(page, context, world);
+  expect(await endOf(world, id)).toEqual({ state: 'done', failure: null, done: 6 });
+  expect(await leftIn(world)).toEqual(WHOLE);
+  // Nothing in these maps changes with the inks.
+  expect(await world.query('select result from jobs')).toEqual([{ result: { file: expect.any(String) } }]);
+  const [{ id: made, output }] = await world.query('select id, output from files');
+  expect(output).toBe('pdf-printer');
+  const file = Buffer.from(await (await world.ask('demo', 'GET', `/api/files/${made}`)).arrayBuffer());
+
+  const pdf = await loadPdf(file);
+  const box = ({ width, height }: { width: number; height: number }) =>
+    [width, height].map((points) => Math.round((points / 72) * 25.4));
+  expect(pdf.getPages().map((one) => [box(one.getTrimBox()), box(one.getBleedBox())])).toEqual(
+    Array.from({ length: 9 }, () => [
+      [210, 297],
+      [216, 303],
+    ]),
+  );
+  // The boxes, the inks, the declared standard and the profile, by the checks of an export.
+  expect(await verifyPrinterPdf(file, file)).toEqual([]);
+  expect(countProfiles(pdf)).toBe(1);
+  const reader = new URL('../../../../scripts/pdf-checks/tags.mjs', import.meta.url).href;
+  const names = ['Amber', 'Cobalt', 'Émeraude', 'Indigo', 'Ochre', 'Slate'];
+  const titles = ['Vélos', 'Sommaire', ...names.map((name) => `Les réparations — ${name}`), 'Index'];
+  expect(await (await import(reader)).readBookmarks(file)).toEqual(
+    titles.map((title, i) => ({ title, page: i + 1 })),
+  );
+});
+/** A PNG twice, a JPEG and a drawing, as a person adds them. */
+async function withImages(page: Page, world: World, definition: Definition): Promise<Definition> {
+  const added = async (body: unknown) => {
+    const made = await world.ask('demo', 'POST', '/api/assets', body);
+    expect(made.status).toBe(201);
+    return (await made.json()).id as string;
+  };
+  const painted = async (type: string, color: string) => {
+    const address = await page.evaluate(
+      ([type, color]) => {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 400 });
+        const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+        context.fillStyle = color;
+        context.fillRect(0, 0, 400, 400);
+        return canvas.toDataURL(type);
+      },
+      [type, color] as const,
+    );
+    return added(Buffer.from(address.split(',')[1] as string, 'base64'));
+  };
+  const png = await painted('image/png', '#1f6f8b');
+  const jpeg = await painted('image/jpeg', '#b4470f');
+  const path = { tag: 'path', attributes: { d: 'M0 0H10V10H0Z', fill: '#2e7d32' }, children: [] };
+  const drawing = await added({ tag: 'svg', attributes: { viewBox: '0 0 10 10' }, children: [path] });
+  pageOf(definition).blocks.push(
+    ...[png, png, jpeg, drawing].map(
+      (asset, i): Block => ({
+        ...{ id: `image-${i}`, type: 'image', asset, alt: 'Emblème', group: null, mode: 'locked' },
+        ...{ tone: 'original', crop: { x: 0, y: 0, width: 1, height: 1 } },
+        placement: { ...free(225, 25), rect: { x: 15 + 45 * i, y: 225, width: 25, height: 25 } },
+      }),
+    ),
+  );
+  return definition;
+}
+// The PNG once for its two blocks, and the JPEG. The other pages of an atlas have none.
+const IMAGES = 2 * REPAIRS.length;
+const imagesIn = (file: Buffer) => file.toString('latin1').match(/\/Subtype\s*\/Image\b/g)?.length ?? 0;
+for (const pdf of [undefined, 'pdf-accessible', 'pdf-printer'])
+  test(`a page with images: the archive has them for each entity, ${pdf ?? 'pdf'}`, async ({
+    page,
+    world,
+  }) => {
+    test.skip(pdf === 'pdf-printer' && hasNoGhostscript(), 'no Ghostscript here');
+    const more = { output: 'zip', ...(pdf && { pdf }) };
+    const job = await launched(world, more, await withImages(page, world, model()));
+    expect(await endOf(world, job)).toEqual({ state: 'done', failure: null, done: 6 });
+    const [{ id }] = await world.query('select id from files');
+    const sent = await world.ask('demo', 'GET', `/api/files/${id}`);
+    // Nothing is compressed again in the archive.
+    expect(imagesIn(Buffer.from(await sent.arrayBuffer()))).toBe(IMAGES);
+  });
+test('a page with images and maps: one PDF', async ({ page, context, world }) => {
+  await connect(context, world);
+  await openPanel(page, world, await withImages(page, world, mapped()));
+  await expect(button(page, 'Continuer')).toBeEnabled({ timeout: 60_000 });
+  const job = await agreed(page, context, world);
+  expect(await endOf(world, job)).toEqual({ state: 'done', failure: null, done: 6 });
+  const [{ id }] = await world.query('select id from files');
+  const sent = await world.ask('demo', 'GET', `/api/files/${id}`);
+  const file = Buffer.from(await sent.arrayBuffer());
+  expect(await wordsOf(file)).toHaveLength(9);
+  expect(imagesIn(file)).toBe(IMAGES);
 });
 test('the same page is exported as each file: the service takes what the SDK prints', async ({
   page,

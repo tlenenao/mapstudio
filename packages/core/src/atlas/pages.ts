@@ -24,6 +24,7 @@ export type ServiceWords = {
 };
 
 // The bounds of the schema.
+const MAX_ALT = 1000;
 const MAX_TITLE = 200;
 const MAX_CELL = 500;
 const MAX_RUN = 5000;
@@ -142,6 +143,19 @@ const text = (id: string, role: 'title' | 'subtitle' | 'sources', slot: SlotId, 
   text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
 });
 
+// The list is drawn: this is all that a screen reader is told of it. Whole lines, and where to find the others.
+function toldList(name: string, { rows }: TypedTable): string {
+  const lines = rows.map(([entity, page]) => `${entity}, page ${page}`);
+  const told = (count: number) => {
+    const left = lines.length - count;
+    const rest = left > 0 ? [`et ${left} ${left > 1 ? 'autres' : 'autre'}, dans les signets`] : [];
+    return `${name} : ${[...lines.slice(0, count), ...rest].join(' ; ')}`;
+  };
+  let count = lines.length;
+  while (count > 0 && told(count).length > MAX_ALT) count--;
+  return told(count);
+}
+
 // Free: the slots of the template would leave a third of the width empty, and too few rows.
 function tableBlocks(format: FormatId, table: TypedTable, name: string, ranking: ServiceWords['ranking']) {
   const grid = gridOf(format, 'dense');
@@ -160,7 +174,9 @@ function tableBlocks(format: FormatId, table: TypedTable, name: string, ranking:
     }) as const;
   const block: Block = {
     ...{ id: 'table', mode: 'locked', group: null, type: 'table', title: caption || null },
-    alt: `${name}${caption ? `, ${caption}` : ''} : tableau de ${count} ${count > 1 ? 'lignes' : 'ligne'}`,
+    alt: ranking
+      ? `${name}${caption ? `, ${caption}` : ''} : tableau de ${count} ${count > 1 ? 'lignes' : 'ligne'}`
+      : toldList(name, table),
     placement: free(rows, (ranking ? last : grid.rows) - rows, 0),
     data: { from: 'table', table: table.id, columns: table.columns.map((_, i) => i) },
     decor: { bars: false, arrows: false, heat: false, sparkline: false },
@@ -276,6 +292,7 @@ export function numbered(document: ComputedDocument, page: number): ComputedDocu
     page,
   );
   const linked = (content: ComputedBlock['content']): ComputedBlock['content'] => {
+    if (content.kind === 'image') return { ...content, file: fileOf(content.file) };
     if (content.kind !== 'map') return content;
     const { pdf, svg } = content.files;
     return { ...content, files: { pdf: pdf && fileOf(pdf), svg: svg && fileOf(svg) } };

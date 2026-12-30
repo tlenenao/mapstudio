@@ -52,6 +52,13 @@ test('writes the days of the configured time zone', () => {
   expect(read(late, 'Europe/Berlin')[0]).toContain('3 janvier 2025');
   expect(read(late, 'Etc/UTC')[0]).toContain('2 janvier 2025');
 });
+test('says which figures are not of the catalogue', () => {
+  const own = { source: source('Pièces', null), name: 'Prix', indicator: 'own.one@1' };
+  const lines = sourcesText([own, { source: source('A', null), name: 'B', indicator: 'b@1' }], 'Etc/UTC');
+  expect(lines.at(-1)?.runs.map(({ text }) => text)).toEqual([
+    'Statistique propre à cette infographie : Prix.',
+  ]);
+});
 test('no source gives no text', () => {
   expect(sourcesText([], 'Etc/UTC')).toEqual([]);
 });
@@ -83,5 +90,16 @@ test('a table typed on the page has its own day, whatever the time zone, once', 
   const written = sourcesText([typed, typed], 'America/Lima');
   expect(written.map(({ runs }) => runs[0]?.text)).toEqual([
     'Source : Comptage (donnée saisie, 10 janvier 2026).',
+  ]);
+});
+
+test('says which figures are not of every row, once each', () => {
+  const one = { source: source('A', null), name: 'Réparations (Issue : fixed)', filter: 'Issue : fixed' };
+  const lines = sourcesText([one, one, { source: source('A', null) }], 'UTC').map(
+    ({ runs }) => runs[0]?.text,
+  );
+  expect(lines).toEqual([
+    'Source : A (données interrogées le 15 janvier 2026).',
+    'Chiffres filtrés : Réparations (Issue : fixed).',
   ]);
 });
