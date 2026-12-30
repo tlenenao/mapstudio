@@ -23,7 +23,7 @@ De 5 à 10 auteurs, pendant 4 à 6 semaines : au moins deux qui n'ont jamais fai
 
 ## Ce qu'on relève
 
-À la main, dans un tableau interne. Aucune mesure automatique n'est ajoutée pour le pilote. Désigner chaque auteur par un numéro ; effacer la correspondance à la fin.
+À la main, dans un tableau interne. Rien d'automatique n'est ajouté pour le pilote. Le service compte déjà, sans nommer personne, les durées et les échecs ([« Mesures anonymes »](../deploy/README.md#mesures-anonymes)) : le dire aux auteurs, et s'en servir au bilan. Son journal d'audit, lui, garde qui a exporté, partagé ou supprimé définitivement, pendant 12 mois : le dire aussi. Désigner chaque auteur par un numéro ; effacer la correspondance à la fin.
 
 | Relevé | Comment | Repère |
 | --- | --- | --- |
