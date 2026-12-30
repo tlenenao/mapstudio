@@ -305,7 +305,7 @@ test('from an empty page to the file with the keyboard: map, style, limit, label
   const { files } = await glyphFiles(maker, readFileSync(font), FONT);
   await maker.close();
   await context.route('**/glyphs/**', (route) => {
-    const bytes = files.get(decodeURIComponent(route.request().url()).split('/').at(-1));
+    const bytes = files.get(decodeURIComponent(route.request().url()).split(/[/.]/).at(-2));
     return route.fulfill(bytes ? { body: Buffer.from(bytes) } : { status: 404, body: '' });
   });
   service.seed(ID, { ...newDefinition('page-1'), title: { mode: 'locked', text: 'Bilan' } });
