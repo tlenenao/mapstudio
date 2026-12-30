@@ -13,6 +13,9 @@ export const noticeTexts = {
   done: (title: string) => `${named(title)} : le travail est terminé.`,
   doneWithoutFile: (title: string) =>
     `${named(title)} : le travail est terminé. Son fichier n’est plus gardé.`,
+  doneSeries: (title: string) => `${named(title)} : la série est terminée.`,
+  board: 'Voir la planche',
+  boardOne: (title: string) => `Voir la planche ${named(title)}`,
   doneAndGone: 'Un travail est terminé. Son résultat n’est plus gardé.',
   failed: (title: string | null, cause: string) =>
     title === null ? `Un travail s’est arrêté. ${cause}` : `${named(title)} : ${cause}`,

@@ -18,6 +18,7 @@ import type { JobGrantsTable } from './jobs/grants.ts';
 import type { JobsTable } from './jobs/store.ts';
 import type { ModelTables } from './models/store.ts';
 import type { NotificationTable } from './notifications/store.ts';
+import type { SeriesTables } from './series/store.ts';
 
 // Read as it was stored, perhaps by another version of the service: to be parsed before use.
 // Written as text: the driver would turn a list into an array of PostgreSQL.
@@ -149,7 +150,8 @@ export type Database = {
   job_grants: JobGrantsTable;
 } & FileTables &
   EditionTables &
-  ModelTables;
+  ModelTables &
+  SeriesTables;
 
 // Each limit is under the next one, so that PostgreSQL gives up before the driver, and the connection stays usable.
 const REQUEST_LIMITS: pg.PoolConfig = {

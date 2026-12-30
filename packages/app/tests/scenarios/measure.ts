@@ -48,6 +48,8 @@ async function longTasks(page: Page) {
 export const longestInteraction = (page: Page) =>
   // Those under the threshold are not told.
   page.evaluate(() => Math.max(16, ...(window as unknown as Seen).seen.interactions));
+/** Longest since `measure` began: 0 when none was over 50 ms. Given back by its action, the budget is about it. */
+export const longestTask = async (page: Page) => (await longTasks(page)).longestTask;
 
 async function traced(page: Page, name: string, action: () => Promise<void>): Promise<void> {
   const browser = page.context().browser();

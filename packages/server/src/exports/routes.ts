@@ -71,22 +71,30 @@ function read(body: Buffer) {
   return { output, block, prints, ...summaryOf(document) };
 }
 
+/** When the clocks go back. */
+export const LONGEST_DAY_MS = 25 * 3_600_000;
+export function countOn(day: Date, dates: readonly Date[], timeZone: string): number {
+  const dayOf = new Intl.DateTimeFormat('en', { timeZone, dateStyle: 'short' });
+  return dates.filter((date) => dayOf.format(date) === dayOf.format(day)).length;
+}
 // In the audit, where each file has one line, written with it: the trace goes with its infographic, not this.
 export async function exportsToday(
   username: string,
   { database, config, now }: Pick<Dependencies, 'database' | 'now'> & { config: Pick<Config, 'timeZone'> },
 ): Promise<number> {
-  const dayOf = new Intl.DateTimeFormat('en', { timeZone: config.timeZone, dateStyle: 'short' });
   const at = now();
   const lately = await database
     .selectFrom('audit')
     .select('at')
     .where('actor', '=', username)
     .where('action', 'in', ['export', 'edition'])
-    // The longest day, when the clocks go back.
-    .where('at', '>', new Date(at.getTime() - 25 * 3_600_000))
+    .where('at', '>', new Date(at.getTime() - LONGEST_DAY_MS))
     .execute();
-  return lately.filter((line) => dayOf.format(line.at) === dayOf.format(at)).length;
+  return countOn(
+    at,
+    lately.map((line) => line.at),
+    config.timeZone,
+  );
 }
 
 export type Place = {

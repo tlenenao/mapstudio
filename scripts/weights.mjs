@@ -150,6 +150,26 @@ const budgets = [
     modules: ['src/editor/ActionsMenu.tsx', 'src/atlas/AtlasPanel.tsx'],
     with: [...editor, 'src/jobs/Progress.tsx'],
   },
+  // The same for a series; then its board, a screen of its own, and the export of what is chosen there.
+  {
+    screen: 'series',
+    limit: 25,
+    modules: ['src/editor/ActionsMenu.tsx', 'src/series/SeriesLaunch.tsx'],
+    with: [...editor, 'src/jobs/Progress.tsx'],
+  },
+  {
+    screen: 'the board of a series',
+    limit: 163,
+    modules: ['index.html', 'src/series/Board.tsx', 'src/jobs/Progress.tsx'],
+  },
+  {
+    screen: 'the board of a series, with its export',
+    limit: 350,
+    modules: [
+      ...['index.html', 'src/series/Board.tsx', 'src/jobs/Progress.tsx', 'src/series/ExportAll.tsx'],
+      ...['src/data/open.ts', basicCharts],
+    ],
+  },
   {
     screen: 'model',
     limit: 25,

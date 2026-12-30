@@ -9,10 +9,10 @@ import { keepFocus } from '../focus.ts';
 import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
 import { causeOf } from '../save/cause.tsx';
 import { copyFailure, makeOnce } from '../save/making.ts';
+import { texts as actionsTexts } from '../texts/actions.ts';
 import { editionsTexts } from '../texts/editions.ts';
 import { exportEntryTexts } from '../texts/export-entry.ts';
 import { readerTexts as say } from '../texts/reader.ts';
-import { texts as versionsTexts } from '../texts/versions.ts';
 import { texts } from '../texts.ts';
 import { useSkin } from '../useSkin.tsx';
 import styles from './reader.module.css';
@@ -60,7 +60,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
   const openEditions = () =>
     void import('../editions/EditionsPanel.tsx').then(
       (loaded) => setEditionsPanel(() => loaded.default),
-      () => tell(versionsTexts.panelNotLoaded, true),
+      () => tell(actionsTexts.panelNotLoaded, true),
     );
   const warnings = warningsOf(reading, definition);
   return (

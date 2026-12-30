@@ -18,7 +18,7 @@ const failures: Record<JobFailure, string> = {
     'Les travaux longs viennent d’être désactivés dans MapStudio : ce travail s’est arrêté et ne reprendra pas. Prévenez la personne qui gère MapStudio.',
   'too-many-rows': 'Une couche a trop de lignes. Créez une vue agrégée ou limitez la période.',
   protected:
-    'Ces données ont un seuil de protection : elles ne peuvent pas être réunies dans un atlas. Aucun fichier n’a été fait.',
+    'Ces données ont un seuil de protection : un atlas ou une série permettrait de retrouver les petits nombres masqués. Le travail s’est arrêté.',
   changed:
     'L’infographie a été modifiée ou supprimée après votre demande : le travail s’est arrêté. Relancez-le.',
   page: 'Une page est incomplète : le travail s’est arrêté. Vérifiez la page modèle, puis relancez-le.',
@@ -33,6 +33,8 @@ const failures: Record<JobFailure, string> = {
   'too-large': 'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités.',
   'export-quota': 'Vous avez atteint votre nombre d’exports du jour. Relancez ce travail demain.',
   'storage-quota': 'Vos fichiers gardés prennent toute la place permise. Exportez moins de pages à la fois.',
+  'image-quota':
+    'Il n’y a plus de place pour vos images : celles de cette infographie n’ont pas pu être copiées. Prévenez la personne qui gère MapStudio.',
 };
 const steps: Record<JobStep, string> = {
   data: 'Lecture des données',
@@ -53,6 +55,7 @@ export const jobTexts = {
     waiting: 'Donnez votre accord dans la page du Portal. Si elle ne s’est pas ouverte, utilisez ce lien :',
     open: 'Ouvrir la page d’autorisation',
     again: 'Recommencer',
+    alreadyMade: 'Cette infographie est déjà faite. Fermez, puis rechargez la planche.',
     mapRefused:
       'Une carte de la page montre une couche protégée, ou que MapStudio n’a pas pu vérifier. Fermez, changez ou retirez cette carte, puis recommencez.',
     notAsked: 'Le travail n’a pas pu être demandé. Réessayez dans un instant.',
@@ -74,6 +77,7 @@ export const jobTexts = {
     silent: 'MapStudio ne répond pas. Le travail peut continuer : son avancement reviendra ici.',
     untitled: 'Sans titre',
     entity: (code: string) => `Arrêté à l’entité de code ${code}.`,
+    board: 'Voir la planche',
     download: 'Télécharger le PDF',
     downloading: 'Téléchargement…',
     notDownloaded: 'Le fichier n’a pas pu être téléchargé. Réessayez.',
