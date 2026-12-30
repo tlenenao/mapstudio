@@ -26,9 +26,10 @@ import {
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { shallow } from 'zustand/shallow';
-import { nameOf } from '../editor/announce.ts';
+import { nameOf } from '../editor/names.ts';
 import { note } from '../measures.ts';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
+import { refusalTexts } from '../texts/refusals.ts';
 import { texts } from '../texts.ts';
 import { type Ask, asksOf, type BlockData, dataBlocksOf, type Loaded, shownIn } from './bindings.ts';
 import { messageOf } from './messages.ts';
@@ -230,7 +231,7 @@ const verdictsOf = (
     indicators,
   );
 export type Protection = Extract<
-  keyof typeof texts.data.refusals,
+  keyof typeof refusalTexts.refusals,
   `protected-${string}` | 'filter-not-computable'
 >;
 /** Of a page that is not shown yet: the blocks that its thresholds would refuse, and why. */
@@ -292,12 +293,12 @@ function judgedIn(
     if (blocks[i]?.data.from === 'own' || !alone[i] || 'reason' in alone[i]) return '';
     const layerOf = (some: readonly Ask[] = []) => some[0]?.indicator?.source.layerUrl ?? '';
     const owner = owners.find((one) => sameLayer(layerOf(one.asks), layerOf(asks[i]))) ?? owners[0];
-    return owner ? ` ${texts.data.ownCause(nameOf(owner.block))}` : '';
+    return owner ? ` ${refusalTexts.ownCause(nameOf(owner.block))}` : '';
   };
   const asked = blocks.flatMap(({ id }, i): Asked[] => {
     const verdict = verdicts[i];
     if (verdict && 'reason' in verdict) {
-      const { refusals, allPages } = texts.data;
+      const { refusals, allPages } = refusalTexts;
       // A page must not give back what another one hides.
       const isShared = definition.pages.length > 1 && verdict.reason.startsWith('protected-');
       refused.set(id, `${refusals[verdict.reason]}${causeOf(i)}${isShared ? ` ${allPages}` : ''}`);

@@ -244,14 +244,19 @@ test('the filter of a block, with the keys, in two groups', async ({ page }) => 
     };
     const wait = { id: 'wait', name: 'Attente', field: 'wait_min', zoning: null };
     const indicator = {
-      ...{ id: 'repairs', version: 1, name: 'Réparations', dimensions: [zone, wait], references: [] },
+      ...{ id: 'older', version: 1, name: 'Anciennes réparations', dimensions: [zone, wait], references: [] },
       ...{ measure: { kind: 'count' }, date: null, entityFields: {}, disclosureThreshold: null },
       source: {
         layerUrl: 'https://portal.example/server/rest/services/Tools/FeatureServer/0',
         label: 'Atelier',
       },
     };
-    versions.set('repairs@1', { status: 'ready', indicator, retired: false, isRaised: false });
+    versions.set('older@1', { status: 'ready', indicator, retired: false, isRaised: false });
+    store.getState().change('essai', (draft) => {
+      const block = draft.pages[0]?.blocks.find(({ id }) => id === 'repairs');
+      if (block?.type === 'chart' && block.data.from === 'catalogue')
+        block.data.request.indicator = 'older@1';
+    });
     store.getState().select(['repairs']);
   });
   // With the keys: the settings that are still loading move the button under the pointer.

@@ -39,12 +39,8 @@ const kindOf = (type: string | undefined): Kind | null =>
 export const testsOf = (type: string | undefined): Condition['op'][] =>
   OPS.filter((op) => op !== 'between' || kindOf(type) !== null);
 
-const dayIn = (text: string): string | null => {
-  const [, day, month, year] = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/.exec(text) ?? [];
-  if (!day || !month || !year) return null;
-  const written = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-  return Number.isNaN(Date.parse(written)) || new Date(written).getUTCDate() !== Number(day) ? null : written;
-};
+// The field of a date gives it so, or nothing.
+const dayIn = (text: string) => (/^\d{4}(-\d\d){2}$/.test(text) ? text : null);
 /** What these words make. A text: why they make nothing. */
 export function conditionFrom(
   op: Condition['op'],
@@ -56,7 +52,7 @@ export function conditionFrom(
   if (op === 'between') {
     const boundIn = kind === 'date' ? dayIn : numberIn;
     const [from, to] = [boundIn(typed.from), boundIn(typed.to)];
-    if (from === null || to === null) return say.wrongBounds[kind];
+    if (from === null || to === null) return say.wrongBounds;
     return from > to ? say.wrongOrder : { op, dimension, from, to };
   }
   const written = typed.other
@@ -146,7 +142,13 @@ export function FilterFields({
     setError(null);
   };
   const text = (key: 'other' | 'from' | 'to', label: string, error: string | null = null) => (
-    <TextField label={label} value={typed[key]} error={error} onChange={(value) => write({ [key]: value })} />
+    <TextField
+      type={key !== 'other' && kind === 'date' ? 'date' : 'text'}
+      label={label}
+      value={typed[key]}
+      error={error}
+      onChange={(value) => write({ [key]: value })}
+    />
   );
   const add = () => {
     if (!dimension || target === undefined) return;
@@ -261,8 +263,8 @@ export function FilterFields({
           )}
           {op === 'between' && (
             <>
-              {text('from', say.from[kind])}
-              {text('to', say.to[kind], error)}
+              {text('from', say.from)}
+              {text('to', say.to, error)}
             </>
           )}
           {groups.length > 0 && (
