@@ -51,8 +51,10 @@ test('a click that lasts while the zones come is not lost', async ({ page, porta
   await expect(page.getByText('Chargement…')).toBeVisible();
   await button(page, 'Suivant').hover();
   await page.mouse.down();
+  const before = await button(page, 'Suivant').boundingBox();
   come();
   await expect(page.getByRole('combobox', { name: 'Zone', exact: true })).toBeVisible();
+  expect(await button(page, 'Suivant').boundingBox()).toEqual(before);
   await page.mouse.up();
   await expect(heading(page)).toHaveText('Sur quel support');
 });

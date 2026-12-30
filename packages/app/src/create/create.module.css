@@ -225,7 +225,7 @@
 }
 /* The room of its two fields, before they come: the button below does not leave the pointer that presses it. */
 .where {
-  min-height: 12.5rem;
+  min-height: 10.25rem;
 }
 
 .variants {
