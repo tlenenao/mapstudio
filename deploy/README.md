@@ -27,6 +27,8 @@ Toutes les commandes se lancent depuis la racine du dépôt. Avant d'installer, 
    node scripts/smoke.mjs
    ```
 
+   Juste après, `ps` peut afficher « unhealthy » : attendre une minute ou deux.
+
 6. **Publier par un proxy inverse** en HTTPS (section suivante). Sans HTTPS, le navigateur refuse la connexion au Portal, sauf sur la machine même, à `http://127.0.0.1:21000`.
 7. **Remplir le catalogue** : se connecter avec un membre d'un des groupes, ouvrir « Gérer le catalogue » dans la bibliothèque, créer un sujet, puis un indicateur, qu'un essai lit avant sa publication. Recharger la page : « Nouvelle infographie » propose alors ce sujet.
 
@@ -129,6 +131,8 @@ services:
 
 Les tons directs d'une carte importée deviennent les quatre encres du profil : leur teinte peut changer un peu. Si une teinte doit être exacte, la donner en quatre encres dans la carte. Un dégradé dans un ton direct noir passe lui aussi en quatre encres, et non en noir seul.
 
+Chaque PDF contient le profil. L'archive d'un atlas, limitée à 90 entités, est calculée pour celui de MapStudio (0,8 Mo) : avec un profil plus lourd, elle peut dépasser 75 Mo et s'arrêter en route. Choisir alors moins d'entités, ou un seul PDF.
+
 Un profil illisible, ou qui n'est pas celui d'un imprimeur en quatre encres, n'arrête pas le rendu : seuls ces exports échouent, et `docker compose -f deploy/compose.yaml logs render` dit pourquoi. L'application contrôle une partie seulement de ce que demande PDF/X-4 : faire valider le premier fichier par l'imprimeur avant de compter dessus.
 
 La liste des territoires d'un zonage est lue une fois par ouverture de l'application. Un territoire recodé, renommé ou supprimé dans la couche pendant ce temps n'est vu qu'après un rechargement de la page.
@@ -139,7 +143,7 @@ L'image se construit par défaut **sans les cartes** (`MAP_RESOURCES=absent`), e
 
 Pour les avoir, mettre `MAP_RESOURCES=included` dans `deploy/.env`, puis construire l'image ici, avec `up --build`. **En choisissant `included`, vous téléchargez `@arcgis/core` et le mettez dans votre image sous votre propre accord-cadre avec Esri, dont vous acceptez les conditions** ; vous acceptez aussi la licence d'amCharts, qui vient avec. Ne transmettez cette image à personne sans avoir vérifié que votre accord le permet. Les mentions sont dans `/usr/share/doc/mapstudio/licenses.txt`, et aussi sous `/sdk/LICENSE.md` pour Esri et `/sdk/amcharts5/LICENSE` pour amCharts. L'image pèse une cinquantaine de mégaoctets de plus et demande quelques minutes de construction de plus. Les caractères des étiquettes, dessinés à partir de Noto Sans, demandent aussi, pendant la construction seulement, l'image de Playwright (plusieurs gigaoctets) et l'accès à `raw.githubusercontent.com` ; leur licence est sous `/glyphs/LICENSE`. Prévoir 1,5 Go de mémoire libre pour la construire.
 
-**Non vérifié** : aucune carte n'a encore été imprimée par un vrai service ArcGIS 11.5. Les essais utilisent un faux service, qui place lui-même les points d'une densité et dessine la carte de chaleur. Avant d'ouvrir les cartes à tous, exporter une carte de chaque type de style, et la comparer à l'écran.
+**Non vérifié** : aucune carte n'a encore été imprimée par un service qui demande une connexion. Dix services publics, dont trois en 11.5, ont imprimé les cartes d'essai ([résultats](../docs/handoff.md#ce-que-de-vrais-services-dimpression-ont-montré)). Les essais de la CI, eux, utilisent un faux service, qui place lui-même les points d'une densité et dessine la carte de chaleur. Avant d'ouvrir les cartes à tous, exporter une carte de chaque type de style, et la comparer à l'écran.
 
 ## Catalogue
 
@@ -497,9 +501,12 @@ sh deploy/backup.sh /sauvegardes/mapstudio/avant-mise-a-jour
 Puis prendre la nouvelle version du dépôt, garder `deploy/.env`, y ajouter les variables nouvelles de `.env.example`, et reconstruire. Noter d'abord le commit présent, `git rev-parse HEAD` : le retour arrière en a besoin.
 
 ```sh
+git switch main    # après un retour arrière, le dépôt n'est plus sur une branche
 git pull
 docker compose -f deploy/compose.yaml up --build --detach
 ```
+
+Si le dépôt a changé d'hébergeur, donner d'abord sa nouvelle adresse : `git remote set-url origin <adresse>`.
 
 Après chaque montée de version, depuis un poste qui a Node (version de `.nvmrc`) et qui passe par la même adresse que les personnes :
 
@@ -544,7 +551,7 @@ Ces contrôles lisent de vrais serveurs, avec des secrets du dépôt (« Setting
 | --- | --- | --- |
 | `NIGHTLY_PORTAL_URL`, `NIGHTLY_REQUESTS` | Chaque nuit : un serveur ArcGIS répond encore sous la forme attendue | En tête de `scripts/nightly.mjs` |
 | `MISTRAL_API_KEY` | Lancé à la main : mesure d'un modèle (voir « [Mesurer un modèle](#mesurer-un-modèle) ») | La clé |
-| `NIGHTLY_MAPS` | *Pas encore fusionné (lot « sorties »).* Chaque nuit : des cartes dessinées à l'écran et imprimées par de vrais services publics, puis comparées. Dix impressions au plus. Sans ce secret, rien n'est mesuré, et le contrôle le dit | En tête de `scripts/nightly-maps.mjs` |
+| `NIGHTLY_MAPS` | Chaque nuit : des cartes dessinées à l'écran et imprimées par de vrais services publics, puis comparées. Dix impressions au plus. Sans ce secret, rien n'est mesuré, et le contrôle le dit | En tête de `scripts/nightly-maps.mjs` |
 
 ## Images publiées
 

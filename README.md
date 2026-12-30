@@ -7,11 +7,11 @@ MapStudio compose des infographies à partir des couches d'un Portal ArcGIS Ente
 ## Ce que fait l'application
 
 - **Créer** en quelques questions : un sujet, un lieu et une période, un support. Plusieurs pages déjà remplies sont proposées ; en A4, l'une d'elles est un dossier de plusieurs pages.
-- **Composer** : graphiques choisis par question (« Combien ? », « Qui est devant ? »…), cartes du Portal, tableaux saisis ou importés (CSV, Excel), images, pictogrammes, formes et QR codes. Un mode avancé détache les blocs de la grille, les groupe et les fait pivoter.
+- **Composer** : graphiques choisis par question (« Combien ? », « Qui est devant ? »…), cartes du Portal, tableaux saisis ou importés (CSV, Excel), images, pictogrammes, formes et QR codes. Un mode avancé détache les blocs de la grille, les groupe, les range dans une liste et les fait pivoter ; il filtre un bloc et calcule une statistique propre à la page.
 - **Formats** : A4, A3, carré, story, diapositive et bannière, jusqu'à 4 pages.
 - **Exporter** en PDF, PDF accessible et d'archive (PDF/UA-1 et PDF/A-2u), PDF pour un imprimeur, PNG et SVG.
 - **Faire vivre** : partage avec des groupes du Portal, versions nommées, éditions figées, actualisation à l'échéance, modèles, corbeille.
-- **Atlas** : une même page pour chaque entité d'un zonage, 280 au plus, dans un seul PDF, navigateur fermé.
+- **Atlas** : une même page pour chaque entité d'un zonage, 280 au plus, en un seul PDF ou en un PDF par entité dans un ZIP, navigateur fermé.
 - **Séries** : une infographie séparée et modifiable par entité, 30 au plus.
 - **Administrer** : catalogue de sujets et d'indicateurs, habillages, règles des couches, transfert des contenus d'une personne, journal, mesures et quotas.
 - **Assistant**, facultatif et éteint par défaut : il propose des changements, que la personne accepte ou non.
@@ -49,16 +49,16 @@ Une fois connecté, « Exemples » dans la bibliothèque ouvre des infographies 
 
 - L'éditeur est garanti sur les deux dernières versions d'Edge et de Chrome ([ADR-25](docs/adr/0025-supported-browsers.md)).
 - Ne pas publier d'indicateur avec un seuil de protection pour l'instant : voir « [Catalogue](deploy/README.md#catalogue) ».
-- Un atlas sort en PDF ordinaire seulement, et pas à partir de données protégées par un seuil.
+- Un atlas ne sort pas à partir de données protégées par un seuil. Son PDF accessible refuse une page qui a une carte. Pour un imprimeur, une archive contient 90 entités au plus.
 - PNG et SVG ne contiennent que la page affichée.
 
-**Commencé, mais pas encore réuni ici** : les parcours entiers au clavier seul, le contrôle de nuit des cartes, les filtres et statistiques libres, la liste des blocs et les repères. L'état de chaque tâche est dans le [plan maître](docs/superpowers/plans/2026-12-24-master-plan.md#état-au-26-décembre-2026).
+L'état de chaque tâche est dans le [plan maître](docs/superpowers/plans/2026-12-24-master-plan.md#état-au-30-décembre-2026).
 
 ## Développer
 
 Pour reprendre le projet : [où il en est et ce qui reste](docs/handoff.md). Les règles du projet sont dans [CLAUDE.md](CLAUDE.md), les décisions dans [docs/adr](docs/adr/README.md).
 
-Sous Linux ou WSL, décompresser la version de Node écrite dans `.nvmrc` pour que `.tools/node/bin/node` existe (`tar --strip-components=1`). Elle doit venir en premier dans `PATH` : un Node plus ancien fait échouer des tests. pnpm, à la version figée, va aussi dans `.tools/` :
+Sous Linux ou WSL, prendre sur [nodejs.org/dist](https://nodejs.org/dist/) la version de Node écrite dans `.nvmrc` (archive `linux-x64.tar.xz`), et la décompresser pour que `.tools/node/bin/node` existe (`tar --strip-components=1`). Elle doit venir en premier dans `PATH` : un Node plus ancien fait échouer des tests. pnpm, à la version figée, va aussi dans `.tools/` :
 
 ```sh
 export PATH="$PWD/.tools/node/bin:$PWD/.tools/node_modules/.bin:$PATH"
@@ -78,3 +78,5 @@ PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install chromium
 pnpm exec vite build packages/app
 LANE=0 pnpm exec playwright test
 ```
+
+Sur un Linux neuf, `pnpm exec playwright install-deps chromium` installe d'abord les bibliothèques du système (droits d'administration).

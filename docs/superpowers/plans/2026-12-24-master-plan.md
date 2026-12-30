@@ -1,6 +1,6 @@
 # MapStudio : plan maître, phases 0 à 6
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Ce fichier fixe les phases, tâches, dépendances et critères de sortie. Seul le plan détaillé de la phase en cours est écrit (ADR-19).
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Ce fichier fixe les phases, tâches, dépendances et critères de sortie. Les plans détaillés des phases sont écrits, à lire comme une archive (ADR-19).
 
 **Goal:** une application web autonome qui produit en quelques minutes une infographie à partir de couches ArcGIS Enterprise 11.5 et l'exporte en qualité d'impression.
 
@@ -24,9 +24,9 @@
 - Une tâche = un sous-agent neuf, un worktree, une branche `phase-N/<id>`, une base `mapstudio_<id>`, une plage de 10 ports à partir de `21000 + 10 × voie` (sous la plage éphémère de Linux).
 - Deux tâches de même **zone** ne tournent jamais ensemble.
 - Voies = min((cœurs − 2) ÷ 2 ; (mémoire libre en Go − 4) ÷ 3), arrondi à l'inférieur, borné à [1 ; 6], recalculé à chaque phase. Sur une machine partagée, le quota accordé par les travaux prioritaires est un plafond supplémentaire.
-- Fin de phase : critère de sortie mesuré, étiquette `phase-N` sur une `main` verte, bilan publié, puis phase suivante sans arrêt (ADR-67). Les critères qui exigent une personne restent ouverts jusqu'à la recette finale.
+- Fin de phase : critère de sortie mesuré, étiquette `phase-N` sur une `main` verte (seule `phase-0` a été posée), bilan publié, puis phase suivante sans arrêt (ADR-67). Les critères qui exigent une personne restent ouverts jusqu'à la recette finale.
 
-L'état de chaque tâche des phases 2 à 6 est à la fin : « [État au 26 décembre 2026](#état-au-26-décembre-2026) ».
+L'état de chaque tâche des phases 2 à 6 est à la fin : « [État au 30 décembre 2026](#état-au-30-décembre-2026) ».
 
 ## Phase 0 : socle et spikes
 
@@ -94,7 +94,7 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 | 3.7 | Fonds, ajout de couches, étiquettes, JSON expert validé ; fichier de caractères des étiquettes hébergé (`config.fontsUrl`) et signalé s'il manque. **Droit de le redistribuer non établi** : ni dans le dépôt ni dans une image avant confirmation, sinon autre source (ADR-71) | 3.4, 3.5 | app/map |
 | 3.8 | Impression MAP_ONLY, cache, aperçu d'impression | 3.3, 3.6 | map/print |
 
-**État (2026-12-26) :** les 8 types de style, de l'éditeur au PDF, sont comparés en CI contre un faux service (`maps-exit.spec.ts`). Vrai service 11.5 : **non vérifié**, en attente du contrôle de nuit (`scripts/nightly-maps.mjs`, secret `NIGHTLY_MAPS`), puis d'une personne.
+**État (2026-12-30) :** les 8 types de style, de l'éditeur au PDF, sont comparés en CI contre un faux service (`maps-exit.spec.ts`). Dix services d'impression publics, dont trois en 11.5, ont été essayés sans connexion. Service d'impression de l'organisation : **non vérifié**.
 
 ## Phase 4 : vie des infographies (I4)
 
@@ -142,34 +142,27 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 | 6.6 | Styles de carte en langage naturel, rédaction à trous | 6.4 | app/assistant |
 | 6.7 | Jeux d'évaluation : 50 infographies, 40 styles, 60 commandes | 6.3 | evals |
 
-## État au 26 décembre 2026
+## État au 30 décembre 2026
 
-« Fait » veut dire : fusionné dans `main`, contrôlé par la CI. Rien ici ne remplace l'avis d'une personne. **Aucune des phases 2 à 6 n'est close** : chacune attend au moins un critère humain.
-
-Trois lots sont commencés, mais pas encore fusionnés ; leur état exact est dans « [Reprendre le projet](../../handoff.md) » :
-
-| Repère | Ce qu'il apporte |
-| --- | --- |
-| **sorties** | les cartes de l'éditeur au PDF et la nuit (3.9), l'atlas chronométré (5.2), les parcours au clavier seul (5.4), le secret `NIGHTLY_MAPS` |
-| **4.3d** | les filtres ET/OU et les statistiques libres ; protection acceptée, corrections d'usage à finir |
-| **4.4e** | la liste des blocs et les repères de page |
+« Fait » veut dire : fusionné dans `main`, contrôlé par la CI. Rien ici ne remplace l'avis d'une personne. **Aucune des phases 1 à 6 n'est close** : chacune attend au moins un critère humain. Ce qui reste à faire, dans l'ordre, est dans « [Reprendre le projet](../../handoff.md) ».
 
 | Tâche | État |
 | --- | --- |
+| Phase 1 | Tâches faites |
+| Sortie de la phase 1 | **Ouverte** : PDF/X accepté par un imprimeur, page réelle sur le Portal cible, poste type, audit |
 | 2.1 à 2.13 | Faites. Le seuil de protection (2.9) attend la relecture d'une personne |
 | Sortie de la phase 2 | **Ouverte** : 4 infographies sur 5 publiables, gabarits et mots-clés relus |
-| 3.1 à 3.8 | Faites, contre un faux service |
-| Sortie de la phase 3 | **Ouverte** : contrôles dans « sorties » ; vrai service d'impression et poste type non vérifiés |
+| 3.1 à 3.8 | Faites, contre un faux service, puis essayées sur 10 services d'impression publics sans connexion, versions 10.7.1 à 12.1 |
+| Sortie de la phase 3 | **Ouverte** : les huit types de cartes sont contrôlés de l'éditeur au fichier ; service d'impression de l'organisation et poste type non vérifiés |
 | 4.1, 4.2, 4.5, 4.8, 4.9, 4.10 | Faites. Le widget n'a jamais été installé |
-| 4.3 | Faite, sauf 4.3d |
-| 4.4 | Faite, sauf 4.4e |
+| 4.3, 4.4 | Faites. Avec une donnée à seuil, filtre et statistique propre sont refusés |
 | 4.6 | Faite pour l'atlas. **Manque l'export A3 délégué** : le plan le demande, le service répond `unsupported`. Révocation du jeton non essayée sur un vrai Portal |
 | 4.7 | Faite |
 | Sortie de la phase 4 | **Ouverte** : pilote et essais sur un vrai Portal |
 | 5.1 | Faite |
-| 5.2 | Faite pour un seul PDF ordinaire. **Manquent** le ZIP, dont l'écriture existe sans être branchée, et les PDF accessible et pour imprimeur. Durée sur 100 pages : sorties |
+| 5.2 | Faite : un PDF, ou un par entité dans un ZIP ; ordinaire, pour imprimeur, ou accessible si la page n'a pas de carte. Aucun imprimeur n'a vu de fichier. 100 pages en 12 min 42, impression simulée |
 | 5.3 | Faite : le PDF accessible est aussi un PDF/A-2u |
-| 5.4 | Contrôle de chaque écran et pages d'information : faits. Clavier seul : sorties. Corrections après audit : l'audit n'est pas commandé |
+| 5.4 | Contrôle de chaque écran et pages d'information : faits. P1 à P7 au clavier seul : contrôlés. Corrections après audit : l'audit n'est pas commandé |
 | 5.5, 5.6 | Faites |
 | Sortie de la phase 5 | **Ouverte** : audit, imprimeur, et décision d'ouvrir |
 | 6.1 à 6.6 | Faites, avec des réponses simulées |

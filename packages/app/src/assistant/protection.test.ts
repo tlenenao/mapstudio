@@ -16,7 +16,7 @@ import {
 } from '@mapstudio/core';
 import { judgePage } from '@mapstudio/data';
 import { FAILURE_RATE, LOCATED, PARTS, SECTORS, ZONES } from '@mapstudio/data/testing';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { groups, resultOf } from '../../../core/src/charts/testing/index.ts';
 import { dataBlock, refOf } from '../blocks/data-blocks.ts';
 import { type BlockData, isData } from '../data/bindings.ts';
@@ -105,10 +105,11 @@ const ACTIONS: Action[] = [
   { do: 'create', subject: 'workshop', entity: null, period: YEAR, format: 'square', angle: 'change' },
 ];
 
-it('whatever is applied to a page that the thresholds accept, they accept it still', () => {
+describe('whatever is applied to a page that the thresholds accept, they accept it still', () => {
   const reasons = new Set<string>();
   let applied = 0;
-  for (const base of PAGES) {
+  // One by one: together, they come near the time of a test on a slow machine.
+  it.each(PAGES.map((base, index) => ({ base, index })))('page $index', ({ base }) => {
     expect(refusedIn(base)).toEqual([]);
     for (const first of ACTIONS)
       for (const second of ACTIONS) {
@@ -118,13 +119,15 @@ it('whatever is applied to a page that the thresholds accept, they accept it sti
         applied += steps.filter(isApplied).length;
         for (const step of steps) if ('refused' in step) reasons.add(step.refused);
       }
-  }
-  expect(applied).toBeGreaterThan(1000);
-  expect([...reasons]).toEqual(
-    expect.arrayContaining(
-      ['compare', 'entity', 'grouping', 'measure', 'period'].map((one) => `protected-${one}`),
-    ),
-  );
+  });
+  it('enough was applied, and refused for each reason', () => {
+    expect(applied).toBeGreaterThan(1000);
+    expect([...reasons]).toEqual(
+      expect.arrayContaining(
+        ['compare', 'entity', 'grouping', 'measure', 'period'].map((one) => `protected-${one}`),
+      ),
+    );
+  });
 });
 it('what the thresholds refuse is left out with its reason, and the rest is applied', () => {
   const [base] = PAGES as [Definition];
