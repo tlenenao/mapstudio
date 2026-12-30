@@ -70,6 +70,12 @@ test('cleans the names', async () => {
 
 test('replaces what Windows refuses', async () => {
   expect(await namesOf('C:\\a.pdf', 'q?*<>|".pdf')).toEqual(['C--a.pdf', 'q------.pdf']);
+  // The names of its devices, whatever comes after the dot; what it takes off the end.
+  expect(await namesOf('CON', 'nul.pdf', 'Com1.a.pdf', 'LPT¹', 'console.pdf', 'a. .')).toEqual([
+    ...['_CON', '_nul.pdf', '_Com1.a.pdf', '_LPT¹', 'console.pdf', 'a'],
+  ]);
+  // Reversed, it would show another extension.
+  expect(await namesOf('a\u202Efdp.exe')).toEqual(['afdp.exe']);
 });
 
 test('at most 255 bytes, with the end of the name, and no half of a character', async () => {

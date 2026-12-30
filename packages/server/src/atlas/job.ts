@@ -37,6 +37,7 @@ import type { JobRun } from '../jobs/worker.ts';
 import type { Judge } from '../maps/judge.ts';
 import type { MapReader } from '../maps/web-map.ts';
 import type { QuotaStore } from '../quotas/store.ts';
+import { cutTo, MAX_NAME, readable, zipOf } from './zip.ts';
 
 type AtlasPlan = Extract<JobPlan, { kind: 'atlas' }>;
 export type AtlasDeps = MakeDeps &
@@ -58,10 +59,12 @@ const OF_A_PAGE: readonly JobFailure[] = [
 ];
 const PROTECTED: readonly unknown[] = ['protected', 'unknown-source', 'unreadable-source'];
 const PDF = { output: 'pdf', type: 'application/pdf' } as const;
+const ZIP = { output: 'zip', type: 'application/zip' } as const;
+type Kind = typeof PDF | typeof ZIP;
 
 /**
- * One page for each entity, one after the other, in one PDF. No page is held here but the one in progress: each is kept
- * among the files until all are joined.
+ * One page for each entity, one after the other, in one PDF or in a file of its own. No page is held here but
+ * the one in progress: each is kept among the files until all are joined, or put in an archive.
  */
 export const atlasKind =
   (deps: AtlasDeps) =>
@@ -125,8 +128,11 @@ export const atlasKind =
     if (framedMaps(pageIn(definition).blocks).framed.length > 0 && zoning && !zoning.hasShapes)
       throw new JobFailed('no-place');
     const entities = await entitiesOf(plan, run, deps);
-    const [pages, ...others] = await planOf(entities);
-    if (!pages || others.length > 0) throw new JobFailed('too-large');
+    const [planned, ...others] = await planOf(entities);
+    if (!planned || others.length > 0) throw new JobFailed('too-large');
+    // What tells the pages of one file says nothing beside files of one page.
+    const isZip = plan.output === 'zip';
+    const pages = isZip ? planned.filter(({ kind }) => kind === 'entity') : planned;
 
     const images = await readImages(definition, run, deps);
     const words = {
@@ -134,17 +140,20 @@ export const atlasKind =
       date: dayIn(now(), config.timeZone),
       ranking: null,
     };
-    /** Piece by piece from the renderer to the files. `before`: once all are there. `trace`: in the transaction that keeps them. */
+    /**
+     * Piece by piece to the files, from the renderer or from an archive. `size`: the one it must have. `before`: once
+     * all are there. `trace`: in the transaction that keeps them.
+     */
     const keep = async (
-      response: Response,
+      { kind, body, size }: { kind: Kind; body: AsyncIterable<Uint8Array>; size?: number },
       expiresAt: Date,
       trace?: (trx: Kysely<Database>, file: KeptFile) => Promise<void>,
       before?: () => Promise<void>,
     ): Promise<KeptFile> => {
       const kept = { owner: author, definition: plan.definition, edition: null, job, expiresAt };
-      const file = files.open({ ...kept, ...PDF }, Number(response.headers.get('content-length')));
+      const file = files.open({ ...kept, ...kind }, size);
       try {
-        for await (const part of response.body ?? []) await file.add(part);
+        for await (const part of body) await file.add(part);
         await before?.();
         return await database.transaction().execute(async (trx) => {
           const whole = await file.finish(trx);
@@ -160,6 +169,10 @@ export const atlasKind =
         await file.drop();
       }
     };
+    const sentIn = ({ body, headers }: Response) => ({
+      ...{ kind: PDF, size: Number(headers.get('content-length')) },
+      body: body ?? (async function* () {})(),
+    });
     const partEnd = () => new Date(now().getTime() + PART_MS);
 
     let done = 0;
@@ -191,7 +204,10 @@ export const atlasKind =
       if (!isMapped) {
         await run.step(done, 'file');
         const init = bodyOf({ output: 'pdf', document: numbered(document, rank + 1) });
-        return keep(await askRenderer('/render', init, signal, deps, { 413: 'too-large' }), partEnd());
+        return keep(
+          sentIn(await askRenderer('/render', init, signal, deps, { 413: 'too-large' })),
+          partEnd(),
+        );
       }
       return alone(signal, async () => {
         await run.step(done, 'maps');
@@ -200,7 +216,7 @@ export const atlasKind =
         await run.step(done, 'file');
         const init = bodyOf({ output: 'pdf', document: numbered(printed, rank + 1) }, files);
         const failures = { 413: 'heavy-map', 422: 'print' } as const;
-        return keep(await askRenderer('/render', init, signal, deps, failures), partEnd());
+        return keep(sentIn(await askRenderer('/render', init, signal, deps, failures)), partEnd());
       });
     };
     let parts: KeptFile[] = [];
@@ -219,8 +235,14 @@ export const atlasKind =
           await sleep(waitMs, undefined, { signal });
         }
       if (code !== undefined) done++;
+      // As heavy as one PDF may be. Nothing gets shorter in an archive: known before the other pages are made.
+      if (isZip && sizeOf(parts) > MAX_JOINED_BYTES) throw new JobFailed('too-large');
     }
 
+    const drop = async (some: readonly KeptFile[]) => {
+      const ids = some.map(({ id }) => id);
+      while ((await removeFiles(database, (of) => of.where('id', 'in', ids))) > 0);
+    };
     const join = async (some: readonly KeptFile[], ...how: DropFirst<Parameters<typeof keep>>) => {
       const init = () => ({
         headers: {
@@ -233,16 +255,28 @@ export const atlasKind =
         duplex: 'half',
       });
       const response = await askRenderer('/join', init, signal, deps, { 413: 'too-large' });
-      const joined = await keep(response, ...how);
-      const ids = some.map(({ id }) => id);
-      while ((await removeFiles(database, (of) => of.where('id', 'in', ids))) > 0);
+      const joined = await keep(sentIn(response), ...how);
+      await drop(some);
       return joined;
+    };
+    /** One file at a time in memory. */
+    const archive = async (some: readonly KeptFile[], ...how: DropFirst<Parameters<typeof keep>>) => {
+      const names = filesOf(pages);
+      async function* entries() {
+        for (const [i, { id }] of some.entries()) {
+          signal.throwIfAborted();
+          yield { name: names[i] as string, bytes: Buffer.concat(await Array.fromAsync(files.pieces(id))) };
+        }
+      }
+      const whole = await keep({ kind: ZIP, body: zipOf(entries(), now()) }, ...how);
+      await drop(some);
+      return whole;
     };
     async function* endToEnd(some: readonly KeptFile[]) {
       for (const { id } of some) yield* files.pieces(id);
     }
-    for (;;) {
-      await run.step(done, 'file');
+    await run.step(done, 'file');
+    while (!isZip) {
       const groups = grouped(parts);
       if (groups.length === 1) break;
       // Nothing gets shorter: two of them are already too heavy together.
@@ -251,6 +285,7 @@ export const atlasKind =
       for (const group of groups)
         next.push(group.length > 1 ? await join(group, partEnd()) : (group[0] as KeptFile));
       parts = next;
+      await run.step(done, 'file');
     }
     // Before the work of joining them, then again after it.
     const judgeAll = async () => {
@@ -259,7 +294,8 @@ export const atlasKind =
     };
     await judgeAll();
     const at = now();
-    const { id } = await join(
+    const { output } = isZip ? ZIP : PDF;
+    const { id } = await (isZip ? archive : join)(
       parts,
       new Date(at.getTime() + KEPT_MS),
       async (trx, { id: file_id, sha256 }) => {
@@ -268,11 +304,11 @@ export const atlasKind =
         await trx
           .insertInto('exports')
           .values({
-            ...{ id: deps.newId(), definition_id, output: 'pdf', author, revision, sha256 },
+            ...{ id: deps.newId(), definition_id, output, author, revision, sha256 },
             ...{ created_at: at, file_id },
           })
           .execute();
-        const detail = { output: 'pdf' as const, revision };
+        const detail = { output, revision };
         await audit(trx, { at, actor: author, action: 'export', target: definition_id, detail });
       },
       // Again, at the last moment, with the whole file there: a threshold published meanwhile holds for all of it. What
@@ -308,6 +344,26 @@ export async function unprotected(
   }
 }
 type DropFirst<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
+
+// As those of the application: a long path is refused by some systems.
+const MAX_LETTERS = 60;
+/**
+ * In the order of the pages, which the number keeps in a folder. Two entities whose names are one in a file: their code
+ * tells which. It stands for a name that is not seen, and is never cut.
+ */
+function filesOf(pages: readonly AtlasPage[]): string[] {
+  const entities = pages.flatMap((page) => (page.kind === 'entity' ? [page.entity] : []));
+  const shortOf = ({ name, code }: AtlasEntity) =>
+    [...readable(name).trim()].slice(0, MAX_LETTERS).join('').trimEnd() || readable(code);
+  const count = Map.groupBy(entities, (entity) => shortOf(entity).toLowerCase());
+  return entities.map((entity, i) => {
+    const short = shortOf(entity);
+    const isAlone = count.get(short.toLowerCase())?.length === 1;
+    const start = `${String(i + 1).padStart(3, '0')}-`;
+    const end = `${isAlone ? '' : ` (${readable(entity.code)})`}.pdf`;
+    return start + cutTo(short, MAX_NAME - Buffer.byteLength(start + end)) + end;
+  });
+}
 
 const sizeOf = (files: readonly KeptFile[]) => files.reduce((sum, { size }) => sum + size, 0);
 /** In their order, as few groups as the renderer takes. */

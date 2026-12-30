@@ -56,6 +56,9 @@ test('an atlas: each entity once, and no more than the summary can hold', () => 
   });
   expect([1, 280, 0, 281].map((count) => accepts(atlas(codes(count))))).toEqual([true, true, false, false]);
   expect(accepts(atlas(['Z1', 'Z1']))).toBe(false);
+  // One PDF, said or not, or one for each entity.
+  const outputs = ['pdf', 'zip', 'png'].map((output) => accepts({ ...atlas(['Z1']), output }));
+  expect(outputs).toEqual([true, true, false]);
   // The names come from the zoning, not from the browser.
   expect(accepts({ ...atlas(['Z1']), names: ['Zone 1'] })).toBe(false);
 });

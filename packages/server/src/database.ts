@@ -2,11 +2,11 @@ import type {
   ApiErrorCode,
   CatalogueKind,
   Definition,
-  ExportOutput,
   FormatId,
   FrozenLayout,
   JsonPatch,
   QuotaKind,
+  TracedOutput,
 } from '@mapstudio/core';
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
@@ -68,7 +68,7 @@ export type Database = {
   exports: {
     id: string;
     definition_id: string;
-    output: ExportOutput;
+    output: TracedOutput;
     author: string;
     revision: number;
     /** Of the file, in hexadecimal. */

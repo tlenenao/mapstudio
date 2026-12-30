@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type Block, type Definition, neutralLayer, newMapBlock, pageOf } from '@mapstudio/core';
 import { LOCATED } from '@mapstudio/data/testing';
 import { type BrowserContext, test as base, expect, type Page } from '@playwright/test';
@@ -46,10 +49,10 @@ async function saved(world: World, definition = model()): Promise<string> {
   return (await made.json()).id;
 }
 /** The agreement of the author, without a screen. */
-async function launched(world: World): Promise<string> {
+async function launched(world: World, output?: 'zip'): Promise<string> {
   const plan = { kind: 'atlas', definition: await saved(world), revision: 1, level: 'zone', order: 'name' };
   const made = await world.ask('demo', 'POST', '/api/jobs', {
-    ...plan,
+    ...{ ...plan, ...(output && { output }) },
     codes: REPAIRS.map(([code]) => code),
   });
   expect(made.status).toBe(201);
@@ -118,11 +121,11 @@ test('from the screen to the PDF: every page says what is true of its entity', a
   await expect(agreement.getByRole('heading')).toHaveText('Accord reçu');
   await agreement.close();
   const panel = page.getByRole('region', { name: 'Travail long' });
-  await expect(panel.getByRole('button', { name: /^(Fermer|Télécharger le PDF)$/ }).first()).toBeVisible({
+  await expect(panel.getByRole('button', { name: /^(Fermer|Télécharger le fichier)$/ }).first()).toBeVisible({
     timeout: 90_000,
   });
   const downloading = page.waitForEvent('download');
-  await button(page, 'Télécharger le PDF').click();
+  await button(page, 'Télécharger le fichier').click();
   const pages = await wordsOf(readFileSync(await (await downloading).path()));
 
   const zones = [
@@ -155,6 +158,32 @@ test('from the screen to the PDF: every page says what is true of its entity', a
   const tables = await world.query("select tablename from pg_tables where schemaname = 'public'");
   for (const { tablename } of tables)
     expect(JSON.stringify(await world.query(`select t::text from "${tablename}" t`))).not.toMatch(secret);
+});
+test('one PDF for each entity, taken out of the archive by another program', async ({ world }) => {
+  expect(await endOf(world, await launched(world, 'zip'))).toEqual({ state: 'done', failure: null, done: 6 });
+  expect(await leftIn(world)).toEqual(WHOLE);
+  expect(world.rendered).not.toContain('/join');
+  const [{ id }] = await world.query('select id from files');
+  const sent = await world.ask('demo', 'GET', `/api/files/${id}`);
+  expect(sent.headers.get('content-type')).toBe('application/zip');
+  const folder = mkdtempSync(join(tmpdir(), 'atlas-'));
+  try {
+    const archive = join(folder, 'atlas.zip');
+    writeFileSync(archive, Buffer.from(await sent.arrayBuffer()));
+    const python = (...args: string[]) => execFileSync('python3', ['-I', '-m', 'zipfile', ...args]);
+    // Reads each file again, against its checksum.
+    expect(python('-t', archive).toString()).toBe('Done testing\n');
+    python('-e', archive, join(folder, 'out'));
+    const names = ['Amber', 'Cobalt', 'Émeraude', 'Indigo', 'Ochre', 'Slate'];
+    const files = readdirSync(join(folder, 'out')).toSorted();
+    expect(files).toEqual(names.map((name, i) => `00${i + 1}-${name}.pdf`));
+    for (const [i, file] of files.entries()) {
+      const pages = await wordsOf(readFileSync(join(folder, 'out', file)));
+      expect(pages).toEqual([expect.stringContaining(`Les réparations — ${names[i]}`)]);
+    }
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 /** Three maps: one around the entity, one placed by hand, and one that shows where the first one is. */
 function mapped(): Definition {

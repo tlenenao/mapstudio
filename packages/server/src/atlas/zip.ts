@@ -1,19 +1,28 @@
 import { crc32 } from 'node:zlib';
 
 // Bytes in UTF-8, what most file systems take.
-const MAX_NAME = 255;
+export const MAX_NAME = 255;
 const MAX_FILES = 65_535;
 // Above, sizes and places need zip64. This very number announces it.
 const MAX_BYTES = 0xffffffff;
 
-const clean = (name: string): string =>
+/** What a file may have of a name, wherever it is in its own. */
+export const readable = (name: string): string =>
   name
     .toWellFormed()
+    // Not seen, such as what writes from right to left.
+    .replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, '')
     .normalize()
-    .replace(/\p{Cc}/gu, '')
     // Windows takes none of them.
-    .replace(/[/\\:*?"<>|]/g, '-')
-    .replace(/^\.+/, '') || '_';
+    .replace(/[/\\:*?"<>|]/g, '-');
+/** The most of a text in so many bytes, without half of a character. */
+export const cutTo = (text: string, bytes: number): string =>
+  text.slice(0, new TextEncoder().encodeInto(text, new Uint8Array(Math.max(bytes, 0))).read);
+const clean = (name: string): string =>
+  readable(name)
+    // Nor a dot or a space at the end, nor the names of its devices.
+    .replace(/^\.+|[. ]+$/g, '')
+    .replace(/^(?=(con|prn|aux|nul|(com|lpt)[\d¹²³])(\.|$))/i, '_') || '_';
 
 /** Gives each name once: Windows does not tell `a` from `A`. */
 function createNames(): (name: string) => string {
@@ -25,9 +34,7 @@ function createNames(): (name: string) => string {
     const stem = cleaned.slice(0, cleaned.length - extension.length);
     const numbered = (suffix: string) => {
       const end = suffix + extension;
-      // Stops before a character that would be cut.
-      const { read } = new TextEncoder().encodeInto(stem, new Uint8Array(MAX_NAME - Buffer.byteLength(end)));
-      return stem.slice(0, read) + end;
+      return cutTo(stem, MAX_NAME - Buffer.byteLength(end)) + end;
     };
     const first = numbered('');
     let count = used.get(first.toLowerCase()) ?? 0;

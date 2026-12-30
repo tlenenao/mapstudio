@@ -1,5 +1,6 @@
 import { pointerOf, type Share } from '@mapstudio/core';
 import type { Kysely, Transaction } from 'kysely';
+import { audit } from '../audit.ts';
 import type { Database } from '../database.ts';
 import { ApiFailure } from '../failure.ts';
 import type { Person } from './access.ts';
@@ -17,10 +18,10 @@ export async function sharesOf(db: Kysely<Database>, id: string): Promise<Share[
   return rows.map(({ group_id, can_edit }) => ({ group: group_id, canEdit: can_edit }));
 }
 
-/** To call with the row of the infographic held. */
+/** To call with the row of the infographic held. Without its lines in the audit, nothing changes. */
 export async function replaceShares(
   trx: Transaction<Database>,
-  { groups }: Person,
+  { username: actor, groups }: Person,
   id: string,
   shares: readonly Share[],
   at: Date,
@@ -54,5 +55,13 @@ export async function replaceShares(
           .doUpdateSet(({ ref }) => ({ can_edit: ref('excluded.can_edit') })),
       )
       .execute();
+  // One line for each share that moved. A right that changes is told as a share, with the new right.
+  const line = { at, actor, target: id };
+  const after = new Set(shares.map(({ group }) => group));
+  for (const group of before.keys())
+    if (!after.has(group)) await audit(trx, { ...line, action: 'unshare', detail: { group } });
+  for (const { group, canEdit } of shares)
+    if (before.get(group) !== canEdit)
+      await audit(trx, { ...line, action: 'share', detail: { group, canEdit } });
   return sharesOf(trx, id);
 }

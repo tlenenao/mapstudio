@@ -5,10 +5,11 @@ import { codeOf, type FailureCode } from '../persistence/api.ts';
 import type { JobsClient } from '../persistence/jobs.ts';
 import { exportTexts } from '../texts/export.ts';
 import { jobTexts } from '../texts/jobs.ts';
+import { launchTexts } from '../texts/launch.ts';
 import styles from './jobs.module.css';
 import { tellJobs, useJob } from './useJob.ts';
 
-const say = jobTexts.launch;
+const say = launchTexts;
 const REFUSALS: Partial<Record<FailureCode, string>> = {
   'job-running': exportTexts.failures['job-running'],
   'jobs-off': exportTexts.failures['jobs-off'],

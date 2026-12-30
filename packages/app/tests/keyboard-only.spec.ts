@@ -343,7 +343,7 @@ test('P5: an atlas, from the menu of the page to its file', async ({ page, conte
 
   jobs.end({ state: 'done', title: 'Vélos', done: 1, total: 1, result: { file: ID } });
   const file = page.waitForEvent('download');
-  await enter(page, button(page, 'Télécharger le PDF'), 'Shift+Tab');
+  await enter(page, button(page, 'Télécharger le fichier'), 'Shift+Tab');
   expect((await file).suggestedFilename()).toMatch(/\.pdf$/);
   await expectSeen(page);
 });

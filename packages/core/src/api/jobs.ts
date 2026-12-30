@@ -66,6 +66,9 @@ export type AtlasPrint = z.infer<typeof atlasPrintSchema>;
 /** At the end of the filter of such a layer: it shows nothing until the filter is known. */
 export const NO_ROWS = '(1=0)';
 
+export const atlasOutputSchema = z.enum(['pdf', 'zip']);
+export type AtlasOutput = z.infer<typeof atlasOutputSchema>;
+
 /** With its summary and its index, an atlas of A4 pages is then one volume: see `planAtlas`. */
 export const MAX_ATLAS_ENTITIES = 280;
 /** Of a series: beyond, an atlas. */
@@ -91,12 +94,14 @@ export const jobPlanSchema = request(
       // The board that is there, whose pages of `codes` are made again: only the service writes it.
       retry: z.strictObject({ series: uuidSchema }).optional(),
     }),
-    // One page for each entity, in one PDF. Neither a name nor a figure: the job reads them, with its own token.
+    // One page for each entity, in one PDF or in a file of its own. Neither a name nor a figure: the job reads them, with its own token.
     z.strictObject({
       ...{ kind: z.literal('atlas'), definition: uuidSchema, revision: revisionSchema },
       level: idSchema,
       codes: codesOf(MAX_ATLAS_ENTITIES),
       order: z.enum(['name', 'code']),
+      // Absent: one PDF. `zip`: one for each entity, without a cover, a summary nor an index.
+      output: atlasOutputSchema.optional(),
       // One for each map of the page. Absent: it has none.
       prints: z
         .array(atlasPrintSchema)

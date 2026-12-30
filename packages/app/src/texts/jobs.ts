@@ -47,18 +47,8 @@ export const jobTexts = {
   failures,
   steps,
   launch: {
-    title: 'Lancer un travail long',
     text: 'MapStudio poursuivra ce travail en votre nom pendant 2 h au plus, même si vous fermez cette page.',
-    start: 'Autoriser et lancer',
-    cancel: 'Annuler',
-    preparing: 'Préparation de la demande…',
-    waiting: 'Donnez votre accord dans la page du Portal. Si elle ne s’est pas ouverte, utilisez ce lien :',
     open: 'Ouvrir la page d’autorisation',
-    again: 'Recommencer',
-    alreadyMade: 'Cette infographie est déjà faite. Fermez, puis rechargez la planche.',
-    mapRefused:
-      'Une carte de la page montre une couche protégée, ou que MapStudio n’a pas pu vérifier. Fermez, changez ou retirez cette carte, puis recommencez.',
-    notAsked: 'Le travail n’a pas pu être demandé. Réessayez dans un instant.',
   },
   progress: {
     region: 'Travail long',
@@ -78,16 +68,11 @@ export const jobTexts = {
     untitled: 'Sans titre',
     entity: (code: string) => `Arrêté à l’entité de code ${code}.`,
     board: 'Voir la planche',
-    download: 'Télécharger le PDF',
+    download: 'Télécharger le fichier',
     downloading: 'Téléchargement…',
     notDownloaded: 'Le fichier n’a pas pu être téléchargé. Réessayez.',
   },
   leaving: {
-    title: 'Un travail est en cours.',
-    text: (title: string) =>
-      `« ${title} » peut continuer en votre nom pendant 2 h au plus, même après la déconnexion.`,
-    goOn: 'Laisser continuer',
-    cancel: 'Annuler le travail',
     notCancelled: 'Le travail n’a pas pu être annulé : il peut continuer pendant 2 h au plus.',
     unknown:
       'MapStudio n’a pas répondu : si un travail était en cours, il peut continuer pendant 2 h au plus.',
