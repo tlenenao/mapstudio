@@ -78,7 +78,7 @@ export const jobTexts = {
     untitled: 'Sans titre',
     entity: (code: string) => `Arrêté à l’entité de code ${code}.`,
     board: 'Voir la planche',
-    download: 'Télécharger le PDF',
+    download: 'Télécharger le fichier',
     downloading: 'Téléchargement…',
     notDownloaded: 'Le fichier n’a pas pu être téléchargé. Réessayez.',
   },

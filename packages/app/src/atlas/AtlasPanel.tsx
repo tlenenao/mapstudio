@@ -1,4 +1,4 @@
-import { type AtlasPrint, hasMap, type JobPlan, pageOf } from '@mapstudio/core';
+import { type AtlasOutput, type AtlasPrint, hasMap, type JobPlan, pageOf } from '@mapstudio/core';
 import { Banner, Button, Dialog, Select } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ActionProps } from '../editor/ActionsMenu.tsx';
@@ -14,7 +14,7 @@ import { useModel } from './useModel.ts';
 // The service refuses beyond its own limit, and `judged` says so.
 const RULES = { refusalOf, notSaved: texts.notSaved, most: Number.POSITIVE_INFINITY };
 
-/** The page that is edited is the model: three settings, all chosen already, then the agreement. */
+/** The page that is edited is the model: four settings, all chosen already, then the agreement. */
 export default function AtlasPanel({ session, saving, onClose }: ActionProps): ReactNode {
   const [client] = useState(() =>
     createJobsClient(createRequest({ auth: session.auth, fetch, tab: saving.tab })),
@@ -22,6 +22,7 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
   const model = useModel({ session, saving }, RULES);
   const { read, zoning, level, entities, chosen, fixed, isChecked, failure, setFailure, again } = model;
   const [order, setOrder] = useState<Order>('name');
+  const [output, setOutput] = useState<AtlasOutput>('pdf');
   // Of each map of the page. Null: they are being read.
   const [prints, setPrints] = useState<AtlasPrint[] | null>(null);
   const [plan, setPlan] = useState<JobPlan | null>(null);
@@ -67,6 +68,7 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
     setPlan({
       ...{ kind: 'atlas', definition, revision, level, order, codes },
       ...(prints.length > 0 && { prints }),
+      ...(output !== 'pdf' && { output }),
     });
   };
   const isReady = entities !== null && prints !== null && !failure;
@@ -109,11 +111,22 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
               ]}
               onChange={setOrder}
             />
+            <Select
+              label={texts.output}
+              value={output}
+              options={[
+                { value: 'pdf', label: texts.outputs.pdf },
+                { value: 'zip', label: texts.outputs.zip },
+              ]}
+              onChange={setOutput}
+            />
+            <p>{texts.about[output]}</p>
             {read && <Framing pages={[pageOf(read.record.definition, 0)]} />}
             <Fixed model={model} />
             <p role="status">
               {isReady
-                ? (refusal ?? texts.chosen(chosen.length, pages))
+                ? (refusal ??
+                  (output === 'zip' ? texts.files(chosen.length) : texts.chosen(chosen.length, pages)))
                 : entities
                   ? texts.maps
                   : texts.working}

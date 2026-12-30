@@ -10,10 +10,12 @@ const clean = (name: string): string =>
   name
     .toWellFormed()
     .normalize()
-    .replace(/\p{Cc}/gu, '')
-    // Windows takes none of them.
+    // Not seen, such as what writes from right to left.
+    .replace(/\p{C}/gu, '')
+    // Windows takes none of them, nor a dot or a space at the end, nor the names of its devices.
     .replace(/[/\\:*?"<>|]/g, '-')
-    .replace(/^\.+/, '') || '_';
+    .replace(/^\.+|[. ]+$/g, '')
+    .replace(/^(?=(con|prn|aux|nul|(com|lpt)[\d¹²³])(\.|$))/i, '_') || '_';
 
 /** Gives each name once: Windows does not tell `a` from `A`. */
 function createNames(): (name: string) => string {

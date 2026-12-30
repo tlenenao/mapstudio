@@ -2,7 +2,7 @@ import type { Auth } from '@mapstudio/auth';
 import { Button } from '@mapstudio/ui';
 import { type ComponentProps, type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { Link } from 'wouter';
-import { download, fileNameOf } from '../export/file.ts';
+import { saveMade } from '../export/file.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
 import { createJobsClient, type JobsClient } from '../persistence/jobs.ts';
 import { leaving } from '../persistence/leave.ts';
@@ -97,7 +97,7 @@ export default function Progress({ auth }: { auth: Auth }): ReactNode {
   const save = async (file: string) => {
     setSaved(say.downloading);
     try {
-      download(await client.file(file), fileNameOf(job.title, 'pdf'));
+      saveMade(await client.file(file), job.title);
       setSaved('');
     } catch {
       setSaved(say.notDownloaded);
