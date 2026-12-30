@@ -39,7 +39,7 @@ export function PlaceStep({
     <>
       <div className={styles.place}>
         {zonings.length > 0 && (
-          <section className={styles.panel}>
+          <section className={`${styles.panel} ${styles.where}`}>
             <h2 tabIndex={-1}>{say.where}</h2>
             <OnDemand load={loadPicker} notLoaded={texts.entities.notLoaded}>
               {({ EntityPicker }) => (
