@@ -113,7 +113,7 @@ Le service ne lit ces fichiers qu'à son démarrage. Après chaque changement, r
 
 | Partie | Ce qu'elle règle |
 | --- | --- |
-| `printUrl` | l'adresse du service d'impression, qui doit être sous l'une des adresses de `TRUSTED_URLS` : il reçoit le jeton de la personne. `null` : celui de l'organisation |
+| `printUrl` | l'adresse du service d'impression, qui doit être sous l'une des adresses de `TRUSTED_URLS` : il reçoit le jeton de la personne. `null` : celui de l'organisation. Essayé sur de vrais services publics : dix, de 10.7.1 à 12.1, dont trois en 11.5, impriment la carte de l'écran. **Un autre, en 10.6.1, a rendu 7 cartes vides et 1 incomplète sur 15, sans aucune erreur ; deux des vides, redemandées plus tard, sont sorties entières. MapStudio ne le signale pas** : regarder chaque carte du fichier avant de le diffuser. En 10.x, la carte de chaleur garde un rayon fixe, plus petit qu'à l'écran |
 | `basemap` | l'identifiant de la carte web dont le fond est proposé d'abord. `null` : aucun |
 | `labelFonts` | les polices des étiquettes, installées sur le serveur d'impression **et** servies au navigateur. Une police absente du serveur d'impression y est remplacée par une autre, Arial aux essais, **sans aucun message** : regarder une étiquette d'un premier export. L'image avec les cartes sert `"Noto Sans"`, à écrire ainsi, et aucune autre. Vide : pas d'étiquettes |
 | `freeColors` | `true` : chacun choisit ses couleurs, et peut écrire un style à la main pour une couche sans règle |
