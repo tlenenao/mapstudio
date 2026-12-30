@@ -335,19 +335,27 @@ test('a background undone, then two other maps chosen at once: the preview ends'
 });
 
 test.describe('a map that never comes', () => {
-  const press = (page: Page, type: 'pointerdown' | 'pointerup') =>
-    page.evaluate(
-      (type) => document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 77 })),
-      type,
-    );
+  const release = (page: Page) =>
+    page.evaluate(() => document.dispatchEvent(new PointerEvent('pointerup', { pointerId: 77 })));
   test.beforeEach(async ({ page, service }) => {
     service.seed(ID, pageOf(map(WEBMAPS.simple)));
+    // While a button is down, no map is drawn. Pressed as soon as the page listens: later, one may be opening already.
+    await page.addInitScript(() => {
+      const listen: (...given: Parameters<typeof document.addEventListener>) => void =
+        document.addEventListener.bind(document);
+      let isDown = true;
+      listen('pointerup', () => {
+        isDown = false;
+      });
+      document.addEventListener = (...given: Parameters<typeof listen>) => {
+        listen(...given);
+        if (isDown && given[0] === 'pointerdown')
+          document.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 77 }));
+      };
+    });
     await page.clock.install();
     await page.goto(`/e/${ID}`);
-    // While a button is down, no map is drawn.
-    await press(page, 'pointerdown');
     await signIn(page);
-    await press(page, 'pointerdown');
   });
   const LATE = 'cette carte met trop de temps à se dessiner';
 
@@ -357,9 +365,28 @@ test.describe('a map that never comes', () => {
     await page.clock.fastForward(90_000);
     await expect(inState(page, 'failed')).toContainText(LATE);
     await expectAccessible(page);
-    await press(page, 'pointerup');
+    await release(page);
     await preview(page).getByRole('button', { name: 'Réessayer', exact: true }).press('Enter');
     await expect(preview(page).getByRole('region', { name: 'Page imprimée' })).toBeFocused();
+    await expect(inState(page, 'printed')).toBeVisible({ timeout: 60_000 });
+  });
+  test('an opening still under way then does not fail the next try', async ({ page }) => {
+    let asked = 0;
+    // The first time, the portal never answers.
+    await page.route(`**/content/items/${WEBMAPS.simple}/data*`, (route) => {
+      if (++asked > 1) return route.fallback();
+    });
+    await openPreview(page);
+    await expect(inState(page, 'waiting')).toBeVisible();
+    // The map begins to open late: its own time is not over when that of the preview is.
+    await page.clock.fastForward(60_000);
+    expect(asked).toBe(0);
+    await release(page);
+    await expect.poll(() => asked).toBe(1);
+    await page.clock.fastForward(25_000);
+    await expect(inState(page, 'failed')).toContainText(LATE);
+    await page.clock.fastForward(20_000);
+    await preview(page).getByRole('button', { name: 'Réessayer', exact: true }).press('Enter');
     await expect(inState(page, 'printed')).toBeVisible({ timeout: 60_000 });
   });
   test('the export says it, and tries again', async ({ page }) => {
@@ -372,7 +399,7 @@ test.describe('a map that never comes', () => {
     await expect(dialog.getByRole('status')).toContainText('Étape 2 sur 4');
     await page.clock.fastForward(90_000);
     await expect(dialog.getByRole('alert')).toContainText(LATE);
-    await press(page, 'pointerup');
+    await release(page);
     const file = page.waitForEvent('download', { timeout: 60_000 });
     await dialog.getByRole('button', { name: 'Réessayer', exact: true }).press('Enter');
     await file;

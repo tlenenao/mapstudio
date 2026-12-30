@@ -282,8 +282,13 @@ test('each of the 8 styles leaves as the definition holds it', async ({ page, ma
     await show(page, { layers: [styled(key, url, renderer, { visible: true })] });
     await printOn(page);
     const layer = mapOf(maps).operationalLayers.find((one) => one.url === url);
+    // The print services spread a radius over a third more: they get less, for the density of so many dots.
+    const heat = { radius: 7.5, minDensity: 0, maxDensity: 16 / 9 };
     // The SDK adds what is by default.
-    expect(layer?.layerDefinition?.drawingInfo?.renderer, name).toMatchObject(renderer);
+    expect(layer?.layerDefinition?.drawingInfo?.renderer, name).toMatchObject({
+      ...renderer,
+      ...(name === 'heatmap' && heat),
+    });
   }
 });
 

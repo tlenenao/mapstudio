@@ -136,7 +136,9 @@ export function SidePanel({
   const page = useStore(store, (state) => state.page);
   const side = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const inserted = useRef(false);
+  // Another object at each insertion. Not a ref: the effect of an earlier drawing, still to run, would read it, and give
+  // the focus to a heading that goes away.
+  const [inserted, setInserted] = useState<object | null>(null);
   // A new chart starts with a question, a map with its web map: asked until a block is selected. `into`: the block that
   // takes another web map.
   const [choosing, setChoosing] = useState<{
@@ -170,10 +172,8 @@ export function SidePanel({
   const [describe, setDescribe] = useState(0);
   // The next step after an insertion is the first field of the new block.
   useEffect(() => {
-    if (!inserted.current) return;
-    inserted.current = false;
-    heading.current?.focus();
-  });
+    if (inserted) heading.current?.focus();
+  }, [inserted]);
 
   // Read only, the settings go away: the focus that was in them, or in a list that they opened, stays beside.
   const hadFocus = useRef(false);
@@ -212,7 +212,7 @@ export function SidePanel({
         // Until the page is there to take it: on the button, a space would insert again.
         side.current?.focus();
         write(id);
-      } else inserted.current = true;
+      } else setInserted({});
       announce(says.inserted(nameOf(block)));
       return true;
     },
@@ -222,7 +222,7 @@ export function SidePanel({
     (type: Insertion) => {
       if (type === 'chart' || type === 'map' || type === 'qr') {
         // Its heading takes the focus.
-        inserted.current = true;
+        setInserted({});
         setChoosing({ type, selected: store.getState().selection[0] });
         return;
       }
@@ -447,7 +447,7 @@ export function SidePanel({
             <MapSettings
               {...{ maps, session, store, block, announce }}
               onPick={() => {
-                inserted.current = true;
+                setInserted({});
                 setChoosing({ type: 'map', selected, into: block.id });
               }}
             />

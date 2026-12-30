@@ -106,6 +106,38 @@ test('each kind of block is inserted with the keyboard, selected, and undone in 
   await expect(blocks(page)).toHaveCount(0);
 });
 
+// React changes the page, then runs the effects: later, when the drawing took more than 5 ms. An insertion between both
+// was taken for the one before: the focus went to a heading that was leaving, and was lost.
+test('an insertion just after the panel is drawn keeps the focus', async ({ page }) => {
+  await open(page);
+  // A message comes alone, and draws the panel again.
+  await page.route(/\/assets\/ObjectPanel-.*\.js/, (route) => route.abort());
+  await page.evaluate(() => {
+    const real = Node.prototype.insertBefore;
+    const slow = function (this: Node, added: Node, before: Node | null) {
+      real.call(this, added, before);
+      if (added.isConnected && added.textContent === 'Les réglages n’ont pas pu être chargés.') {
+        Node.prototype.insertBefore = real;
+        const start = performance.now();
+        while (performance.now() - start < 20);
+        queueMicrotask(() => {
+          for (const one of document.querySelectorAll('button'))
+            if (one.textContent === 'QR code') one.click();
+        });
+      }
+      return added;
+    };
+    Object.assign(Node.prototype, {
+      insertBefore: slow,
+      appendChild: function (this: Node, added: Node) {
+        return slow.call(this, added, null);
+      },
+    });
+  });
+  await insert(page, 'Pictogramme');
+  await expect(heading(page, 'QR code')).toBeFocused();
+});
+
 test('a pictogram is searched by a word, and its drawings may fail to load', async ({ page }) => {
   await open(page);
   await insert(page, 'Pictogramme');

@@ -35,6 +35,29 @@ async function toVariants(page: Page): Promise<void> {
 }
 const AT_VARIANTS = `/new?subject=${WORKSHOP}&period=month&format=a4-portrait`;
 
+test('a click that lasts while the zones come is not lost', async ({ page, portal }) => {
+  openWorkshop(portal);
+  let come = () => {};
+  const asked = new Promise<void>((done) => {
+    come = done;
+  });
+  await page.route(/\/assets\/EntityPicker-.*\.js/, async (route) => {
+    await asked;
+    await route.continue();
+  });
+  await open(page, `/new?subject=${WORKSHOP}&level=zone&code=Z01`);
+  await expect(heading(page)).toHaveText('Où et quand');
+  await expect(button(page, 'Suivant')).toBeEnabled();
+  await expect(page.getByText('Chargement…')).toBeVisible();
+  await button(page, 'Suivant').hover();
+  await page.mouse.down();
+  const before = await button(page, 'Suivant').boundingBox();
+  come();
+  await expect(page.getByRole('combobox', { name: 'Zone', exact: true })).toBeVisible();
+  expect(await button(page, 'Suivant').boundingBox()).toEqual(before);
+  await page.mouse.up();
+  await expect(heading(page)).toHaveText('Sur quel support');
+});
 test('four clicks lead from a subject to an infographic open in the editor', async ({
   page,
   portal,

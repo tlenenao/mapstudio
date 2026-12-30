@@ -519,3 +519,14 @@ test('with two live maps, another part of the application that borrows a third o
   expect(live.shownOf('a')).toMatchObject({ isLive: false, problem: null });
   expect(live.pictureOf('a')).not.toBeNull();
 });
+test('a map opened again gives up the opening under way: its failure is not that of the new one', async () => {
+  const { live, gates } = liveWith(1);
+  const silent = Promise.withResolvers<void>();
+  gates.set('a', silent.promise);
+  await settled();
+  gates.delete('a');
+  const again = live.reopen('a');
+  silent.reject(new Error('no answer'));
+  await again;
+  expect(live.shownOf('a')).toMatchObject({ problem: null, picture: expect.any(String) });
+});

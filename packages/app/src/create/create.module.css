@@ -223,6 +223,10 @@
   border-radius: calc(2 * var(--ms-radius));
   background: var(--ms-color-surface);
 }
+/* The room of its two fields, before they come: the button below does not leave the pointer that presses it. */
+.where {
+  min-height: 10.25rem;
+}
 
 .variants {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));

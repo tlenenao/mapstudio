@@ -91,15 +91,25 @@ function toPaper(layer: Written, { ratio, keys }: Labels, isIn = false): void {
     toPaper(inside, { ratio, keys }, isOurs);
 }
 type Labels = ReturnType<typeof shownBy>['labels'];
+type Heat = { type?: unknown; radius?: number; minDensity?: number; maxDensity?: number };
+/** The service reads the radius of a heatmap as 96 dots per inch where it draws 72: its spots would be a third wider. */
+const PER_POINT = 96 / 72;
+const heated = <T>(value: T): T => {
+  const { type, radius, minDensity = 0, maxDensity } = (value ?? {}) as Heat;
+  if (type !== 'heatmap' || !radius || !maxDensity) return value;
+  // A density is for one dot, squared.
+  const [min, max] = [minDensity * PER_POINT ** 2, maxDensity * PER_POINT ** 2];
+  return { ...value, radius: radius / PER_POINT, minDensity: min, maxDensity: max };
+};
 // Told to nobody on paper.
 const POPUP = /^popup(?:Info|Template)$/i;
-/** What the SDK cannot be asked: no background, no legend and no popup at all, and labels for the paper. */
+/** What the SDK cannot be asked: no background, no legend and no popup at all, labels and heatmaps for the paper. */
 export function finished(written: string, labels: Labels): string {
   const {
     mapOptions,
     layoutOptions: _,
     ...map
-  } = JSON.parse(written, (key, value) => (POPUP.test(key) ? undefined : value));
+  } = JSON.parse(written, (key, value) => (POPUP.test(key) ? undefined : heated(value)));
   toPaper({ layers: map.operationalLayers }, labels);
   return JSON.stringify({ ...map, mapOptions: { ...mapOptions, background: { color: [0, 0, 0, 0] } } });
 }
