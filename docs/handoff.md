@@ -1,6 +1,6 @@
 # Reprendre le projet
 
-Écrit le 30 décembre 2026, pour la personne ou l'agent qui continue sans avoir suivi le début. Ordre de lecture : ce fichier, [CLAUDE.md](../CLAUDE.md), l'[état du plan maître](superpowers/plans/2026-12-24-master-plan.md#état-au-26-décembre-2026), puis le plan de la phase concernée.
+Écrit le 30 décembre 2026, pour la personne ou l'agent qui continue sans avoir suivi le début. Ordre de lecture : ce fichier, [CLAUDE.md](../CLAUDE.md), l'[état du plan maître](superpowers/plans/2026-12-24-master-plan.md#état-au-30-décembre-2026), puis le plan de la phase concernée.
 
 ## Où en est le projet
 
@@ -10,7 +10,7 @@
 
 ## Changer d'hébergeur git
 
-1. Pousser `main` et les quatre branches du tableau suivant. Les autres branches sont d'anciens états de travaux déjà fusionnés en un seul commit, ou abandonnés : ne pas les emporter.
+1. Pousser `main`, et la branche du tableau « Travaux commencés ». Rien d'autre n'est à emporter : le reste du travail est dans `main`.
 2. Protéger `main` : demande de fusion obligatoire, branche à jour, historique linéaire, pas d'envoi forcé. Contrôles exigés : `guards`, `lint`, `types`, `unit`, `hadolint`, `smoke`, `browser`, `pdf`.
 3. Recréer les secrets. Aucun hébergeur ne les rend lisibles : reprendre les valeurs à leur source.
 
@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | `FORBIDDEN_TERMS` | termes à ne jamais publier, un par ligne | **`guards` échoue, et plus rien ne fusionne** |
 | `NIGHTLY_PORTAL_URL`, `NIGHTLY_REQUESTS` | contrôle de nuit sur de vraies couches publiques | ce contrôle-là ne mesure rien et le dit ; `public-layers` tourne sans secret |
-| `NIGHTLY_MAPS` | contrôle de nuit des cartes sur le vrai service d'impression ; jamais créé à ce jour | idem |
+| `NIGHTLY_MAPS` | contrôle de nuit des cartes sur un service d'impression public ; **jamais créé** : la personne responsable a choisi, le 30 décembre 2026, de ne rien envoyer à un service public. Lui demander avant | idem |
 | `MISTRAL_API_KEY` | campagne d'évaluation, lancée à la main | pas de mesure du modèle |
 
 4. Les travaux sont dans `.github/workflows` et utilisent `ubuntu-latest`. Ils sont écrits pour être portables vers Gitea, **mais n'y ont jamais tourné**. À vérifier en premier : la publication des images, l'envoi de fichiers (`upload-artifact`) et les déclenchements de nuit. La publication vise `ghcr.io` (`REGISTRY` dans `ci.yml`), et la vérification que les images sont privées lit l'API de GitHub (`PACKAGES_API`) : ailleurs, rien n'est publié tant que ces deux points ne sont pas adaptés.
@@ -38,30 +38,19 @@ La mise en route est dans le [README](../README.md#développer). Ce qui surprend
 
 ## Travaux commencés, à finir
 
-Dans cet ordre. Joindre `main` à chacun avant de continuer. Les demandes sont fusionnées en un seul commit : une fusion ordinaire peut signaler de faux conflits sur des lignes déjà présentes.
-
 | Branche | Contenu | État | Reste |
 | --- | --- | --- | --- |
-| `phase-4/4.3d` | filtres ET/OU, statistique propre à une infographie | protection des petits effectifs attaquée deux fois, **acceptée à `a0c579ae`** | la suite n'est **ni finie ni relue** : elle corrige la relecture d'usage, détaillée plus bas |
-| `phase-4/4.4e` | liste des blocs, repères de page | en cours, posé sur 4.3d | reprendre 4.3d, finir, relire |
-| `phase-5/atlas-zip` | atlas en ZIP, un PDF par entité ([ADR-58](adr/0058-atlas-mode.md)) | **essais seuls, rouges exprès** | écrire le code ; `packages/server/src/atlas/zip.ts` existe et n'est pas branché |
+| `phase-5/atlas-printer` | atlas en PDF pour imprimeur ([ADR-58](adr/0058-atlas-mode.md)) | @@PRINTER_STATE@@ | @@PRINTER_LEFT@@ |
 
-Relecture d'usage de 4.3d, à vérifier point par point :
+Les demandes sont fusionnées en un seul commit : une fusion ordinaire de `main` dans une branche plus ancienne peut signaler de faux conflits sur des lignes déjà présentes.
 
-1. un filtre ou une statistique propre reste dit au lecteur, même si le libellé et les sources sont écrits à la main : avertissement avant l'export et texte de remplacement ;
-2. un bloc refusé à cause de la statistique propre d'un voisin nomme ce voisin ;
-3. après « Retirer » une condition, le focus reste dans la section et la zone d'état l'annonce ;
-4. « 3,5 » est accepté dans les valeurs ; « Entre deux dates » n'est proposé que là où il marche ;
-5. changer d'indicateur dit que le filtre est parti ;
-6. « écart type (échantillon) » est écrit à l'écran.
+## À faire ensuite, dans cet ordre
 
-Prévu et pas commencé :
-
-- **atlas en PDF accessible**, d'abord sans cartes, refusé au lancement si la page en a une ; contrôles d'avant export à partager avec le service (`packages/app/src/export/preflight.ts`) ;
-- **atlas en PDF pour imprimeur** : mesurer le temps et le poids par page avant de promettre 280 entités ;
-- **export A3 délégué** (4.6f) : mis de côté. L'export A3 direct marche, page ouverte.
-
-Les documents de clôture (README, installation, essais, pilote, plan maître) n'ont été relus par personne d'autre que leur auteur. L'installation complète est à rejouer sur la dernière version.
+1. **L'essai sur un vrai Portal** ([real-portal.md](real-portal.md)). C'est le plus grand inconnu : ni la connexion, ni le service d'impression n'ont jamais été essayés. Il demande l'adresse du portail, une personne qui peut y enregistrer l'application, et un compte de test avec deux ou trois cartes sans donnée sensible. Prévoir des corrections.
+2. **Une saisie avancée perdue sans avertissement** : en mode avancé, une valeur tapée mais pas validée disparaît si l'on clique un autre bloc sur la page ou une vignette. Au clavier et par la liste des blocs, elle est gardée. Contraire au premier principe du projet.
+3. **Le filtre d'une adresse d'entrée** ([entry-url.md](entry-url.md)) est encore écarté en entier. Les filtres existent maintenant dans l'application (`whereOf`) : il reste à les brancher.
+4. **Dire les défauts d'un atlas accessible avant le lancement.** Ils ne sont connus qu'à la première page fautive. L'éditeur a déjà la page composée : la donner à `AtlasPanel`, puis appeler `preflight(composition, 'pdf-accessible')`.
+5. **L'export A3 délégué** (4.6f) : mis de côté. L'export A3 direct marche, page ouverte ; le service répond `unsupported` au travail délégué.
 
 ## Décisions prises en route
 
@@ -107,9 +96,15 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 - Une infographie de plus de 50 000 valeurs, une fois migrée, peut être refusée. Une édition ne peut pas être supprimée.
 - Une page très chargée (environ 350 000 traits) approche les 60 s d'export ; un SVG trop lourd est refusé après 40 s.
 - La vignette d'une série laisse les cartes vides.
+- Un texte en arabe, en japonais ou en émojis arrête l'atlas, ordinaire comme accessible : les polices fournies n'ont pas ces signes. Un nom d'entité de 190 lettres aussi.
+- Archive d'un atlas : `tar.exe` de Windows saute les noms en arabe, en japonais ou en émojis. L'explorateur et Python les lisent.
+- Mode avancé : dès deux blocs choisis, la liste des blocs et les boutons de repères disparaissent, alors que les repères restent dessinés. Les repères ne sont pas dans la palette de commandes. Un bloc sans place sur la page est listé sans le dire.
+- Regroupement par zone sans découpage configuré : refusé, mais le bloc de la statistique propre ne dit pas qu'il en est la cause ; son voisin le dit.
+- Le nom du bloc écrit à la main est signalé avant l'export même quand les sources sont automatiques : elles citent l'indicateur, pas ce nom.
 - Sur une machine sans carte graphique, une carte en densité de points met plusieurs secondes à s'afficher : des milliers de points à peindre. Vu sur les machines de la CI, pas mesuré ailleurs.
 - Une personne qui n'a jamais ouvert MapStudio ne peut pas recevoir un transfert.
 - Après un déploiement, les onglets ouverts sur l'ancienne version sont à recharger.
+- En CI, `create-map.spec.ts` (« a web map chosen with the subject… ») a échoué une fois sur douze : un clic de plus de 5 s sur une machine lente. S'il recommence, chercher la cause plutôt que relancer.
 - Sous forte charge, quelques essais dépassent leur délai en local (`useBlockData`, `protection`, `purge`, `named-versions`).
 
 ## Avant la mise en service, par une personne

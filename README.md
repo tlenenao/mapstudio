@@ -7,11 +7,11 @@ MapStudio compose des infographies à partir des couches d'un Portal ArcGIS Ente
 ## Ce que fait l'application
 
 - **Créer** en quelques questions : un sujet, un lieu et une période, un support. Plusieurs pages déjà remplies sont proposées ; en A4, l'une d'elles est un dossier de plusieurs pages.
-- **Composer** : graphiques choisis par question (« Combien ? », « Qui est devant ? »…), cartes du Portal, tableaux saisis ou importés (CSV, Excel), images, pictogrammes, formes et QR codes. Un mode avancé détache les blocs de la grille, les groupe et les fait pivoter.
+- **Composer** : graphiques choisis par question (« Combien ? », « Qui est devant ? »…), cartes du Portal, tableaux saisis ou importés (CSV, Excel), images, pictogrammes, formes et QR codes. Un mode avancé détache les blocs de la grille, les groupe, les range dans une liste et les fait pivoter ; il filtre un bloc et calcule une statistique propre à la page.
 - **Formats** : A4, A3, carré, story, diapositive et bannière, jusqu'à 4 pages.
 - **Exporter** en PDF, PDF accessible et d'archive (PDF/UA-1 et PDF/A-2u), PDF pour un imprimeur, PNG et SVG.
 - **Faire vivre** : partage avec des groupes du Portal, versions nommées, éditions figées, actualisation à l'échéance, modèles, corbeille.
-- **Atlas** : une même page pour chaque entité d'un zonage, 280 au plus, dans un seul PDF, navigateur fermé.
+- **Atlas** : une même page pour chaque entité d'un zonage, 280 au plus, en un seul PDF ou en un PDF par entité dans un ZIP, navigateur fermé.
 - **Séries** : une infographie séparée et modifiable par entité, 30 au plus.
 - **Administrer** : catalogue de sujets et d'indicateurs, habillages, règles des couches, transfert des contenus d'une personne, journal, mesures et quotas.
 - **Assistant**, facultatif et éteint par défaut : il propose des changements, que la personne accepte ou non.
@@ -49,10 +49,10 @@ Une fois connecté, « Exemples » dans la bibliothèque ouvre des infographies 
 
 - L'éditeur est garanti sur les deux dernières versions d'Edge et de Chrome ([ADR-25](docs/adr/0025-supported-browsers.md)).
 - Ne pas publier d'indicateur avec un seuil de protection pour l'instant : voir « [Catalogue](deploy/README.md#catalogue) ».
-- Un atlas sort en PDF ordinaire seulement, et pas à partir de données protégées par un seuil.
+- Un atlas ne sort pas à partir de données protégées par un seuil. Son PDF accessible refuse une page qui a une carte. Il n'existe pas encore pour un imprimeur.
 - PNG et SVG ne contiennent que la page affichée.
 
-**Commencé, mais pas encore réuni ici** : les parcours entiers au clavier seul, le contrôle de nuit des cartes, les filtres et statistiques libres, la liste des blocs et les repères. L'état de chaque tâche est dans le [plan maître](docs/superpowers/plans/2026-12-24-master-plan.md#état-au-26-décembre-2026).
+L'état de chaque tâche est dans le [plan maître](docs/superpowers/plans/2026-12-24-master-plan.md#état-au-30-décembre-2026).
 
 ## Développer
 

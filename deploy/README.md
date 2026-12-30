@@ -544,7 +544,7 @@ Ces contrôles lisent de vrais serveurs, avec des secrets du dépôt (« Setting
 | --- | --- | --- |
 | `NIGHTLY_PORTAL_URL`, `NIGHTLY_REQUESTS` | Chaque nuit : un serveur ArcGIS répond encore sous la forme attendue | En tête de `scripts/nightly.mjs` |
 | `MISTRAL_API_KEY` | Lancé à la main : mesure d'un modèle (voir « [Mesurer un modèle](#mesurer-un-modèle) ») | La clé |
-| `NIGHTLY_MAPS` | *Pas encore fusionné (lot « sorties »).* Chaque nuit : des cartes dessinées à l'écran et imprimées par de vrais services publics, puis comparées. Dix impressions au plus. Sans ce secret, rien n'est mesuré, et le contrôle le dit | En tête de `scripts/nightly-maps.mjs` |
+| `NIGHTLY_MAPS` | Chaque nuit : des cartes dessinées à l'écran et imprimées par de vrais services publics, puis comparées. Dix impressions au plus. Sans ce secret, rien n'est mesuré, et le contrôle le dit | En tête de `scripts/nightly-maps.mjs` |
 
 ## Images publiées
 
