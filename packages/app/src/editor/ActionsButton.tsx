@@ -23,7 +23,7 @@ export function ActionsButton(props: Omit<ActionProps, 'onClose'>): ReactNode {
     }
   };
   return (
-    <div className={styles.actions}>
+    <div className={styles.actions} data-commands="">
       <p role="status">{message}</p>
       <Button ref={trigger} aria-haspopup="menu" aria-expanded={isOpen} onPress={() => void open()}>
         {texts.editor.menu}

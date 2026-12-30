@@ -28,7 +28,13 @@ export function InsertMenu({
         ([name, types]) =>
           types.length > 0 && (
             // biome-ignore lint/a11y/useSemanticElements: a fieldset is for fields.
-            <div key={name} role="group" aria-label={name} className={styles.family}>
+            <div
+              key={name}
+              role="group"
+              aria-label={name}
+              className={styles.family}
+              data-commands={name === texts.blocks.families.pages ? texts.editor.page : texts.blocks.insert}
+            >
               <span aria-hidden="true">{name}</span>
               {types.map((type) => (
                 <Button key={type} isDisabled={refused.includes(type)} onPress={() => insert(type)}>

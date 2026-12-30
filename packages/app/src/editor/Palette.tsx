@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { texts } from '../texts.ts';
-import { type CommandEntry, commandsFor, type PaletteContext } from './commands.ts';
+import { buttonsIn, type CommandEntry, commandsFor, type PaletteContext } from './commands.ts';
 import styles from './palette.module.css';
 
 /** What is typed can also be a request to the assistant. */
@@ -29,6 +29,7 @@ export function Palette({
   const id = useId();
   const [typed, setTyped] = useState('');
   const [at, setAt] = useState(0);
+  const [buttons] = useState(() => buttonsIn(document));
   // Of the text being typed. The browser gives it the focus back, not its caret: the next keys would be lost.
   const caret = useRef<Range | null>(null);
   useEffect(() => {
@@ -54,7 +55,7 @@ export function Palette({
   }, [at]);
 
   const ask = asking?.entryOf(typed);
-  const rows = [...commandsFor(typed.trim(), context), ...(ask ? [ask] : [])];
+  const rows = [...commandsFor(typed.trim(), context, buttons), ...(ask ? [ask] : [])];
   const choose = (entry: CommandEntry | undefined) => {
     if (!entry) return;
     // First, for the focus: the command may put it elsewhere.
