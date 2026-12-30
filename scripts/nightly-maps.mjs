@@ -191,7 +191,7 @@ export async function checkMaps(plan, { base, send }) {
     );
     const { files } = await glyphFiles(maker, readFileSync(letters), plan.font);
     await context.route('**/glyphs/**', (route) => {
-      const bytes = files.get(new URL(route.request().url()).pathname.split('/').at(-1));
+      const bytes = files.get(new URL(route.request().url()).pathname.split(/[/.]/).at(-2));
       return route.fulfill(bytes ? { body: Buffer.from(bytes) } : { status: 404, body: '' });
     });
 
@@ -285,8 +285,8 @@ export async function checkMaps(plan, { base, send }) {
         // The letters of the screen are not those of the service: only the file says its fonts.
         if (labelled) {
           const plain = (name) => name.toLowerCase().replace(/[^a-z\d]/g, '');
-          const fonts = fontsOf(new Uint8Array(pdf));
-          if (!fonts) return 'fonts not measured: the file is packed';
+          const fonts = await fontsOf(new Uint8Array(pdf));
+          if (!fonts) return 'fonts not measured: the file is too large';
           if (!fonts.some((name) => plain(name).startsWith(plain(plan.font))))
             throw new Failed('another font');
           return 'the font that was asked';

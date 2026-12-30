@@ -9,6 +9,12 @@ export const texts = {
     pdf: 'Il commence par une couverture et un sommaire, et se termine par un index.',
     zip: 'Un fichier ZIP réunit les PDF : une page chacun, sans couverture, sommaire ni index.',
   },
+  pdf: 'Type de PDF',
+  pdfs: { pdf: 'PDF ordinaire', 'pdf-accessible': 'PDF accessible', 'pdf-printer': 'PDF pour l’imprimeur' },
+  printer:
+    'En quatre encres, avec fond perdu et traits de coupe. Exportez d’abord une page seule en PDF pour un imprimeur : l’éditeur dit ce qui s’arrête au bord. Faites valider le fichier par l’imprimeur.',
+  accessible:
+    'Il peut être lu par un lecteur d’écran, et gardé en archive. Il est contrôlé automatiquement : cela ne remplace pas un essai avec un lecteur d’écran.',
   working: 'Lecture de la page…',
   zoning: 'Zonage',
   order: 'Ordre des pages',
@@ -48,6 +54,8 @@ export const texts = {
   refusals: {
     nothing: 'Choisissez au moins une entité.',
     'too-many': (max: number) => `Choisissez ${max} entités au plus : le reste ira dans un autre atlas.`,
+    'too-many-files': (max: number) =>
+      `Choisissez ${max} entités au plus : chaque PDF pour l’imprimeur contient son profil de couleurs, et le ZIP serait trop lourd. Ou choisissez un seul PDF.`,
     'too-long':
       'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités, ou un format plus grand.',
     protected:
@@ -57,6 +65,8 @@ export const texts = {
     'no-zoning': 'Les indicateurs de cette page ne se répartissent dans aucun zonage.',
     'no-outlines': (zoning: string) =>
       `Les cartes doivent être cadrées sur chaque entité, et le zonage « ${zoning} » n’a pas de contours. Choisissez un autre zonage, ou retirez les cartes de la page.`,
+    'no-map':
+      'Un atlas accessible ne peut pas encore contenir de carte. Choisissez le PDF ordinaire, ou retirez les cartes de la page.',
     'not-own': 'Seule la personne à qui appartient cette infographie peut en faire un atlas.',
   },
 };

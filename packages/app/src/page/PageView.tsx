@@ -4,12 +4,13 @@ import {
   type ComputedPage,
   convert,
   FORMATS,
+  lineSize,
   type Rect,
 } from '@mapstudio/core';
 import { type CSSProperties, Fragment, memo, type ReactNode } from 'react';
 import { Drawing } from './Drawing.tsx';
 import { FrozenText } from './FrozenText.tsx';
-import { type Layer, layersOf, lineSize } from './layers.ts';
+import { type Layer, layersOf } from './layers.ts';
 import styles from './page.module.css';
 
 const px = (millimetres: number) => `${convert(millimetres, 'mm', 'px')}px`;

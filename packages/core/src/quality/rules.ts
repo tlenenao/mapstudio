@@ -6,6 +6,7 @@ import {
   type DataResult,
   type PageTheme,
   type Rect,
+  SAFE_ZONE,
 } from '../schema/index.ts';
 import type { Finding, RuleId } from './check.ts';
 import { chosenIn, huesIn, paletteOf } from './colors.ts';
@@ -267,8 +268,6 @@ const tooClose: Rule = ({ items, input }) => {
   });
 };
 
-// Millimetres, that a printer may cut.
-const SAFE = 5;
 /** The least distance to an edge of the page. Negative: beyond it. */
 export const marginOf = ({ x, y, width, height }: Rect, format: Scene['format']): number =>
   Math.min(x, y, format.width - x - width, format.height - y - height);
@@ -278,7 +277,7 @@ const safeZone: Rule = ({ items, format, input }) =>
     const isPicture = isPhoto(item) || item.block.type === 'map';
     if (!isPicture && item.words.length === 0) return [];
     const margin = marginOf(isPicture ? item.frameBox : boxOf(item.words.flat()), format);
-    const least = isPicture ? 0 - input.document.bleed : SAFE;
+    const least = isPicture ? 0 - input.document.bleed : SAFE_ZONE;
     const isLost = !isPicture && margin < -OUTSIDE;
     if (!isLost && (format.medium !== 'print' || margin >= least - TOUCHING)) return [];
     const found = warn('safe-zone', item, { margin: tenth(margin), least });

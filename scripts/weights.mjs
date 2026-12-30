@@ -250,12 +250,36 @@ const budgets = [
     modules: ['src/advanced/ChartTab.tsx'],
     with: [...editor, 'src/advanced/AdvancedPanel.tsx'],
   },
+  // Its tab of the data: the filter of a block.
+  {
+    screen: 'panel of the advanced mode, data',
+    limit: 4,
+    modules: ['src/advanced/data/FilterFields.tsx'],
+    with: [...editor, 'src/advanced/AdvancedPanel.tsx'],
+  },
+  // In the same tab: the statistic that the author writes.
+  {
+    screen: 'panel of the advanced mode, statistic',
+    limit: 3,
+    modules: ['src/advanced/data/OwnMeasure.tsx'],
+    with: [...editor, 'src/advanced/AdvancedPanel.tsx', 'src/advanced/data/FilterFields.tsx'],
+  },
   // Several blocks: to select, to align and to copy them.
   {
     screen: 'advanced mode, several blocks',
     limit: 12,
     modules: ['src/editor/ManyLayer.tsx', 'src/editor/ArrangeBar.tsx'],
     with: [...editor, 'src/editor/Handles.tsx', 'src/advanced/AdvancedPanel.tsx'],
+  },
+  // Its list of the blocks, with the marks over the page. ManyLayer draws them.
+  {
+    screen: 'advanced mode, list of the blocks',
+    limit: 2,
+    modules: ['src/editor/LayersPanel.tsx'],
+    with: [
+      ...[...editor, 'src/editor/Handles.tsx', 'src/advanced/AdvancedPanel.tsx'],
+      'src/editor/ManyLayer.tsx',
+    ],
   },
   // Once Ctrl+K is pressed.
   {

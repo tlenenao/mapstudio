@@ -6,6 +6,7 @@ import {
   type Indicator,
   type LayerThreshold,
   neutralRequest,
+  ofFewRows,
   withPageThreshold,
   type ZoneShapes,
   type Zoning,
@@ -14,6 +15,7 @@ import { bucketsOf, type DayRange } from '@mapstudio/core/schema';
 import { type Member, type SharedGroup, sharedGroups } from '../disclosure/groups.ts';
 import { admit, type Frame } from '../disclosure/page.ts';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
+import { inOrder } from '../planner/filter-key.ts';
 import {
   DataError,
   type DataScope,
@@ -44,6 +46,11 @@ import { abortable, createRequester, isCut, type Json, objectOf } from './reques
 import type { TokenSource } from './token.ts';
 
 /** Rejects or not when the signal aborts: its answer is then dropped. */
+/** A failure to load it is one of the network: another try may bring it. */
+const filterWriter = () =>
+  import('../planner/filter.ts').catch(() => {
+    throw new DataError('unreachable');
+  });
 export type ComputeRunner = (input: ComputeInput, signal: AbortSignal) => Promise<DataResult>;
 export type DataClientDeps = {
   tokens: TokenSource;
@@ -121,14 +128,14 @@ export const queryKey = (
   keys?: readonly string[],
   frame?: Frame | null,
 ): readonly unknown[] => [
-  ...['data', indicator, request, scope, fingerprint],
+  ...['data', indicator, { ...request, filter: inOrder(request.filter) }, scope, fingerprint],
   ...(keys || frame ? [keys ?? null] : []),
   ...(frame ? [frame] : []),
 ];
 /** What a reference ignores. */
 const forReference = (request: DataRequest): DataRequest => ({
   ...request,
-  ...{ splitBy: null, with: [], spread: false },
+  ...{ splitBy: null, with: [], spread: false, filter: inOrder(request.filter) },
 });
 /** `fingerprint`: that of the layer of the reference, which may have its own. */
 export const referenceKey = (
@@ -435,7 +442,9 @@ export function createDataClient({
     signal: AbortSignal,
   ): Promise<Table[]> {
     const fieldOf = ({ shape, measure }: PlannedQuery) =>
-      shape !== 'rows' && (measure.kind === 'sum' || measure.kind === 'mean') ? measure.field : null;
+      shape === 'rows' || ['count', 'distinct', 'percentile', 'rate'].includes(measure.kind)
+        ? null
+        : (measure as { field: string }).field;
     const fields = layer.percentiles
       ? []
       : [...new Set(queries.map(fieldOf))].filter((field) => field !== null);
@@ -484,15 +493,16 @@ export function createDataClient({
     const request: DataRequest = {
       ...rest,
       ...{ entity: entityOf(asked, scope), period },
-      ...{ with: [], reference: null, normaliseBy: null },
+      ...{ with: [], reference: null, normaliseBy: null, filter: inOrder(asked.filter) },
     };
     const { today, timeZone } = scope;
     const key = JSON.stringify([indicator, request, today, timeZone]);
     return shareRows(key, signal, (stop) =>
       reading(url, stop, async (layer, inner) => {
+        const writer = request.filter && (await filterWriter());
         const planFor = (able: LayerCapabilities) => {
-          const plan = planRequest(indicator, request, able, scope);
-          if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
+          const plan = planRequest(indicator, request, able, scope, writer);
+          if (plan.kind === 'refused') throw new DataError('refused', plan.reason, plan.about);
           return plan;
         };
         type Read = Pick<ComputeInput, 'plan' | 'tables'>;
@@ -571,8 +581,10 @@ export function createDataClient({
     scope: DataScope,
     stop: AbortSignal,
   ) {
-    const dimensions = [{ id: 'codes', name: zoning.singular, field, zoning: null }];
-    const groupBy = { kind: 'dimension', dimension: 'codes', limit: 2 } as const;
+    // Those of the indicator stay, for the filter. No identifier has a space.
+    const codes = { id: 'the codes', name: zoning.singular, field, zoning: null };
+    const dimensions = [codes, ...indicator.dimensions];
+    const groupBy = { kind: 'dimension', dimension: codes.id, limit: 2 } as const;
     return codesIn(await gather({ ...indicator, dimensions }, { ...request, groupBy }, scope, stop));
   }
 
@@ -679,6 +691,8 @@ export function createDataClient({
           [{ indicator: received, spread: request.spread }],
           thresholds(),
         );
+        const few = ofFewRows(received, request.filter, thresholds());
+        if (few) throw new DataError('refused', few === 'filter' ? 'protected-request' : 'protected-measure');
         const isFree = raised.disclosureThreshold === null;
         const judged = isFree ? null : admit(frame, { indicator: raised, request }, scope);
         if (judged && 'reason' in judged) throw new DataError('refused', judged.reason);

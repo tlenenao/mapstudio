@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { ready } from '../page/testing.ts';
 import { ApiFailure } from '../persistence/api.ts';
+import { refusalTexts } from '../texts/refusals.ts';
 import { texts } from '../texts.ts';
 import type { BlockData } from './bindings.ts';
 import { messageOf } from './messages.ts';
@@ -528,7 +529,7 @@ describe('in a page', async () => {
       tab.show(page(REPAIRS, 2023));
       await tab.expectShown({
         ...{ status: 'error', isLasting: true },
-        message: texts.data.refusals['unknown-entity'],
+        message: refusalTexts.refusals['unknown-entity'],
       });
     });
     test('the main one that failed is the failure of the block', async () => {
@@ -569,7 +570,7 @@ describe('in a page', async () => {
       };
       tab.settings.indicators[1] = { ...PARTS, dimensions: [] };
       tab.show(page(REPAIRS, 2024, { with: ['parts@1'], filter }));
-      await tab.expectShown({ status: 'error', message: texts.data.refusals['filter-not-computable'] });
+      await tab.expectShown({ status: 'error', message: refusalTexts.refusals['filter-not-computable'] });
       expect(tab.run).not.toHaveBeenCalled();
     });
     test('another indicator that the settings do not offer is read at its exact version', async () => {
@@ -598,24 +599,95 @@ describe('in a page', async () => {
       await tab.expectShown(total(240));
       expect(tab.all().get('b')).toEqual({
         ...{ status: 'error', isLasting: true },
-        message: texts.data.refusals['protected-grouping'],
+        message: refusalTexts.refusals['protected-grouping'],
       });
       expect(tab.run).toHaveBeenCalledTimes(1);
       // What the whole page asks goes with the only request.
       expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
     });
-    test('a statistic of the author is refused, whatever it says, and nothing is asked for it', async () => {
-      const definition = both({}, {}, (block) => ({
-        ...block,
-        data: ownData('b', { source: REPAIRS.source }),
-      }));
-      tab.show(definition);
+    test('a statistic of the author is refused on a layer with a threshold, and read on another', async () => {
+      const own = (source: Indicator['source']) =>
+        both({}, {}, (block) => ({ ...block, data: ownData('b', { source }) }));
+      tab.show(own(REPAIRS.source));
       await tab.expectShown(total(240));
       expect(tab.all().get('b')).toEqual({
         ...{ status: 'error', isLasting: true },
-        message: texts.data.refusals['protected-request'],
+        message: refusalTexts.refusals['protected-request'],
       });
       expect(tab.run).toHaveBeenCalledTimes(1);
+      const source = {
+        ...REPAIRS.source,
+        layerUrl: 'https://maps.example/rest/services/Free/FeatureServer/0',
+      };
+      tab.settings.indicators.push({ ...REPAIRS, id: 'free', source });
+      tab.show(own(source));
+      await vi.waitFor(() => expect(tab.all().get('b')).toMatchObject({ status: 'ready' }));
+      expect(tab.run.mock.calls[1]?.[0]).toMatchObject({ name: 'Prix', disclosureThreshold: 5 });
+    });
+    test('beside a statistic of the author, a refusal names the block that causes it', async () => {
+      tab.settings.indicators[0] = REPAIRS;
+      const { source, date, entityFields } = REPAIRS;
+      const data = ownData('b', { name: 'Prix', source, date, entityFields });
+      const beside = (first: object) => both(first, {}, (block) => ({ ...block, label: 'Prix moyen', data }));
+      const conditions = [{ op: 'empty', dimension: 'zone' }];
+      const filter = { match: 'all', groups: [{ match: 'all', conditions }] };
+      tab.show(beside({ filter }));
+      await tab.expectShown({
+        status: 'error',
+        message: `${refusalTexts.ownCause('Prix moyen')} ${refusalTexts.refusals['protected-request']}`,
+      });
+      expect(refusalTexts.ownCause('Prix moyen')).toMatch(/statistique propre du bloc « Prix moyen »/);
+      // Its layer has a threshold without it: it is not the cause.
+      tab.settings.thresholds = [{ layer: source.layerUrl, threshold: 5 }];
+      tab.show(beside({ filter, compare: 'previous-year' }));
+      await tab.expectShown({ message: refusalTexts.refusals['protected-request'] });
+    });
+    describe('the values beside a statistic of the author', () => {
+      const { source, date, entityFields } = REPAIRS;
+      const beside = (layerUrl = source.layerUrl) =>
+        both({}, {}, (block) => ({
+          ...{ ...block, label: null },
+          data: ownData('b', { name: 'Prix', source: { ...source, layerUrl }, date, entityFields }),
+        }));
+      beforeEach(() => {
+        tab.settings.indicators[0] = REPAIRS;
+      });
+      const answers = (more: Partial<DataResult>) =>
+        tab.run.mockImplementation(async ({ id, version }) => ({
+          ...{ ...result(240), indicator: `${id}@${version}` },
+          ...more,
+        }));
+      const point = { key: '1', label: 'Nord', value: 3 };
+      test.each([
+        ['masked', { total: null, totalMasked: true as const }],
+        ['put together', { points: [{ ...point, members: ['1', '2'] }] }],
+      ])('are said to be protected when they are: %s', async (_, more) => {
+        answers(more);
+        tab.show(beside());
+        await tab.expectShown({ status: 'ready', guard: 'Prix' });
+        expect(tab.all().get('b')).not.toHaveProperty('guard');
+      });
+      test('are not when a group is only empty, nor on another layer of the same label', async () => {
+        answers({ points: [{ ...point, value: null }] });
+        tab.show(beside());
+        await tab.expectShown({ status: 'ready' });
+        expect(tab.last()).not.toHaveProperty('guard');
+        answers({ total: null, totalMasked: true });
+        const far = 'https://maps.example/rest/services/Far/FeatureServer/0';
+        tab.settings.indicators.push({ ...REPAIRS, id: 'far', source: { ...source, layerUrl: far } });
+        tab.fingerprint.mockResolvedValue('f9');
+        tab.show(beside(far));
+        await vi.waitFor(() => expect(tab.all().get('b')).toMatchObject({ status: 'ready' }));
+        expect(tab.last()).not.toHaveProperty('guard');
+      });
+      test('are refused with their cause when only the reading tells it', async () => {
+        tab.run.mockRejectedValue(new DataError('refused', 'protected-list'));
+        tab.show(beside());
+        await tab.expectShown({
+          message: `${refusalTexts.ownCause('Prix')} ${refusalTexts.refusals['protected-list']}`,
+        });
+        expect(tab.all().get('b')).toMatchObject({ message: refusalTexts.refusals['protected-list'] });
+      });
     });
     test('the pages of a document are judged together, as one', async () => {
       const definition = both(zone, month);
@@ -628,7 +700,7 @@ describe('in a page', async () => {
       await tab.expectShown(total(240));
       expect(tab.all().get('b')).toEqual({
         ...{ status: 'error', isLasting: true },
-        message: `${texts.data.refusals['protected-grouping']} ${texts.data.allPages}`,
+        message: `${refusalTexts.refusals['protected-grouping']} ${refusalTexts.allPages}`,
       });
       expect(tab.run).toHaveBeenCalledTimes(1);
       // The same question on two pages is one request.
@@ -645,7 +717,7 @@ describe('in a page', async () => {
       tab.settings.thresholds = [{ layer: REPAIRS.source.layerUrl, threshold: 11 }];
       tab.show(both(zone, month));
       await tab.expectShown(total(240));
-      expect(tab.all().get('b')).toMatchObject({ message: texts.data.refusals['protected-grouping'] });
+      expect(tab.all().get('b')).toMatchObject({ message: refusalTexts.refusals['protected-grouping'] });
       expect(tab.run.mock.calls.map(([one]) => one.disclosureThreshold)).toEqual([11]);
       expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
     });
@@ -669,7 +741,7 @@ describe('in a page', async () => {
         status: 'ready',
         loaded: { result: { total: 2, typed: true } },
       });
-      expect(tab.all().get('b')).toMatchObject({ message: texts.data.refusals['protected-grouping'] });
+      expect(tab.all().get('b')).toMatchObject({ message: refusalTexts.refusals['protected-grouping'] });
       expect(tab.run).toHaveBeenCalledTimes(1);
       expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
     });
@@ -682,7 +754,7 @@ describe('in a page', async () => {
       const crossed = { ...zone, splitBy: { kind: 'dimension', dimension: 'type', limit: 3 } };
       tab.show(both({}, crossed, map));
       await tab.expectShown(total(240));
-      expect(tab.all().get('b')).toMatchObject({ message: texts.data.refusals['protected-split'] });
+      expect(tab.all().get('b')).toMatchObject({ message: refusalTexts.refusals['protected-split'] });
       expect(tab.run).toHaveBeenCalledTimes(1);
       expect(tab.shapes).not.toHaveBeenCalled();
     });
@@ -691,7 +763,7 @@ describe('in a page', async () => {
       ['protected-entity', { entity: NORTH }],
     ] as const)('%s: only what the page itself asks', async (reason, own) => {
       tab.show(page(REPAIRS, 2024, own));
-      await tab.expectShown({ status: 'error', message: texts.data.refusals[reason] });
+      await tab.expectShown({ status: 'error', message: refusalTexts.refusals[reason] });
       expect(tab.run).not.toHaveBeenCalled();
       expect(tab.fingerprint).not.toHaveBeenCalled();
     });

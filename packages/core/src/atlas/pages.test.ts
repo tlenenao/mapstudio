@@ -310,7 +310,14 @@ test('words of any length, empty ones too, are accepted', () => {
 test('a table says in words what it is', () => {
   const altOf = (page: Service) =>
     serviceDefinition(baseOf(), page, WORDS).pages[0]?.blocks.find(({ type }) => type === 'table')?.alt;
-  expect(altOf({ kind: 'summary', rows: lines(2) })).toBe('Sommaire : tableau de 2 lignes');
+  expect(altOf({ kind: 'summary', rows: lines(2) })).toBe('Sommaire : Atelier 1, page 3 ; Atelier 2, page 4');
+  // A screen reader hears whole lines, and where the others are.
+  const rows = lines(40).map(({ page }) => ({ name: 'é'.repeat(60), page }));
+  const long = altOf({ kind: 'index', rows }) ?? '';
+  expect(long).toMatch(/^Index : é{60}, page 3 ; .*, page \d+ ; et \d+ autres, dans les signets$/);
+  expect(long.length).toBeLessThanOrEqual(1000);
+  const [, left] = / et (\d+) autres/.exec(long) ?? [];
+  expect(long.split(' ; ').length - 1 + Number(left)).toBe(40);
   expect(altOf({ kind: 'synthesis', rows: [{ rank: 1, name: 'a', value: 1 }], decimals: 1 })).toBe(
     'Synthèse, Délai moyen : tableau de 1 ligne',
   );
@@ -378,7 +385,11 @@ const shapeOf = (id: string): ComputedBlock => ({
   ...{ id, rect: { x: 0, y: 0, width: 10, height: 10 }, rotation: 0, alt: null },
   content: { kind: 'shape', shape: 'line', fill: '#000000' },
 });
-const file = (id: string, type: 'application/pdf' | 'image/svg+xml') => ({ id, type, base64: 'AAAA' });
+const imageOf = (id: string, file: string): ComputedBlock => ({
+  ...{ id, rect: { x: 0, y: 0, width: 10, height: 10 }, rotation: 0, alt: 'Emblème' },
+  content: { kind: 'image', file },
+});
+const file = (id: string, type: ComputedDocument['files'][number]['type']) => ({ id, type, base64: 'AAAA' });
 // Identifiers too long for a prefix, and short ones that look like their ranks.
 const DOCUMENT: ComputedDocument = freeze({
   ...{ version: 2, title: 'Atlas', language: 'fr', bleed: 3, theme: DEFAULT_THEME },
@@ -441,4 +452,35 @@ test('a map without files stays without', () => {
     files: [],
   };
   expect(numbered(document, 1).pages[0]?.blocks[0]).toMatchObject({ id: 'p1-map', content: empty });
+});
+
+test('an image keeps its file, which two blocks may share, beside a map', () => {
+  const drawing: ComputedBlock = {
+    ...{ id: 'drawing', rect: { x: 0, y: 0, width: 10, height: 10 }, rotation: 0, alt: 'Emblème' },
+    content: {
+      ...{ kind: 'drawing', caption: [], drawingRect: { x: 0, y: 0, width: 10, height: 10 } },
+      drawing: { tag: 'svg', attributes: { viewBox: '0 0 1 1' }, children: [] },
+    },
+  };
+  const blocks = [
+    ...[imageOf('png', 'image-1'), imageOf('again', 'image-1'), imageOf('jpeg', LONG)],
+    ...[drawing, mapOf('map', 'pdf-1', 'svg-1')],
+  ];
+  const document: ComputedDocument = {
+    ...DOCUMENT,
+    pages: [{ title: 'Page 1', format: 'a4-portrait', blocks }],
+    files: [
+      ...[file('image-1', 'image/png'), file(LONG, 'image/jpeg')],
+      ...[file('pdf-1', 'application/pdf'), file('svg-1', 'image/svg+xml')],
+    ],
+  };
+  // The schema refuses a block without its file.
+  const made = computedDocumentSchema.parse(numbered(document, 3));
+  const [png, jpeg, pdf, svg] = made.files.map(({ id }) => id);
+  expect(made.files.map(({ type }) => type)).toEqual(document.files.map(({ type }) => type));
+  expect(made.pages[0]?.blocks.map(({ content }) => content)).toEqual([
+    ...[png, png, jpeg].map((id) => ({ kind: 'image', file: id })),
+    drawing.content,
+    { kind: 'map', files: { pdf, svg }, background: '#ffffff' },
+  ]);
 });

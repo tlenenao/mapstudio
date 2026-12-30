@@ -40,12 +40,15 @@ const ask = (changes: Partial<DataRequest> = {}, indicator = REPAIRS): Asked => 
     ...changes,
   },
 });
+/** On its layer an author may write a statistic, unless a threshold says otherwise. */
+const OFFERED = [PARTS];
 /** One block for each request. */
 const judge = (asked: readonly Asked[], page = scope, published: readonly LayerThreshold[] = []) =>
   judgePage(
     asked.map((one) => [one]),
     page,
     published,
+    OFFERED,
   ).map((verdict) => ('reason' in verdict ? verdict.reason : null));
 /** Something that no schema accepts today. */
 const unknown = (changes: object): Asked => ask(changes as Partial<DataRequest>);
@@ -107,12 +110,78 @@ test.each<[string, Asked, string]>([
   expect(judge([{ indicator: { ...own.indicator, disclosureThreshold: null }, request }])).toEqual([null]);
 });
 
-test('a statistic of the author is refused whatever its threshold, and takes nothing from the others', () => {
-  const free = ask({ groupBy: KINDS });
-  for (const disclosureThreshold of [null, 5, 1000]) {
-    const own = { ...free, own: true, indicator: { ...free.indicator, disclosureThreshold } };
-    expect(judge([own, ask({ groupBy: ZONES })])).toEqual(['protected-request', null]);
+const ownAsk = (changes: Partial<DataRequest> = {}, indicator = PARTS, disclosureThreshold = 5): Asked => ({
+  ...ask(changes, indicator),
+  indicator: { ...guarded(indicator), disclosureThreshold },
+  own: true,
+});
+test('a statistic of the author is refused as soon as its layer has a threshold, and changes nothing else', () => {
+  const published = [{ layer: PARTS.source.layerUrl, threshold: 3 }];
+  for (const threshold of [3, 5, 1000]) {
+    const own = ownAsk({}, PARTS, threshold);
+    expect(judge([own, ask({ groupBy: ZONES })], scope, published)).toEqual(['protected-request', null]);
+    // The threshold may be that of an indicator of the page, of a series beside it, or of the same block.
+    expect(judge([own, ask({}, PARTS)])).toEqual(['protected-request', null]);
+    expect(judgePage([[own, ask({}, PARTS)]], scope, [], OFFERED)).toEqual([{ reason: 'protected-request' }]);
   }
+});
+test('it is refused on any layer but those of the offered indicators, and in a service with a threshold', () => {
+  const on = (layerUrl: string) => ownAsk({}, { ...PARTS, source: { ...PARTS.source, layerUrl } });
+  const { layerUrl } = PARTS.source;
+  expect(judge([on(layerUrl)])).toEqual([null]);
+  for (const other of [
+    `${layerUrl}3`,
+    layerUrl.replace('Feature', 'Map'),
+    layerUrl.replace('Server/', '_view/Server/'),
+  ])
+    if (other !== layerUrl) expect(judge([on(other)]), other).toEqual(['protected-request']);
+  // Nobody said what is offered.
+  expect(judgePage([[on(layerUrl)]], scope, [])).toEqual([{ reason: 'protected-request' }]);
+  expect(judge([on(layerUrl)], scope, [{ layer: `${layerUrl}7`, threshold: 5 }])).toEqual([
+    'protected-request',
+  ]);
+});
+test('no filter, least, greatest nor deviation beside a threshold of the same service', () => {
+  const free = (changes: Partial<DataRequest>, indicator = REPAIRS) => ({ ...ask(changes), indicator });
+  const least = { ...REPAIRS, measure: { kind: 'min' as const, field: 'wait_min' } };
+  const asked = [free({}), free({ filter: ONE_OUTCOME }), free({}, least)];
+  expect(judge(asked)).toEqual([null, null, null]);
+  const beside = [{ layer: `${REPAIRS.source.layerUrl}7`, threshold: 5 }];
+  expect(judge(asked, scope, beside)).toEqual([null, 'protected-request', 'protected-measure']);
+  // That of an indicator of the page, and for a series.
+  const other = {
+    ...PARTS,
+    disclosureThreshold: 5,
+    source: { ...PARTS.source, layerUrl: `${REPAIRS.source.layerUrl}7` },
+  };
+  expect(judge([...asked, ask({}, other)])).toEqual([null, 'protected-request', 'protected-measure', null]);
+  expect(judgePage([[free({}), free({}, least)]], scope, beside)).toEqual([{ reason: 'protected-measure' }]);
+});
+test('on a free layer, it follows the rules of a layer with a threshold', () => {
+  const values = { ...ZONES };
+  expect(judge([ownAsk(), ownAsk({ groupBy: values })])).toEqual([null, null]);
+  expect(judge([ownAsk({ filter: ONE_OUTCOME })])).toEqual(['protected-request']);
+  expect(judge([ownAsk({ groupBy: ZONES }), ownAsk({ groupBy: MONTHS })])).toEqual([
+    null,
+    'protected-grouping',
+  ]);
+  for (const kind of ['min', 'max', 'stddev', 'distinct'] as const)
+    expect(judge([ownAsk({}, { ...PARTS, measure: { kind, field: 'price' } })])).toEqual([
+      'protected-measure',
+    ]);
+});
+test('its threshold is at least the highest of the catalogue: its layer may be the twin of a protected one', () => {
+  const thresholdOf = (written: number, published: readonly LayerThreshold[]) => {
+    const [found] = judgePage([[ownAsk({}, PARTS, written)]], scope, published, OFFERED);
+    return found && 'asked' in found ? found.asked[0]?.indicator.disclosureThreshold : found?.reason;
+  };
+  expect(thresholdOf(3, [])).toBe(5);
+  expect(
+    thresholdOf(3, [{ layer: 'https://maps.example/rest/services/Other/FeatureServer/3', threshold: 11 }]),
+  ).toBe(11);
+  expect(
+    thresholdOf(20, [{ layer: 'https://maps.example/rest/services/Other/FeatureServer/3', threshold: 11 }]),
+  ).toBe(20);
 });
 
 test('a block is refused as a whole when one of its indicators has not the dimension of its filter', () => {

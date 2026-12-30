@@ -34,12 +34,11 @@ const kinds = {
   percentile: 'Centile d’un champ',
   min: 'Plus petite valeur d’un champ',
   max: 'Plus grande valeur d’un champ',
-  stddev: 'Écart type d’un champ',
+  stddev: 'Écart type (échantillon) d’un champ',
 };
-const later = ['min', 'max', 'stddev'];
 const measured = {
   label: 'Champ à calculer',
-  help: 'Pour une somme, une moyenne ou un centile, un champ de nombres.',
+  help: 'Un champ de nombres, sauf pour compter les valeurs différentes.',
   invalid: fieldName,
 };
 const percentile = {
@@ -47,7 +46,7 @@ const percentile = {
   help: 'Un nombre entre 0 et 1 : 0,5 pour la médiane, 0,9 pour le neuvième décile.',
 };
 const measureOf = (path: string, label: string, help: string): Labels => ({
-  [path]: { label, help, inner: 'Calcul', options: kinds, later },
+  [path]: { label, help, inner: 'Calcul', options: kinds },
   [`${path}.field`]: measured,
   [`${path}.percentile`]: percentile,
   [`${path}.where`]: where,
@@ -94,7 +93,6 @@ const indicator: Labels = {
     help: 'Ce que l’on calcule sur les lignes de la couche.',
     inner: 'Calcul',
     options: { ...kinds, rate: 'Diviser une mesure par une autre' },
-    later,
   },
   'measure.field': measured,
   'measure.percentile': percentile,
@@ -240,7 +238,7 @@ const indicator: Labels = {
     some: 'Protéger les effectifs inférieurs à …',
     inner: 'Seuil',
     amount:
-      'De 3 à 1000. Avec 5, un groupe de 1 à 4 cas est montré avec ses voisins. Une page n’a alors qu’une période et un regroupement, sans second regroupement ni référence. Le seuil vaut pour tous les indicateurs de la couche, et une version suivante ne peut pas le baisser.',
+      'De 3 à 1000. Avec 5, un groupe de 1 à 4 cas est montré avec ses voisins. Une page n’a alors qu’une période et un regroupement, sans second regroupement ni référence. Le seuil vaut pour tous les indicateurs de la couche, et une version suivante ne peut pas le baisser. Donnez le même seuil aux vues d’une même source, et aux autres couches qui contiennent les mêmes données : l’application ne peut pas savoir qu’elles montrent les mêmes lignes.',
   },
 };
 

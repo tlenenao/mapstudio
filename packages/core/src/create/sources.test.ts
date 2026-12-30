@@ -70,9 +70,11 @@ test('a source is never left out in silence: whoever reads the file must have th
   expect(() => sourcesOf(definition, [REPAIRS], ZONINGS)).toThrow('repairs@3');
 });
 
-test('nor is the layer of a statistic of the author, that the catalogue does not know', () => {
+test('the layer of a statistic of the author is one of them', () => {
   const own = { ...chart('one', {}), data: ownData('one') };
-  expect(() => sourcesOf(pageWith(own), [REPAIRS], ZONINGS)).toThrow('own.one@1');
+  // The catalogue does not know it.
+  expect(indicatorsOf(pageWith(own))).toEqual([]);
+  expect(sourcesOf(pageWith(own), [REPAIRS], ZONINGS)).toEqual([own.data.indicator.source.layerUrl]);
 });
 
 test('the layers of the zonings that a page reads, and of those above them', () => {

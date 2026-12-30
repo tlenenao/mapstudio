@@ -179,6 +179,12 @@ describe('another indicator', () => {
   it('keeps what it can still answer', () => {
     expect(after({}, REPAIRS)).toEqual({ ...base, indicator: 'repairs@1' });
   });
+  it('keeps a filter only by a dimension that it has', () => {
+    const conditions = [{ op: 'empty' as const, dimension: 'zone' }];
+    const filter = { match: 'all' as const, groups: [{ match: 'all' as const, conditions }] };
+    expect(after({ filter }, undated).filter).toEqual(filter);
+    expect(after({ filter }, plain).filter).toBeNull();
+  });
   it('drops what it cannot', () => {
     expect(after({}, undated)).toMatchObject({ groupBy: base.groupBy, compare: 'none' });
     expect(after({}, plain).groupBy).toEqual({ kind: 'none' });

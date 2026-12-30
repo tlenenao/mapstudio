@@ -13,6 +13,7 @@ import {
 import { Button, Dialog, TextField } from '@mapstudio/ui';
 import { createRef, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { DataSession } from '../../src/data/open.ts';
 import { EditorScreen } from '../../src/editor/EditorScreen.tsx';
 import { createEditorStore } from '../../src/editor/store.ts';
 import { type BlockData, type Composer, type Composition, compose } from '../../src/page/compose.ts';
@@ -125,6 +126,20 @@ const settings = {
   ...{ indicators: [REPAIRS], timeZone: 'Europe/Berlin', zonings: [] },
   ...{ subjects: [], licences: [], defaultLicence: null },
 };
+// `?layers`: a layer without a threshold, whose fields can be read. Nothing else of a session is used.
+const session = {
+  settings: { ...settings, thresholds: [], assistant: false, projection: null },
+  data: {
+    describe: async () => ({
+      fields: new Map([
+        ['price', 'esriFieldTypeDouble'],
+        ['parts', 'esriFieldTypeInteger'],
+        ['wait_min', 'esriFieldTypeDouble'],
+        ['outcome', 'esriFieldTypeString'],
+      ]),
+    }),
+  },
+} as unknown as DataSession;
 const entities = async () => [];
 // Every indicator of the page is offered.
 const versions = new Map<string, never>();
@@ -136,7 +151,9 @@ const composeNow = (previous: Composition | null) => {
   const { timeZone } = settings;
   return compose({ definition, theme: DEFAULT_THEME, results, metadata, timeZone }, real, previous);
 };
-Object.assign(window, { editor: { store, changes, measure, composeNow, frozenLayoutOf, composer, results } });
+Object.assign(window, {
+  editor: { store, changes, measure, composeNow, frozenLayoutOf, composer, results, versions },
+});
 // Set by a test before the page opens.
 const { saved = null } = window as { saved?: FrozenLayout };
 
@@ -148,6 +165,7 @@ function Demo() {
       <EditorScreen
         store={store}
         settings={settings}
+        {...(query.has('layers') && { session })}
         entities={entities}
         versions={versions}
         results={results}

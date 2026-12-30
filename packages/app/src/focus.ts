@@ -11,7 +11,7 @@ export const isNowhere = (target: EventTarget | null): boolean =>
 
 /** For a button that goes away once pressed: its section keeps the focus. Not a heading of the page drawn there. */
 export const focusHeading = (): void =>
-  document.activeElement?.closest('section')?.querySelector<HTMLElement>('h2[tabindex]')?.focus();
+  document.activeElement?.closest('section')?.querySelector<HTMLElement>(':is(h2, h3)[tabindex]')?.focus();
 
 /** The element that had the focus may be gone: the keyboard goes on from `to`. `from`: also when this one still has it. */
 export function keepFocus(to: RefObject<HTMLElement | null>, from: Element | null = null): void {

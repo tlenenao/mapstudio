@@ -18,6 +18,7 @@ import { todayIn } from '../data/today.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import { focusHeading } from '../focus.ts';
 import { altOf, type BlockData } from '../page/content.ts';
+import { refusalTexts } from '../texts/refusals.ts';
 import { texts } from '../texts.ts';
 import { changeGrouping, changeIndicator, knows, newerOf, refOf, updateIndicators } from './data-blocks.ts';
 
@@ -288,7 +289,7 @@ export const requestEdit =
   (edit: Edit): EditRequest =>
   (recipe, field) =>
     edit((block) => {
-      if (block.data.from === 'catalogue') recipe(block.data.request);
+      if (block.data.from !== 'table') recipe(block.data.request);
     }, field);
 
 /** With what an entity is compared: something wider. */
@@ -416,13 +417,26 @@ export function DataFields({
           offered
             ? names
             : [
-                { value: data.indicator, label: labelOf(version, indicators), isDisabled: !indicator },
+                {
+                  value: data.indicator,
+                  label:
+                    binding.from === 'own'
+                      ? fields.own(binding.indicator.name)
+                      : labelOf(version, indicators),
+                  isDisabled: !indicator,
+                },
                 ...names,
               ]
         }
         onChange={(ref) => {
           const next = indicators.find((one) => refOf(one) === ref);
-          if (next) edit((data) => changeIndicator(data, next));
+          if (!next) return;
+          editBlock((block) => {
+            if (block.data.from === 'table') return;
+            const { request } = block.data;
+            changeIndicator(request, next);
+            block.data = { from: 'catalogue', request };
+          });
         }}
       />
       {[data.indicator, ...data.with].some((ref) => newerOf(ref, indicators)) && (
@@ -469,7 +483,7 @@ export function DataFields({
           />
         </>
       )}
-      {indicator && !indicator.date && <p>{texts.data.refusals['no-date-field']}</p>}
+      {indicator && !indicator.date && <p>{refusalTexts.refusals['no-date-field']}</p>}
     </>
   );
 }

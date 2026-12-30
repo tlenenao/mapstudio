@@ -138,6 +138,12 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       # The renderer never starts Chromium without its sandbox, which this machine refuses by default.
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+      # The Ghostscript of the render image, for the atlas of a printer. That image has these two libraries too.
+      - run: |
+          docker build --quiet --file deploy/render.Dockerfile --target ghostscript --tag ghostscript .
+          sudo docker cp "$(docker create ghostscript)":/ghostscript/usr/local/bin/gs /usr/local/bin/gs
+          sudo apt-get install --yes --no-install-recommends libxt6t64 libcups2t64
+          gs --version
       - run: pnpm exec playwright test --config playwright.chain.config.ts
   # Required check. Without its condition, it would be skipped after a failure, and GitHub counts a skipped job as passing.
   browser:

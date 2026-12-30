@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
-  type AppSettings,
   type ComposeImage,
   type ComposeMaps,
   type ComposeRequest,
@@ -177,10 +176,8 @@ export async function makePage(
     await run.step(run.done, 'data');
     const { zonings, projection, licences, defaultLicence } = config.deployment;
     // Of the whole catalogue: a page alone does not say what its layers protect.
-    const { thresholds, subjects } = await catalogue.offered(log);
-    const settings: Pick<AppSettings, 'zonings' | 'projection' | 'thresholds' | 'timeZone'> = {
-      ...{ zonings, projection, thresholds, timeZone: config.timeZone },
-    };
+    const { thresholds, subjects, indicators: offered } = await catalogue.offered(log);
+    const settings = { zonings, projection, thresholds, timeZone: config.timeZone, indicators: offered };
     const indicators = await indicatorsOf(definition, deps);
     signal.throwIfAborted();
     const trustedUrls = [config.portalUrl, ...config.trustedUrls];

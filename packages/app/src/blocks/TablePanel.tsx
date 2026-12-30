@@ -14,7 +14,7 @@ export function TablePanel({
   ...settings
 }: SettingsProps & { block: BlockOf<'table'>; data: BlockData | null }): ReactNode {
   const { edit } = settings;
-  const request = block.data.from === 'catalogue' ? block.data.request : null;
+  const request = block.data.from !== 'table' ? block.data.request : null;
   const needs = [
     ...(block.decor.arrows && request?.compare === 'none' ? [say.decorNeeds.arrows] : []),
     ...(block.decor.sparkline && request?.splitBy?.kind !== 'time' ? [say.decorNeeds.sparkline] : []),

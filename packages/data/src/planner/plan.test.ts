@@ -4,6 +4,7 @@ import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/in
 import { buildRequest, type RequestSpec, replayFetch } from '../testing/recording.ts';
 import { RECORDINGS, requests } from '../testing/synthetic.ts';
 import { type LayerCapabilities, parseCapabilities } from './capabilities.ts';
+import * as writer from './filter.ts';
 import { DataError, type DataScope, MAX_QUERIES, MAX_ROWS, type Plan, planRequest } from './plan.ts';
 import zones from './windows-zones.json' with { type: 'json' };
 
@@ -473,6 +474,24 @@ describe('time', () => {
   });
 });
 
+const FILTER: DataRequest['filter'] = {
+  match: 'all',
+  groups: [{ match: 'all', conditions: [{ op: 'in', dimension: 'outcome', values: ['fixed', "l'autre"] }] }],
+};
+test('the filter of a block is in each query, beside the other conditions', () => {
+  const asked = wheres(FAILURE_RATE, { ...alone, filter: FILTER }, layer, scope, writer);
+  expect(asked).toEqual([
+    `(outcome = 'failed') AND (((outcome IN ('fixed','l''autre')))) AND ${YEAR}`,
+    `(((outcome IN ('fixed','l''autre')))) AND ${YEAR}`,
+  ]);
+});
+test('a value that the field cannot have is refused with the name of its dimension', () => {
+  const wrong = withType('outcome', 'esriFieldTypeInteger');
+  expect(planRequest(REPAIRS, { ...alone, filter: FILTER }, wrong, scope, writer)).toEqual({
+    ...{ kind: 'refused', reason: 'filter-wrong-value', about: 'Issue' },
+  });
+});
+
 describe('refusals', () => {
   const noDate: Indicator = { ...REPAIRS, date: null };
   const unknown = inZone('Imaginary Standard Time');
@@ -550,41 +569,25 @@ describe('refusals', () => {
     ['a time zone of an unknown name', 'unknown-time-zone', [REPAIRS, alone, unknown, scope]],
     // Never the figure of all the rows in the place of that of a few.
     [
-      'a filter',
-      'not-computable',
-      [
-        REPAIRS,
-        {
-          ...alone,
-          filter: {
-            match: 'all',
-            groups: [{ match: 'all', conditions: [{ op: 'empty', dimension: 'zone' }] }],
-          },
-        },
-        layer,
-        scope,
-      ],
+      'a filter, with a threshold',
+      'protected-request',
+      [{ ...REPAIRS, disclosureThreshold: 5 }, { ...alone, filter: FILTER }, layer, scope, writer],
+    ],
+    [
+      'a filter by a dimension that is gone',
+      'filter-not-computable',
+      [{ ...REPAIRS, dimensions: [] }, { ...alone, filter: FILTER }, layer, scope, writer],
+    ],
+    [
+      'a filter that nothing writes',
+      'filter-not-computable',
+      [REPAIRS, { ...alone, filter: FILTER }, layer, scope],
     ],
     ...(['min', 'max', 'stddev'] as const).map((kind): [string, string, Parameters<typeof planRequest>] => [
-      kind,
-      'not-computable',
-      [measured({ kind, field: 'parts' }), alone, layer, scope],
+      `${kind}, with a threshold`,
+      'protected-measure',
+      [{ ...measured({ kind, field: 'parts' }), disclosureThreshold: 5 }, alone, layer, scope],
     ]),
-    [
-      'a rate of a maximum',
-      'not-computable',
-      [
-        measured({
-          kind: 'rate',
-          numerator: { kind: 'max', field: 'parts' },
-          denominator: { kind: 'count' },
-          per: 1,
-        }),
-        alone,
-        layer,
-        scope,
-      ],
-    ],
   ])('%s', (_, reason, args) => {
     expect(planRequest(...args)).toEqual({ kind: 'refused', reason });
   });

@@ -1,7 +1,7 @@
-import { withMapFiles } from '@mapstudio/core';
+import { covers, shapeOf, withMapFiles } from '@mapstudio/core';
 import { printTexts } from '../texts/print.ts';
 import { type BlockProblem, type Composition, decorIdOf } from './compose.ts';
-import { covers, layersOf, partOf, shapeOf } from './layers.ts';
+import { layersOf, partOf } from './layers.ts';
 
 export const mapsIn = ({ definition }: Pick<Composition, 'definition'>) =>
   definition.pages.flatMap(({ blocks }) => blocks.filter(({ type }) => type === 'map'));

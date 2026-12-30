@@ -91,7 +91,7 @@ Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TL
 Deux listes disent quels serveurs, en plus du Portal, les cartes et les données peuvent lire :
 
 - `TRUSTED_URLS` : vos serveurs fédérés. Ils reçoivent le jeton de la personne. N'y mettre que des serveurs que vous gérez.
-- `PUBLIC_URLS` : les serveurs publics, fonds de carte d'Esri ou données ouvertes. Ils ne reçoivent ni jeton ni cookie. Beaucoup refusent d'ailleurs une requête qui porte un jeton : leurs couches ne s'affichent que depuis cette liste. Une couche qui demande une connexion y est refusée, avec un message.
+- `PUBLIC_URLS` : les serveurs publics, fonds de carte d'Esri ou données ouvertes. Ils ne reçoivent ni jeton ni cookie. Beaucoup refusent d'ailleurs une requête qui porte un jeton : leurs couches ne s'affichent que depuis cette liste. Une couche qui demande une connexion y est refusée, avec un message. Une couche hébergée par ArcGIS Online peut nommer un second hôte pour ses réponses, `preferredHost` dans sa description (`…/FeatureServer/0?f=json`) : ajouter aussi cet hôte, sinon la couche est dite interdite.
 
 Une adresse ne peut pas être sous les deux listes, ni une liste contenir un dossier de l'autre : le service refuse alors de démarrer et nomme les deux variables. `.env.example` propose les serveurs des fonds de carte publics d'Esri. Une carte dont un serveur n'est dans aucune liste s'ouvre sans la couche de ce serveur, et le dit.
 
@@ -113,9 +113,9 @@ Le service ne lit ces fichiers qu'à son démarrage. Après chaque changement, r
 
 | Partie | Ce qu'elle règle |
 | --- | --- |
-| `printUrl` | l'adresse du service d'impression, qui doit être sous l'une des adresses de `TRUSTED_URLS` : il reçoit le jeton de la personne. `null` : celui de l'organisation |
+| `printUrl` | l'adresse du service d'impression, qui doit être sous l'une des adresses de `TRUSTED_URLS` : il reçoit le jeton de la personne. `null` : celui de l'organisation. Essayé sur de vrais services publics : dix, de 10.7.1 à 12.1, dont trois en 11.5, impriment la carte de l'écran. **Un autre, en 10.6.1, a rendu 7 cartes vides et 1 incomplète sur 15, sans aucune erreur ; deux des vides, redemandées plus tard, sont sorties entières. MapStudio ne le signale pas** : regarder chaque carte du fichier avant de le diffuser. En 10.x, la carte de chaleur garde un rayon fixe, plus petit qu'à l'écran |
 | `basemap` | l'identifiant de la carte web dont le fond est proposé d'abord. `null` : aucun |
-| `labelFonts` | les polices des étiquettes, installées sur le serveur d'impression **et** servies au navigateur. L'image avec les cartes sert `"Noto Sans"`, à écrire ainsi, et aucune autre. Vide : pas d'étiquettes |
+| `labelFonts` | les polices des étiquettes, installées sur le serveur d'impression **et** servies au navigateur. Une police absente du serveur d'impression y est remplacée par une autre, Arial aux essais, **sans aucun message** : regarder une étiquette d'un premier export. L'image avec les cartes sert `"Noto Sans"`, à écrire ainsi, et aucune autre. Vide : pas d'étiquettes |
 | `freeColors` | `true` : chacun choisit ses couleurs, et peut écrire un style à la main pour une couche sans règle |
 
 `PRINTER_ICC_FILE` est le profil ICC, en quatre encres, que demande l'imprimeur. Vide, le PDF pour un imprimeur utilise FOGRA39 (papier couché). C'est un chemin dans le conteneur du **rendu** :

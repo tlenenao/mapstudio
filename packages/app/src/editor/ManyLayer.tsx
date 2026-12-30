@@ -22,6 +22,7 @@ import {
   ungroupMany,
   type Writing,
 } from './many.ts';
+import { PageMarks } from './PageMarks.tsx';
 
 export * from './many.ts';
 
@@ -31,7 +32,7 @@ const CLICK_PX = 4;
 const drawnOf = (sheet: Element | null | undefined, id: string | undefined) =>
   id === undefined ? null : sheet?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
 
-/** Over the page, in the advanced mode: to select several blocks, and to copy them. */
+/** Over the page, in the advanced mode: to select several blocks and to copy them, and its marks. */
 export function ManyLayer(props: {
   writing: Writing;
   layout: PageLayout;
@@ -296,5 +297,10 @@ export function ManyLayer(props: {
     if (isNew && document.activeElement?.matches('[data-frame]'))
       drawnOf(lasso.current?.parentElement, first)?.focus({ preventScroll: true });
   }, [layout]);
-  return <div ref={lasso} className={styles.lasso} aria-hidden="true" data-lasso />;
+  return (
+    <>
+      <div ref={lasso} className={styles.lasso} aria-hidden="true" data-lasso />
+      <PageMarks store={props.writing.store} grid={layout.grid} />
+    </>
+  );
 }

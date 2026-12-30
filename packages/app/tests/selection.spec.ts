@@ -100,7 +100,7 @@ test('the lasso takes what it touches, and a click beside leaves everything', as
   await open(page);
   await detachThree(page);
   const [from, to] = [await boxOf(page, 'badge'), await boxOf(page, 'band')];
-  const view = await page.getByRole('region', { name: 'Page' }).boundingBox();
+  const view = await page.getByRole('region', { name: 'Page', exact: true }).boundingBox();
   if (!view) throw new Error('no page');
   // From beside the page, up to a corner of the second one.
   await page.mouse.move(view.x + 8, to.y + 3);

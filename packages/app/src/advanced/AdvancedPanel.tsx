@@ -13,6 +13,8 @@ import {
 } from '@mapstudio/core';
 import { Button, Select } from '@mapstudio/ui';
 import { Fragment, type KeyboardEvent, type ReactNode, useId, useState } from 'react';
+import { type DataBlock, isData } from '../data/bindings.ts';
+import type { DataSession } from '../data/open.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import { PlacementFields } from '../editor/PlacementFields.tsx';
 import type { EditorStore } from '../editor/store.ts';
@@ -22,6 +24,7 @@ import { advancedTexts as say } from '../texts/advanced.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import { texts } from '../texts.ts';
 import styles from './advanced.module.css';
+import type { Known } from './data/FilterFields.tsx';
 import { advancedPaths, resetTab, type Tab, tabsOf } from './defaults.ts';
 
 type Licences = Pick<AppSettings, 'licences' | 'defaultLicence'>;
@@ -122,7 +125,10 @@ function MapTab({
   );
 }
 
+const loadLayers = () => import('../editor/LayersPanel.tsx');
 const loadChart = () => import('./ChartTab.tsx');
+const loadData = () => import('./data/FilterFields.tsx');
+const loadOwn = () => import('./data/OwnMeasure.tsx');
 
 // A cell that is thinner holds nothing.
 const MIN_CELL = 3;
@@ -212,16 +218,7 @@ function MentionsTab({
   );
 }
 
-/** Under the settings of the simple mode, which stay as they are: all that this mode adds, tab by tab. */
-export function AdvancedPanel({
-  store,
-  block,
-  definition,
-  page,
-  licences,
-  layout,
-  announce,
-}: {
+type PanelProps = {
   store: EditorStore;
   /** Null: the page. */
   block: Block | null;
@@ -230,8 +227,22 @@ export function AdvancedPanel({
   page: number;
   licences: Licences;
   layout: PageLayout | undefined;
+  known: Known;
+  session: Pick<DataSession, 'settings' | 'data'> | null;
   announce: (text: string) => void;
-}): ReactNode {
+};
+/** What this mode adds to the settings of the simple one, tab by tab. */
+function Settings({
+  store,
+  block,
+  definition,
+  page,
+  licences,
+  layout,
+  known,
+  session,
+  announce,
+}: PanelProps): ReactNode {
   const id = useId();
   const tabs = tabsOf(block);
   const [asked, setAsked] = useState<Tab | null>(null);
@@ -240,6 +251,7 @@ export function AdvancedPanel({
   // Of the fields: a new one forgets what was typed and refused.
   const [round, setRound] = useState(0);
   const target = block?.id ?? null;
+  const isOwn = isData(block ?? undefined) && (block as DataBlock).data.from === 'own';
   const { change } = store.getState();
   const name = say.tabs[tab];
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -263,16 +275,7 @@ export function AdvancedPanel({
     announce(say.isReset(name));
   };
   return (
-    <section
-      className={styles.panel}
-      aria-label={say.title}
-      onKeyDown={(event) => {
-        // A list that is open is elsewhere in the document, and closes by itself.
-        if (event.key !== 'Escape' || target === null || !event.currentTarget.contains(event.target as Node))
-          return;
-        document.querySelector<HTMLElement>(`[data-frame="${CSS.escape(target)}"]`)?.focus();
-      }}
-    >
+    <>
       {tabs.length > 1 && (
         <div role="tablist" aria-label={say.title} className={styles.tabs} onKeyDown={move}>
           {tabs.map((one) => (
@@ -313,6 +316,26 @@ export function AdvancedPanel({
               }
             />
           )}
+          {tab === 'data' && isData(block ?? undefined) && (
+            <>
+              {!isOwn && session && (
+                <OnDemand load={loadData} notLoaded={texts.blocks.notLoaded}>
+                  {({ DataTab }) => (
+                    <DataTab
+                      {...{ block: block as DataBlock, known, session, definition, change, announce }}
+                    />
+                  )}
+                </OnDemand>
+              )}
+              {session && (
+                <OnDemand load={loadOwn} notLoaded={texts.blocks.notLoaded}>
+                  {({ OwnMeasure }) => (
+                    <OwnMeasure {...{ block: block as DataBlock, session, change, announce }} />
+                  )}
+                </OnDemand>
+              )}
+            </>
+          )}
           {tab === 'chart' && block?.type === 'chart' && (
             <OnDemand load={loadChart} notLoaded={texts.blocks.notLoaded}>
               {({ ChartTab }) => <ChartTab {...{ block, change }} />}
@@ -336,9 +359,33 @@ export function AdvancedPanel({
             </>
           )}
         </Fragment>
-        {/* « Remettre dans la grille » does it for a block. */}
-        {!(tab === 'layout' && block) && <Button onPress={reset}>{say.reset}</Button>}
+        {/* « Remettre dans la grille » does it for a block, and the choice of an indicator for its own statistic. */}
+        {!(tab === 'layout' && block) && !(tab === 'data' && isOwn) && (
+          <Button onPress={reset}>{say.reset}</Button>
+        )}
       </div>
+    </>
+  );
+}
+
+/** Under the settings of the simple mode, which stay as they are. The list of the blocks stays from one to another. */
+export function AdvancedPanel(props: PanelProps): ReactNode {
+  const { store, block, definition, page, layout, announce } = props;
+  const target = block?.id;
+  return (
+    <section
+      className={styles.panel}
+      aria-label={say.title}
+      onKeyDown={(event) => {
+        // A list that is open is elsewhere in the document, and closes by itself.
+        if (event.key !== 'Escape' || !target || !event.currentTarget.contains(event.target as Node)) return;
+        document.querySelector<HTMLElement>(`[data-frame="${CSS.escape(target)}"]`)?.focus();
+      }}
+    >
+      <Settings key={target ?? `page-${page}`} {...props} />
+      <OnDemand load={loadLayers} notLoaded={texts.blocks.notLoaded}>
+        {({ LayersPanel }) => <LayersPanel {...{ store, definition, page, layout, announce }} />}
+      </OnDemand>
     </section>
   );
 }

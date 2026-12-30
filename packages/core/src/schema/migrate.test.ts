@@ -689,7 +689,7 @@ test('what an author may write of a statistic: anything more must be judged firs
     .measure|7 object {}
     .measure|7.kind string {"const":"percentile"}
     .measure|7.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
-    .measure|7.percentile number {"exclusiveMinimum":0,"exclusiveMaximum":1}
+    .measure|7.percentile number {"const":0.5}
     .measure|8 object {}
     .measure|8.kind string {"const":"rate"}
     .measure|8.numerator one of {}
@@ -716,7 +716,7 @@ test('what an author may write of a statistic: anything more must be judged firs
     .measure|8.numerator|7 object {}
     .measure|8.numerator|7.kind string {"const":"percentile"}
     .measure|8.numerator|7.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
-    .measure|8.numerator|7.percentile number {"exclusiveMinimum":0,"exclusiveMaximum":1}
+    .measure|8.numerator|7.percentile number {"const":0.5}
     .measure|8.denominator one of {}
     .measure|8.denominator|0 object {}
     .measure|8.denominator|0.kind string {"const":"count"}
@@ -741,7 +741,7 @@ test('what an author may write of a statistic: anything more must be judged firs
     .measure|8.denominator|7 object {}
     .measure|8.denominator|7.kind string {"const":"percentile"}
     .measure|8.denominator|7.field string {"pattern":"^[A-Za-z_][A-Za-z0-9_.]{0,127}$"}
-    .measure|8.denominator|7.percentile number {"exclusiveMinimum":0,"exclusiveMaximum":1}
+    .measure|8.denominator|7.percentile number {"const":0.5}
     .measure|8.per number {"exclusiveMinimum":0}
     .date one of {}
     .date|0 object {}

@@ -133,6 +133,8 @@ test('one PDF for each entity: told on the screen, asked for, and downloaded as 
   await dialog(page).getByRole('combobox', { name: 'Fichier' }).selectOption('Un PDF par entité (ZIP)');
   await expect(dialog(page)).toContainText('sans couverture, sommaire ni index');
   await expect(dialog(page)).not.toContainText('Il commence par une couverture');
+  await dialog(page).getByRole('combobox', { name: 'Type de PDF' }).selectOption('PDF accessible');
+  await expect(dialog(page)).toContainText('lecteur d’écran');
   const count = ZONE_ROWS.length;
   await expect(said(page)).toHaveText(`${count} entités choisies, ${count} fichiers en tout.`);
   await expectAccessible(page);
@@ -141,12 +143,47 @@ test('one PDF for each entity: told on the screen, asked for, and downloaded as 
   await button(page, 'Autoriser et lancer').click();
   await opening;
   await expect(panel(page)).toContainText('Le travail va commencer');
-  expect(jobs.plans).toMatchObject([{ kind: 'atlas', output: 'zip' }]);
+  expect(jobs.plans).toMatchObject([{ kind: 'atlas', output: 'zip', pdf: 'pdf-accessible' }]);
 
   jobs.end({ state: 'done', title: 'Vélos', done: count, total: count, result: { file: FILE } });
   const downloading = page.waitForEvent('download');
   await button(page, 'Télécharger le fichier').click();
   expect((await downloading).suggestedFilename()).toBe('Vélos.zip');
+});
+test('for a printer: what is to be known before, then what changed in the file', async ({
+  page,
+  jobs,
+  context,
+  portal,
+}) => {
+  portal.tables[ZONES.source.layerUrl] = Array.from({ length: 91 }, (_, i) => ({
+    ...(ZONE_ROWS[0] as (typeof ZONE_ROWS)[number]),
+    ...{ OBJECTID: i + 1, code: `Z${i}`, name: `Zone ${i}` },
+  }));
+  await openMenu(page);
+  await item(page).click();
+  await dialog(page).getByRole('combobox', { name: 'Type de PDF' }).selectOption('PDF pour l’imprimeur');
+  await expect(dialog(page)).toContainText('fond perdu');
+  // Known before the first page: an archive would be too heavy.
+  const file = dialog(page).getByRole('combobox', { name: 'Fichier' });
+  await file.selectOption('Un PDF par entité (ZIP)');
+  await expect(said(page)).toContainText('Choisissez 90 entités au plus');
+  await expect(button(page, 'Continuer')).toBeDisabled();
+  await file.selectOption('Un seul PDF');
+  await expectAccessible(page);
+  await button(page, 'Continuer').click();
+  const opening = context.waitForEvent('page');
+  await button(page, 'Autoriser et lancer').click();
+  await opening;
+  await expect(panel(page)).toContainText('Le travail va commencer');
+  expect(jobs.plans).toMatchObject([{ kind: 'atlas', pdf: 'pdf-printer' }]);
+  const result = { file: FILE, warnings: ['gradient-rasterized' as const, 'hidden-content' as const] };
+  jobs.end({ state: 'done', title: 'Vélos', done: 91, total: 91, result });
+  await expect(panel(page).getByRole('listitem')).toHaveText([
+    /^Un dégradé d’une carte est devenu une image/,
+    /^Une carte a des calques masqués/,
+  ]);
+  await expectAccessible(page);
 });
 test('data with a threshold: refused before any choice, and nothing is asked', async ({
   page,
@@ -238,7 +275,13 @@ test.describe('a page with maps', () => {
       await openMenu(page);
       await item(page).click();
       await expect(button(page, 'Continuer')).toBeEnabled({ timeout: 60_000 });
+      // Refused before the agreement, with what to do.
+      const kind = dialog(page).getByRole('combobox', { name: 'Type de PDF' });
+      await kind.selectOption('PDF accessible');
+      await expect(said(page)).toContainText('Choisissez le PDF ordinaire, ou retirez les cartes');
+      await expect(button(page, 'Continuer')).toBeDisabled();
       await expectAccessible(page);
+      await kind.selectOption('PDF ordinaire');
       await button(page, 'Continuer').click();
       const opening = context.waitForEvent('page');
       await button(page, 'Autoriser et lancer').click();

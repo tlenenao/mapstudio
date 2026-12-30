@@ -457,6 +457,12 @@ export function altOf(block: Block, data: BlockData | null, context?: DrawContex
     if (block.type === 'chart') return describeChart(block.kind, input, context);
     return describeTable(titleOf(block, loaded.result), input, block.decor, context);
   };
-  const alt = block.alt ?? describe();
+  const { filter, indicator, name } = loaded.result;
+  let alt = block.alt ?? describe();
+  // Whoever wrote it: nobody else tells a reader that this is not every row, nor the catalogue.
+  if (filter && !alt.includes(filter)) alt += ` ${texts.sources.filtered(name)}.`;
+  if (indicator.startsWith('own.')) alt += ` ${texts.sources.own(name)}.`;
+  // The most that a document holds.
+  alt = alt.slice(0, 2000);
   return data?.status === 'loading' ? texts.blocks.updating(alt) : alt;
 }

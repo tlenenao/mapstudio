@@ -486,6 +486,8 @@ export function createLive({
     async reopen(id: string): Promise<void> {
       const entry = entries.get(id);
       if (!entry) return;
+      // What was under way would hold up the new opening, then give it its own failure.
+      if (doing?.entry === entry) doing.stop.abort();
       shut(entry);
       Object.assign(entry, { failed: null, pictured: null, isStale: true, version: ++versions });
       say(entry, { isLive: false, problem: null, lacks: [], lacksBackground: false });

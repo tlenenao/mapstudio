@@ -177,6 +177,22 @@ describe('the alternative text', () => {
   it('is the one of the author if there is one', () => {
     expect(altOf({ ...kpi, alt: 'Deux cent quarante' }, ready(single))).toBe('Deux cent quarante');
   });
+  it('always says a filter and a statistic of the author, whoever wrote it', () => {
+    const filtered = ready({ ...single, name: 'Réparations (Issue : réparé)', filter: 'Issue : réparé' });
+    const told = 'Chiffres filtrés : Réparations (Issue : réparé).';
+    expect(altOf({ ...kpi, alt: 'Deux cent quarante.' }, filtered)).toBe(`Deux cent quarante. ${told}`);
+    expect(altOf({ ...kpi, label: 'Réparations' }, filtered)).toContain(told);
+    // Its name says it already.
+    expect(altOf(kpi, filtered)).not.toContain(told);
+    const long = altOf(
+      { ...kpi, alt: 'a'.repeat(1000) },
+      ready({ ...single, name: 'n'.repeat(2000), filter: 'x' }),
+    );
+    expect(long).toHaveLength(2000);
+    expect(altOf(kpi, ready({ ...single, indicator: 'own.k@1' }))).toContain(
+      'Statistique propre à cette infographie : Réparations.',
+    );
+  });
   it('does not name a figure that is not there', () => {
     for (const data of [{ status: 'loading' }, { status: 'error', message: 'Refusé' }, null] as const)
       expect(altOf({ ...kpi, alt: 'Deux cent quarante' }, data)).toBeNull();

@@ -6,6 +6,7 @@ import {
   type Definition,
   type GroupBy,
   type Indicator,
+  mayFilter,
   neutralOptions,
   neutralRequest,
   pageOf,
@@ -159,6 +160,8 @@ export function changeIndicator(data: DataRequest, indicator: Indicator): void {
   const { entity, reference } = data;
   tidy(data, indicator);
   if (!date) data.compare = 'none';
+  // Its rows would no longer be those that were chosen.
+  if (!mayFilter(data.filter, indicator.dimensions)) data.filter = null;
   // Those of the page stay: the block says that it cannot follow them.
   if (entity && !Object.hasOwn(entityFields, entity.level)) delete data.entity;
   if (!references.some(({ id }) => id === reference)) data.reference = null;

@@ -59,6 +59,13 @@ test('an atlas: each entity once, and no more than the summary can hold', () => 
   // One PDF, said or not, or one for each entity.
   const outputs = ['pdf', 'zip', 'png'].map((output) => accepts({ ...atlas(['Z1']), output }));
   expect(outputs).toEqual([true, true, false]);
+  // For screen readers, whichever the file.
+  const kinds = ['pdf-accessible', 'png'].map((pdf) => accepts({ ...atlas(['Z1']), output: 'zip', pdf }));
+  expect(kinds).toEqual([true, false]);
+  // For a printer, each file of an archive has a profile of its own, and all of them weigh together.
+  const printer = (count: number, output: string) =>
+    accepts({ ...atlas(codes(count)), output, pdf: 'pdf-printer' });
+  expect([printer(280, 'pdf'), printer(90, 'zip'), printer(91, 'zip')]).toEqual([true, true, false]);
   // The names come from the zoning, not from the browser.
   expect(accepts({ ...atlas(['Z1']), names: ['Zone 1'] })).toBe(false);
 });
@@ -70,6 +77,9 @@ test('an atlas with maps: one template for each, without a token anywhere', () =
   });
   expect(accepts(atlas(print, { ...print, block: 'other' }))).toBe(true);
   expect([atlas(), atlas(print, print)].map(accepts)).toEqual([false, false]);
+  expect(accepts({ ...atlas(print), pdf: 'pdf-printer' })).toBe(true);
+  // A job prints no map that a screen reader could be told of.
+  expect(accepts({ ...atlas(print), pdf: 'pdf-accessible' })).toBe(false);
   const facts = {
     ...{ key: 'a', url: null, title: '', geometry: null, fields: [], nameField: null, sublayers: null },
     problem: null,

@@ -9,8 +9,10 @@ import {
 } from '@mapstudio/core';
 import { REPAIRS } from '@mapstudio/data/testing';
 import { expect, test } from 'vitest';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { dataBlock, emptyText } from '../blocks/data-blocks.ts';
 import { objectBlock } from '../blocks/objects.ts';
+import type { DataBlock } from '../data/bindings.ts';
 import { guide } from '../examples/guide.ts';
 import { comparison, keyFigures, poster } from '../examples/repairs.ts';
 import { advancedPaths, countOf, resetTab, tabsOf } from './defaults.ts';
@@ -49,8 +51,8 @@ test('a tab only shows what there is to set', () => {
   expect(tabsOf(newMapBlock('map', GRID))).toEqual(['layout', 'map']);
   if (chart.type !== 'chart') throw new Error('no chart');
   for (const kind of ['line', 'bar', 'ranking', 'scatter'] as const)
-    expect(tabsOf({ ...chart, kind })).toEqual(['layout', 'chart']);
-  expect(tabsOf({ ...chart, kind: 'donut' })).toEqual(['layout']);
+    expect(tabsOf({ ...chart, kind })).toEqual(['layout', 'data', 'chart']);
+  expect(tabsOf({ ...chart, kind: 'donut' })).toEqual(['layout', 'data']);
 });
 test('a map: each setting counts, and its tab alone is given back, of this block alone', () => {
   const definition = holding([newMapBlock('a', FREE), newMapBlock('b', GRID)]);
@@ -113,7 +115,7 @@ test('an icon waits for a form that draws it, and ends that no form follows can 
   expect(paths()).toEqual(['/options/labels']);
   Object.assign(block.options, { labels: 'auto', multiples: false });
   block.kind = 'donut';
-  expect(tabsOf(block)).toEqual(['layout']);
+  expect(tabsOf(block)).toEqual(['layout', 'data']);
   block.kind = 'pictograms';
   expect(paths()).toEqual(['/options/icon']);
   block.kind = 'bar';
@@ -123,4 +125,12 @@ test('an icon waits for a form that draws it, and ends that no form follows can 
 test('the examples count nothing', () => {
   for (const example of [guide(), keyFigures(), comparison(), poster()])
     expect(countOf(parseDefinition(example), null)).toBe(0);
+});
+
+test('a statistic of the author counts for one, and has its tab', () => {
+  const definition = newDefinition('page-1');
+  const block = { ...dataBlock('chart', 'one', REPAIRS), data: ownData('one') } as DataBlock;
+  pageOf(definition).blocks.push(block);
+  expect(tabsOf(block)).toContain('data');
+  expect(advancedPaths(definition, 'data', 'one')).toEqual(['/data']);
 });

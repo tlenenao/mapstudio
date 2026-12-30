@@ -24,7 +24,13 @@ const lease = {
   freshToken: async () => ({ token: TOKEN }),
   refresh: async () => ({ token: 'token-renewed' }),
 };
-const settings = { zonings: ZONINGS, projection: 3035, thresholds: [], timeZone: 'Etc/UTC' };
+const settings = {
+  zonings: ZONINGS,
+  projection: 3035,
+  thresholds: [],
+  timeZone: 'Etc/UTC',
+  indicators: [LOCATED],
+};
 const read = (definition: Definition, changes: Partial<ReadDeps> = {}) =>
   readFigures(definition, {
     ...{ lease, settings, trustedUrls: [SERVER], indicators: indicatorsOf(LOCATED, ADDED) },
@@ -78,15 +84,27 @@ test('an indicator of the block with a threshold is judged with the whole page',
     ...{ failure: 'source', block: 'months', code: 'protected-grouping' },
   });
 });
-test('a statistic of the author is never read, nor is the page made without it', async () => {
+test('a statistic of the author is read on a free layer, and never on one with a threshold', async () => {
   const layers = served();
   const own = { ...kpi('own'), data: ownData('own', { source: LOCATED.source }) } as Block;
-  expect(await failureOf(read(pageWith(own)))).toEqual({
+  const { results } = await read(pageWith(own));
+  expect(results).toMatchObject([{ block: 'own', result: { name: 'Prix', indicator: 'own.own@1' } }]);
+  const before = layers.queries().length;
+  const thresholds = [{ layer: LOCATED.source.layerUrl, threshold: 5 }];
+  const guarded = { settings: { ...settings, thresholds } };
+  expect(await failureOf(read(pageWith(own), guarded))).toEqual({
     ...{ failure: 'source', block: 'own', code: 'protected-request' },
   });
-  expect(layers.queries()).toEqual([]);
+  expect(layers.queries()).toHaveLength(before);
+  // Nor on one that the catalogue does not offer: nobody knows whose rows it has.
+  const layerUrl = LOCATED.source.layerUrl.replace(/\d+$/, '9');
+  const beside = { ...kpi('own'), data: ownData('own', { source: { layerUrl, label: 'Suivi' } }) } as Block;
+  expect(await failureOf(read(pageWith(beside)))).toMatchObject({ code: 'protected-request' });
+  const nothing = { settings: { ...settings, indicators: [] } };
+  expect(await failureOf(read(pageWith(own), nothing))).toMatchObject({ code: 'protected-request' });
+  expect(layers.queries()).toHaveLength(before);
   // Beside others, it stops them all.
-  expect(await failureOf(read(pageWith(kpi('total'), own)))).toMatchObject({ block: 'own' });
+  expect(await failureOf(read(pageWith(kpi('total'), own), guarded))).toMatchObject({ block: 'own' });
 });
 test('a token refused once is renewed, and the query sent again', async () => {
   const layers = layersOf();
