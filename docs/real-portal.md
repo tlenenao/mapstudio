@@ -1,6 +1,6 @@
 # Essais sur un vrai Portal
 
-MapStudio n'a été essayé qu'avec un Portal simulé. Cette liste réunit ce que seul un vrai Portal peut trancher. Chaque ligne a une case : une personne la coche après l'avoir vu, jamais un programme.
+MapStudio n'a été essayé qu'avec un Portal simulé et des couches publiques, lues sans connexion. Aucune connexion, aucune couche protégée et aucun service d'impression 11.5 n'a été essayé pour de vrai. Cette liste réunit ce que seul un vrai Portal peut trancher. Chaque ligne a une case : une personne la coche après l'avoir vu, jamais un programme.
 
 **Ne jamais envoyer de mot de passe, de secret d'application, de code ni de jeton.** L'identifiant de l'application n'est pas un secret. Les réponses du script contiennent des adresses de serveurs : ne pas les publier.
 
@@ -129,9 +129,25 @@ Garder le journal ouvert pendant ces essais. *Attendu partout : aucun jeton, cod
 | [ ] | Même export avec une couche protégée dans la carte | Elle est bien dans le PDF |
 | [ ] | Arrêter le service d'impression, puis exporter | Un message qui dit que la carte n'a pas été faite ; jamais de page sans carte sans le dire |
 
+Les huit types de style, chacun sur une carte à part ou à tour de rôle, exportés en PDF puis comparés à l'écran :
+
+- [ ] une seule couleur ;
+- [ ] catégories ;
+- [ ] classes ;
+- [ ] dégradé ;
+- [ ] taille ;
+- [ ] couleur et taille ;
+- [ ] densité de points ;
+- [ ] carte de chaleur.
+
+Une carte tournée :
+
+- [ ] à 45°, puis à 330° : même direction qu'à l'écran, étiquettes et fond compris ;
+- [ ] à 45° dans un cadre très large : aucun coin vide.
+
 ### Travaux longs
 
-Avec `JOBS_KEY` et `PUBLIC_URL` (voir [« Travaux longs »](../deploy/README.md#travaux-longs)). Lancer un atlas d'assez de pages pour durer plus de 35 minutes : au-delà, le jeton a forcément été renouvelé.
+Avec `JOBS_KEY` et `PUBLIC_URL` (voir [« Travaux longs »](../deploy/README.md#travaux-longs)). Lancer un atlas d'assez de pages pour durer plus de 35 minutes : au-delà, le jeton a forcément été renouvelé. Un atlas a 280 entités au plus : si le plus long finit avant 35 minutes, noter sa durée, et que le renouvellement n'a pas été essayé.
 
 | Fait | Geste | Résultat attendu |
 | --- | --- | --- |
@@ -140,6 +156,8 @@ Avec `JOBS_KEY` et `PUBLIC_URL` (voir [« Travaux longs »](../deploy/README.md#
 | [ ] | Le relancer, puis se déconnecter de MapStudio sans l'annuler | Il se termine quand même |
 | [ ] | Le relancer, donner l'accord avec un autre compte | Le travail est refusé, et l'écran dit pourquoi |
 | [ ] | Le relancer, puis désactiver le compte d'essai | Il échoue. Noter au bout de combien de temps, puis réactiver le compte |
+
+Refaire ces essais avec une série de 30 entités.
 
 ### Widget
 
