@@ -1,10 +1,13 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Block, type Definition, neutralLayer, newMapBlock, pageOf } from '@mapstudio/core';
 import { LOCATED } from '@mapstudio/data/testing';
 import { type BrowserContext, test as base, expect, type Page } from '@playwright/test';
+import { loadPdf } from '../../../render/src/pdf.ts';
+import { verifyPrinterPdf } from '../../../render/src/printer/verify.ts';
+import { countProfiles } from '../../../render/src/testing/printer-pdf.ts';
 import { kpi, pageWith } from '../../../server/src/testing/figures.ts';
 import { ADDRESSES, CENTER, WEBMAPS } from '../arcgis.ts';
 import { connect, createWorld, REPAIRS, type World } from './world.ts';
@@ -303,6 +306,45 @@ test('a page with maps: each entity has its own, printed by the service', async 
   expect(await leftIn(world)).toEqual(WHOLE);
   const secret = /(access|refresh|code|server)-\d/;
   expect(world.lines.filter((line) => secret.test(line))).toEqual([]);
+});
+test('for a printer: one file for all the pages, with their maps, their cuts and one profile of colours', async ({
+  page,
+  context,
+  world,
+}) => {
+  // As in the render image: see deploy/render.Dockerfile. CI must have it.
+  test.skip(!process.env.CI && spawnSync('gs', ['--version']).error !== undefined, 'no Ghostscript here');
+  await connect(context, world);
+  const dialog = await openPanel(page, world, mapped());
+  await expect(button(page, 'Continuer')).toBeEnabled({ timeout: 60_000 });
+  await dialog.getByRole('combobox', { name: 'Type de PDF' }).selectOption('PDF pour l’imprimeur');
+  const id = await agreed(page, context, world);
+  expect(await endOf(world, id)).toEqual({ state: 'done', failure: null, done: 6 });
+  expect(await leftIn(world)).toEqual(WHOLE);
+  // Nothing in these maps changes with the inks.
+  expect(await world.query('select result from jobs')).toEqual([{ result: { file: expect.any(String) } }]);
+  const [{ id: made, output }] = await world.query('select id, output from files');
+  expect(output).toBe('pdf-printer');
+  const file = Buffer.from(await (await world.ask('demo', 'GET', `/api/files/${made}`)).arrayBuffer());
+
+  const pdf = await loadPdf(file);
+  const box = ({ width, height }: { width: number; height: number }) =>
+    [width, height].map((points) => Math.round((points / 72) * 25.4));
+  expect(pdf.getPages().map((one) => [box(one.getTrimBox()), box(one.getBleedBox())])).toEqual(
+    Array.from({ length: 9 }, () => [
+      [210, 297],
+      [216, 303],
+    ]),
+  );
+  // The boxes, the inks, the declared standard and the profile, by the checks of an export.
+  expect(await verifyPrinterPdf(file, file)).toEqual([]);
+  expect(countProfiles(pdf)).toBe(1);
+  const reader = new URL('../../../../scripts/pdf-checks/tags.mjs', import.meta.url).href;
+  const names = ['Amber', 'Cobalt', 'Émeraude', 'Indigo', 'Ochre', 'Slate'];
+  const titles = ['Vélos', 'Sommaire', ...names.map((name) => `Les réparations — ${name}`), 'Index'];
+  expect(await (await import(reader)).readBookmarks(file)).toEqual(
+    titles.map((title, i) => ({ title, page: i + 1 })),
+  );
 });
 test('the same page is exported as each file: the service takes what the SDK prints', async ({
   page,

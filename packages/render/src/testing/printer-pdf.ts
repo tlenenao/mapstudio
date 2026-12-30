@@ -1,5 +1,5 @@
 // Files as before and after a conversion for a printer, made without Ghostscript.
-import { PDFDocument, PDFName } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 
 const name = PDFName.of;
 export const HEADER = `\0\0\0\0APPL\x02\x10\0\0prtrCMYKLab `;
@@ -58,3 +58,10 @@ export const withBoxes = (pdf: PDFDocument): PDFDocument => {
   page.setTrimBox(30, 30, 540, 787);
   return pdf;
 };
+/** Of the inks: one for each file, however many pages it has. */
+export const countProfiles = ({ context }: PDFDocument): number =>
+  context
+    .enumerateIndirectObjects()
+    .filter(
+      ([, object]) => object instanceof PDFRawStream && object.dict.get(PDFName.of('N'))?.toString() === '4',
+    ).length;

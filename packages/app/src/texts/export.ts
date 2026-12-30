@@ -15,14 +15,6 @@ export const exportTexts = {
   accessible: 'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
   printer: {
     note: 'Avec fond perdu et traits de coupe. Conversion contrôlée par l’application, à faire valider par l’imprimeur.',
-    warnings: {
-      'gradient-rasterized':
-        'Un dégradé d’une carte est devenu une image : ses bords peuvent être moins nets une fois imprimés.',
-      'transparency-shift':
-        'Une carte ou une image a une transparence : ses couleurs peuvent un peu changer, et le noir placé dessous peut s’imprimer en plusieurs encres.',
-      'hidden-content':
-        'Une carte a des calques masqués ou du texte invisible. Ils sont dans le fichier : l’imprimeur peut les voir. Retirez-les de la carte avant d’envoyer le fichier, s’ils ne doivent pas sortir.',
-    },
     mapRefused:
       'la carte ne peut pas être mise dans le fichier pour l’imprimeur. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, simplifiez-la : retirez ses dégradés, surtout le long des lignes, puis ses transparences, ses tons directs ou des couches.',
     tooLong:

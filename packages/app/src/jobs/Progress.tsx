@@ -1,6 +1,15 @@
 import type { Auth } from '@mapstudio/auth';
 import { Button } from '@mapstudio/ui';
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useId, useState } from 'react';
+import {
+  type ComponentProps,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+} from 'react';
 import { Link } from 'wouter';
 import { saveMade } from '../export/file.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
@@ -16,6 +25,8 @@ import { isOver, jobNews, tellJobs, useJob } from './useJob.ts';
 const say = jobTexts.progress;
 const STEPS = ['data', 'maps', 'page', 'file'] as const;
 const RETRY_MS = 10_000;
+// Rare, and its texts are long. Never missing without a word.
+const Changed = lazy(() => import('./Changed.tsx').catch(() => ({ default: () => say.notTold })));
 
 type Asked = ComponentProps<typeof LeavingDialog> & { Leaving: typeof LeavingDialog };
 
@@ -145,6 +156,11 @@ export default function Progress({ auth }: { auth: Auth }): ReactNode {
             </button>
           )}
         </div>
+        {result?.warnings && (
+          <Suspense>
+            <Changed warnings={result.warnings} />
+          </Suspense>
+        )}
         <div id={details} hidden={over || !isWhole} className={styles.details}>
           <p>{jobTexts.launch.text}</p>
           {state === 'prepared' && (

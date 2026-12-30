@@ -18,6 +18,7 @@ import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { causeOf, isGone } from '../save/cause.tsx';
 import { exportTexts } from '../texts/export.ts';
 import { printTexts } from '../texts/print.ts';
+import { printerWarnings } from '../texts/printer.ts';
 import { texts } from '../texts.ts';
 import { adviceOf } from './advice.ts';
 import styles from './export.module.css';
@@ -416,7 +417,7 @@ export default function ExportDialog({
         : saving.exportFile(request, stop.signal));
       // An edition is made even for who gave up too late.
       if (stop.signal.aborted && !freezing) return;
-      const told = warnings.map((warning) => say.printer.warnings[warning]);
+      const told = warnings.map((warning) => printerWarnings[warning]);
       if (freezing) {
         if (made) download(made, fileNameOf(document.title, output));
         end(stop, {});

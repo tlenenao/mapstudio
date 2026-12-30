@@ -1,8 +1,8 @@
 import { Button, Dialog } from '@mapstudio/ui';
 import type { ReactNode } from 'react';
-import { jobTexts } from '../texts/jobs.ts';
+import { leavingTexts } from '../texts/leaving.ts';
 
-const say = jobTexts.leaving;
+const say = leavingTexts;
 const focus = (button: HTMLButtonElement | null) => button?.focus();
 
 export type Choice = 'go-on' | 'cancel' | 'stay';

@@ -6,8 +6,12 @@ import {
   AtlasProtected,
   capacityOf,
   type Definition,
+  EXPORT_WARNINGS,
+  EXPORT_WARNINGS_HEADER,
   type ExportOutput,
+  type ExportWarning,
   entityDefinition,
+  exportWarningsOf,
   framedMaps,
   isPageWarning,
   type JobFailure,
@@ -63,6 +67,7 @@ const OF_A_PAGE: readonly JobFailure[] = [
     'render',
     'page',
     'not-accessible',
+    'not-printable',
     'too-many-rows',
     'heavy-map',
     'no-place',
@@ -92,7 +97,11 @@ export const atlasKind =
       .select('files.id')
       .where('files.job_id', '=', job)
       .executeTakeFirst();
-    if (made) return { file: made.id };
+    if (made) {
+      const { result } =
+        (await database.selectFrom('jobs').select('result').where('id', '=', job).executeTakeFirst()) ?? {};
+      return { ...result, file: made.id };
+    }
     // ponytail: such a run starts again at its first page. To go on where it stopped, keep the rank of each page.
     while ((await removeFiles(database, (of) => of.where('job_id', '=', job))) > 0);
     await run.step(0, 'data');
@@ -180,6 +189,20 @@ export const atlasKind =
         await file.drop();
       }
     };
+    const warnings = new Set<ExportWarning>();
+    /** A page as a file. `failures`: those of its maps. */
+    const drawnAs = async (
+      init: Parameters<typeof askRenderer>[1],
+      failures: Parameters<typeof askRenderer>[4],
+    ) => {
+      const isPrinter = PDF.output === 'pdf-printer';
+      const told = { ...failures, ...(isPrinter && { 422: 'not-printable' as const }) };
+      const response = await askRenderer('/render', init, signal, deps, told);
+      const part = await keep(sentIn(response), partEnd());
+      for (const warning of exportWarningsOf(response.headers.get(EXPORT_WARNINGS_HEADER)))
+        warnings.add(warning);
+      return part;
+    };
     const sentIn = ({ body, headers }: Response) => ({
       ...{ kind: PDF, size: Number(headers.get('content-length')) },
       body: body ?? (async function* () {})(),
@@ -224,10 +247,7 @@ export const atlasKind =
       if (!isMapped) {
         await run.step(done, 'file');
         const init = bodyOf({ output: PDF.output, document: numbered(document, rank + 1) });
-        return keep(
-          sentIn(await askRenderer('/render', init, signal, deps, { 413: 'too-large' })),
-          partEnd(),
-        );
+        return drawnAs(init, { 413: 'too-large' });
       }
       return alone(signal, async () => {
         await run.step(done, 'maps');
@@ -235,8 +255,7 @@ export const atlasKind =
         const { document: printed, files } = await maps.printed(document, placed ?? []);
         await run.step(done, 'file');
         const init = bodyOf({ output: PDF.output, document: numbered(printed, rank + 1) }, files);
-        const failures = { 413: 'heavy-map', 422: 'print' } as const;
-        return keep(sentIn(await askRenderer('/render', init, signal, deps, failures)), partEnd());
+        return drawnAs(init, { 413: 'heavy-map', 422: 'print' });
       });
     };
     let parts: KeptFile[] = [];
@@ -314,6 +333,7 @@ export const atlasKind =
     };
     await judgeAll();
     const at = now();
+    const told = warnings.size > 0 && { warnings: EXPORT_WARNINGS.filter((one) => warnings.has(one)) };
     const { output } = isZip ? ZIP : PDF;
     const { id } = await (isZip ? archive : join)(
       parts,
@@ -330,12 +350,19 @@ export const atlasKind =
           .execute();
         const detail = { output, revision };
         await audit(trx, { at, actor: author, action: 'export', target: definition_id, detail });
+        // For the run that would only find the file.
+        if (told)
+          await trx
+            .updateTable('jobs')
+            .set({ result: JSON.stringify(told) })
+            .where('id', '=', job)
+            .execute();
       },
       // Again, at the last moment, with the whole file there: a threshold published meanwhile holds for all of it. What
       // is left is between this reading and the transaction that follows. The indicators last: they are the quickest.
       judgeAll,
     );
-    return { file: id };
+    return { ...told, file: id };
   };
 /**
  * The pages of these entities, or `protected`: see `planAtlas`. The thresholds are read each time: one may have been

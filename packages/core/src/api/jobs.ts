@@ -1,7 +1,7 @@
 import { entitySchema, idSchema, MAX_MAPS, MAX_PAGES } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { request, revisionSchema, uuidSchema } from './envelope.ts';
-import { exportOutputSchema } from './export.ts';
+import { EXPORT_WARNINGS, exportOutputSchema } from './export.ts';
 import { seenMapSchema } from './maps.ts';
 
 const TOKEN_KEY = /^(access_?|refresh_?)?token$/i;
@@ -70,11 +70,13 @@ export const atlasOutputSchema = z.enum(['pdf', 'zip']);
 export type AtlasOutput = z.infer<typeof atlasOutputSchema>;
 
 /** Beside the ordinary one. */
-export const atlasPdfSchema = z.enum(['pdf-accessible']);
+export const atlasPdfSchema = z.enum(['pdf-accessible', 'pdf-printer']);
 export type AtlasPdf = z.infer<typeof atlasPdfSchema>;
 
 /** With its summary and its index, an atlas of A4 pages is then one volume: see `planAtlas`. */
 export const MAX_ATLAS_ENTITIES = 280;
+/** Of an archive for a printer: each file has its own profile of colours, 0.8 MB, and all of them make 75 MB at most. */
+export const MAX_PRINTER_FILES = 90;
 /** Of a series: beyond, an atlas. */
 export const MAX_SERIES_ENTITIES = 30;
 const codesOf = (most: number) =>
@@ -120,7 +122,12 @@ export const jobPlanSchema = request(
           .optional(),
       })
       // A job has the print of a map, a PDF. An accessible one takes a drawing in SVG, that only the editor makes.
-      .refine(({ pdf, prints }) => !(pdf === 'pdf-accessible' && prints), { error: 'a map' }),
+      .refine(({ pdf, prints }) => !(pdf === 'pdf-accessible' && prints), { error: 'a map' })
+      .refine(
+        ({ pdf, output, codes }) =>
+          !(pdf === 'pdf-printer' && output === 'zip' && codes.length > MAX_PRINTER_FILES),
+        { error: 'too many files for a printer' },
+      ),
   ]),
 );
 export type JobPlan = z.infer<typeof jobPlanSchema>;
@@ -158,6 +165,8 @@ export const jobFailureSchema = z.enum([
   'page',
   // A screen reader would not be told of all that a page shows.
   'not-accessible',
+  // The PDF for a printer cannot take a page: too many drawings, or a map that it refuses.
+  'not-printable',
   // Those of the page weigh too much together.
   'heavy-images',
   // An entity has no outline, or its zoning none at all: no map can be framed on it.
@@ -180,6 +189,8 @@ export const jobResultSchema = z.strictObject({
   file: uuidSchema.optional(),
   // Of a job that failed: the code of the entity whose page stopped it. Its name is never written.
   entity: entitySchema.shape.code.optional(),
+  // What changed in the PDF for a printer, on one page at least.
+  warnings: z.array(z.enum(EXPORT_WARNINGS)).min(1).optional(),
 });
 export type JobResult = z.infer<typeof jobResultSchema>;
 
