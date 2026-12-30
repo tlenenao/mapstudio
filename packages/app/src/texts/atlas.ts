@@ -10,7 +10,9 @@ export const texts = {
     zip: 'Un fichier ZIP réunit les PDF : une page chacun, sans couverture, sommaire ni index.',
   },
   pdf: 'Type de PDF',
-  pdfs: { pdf: 'PDF ordinaire', 'pdf-accessible': 'PDF accessible' },
+  pdfs: { pdf: 'PDF ordinaire', 'pdf-accessible': 'PDF accessible', 'pdf-printer': 'PDF pour l’imprimeur' },
+  printer:
+    'En quatre encres, avec fond perdu et traits de coupe. Exportez d’abord une page seule en PDF pour un imprimeur : l’éditeur dit ce qui s’arrête au bord. Faites valider le fichier par l’imprimeur.',
   accessible:
     'Il peut être lu par un lecteur d’écran, et gardé en archive. Il est contrôlé automatiquement : cela ne remplace pas un essai avec un lecteur d’écran.',
   working: 'Lecture de la page…',
@@ -52,6 +54,8 @@ export const texts = {
   refusals: {
     nothing: 'Choisissez au moins une entité.',
     'too-many': (max: number) => `Choisissez ${max} entités au plus : le reste ira dans un autre atlas.`,
+    'too-many-files': (max: number) =>
+      `Choisissez ${max} entités au plus : chaque PDF pour l’imprimeur contient son profil de couleurs, et le ZIP serait trop lourd. Ou choisissez un seul PDF.`,
     'too-long':
       'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités, ou un format plus grand.',
     protected:

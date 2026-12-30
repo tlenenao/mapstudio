@@ -631,6 +631,42 @@ describeWithDatabase('the atlas of a page', () => {
       expect(await failure()).toBe('no error');
     }
   });
+  const PRINTER = { pdf: 'pdf-printer' };
+  const warnedOf = (title: string, warnings: string) =>
+    new Response(`[${title}]`, {
+      headers: { 'content-length': `${title.length + 2}`, 'x-export-warnings': warnings },
+    });
+  test('for a printer: every page is, and what changed in its colours is told once, in both files', async () => {
+    const definition = await stored(model());
+    const changed: Record<string, string> = {
+      Z05: 'transparency-shift',
+      Z06: 'transparency-shift,gradient-rasterized',
+    };
+    render = (title) => (changed[title] ? warnedOf(title, changed[title]) : null);
+    const warnings = ['gradient-rasterized', 'transparency-shift'];
+    const run = runOf(definition, PRINTER);
+    // The job is there, and only waits for its end.
+    await pool.query(
+      `insert into jobs (id, author, kind, title, state, plan, total, run, beat_at, created_at, started_at)
+        values ($1, 'amber', 'atlas', '', 'running', '{}', 3, $1, now(), now(), now())`,
+      [run.id],
+    );
+    const { file } = await atlasKind(often())(run);
+    expect(outputs).toEqual(Array.from({ length: 6 }, () => 'pdf-printer'));
+    // Taken again after its end: they are not forgotten.
+    expect(await atlasKind(often())(run)).toEqual({ file, warnings });
+    const zip = await atlasKind(often())(runOf(definition, { ...PRINTER, ...ZIP }));
+    expect(zip).toEqual({ file: expect.any(String), warnings });
+    // Nothing to say: nothing said.
+    render = () => null;
+    expect(await atlasKind(often())(runOf(definition, PRINTER))).toEqual({ file: expect.any(String) });
+  });
+  test('for a printer: a page that cannot be converted is named, and asked for once', async () => {
+    const definition = await stored(model());
+    render = (title) => (title === 'Z05' ? new Response('{}', { status: 422 }) : null);
+    expect(await failureOf(atlasKind(often())(runOf(definition, PRINTER)))).toEqual(['not-printable', 'Z05']);
+    expect(rendered.filter(({ title }) => title === 'Z05')).toHaveLength(1);
+  });
   test('one file for each entity: no other page, one archive, one line in the audit', async () => {
     const definition = await stored(model());
     const run = runOf(definition, ZIP);

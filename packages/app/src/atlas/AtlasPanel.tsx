@@ -4,6 +4,7 @@ import {
   type AtlasPrint,
   hasMap,
   type JobPlan,
+  MAX_PRINTER_FILES,
   pageOf,
 } from '@mapstudio/core';
 import { Banner, Button, Dialog, Select } from '@mapstudio/ui';
@@ -57,15 +58,14 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
     return () => stop.abort();
   }, [read, setFailure]);
 
-  const { pages, refusal } = useMemo(
-    () =>
-      read && !read.refusal
-        ? pdf === 'pdf-accessible' && hasMap(read.record.definition)
-          ? { pages: 0, refusal: texts.refusals['no-map'] }
-          : judged(read.record.definition, read.data.settings, zoning, chosen)
-        : { pages: 0, refusal: null },
-    [read, zoning, chosen, pdf],
-  );
+  const { pages, refusal } = useMemo(() => {
+    if (!read || read.refusal) return { pages: 0, refusal: null };
+    if (pdf === 'pdf-accessible' && hasMap(read.record.definition))
+      return { pages: 0, refusal: texts.refusals['no-map'] };
+    if (pdf === 'pdf-printer' && output === 'zip' && chosen.length > MAX_PRINTER_FILES)
+      return { pages: 0, refusal: texts.refusals['too-many-files'](MAX_PRINTER_FILES) };
+    return judged(read.record.definition, read.data.settings, zoning, chosen);
+  }, [read, zoning, chosen, pdf, output]);
 
   const create = useMemo(() => plan && (() => client.create(plan)), [client, plan]);
   const back = useCallback(() => setPlan(null), []);
@@ -138,10 +138,12 @@ export default function AtlasPanel({ session, saving, onClose }: ActionProps): R
               options={[
                 { value: 'pdf', label: texts.pdfs.pdf },
                 { value: 'pdf-accessible', label: texts.pdfs['pdf-accessible'] },
+                { value: 'pdf-printer', label: texts.pdfs['pdf-printer'] },
               ]}
               onChange={setPdf}
             />
             {pdf === 'pdf-accessible' && <p>{texts.accessible}</p>}
+            {pdf === 'pdf-printer' && <p>{texts.printer}</p>}
             {read && <Framing pages={[pageOf(read.record.definition, 0)]} />}
             <Fixed model={model} />
             <p role="status">
