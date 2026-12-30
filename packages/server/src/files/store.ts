@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { KeptOutput } from '@mapstudio/core';
+import type { KeptOutput, TracedOutput } from '@mapstudio/core';
 import { type Kysely, type SelectQueryBuilder, sql } from 'kysely';
 import type { Dependencies } from '../app.ts';
 import type { Database } from '../database.ts';
@@ -36,7 +36,7 @@ export type FileTables = {
 
 export type NewFile = {
   owner: string;
-  output: KeptOutput;
+  output: KeptOutput | TracedOutput;
   type: string;
   definition: string | null;
   edition: string | null;

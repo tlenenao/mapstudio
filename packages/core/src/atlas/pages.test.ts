@@ -310,7 +310,14 @@ test('words of any length, empty ones too, are accepted', () => {
 test('a table says in words what it is', () => {
   const altOf = (page: Service) =>
     serviceDefinition(baseOf(), page, WORDS).pages[0]?.blocks.find(({ type }) => type === 'table')?.alt;
-  expect(altOf({ kind: 'summary', rows: lines(2) })).toBe('Sommaire : tableau de 2 lignes');
+  expect(altOf({ kind: 'summary', rows: lines(2) })).toBe('Sommaire : Atelier 1, page 3 ; Atelier 2, page 4');
+  // A screen reader hears whole lines, and where the others are.
+  const rows = lines(40).map(({ page }) => ({ name: 'é'.repeat(60), page }));
+  const long = altOf({ kind: 'index', rows }) ?? '';
+  expect(long).toMatch(/^Index : é{60}, page 3 ; .*, page \d+ ; et \d+ autres, dans les signets$/);
+  expect(long.length).toBeLessThanOrEqual(1000);
+  const [, left] = / et (\d+) autres/.exec(long) ?? [];
+  expect(long.split(' ; ').length - 1 + Number(left)).toBe(40);
   expect(altOf({ kind: 'synthesis', rows: [{ rank: 1, name: 'a', value: 1 }], decimals: 1 })).toBe(
     'Synthèse, Délai moyen : tableau de 1 ligne',
   );

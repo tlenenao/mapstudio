@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import {
   type AtlasPrint,
   type ComposeRequest,
+  type ComputedBlock,
   type ComputedDocument,
   type Definition,
   type Indicator,
@@ -16,6 +17,7 @@ import {
 } from '@mapstudio/core';
 import { drawn, LOCATED, layerAnswer, ZONES } from '@mapstudio/data/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { openZip } from '../../../app/src/import/zip.ts';
 import { createAssets } from '../assets/store.ts';
 import { ApiFailure } from '../failure.ts';
 import { JobFailed } from '../jobs/store.ts';
@@ -40,6 +42,9 @@ describeWithDatabase('the atlas of a page', () => {
   let warned: object[];
   let problems: { block: string; kind: string; detail: string }[];
   let rendered: ComputedDocument[];
+  let outputs: string[];
+  /** On each page. */
+  let blocks: ComputedBlock[];
   let render: (title: string) => Response | null;
   let thresholds: { layer: string; threshold: number }[];
   let indicators: Indicator[];
@@ -63,6 +68,7 @@ describeWithDatabase('the atlas of a page', () => {
   beforeEach(() => {
     layers = layersOf();
     [composed, joined, steps, warned, problems, thresholds, rendered] = [[], [], [], [], [], [], []];
+    [outputs, blocks] = [[], []];
     [indicators, hidden] = [[LOCATED], []];
     render = () => null;
     vi.stubGlobal('fetch', layers.fetch);
@@ -117,6 +123,7 @@ describeWithDatabase('the atlas of a page', () => {
       if (url.pathname === '/render') {
         const { title } = sent.document;
         rendered.push(sent.document);
+        outputs.push(sent.output);
         const file = `[${title}]`;
         return (
           render(title) ?? new Response(file, { headers: { 'content-length': `${Buffer.byteLength(file)}` } })
@@ -137,7 +144,13 @@ describeWithDatabase('the atlas of a page', () => {
         document: {
           ...{ version: 1, title: entity?.code ?? 'service', language: 'fr', bleed: 0, theme, metadata },
           files: [],
-          pages: [{ title: 'Page 1', format: 'a4-portrait', blocks: (maps?.seen ?? []).map(blankMap) }],
+          pages: [
+            {
+              title: 'Page 1',
+              format: 'a4-portrait',
+              blocks: [...(maps?.seen ?? []).map(blankMap), ...blocks],
+            },
+          ],
         },
       });
     }) as unknown as typeof fetch,
@@ -547,19 +560,192 @@ describeWithDatabase('the atlas of a page', () => {
     expect(await failureOf(atlasKind(deps())(run))).toEqual(new Error('cancelled'));
     expect([joined, await count('exports')]).toEqual([[], 0]);
   });
-  test('more pages than the renderer joins at once: in several times, in order', async () => {
-    const zones = Array.from({ length: 40 }, (_, i) => {
-      const code = `N${String(i).padStart(2, '0')}`;
-      return { OBJECTID: i + 1, code, name: `Zone ${code}`, sector_code: 'S1', residents: 100 };
-    });
+  /** A zoning of these entities, by code. */
+  const zoned = (names: Record<string, string>) =>
     vi.stubGlobal('fetch', async (address: string, init: RequestInit) => {
       const url = String(address);
       if (!url.startsWith(ZONES.source.layerUrl)) return layers.fetch(url, init);
+      const rows = Object.entries(names).map(([code, name], i) => ({
+        ...{ OBJECTID: i + 1, code, name, sector_code: 'S1', residents: 100 },
+      }));
       const params = Object.fromEntries(new URLSearchParams(String(init?.body)));
-      return Response.json(layerAnswer(drawn(zones), params, url.endsWith('/query')));
+      return Response.json(layerAnswer(drawn(rows), params, url.endsWith('/query')));
     });
+  const ZIP = { output: 'zip' };
+  /** The bytes of a file that was kept, as they are sent. */
+  const keptBytes = async (id?: string) => {
+    const { rows } = await pool.query('select bytes from file_pieces where file_id = $1 order by n', [id]);
+    return Buffer.concat(rows.map(({ bytes }) => bytes));
+  };
+  const namesIn = (zip: Buffer) => zip.toString().match(/\d{3}-[^\0[]*?\.pdf(?=\[)/g);
+  const heading = (tag: 'h1' | 'h2', id: string): ComputedBlock => ({
+    ...{ id, rect: { x: 10, y: 10, width: 100, height: 20 }, rotation: 0, alt: null },
+    content: {
+      kind: 'text',
+      paragraphs: [
+        {
+          ...{ tag, y: 0, height: 5, key: 'k' },
+          style: { family: 'Source Sans 3', size: 10, lineHeight: 1.4, weight: 400, color: '#112233' },
+          lines: [{ runs: [{ text: 'Vélos' }], x: 0, width: 30, baseline: 4, wordSpacing: 0 }],
+        },
+      ],
+    },
+  });
+  const ACCESSIBLE = { pdf: 'pdf-accessible' };
+  const often = (): AtlasDeps => ({
+    ...deps(),
+    quotas: { of: async () => 9 } as unknown as AtlasDeps['quotas'],
+  });
+  test('for screen readers: every page is, in one file or in an archive', async () => {
     const definition = await stored(model());
-    const codes = zones.map(({ code }) => code);
+    blocks = [heading('h1', 'title')];
+    await atlasKind(often())(runOf(definition, ACCESSIBLE));
+    // A cover, a summary, three entities, an index.
+    expect(outputs).toEqual(Array.from({ length: 6 }, () => 'pdf-accessible'));
+    expect(joined).toHaveLength(1);
+    outputs = [];
+    await atlasKind(often())(runOf(definition, { ...ACCESSIBLE, ...ZIP }));
+    expect(outputs).toEqual(Array.from({ length: 3 }, () => 'pdf-accessible'));
+    const traces = [{ output: 'pdf-accessible' }, { output: 'zip' }];
+    expect((await pool.query('select output from exports order by output')).rows).toEqual(traces);
+    expect((await pool.query('select detail from audit')).rows.map(({ detail }) => detail)).toMatchObject(
+      traces,
+    );
+  });
+  test('for screen readers: what they would not be told stops the atlas, with the checks of an export', async () => {
+    const definition = await stored(model());
+    const failure = (more: object = {}) =>
+      failureOf(atlasKind(often())(runOf(definition, { ...ZIP, ...more })));
+    for (const [some, reason] of [
+      [[], 'nothing-to-read'],
+      [[heading('h2', 'early'), heading('h1', 'title')], 'title-order'],
+      [
+        [heading('h1', 'title'), { ...blankMap({ block: 'image' }), alt: ' ' } as ComputedBlock],
+        'missing-alt',
+      ],
+    ] as const) {
+      [blocks, warned] = [[...some], []];
+      expect(await failure(ACCESSIBLE)).toEqual(['not-accessible', expect.any(String)]);
+      expect(warned).toMatchObject([{ reason }]);
+      // Nothing of it stops an ordinary PDF.
+      expect(await failure()).toBe('no error');
+    }
+  });
+  test('one file for each entity: no other page, one archive, one line in the audit', async () => {
+    const definition = await stored(model());
+    const run = runOf(definition, ZIP);
+    const { file } = await atlasKind(deps())(run);
+    // Neither a cover, nor a summary, nor an index.
+    const codes = composed.map((one) => one.definition.parameters.entity?.code);
+    expect(codes.toSorted()).toEqual(CODES.toSorted());
+    expect(joined).toEqual([]);
+    expect(steps.at(-1)).toBe('3 file');
+
+    const zip = await keptBytes(file);
+    const read = openZip(new Uint8Array(zip));
+    const names = namesIn(zip) ?? [];
+    expect(names.map((name) => name.slice(0, 4))).toEqual(['001-', '002-', '003-']);
+    expect(await Promise.all(names.map(read))).toEqual(codes.map((code) => `[${code}]`));
+
+    const { rows } = await pool.query('select id, owner, job_id, output, type, size from files');
+    expect(rows).toEqual([
+      {
+        ...{ id: file, owner: 'amber', job_id: run.id, output: 'zip', type: 'application/zip' },
+        size: zip.length,
+      },
+    ]);
+    expect((await pool.query('select actor, action, target, detail from audit')).rows).toEqual([
+      { actor: 'amber', action: 'export', target: definition, detail: { output: 'zip', revision: 1 } },
+    ]);
+    expect((await pool.query('select file_id, output from exports')).rows).toEqual([
+      { file_id: file, output: 'zip' },
+    ]);
+    // Taken again after its end: the same file, and nothing more.
+    expect(await atlasKind(deps())(run)).toEqual({ file });
+    expect([composed.length, await count('exports')]).toEqual([3, 1]);
+  });
+  test('the names of the files: safe, in order, and those of one name told apart by their code', async () => {
+    const names = { N1: '../../été', N2: 'CON', N3: 'Saint/Jean', N4: 'Saint/Jean', N5: 'a'.repeat(200) };
+    zoned(names);
+    const run = runOf(await stored(model()), { ...ZIP, codes: Object.keys(names), order: 'code' });
+    const { file } = await atlasKind(deps())(run);
+    expect(namesIn(await keptBytes(file))).toEqual([
+      ...['001-..-..-été.pdf', '002-CON.pdf', '003-Saint-Jean (N3).pdf', '004-Saint-Jean (N4).pdf'],
+      `005-${'a'.repeat(60)}.pdf`,
+    ]);
+  });
+  test('two names that become the same one in a file are told apart too, and none is left empty', async () => {
+    const long = '𝐀'.repeat(60);
+    const names = {
+      ...{ N1: 'Rue A/B', N2: 'Rue A:B', N3: '\u00c9t\u00e9', N4: 'e\u0301te\u0301', N5: 'Saint\u00adJean' },
+      ...{ N6: 'SaintJean', N7: '\u200b\u2060', N8: ' \u3164', [`${'N'.repeat(39)}9`]: long, N99: long },
+    };
+    zoned(names);
+    const run = runOf(await stored(model()), { ...ZIP, codes: Object.keys(names), order: 'code' });
+    const { file } = await atlasKind(deps())(run);
+    const found = (namesIn(await keptBytes(file)) ?? []).map((name) => name.slice(4, -4));
+    expect(found.slice(0, 8)).toEqual([
+      ...['Rue A-B (N1)', 'Rue A-B (N2)', '\u00c9t\u00e9 (N3)', '\u00e9t\u00e9 (N4)'],
+      ...['SaintJean (N5)', 'SaintJean (N6)', 'N7', 'N8'],
+    ]);
+    // The name gives way, not the code.
+    expect(
+      found
+        .slice(8)
+        .map((name) => name.replace(/^𝐀+/u, ''))
+        .toSorted(),
+    ).toEqual([' (N99)', ` (${'N'.repeat(39)}9)`]);
+  });
+  test('one file for each entity: refused, stopped and cancelled as one PDF is', async () => {
+    const definition = await stored(model());
+    const failure = (more: object = {}) =>
+      failureOf(atlasKind({ ...deps(), ...more })(runOf(definition, ZIP)));
+    thresholds = [{ layer: LOCATED.source.layerUrl, threshold: 5 }];
+    expect([await failure(), layers.calls]).toEqual([['protected', undefined], []]);
+    thresholds = [];
+    expect(await failure({ quotas: { of: async () => 0 } })).toEqual(['export-quota', undefined]);
+    render = (title) => (title === 'Z05' ? new Response(null, { status: 500 }) : null);
+    expect(await failure()).toEqual(['render', 'Z05']);
+    // Published with one of the pages.
+    render = (title) => {
+      if (title === 'Z03') thresholds = [{ layer: LOCATED.source.layerUrl, threshold: 5 }];
+      return null;
+    };
+    expect(await failure()).toEqual(['protected', undefined]);
+    thresholds = [];
+    const stop = new AbortController();
+    render = (title) => {
+      if (title === 'Z03') stop.abort(new Error('cancelled'));
+      return null;
+    };
+    const run = { ...runOf(definition, ZIP), signal: stop.signal };
+    expect(await failureOf(atlasKind(deps())(run))).toEqual(new Error('cancelled'));
+    expect([await count('exports'), await count('audit')]).toEqual([0, 0]);
+    expect((await pool.query("select id from files where output = 'zip'")).rows).toEqual([]);
+  });
+  test('a threshold published while the archive is written: no file', async () => {
+    const definition = await stored(model());
+    // Three pages, then the archive: begun once all is judged.
+    let begun = 0;
+    const newId = () => {
+      if (++begun === 4) thresholds = [{ layer: LOCATED.source.layerUrl, threshold: 5 }];
+      return randomUUID();
+    };
+    const failure = await failureOf(atlasKind({ ...deps(), newId })(runOf(definition, ZIP)));
+    expect([failure, begun]).toEqual([['protected', undefined], 4]);
+    expect([await count('exports'), await count('audit')]).toEqual([0, 0]);
+  });
+  test('an archive as heavy as what the renderer joins, and no more: stopped at the page too many', async () => {
+    const definition = await stored(model());
+    const heavy = Buffer.alloc(40 * 1024 * 1024, 'a');
+    render = () => new Response(heavy, { headers: { 'content-length': `${heavy.length}` } });
+    expect(await failureOf(atlasKind(deps())(runOf(definition, ZIP)))).toEqual(['too-large', undefined]);
+    expect(composed).toHaveLength(2);
+  }, 60_000);
+  test('more pages than the renderer joins at once: in several times, in order', async () => {
+    const codes = Array.from({ length: 40 }, (_, i) => `N${String(i).padStart(2, '0')}`);
+    zoned(Object.fromEntries(codes.map((code) => [code, `Zone ${code}`])));
+    const definition = await stored(model());
     await atlasKind(deps())(runOf(definition, { codes: codes.toReversed() }));
     // A cover, a summary, 40 entities, an index: 30 pages, then 13, then both files.
     expect(joined.map(({ headers }) => String(headers['x-lengths']).split(',').length)).toEqual([30, 13, 2]);

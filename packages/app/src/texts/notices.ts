@@ -28,5 +28,5 @@ export const noticeTexts = {
         : 'Une infographie vous a été transférée.',
   given: (to: string) => `Vos contenus ont été transférés à « ${to} » par un administrateur.`,
   unknown: 'Une nouvelle de MapStudio, que cette page ne sait pas encore lire. Rechargez-la.',
-  downloadOne: (title: string) => `Télécharger le PDF ${named(title)}`,
+  downloadOne: (title: string) => `Télécharger le fichier ${named(title)}`,
 } as const;

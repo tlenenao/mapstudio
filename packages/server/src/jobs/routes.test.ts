@@ -112,6 +112,11 @@ describeWithDatabase('the routes of the long jobs', () => {
     });
     for (const prints of [undefined, [printOf('other')], [printOf('map'), printOf('other')]])
       expect((await amber('POST', '/api/jobs', { ...plan, prints })).body).toEqual({ error: 'invalid' });
+    // Refused at once, not after a hundred pages.
+    for (const prints of [undefined, [printOf('map')]])
+      expect((await amber('POST', '/api/jobs', { ...plan, prints, pdf: 'pdf-accessible' })).body).toEqual({
+        error: 'invalid',
+      });
     const empty = { ...printOf('map'), template: '{}' };
     expect((await amber('POST', '/api/jobs', { ...plan, prints: [empty] })).status).toBe(422);
     expect((await amber('POST', '/api/jobs', { ...plan, prints: [printOf('map')] })).status).toBe(201);

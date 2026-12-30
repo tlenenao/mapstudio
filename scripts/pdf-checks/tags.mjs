@@ -36,6 +36,17 @@ export async function readPages(data) {
   await pdf.loadingTask.destroy();
   return pages;
 }
+/** Those of the first level, each with the page that it opens, from 1. */
+export async function readBookmarks(data) {
+  const pdf = await getDocument({ data: new Uint8Array(data), verbosity: VerbosityLevel.ERRORS }).promise;
+  const read = async ({ title, dest }) => {
+    const [page] = typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
+    return { title, page: (await pdf.getPageIndex(page)) + 1 };
+  };
+  const bookmarks = await Promise.all(((await pdf.getOutline()) ?? []).map(read));
+  await pdf.loadingTask.destroy();
+  return bookmarks;
+}
 /** All the pages, one after the other. */
 export const readTags = async (data) => (await readPages(data)).flat();
 async function tagsOf(page) {

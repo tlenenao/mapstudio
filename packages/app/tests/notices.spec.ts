@@ -54,7 +54,7 @@ test('a job that ends is told within a minute, with its file', async ({ page, jo
   const saving = page.waitForEvent('download');
   await page.keyboard.press('Tab');
   await expect(
-    centre(page).getByRole('button', { name: 'Télécharger le PDF « Vélos par secteur »' }),
+    centre(page).getByRole('button', { name: 'Télécharger le fichier « Vélos par secteur »' }),
   ).toBeFocused();
   await page.keyboard.press('Enter');
   expect((await saving).suggestedFilename()).toBe('Vélos par secteur.pdf');

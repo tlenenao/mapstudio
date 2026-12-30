@@ -24,8 +24,14 @@ test.each([
   expect(fileNameOf(title, 'pdf')).toBe(name);
 });
 test('the name ends with the kind of the file', () => {
-  const outputs = ['pdf', 'pdf-accessible', 'png', 'svg'] as const;
-  expect(outputs.map((output) => fileNameOf('a', output))).toEqual(['a.pdf', 'a.pdf', 'a.png', 'a.svg']);
+  const outputs = ['pdf', 'pdf-accessible', 'png', 'svg', 'zip'] as const;
+  expect(outputs.map((output) => fileNameOf('a', output))).toEqual([
+    'a.pdf',
+    'a.pdf',
+    'a.png',
+    'a.svg',
+    'a.zip',
+  ]);
 });
 test('the only page of a file is told, even after a long title', () => {
   expect(fileNameOf('Bilan', 'png', 2)).toBe('Bilan-page-2.png');

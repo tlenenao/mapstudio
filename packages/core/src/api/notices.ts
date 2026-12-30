@@ -10,8 +10,12 @@ const accountSchema = z.string().min(1).max(256);
 const countSchema = z.int().min(0);
 const momentSchema = z.iso.datetime();
 
+/** What leaves a trace: an export, or an atlas of one file for each entity. */
+export const tracedOutputSchema = z.enum([...exportOutputSchema.options, 'zip']);
+export type TracedOutput = z.infer<typeof tracedOutputSchema>;
+
 export const auditDetailSchemas = {
-  export: z.strictObject({ output: exportOutputSchema, revision: revisionSchema }),
+  export: z.strictObject({ output: tracedOutputSchema, revision: revisionSchema }),
   share: z.strictObject({ group: groupSchema, canEdit: z.boolean() }),
   unshare: z.strictObject({ group: groupSchema }),
   edition: z.strictObject({ revision: revisionSchema }),

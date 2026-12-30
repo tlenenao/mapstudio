@@ -2,7 +2,17 @@ const plural = (count: number, one: string, many: string) => `${count} ${count >
 
 export const texts = {
   title: 'Créer un atlas',
-  help: 'Un atlas répète cette page pour chaque entité choisie, avec ses propres chiffres, dans un seul PDF. Il commence par une couverture et un sommaire, et se termine par un index.',
+  help: 'Un atlas répète cette page pour chaque entité choisie, avec ses propres chiffres.',
+  output: 'Fichier',
+  outputs: { pdf: 'Un seul PDF', zip: 'Un PDF par entité (ZIP)' },
+  about: {
+    pdf: 'Il commence par une couverture et un sommaire, et se termine par un index.',
+    zip: 'Un fichier ZIP réunit les PDF : une page chacun, sans couverture, sommaire ni index.',
+  },
+  pdf: 'Type de PDF',
+  pdfs: { pdf: 'PDF ordinaire', 'pdf-accessible': 'PDF accessible' },
+  accessible:
+    'Il peut être lu par un lecteur d’écran, et gardé en archive. Il est contrôlé automatiquement : cela ne remplace pas un essai avec un lecteur d’écran.',
   working: 'Lecture de la page…',
   zoning: 'Zonage',
   order: 'Ordre des pages',
@@ -14,6 +24,8 @@ export const texts = {
   found: (count: number) => plural(count, 'entité trouvée', 'entités trouvées'),
   chosen: (count: number, pages: number) =>
     `${plural(count, 'entité choisie', 'entités choisies')}, ${plural(pages, 'page', 'pages')} en tout.`,
+  files: (count: number) =>
+    `${plural(count, 'entité choisie', 'entités choisies')}, ${plural(count, 'fichier', 'fichiers')} en tout.`,
   fixed: (count: number) =>
     count > 1
       ? 'Ces textes ne changent pas d’une entité à l’autre. Ils contiennent un chiffre, ou le nom d’une entité : ils peuvent être faux sur les autres pages.'
@@ -49,6 +61,8 @@ export const texts = {
     'no-zoning': 'Les indicateurs de cette page ne se répartissent dans aucun zonage.',
     'no-outlines': (zoning: string) =>
       `Les cartes doivent être cadrées sur chaque entité, et le zonage « ${zoning} » n’a pas de contours. Choisissez un autre zonage, ou retirez les cartes de la page.`,
+    'no-map':
+      'Un atlas accessible ne peut pas encore contenir de carte. Choisissez le PDF ordinaire, ou retirez les cartes de la page.',
     'not-own': 'Seule la personne à qui appartient cette infographie peut en faire un atlas.',
   },
 };

@@ -16,8 +16,10 @@ const acts: Record<AuditAction, string> = {
 };
 type Value = string | number | boolean;
 const details: Record<string, (value: Value) => string> = {
-  output: (value) =>
-    Object.hasOwn(outputs, String(value)) ? outputs[value as keyof typeof outputs] : `${value}`,
+  output: (value) => {
+    if (value === 'zip') return 'Atlas, un PDF par entité (ZIP)';
+    return Object.hasOwn(outputs, String(value)) ? outputs[value as keyof typeof outputs] : `${value}`;
+  },
   revision: (value) => `révision ${value}`,
   group: (value) => `groupe ${value}`,
   canEdit: (value) => (value ? 'avec modification' : 'en lecture seule'),

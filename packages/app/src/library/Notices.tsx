@@ -3,7 +3,7 @@ import type { NoticeList } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'wouter';
-import { download, fileNameOf } from '../export/file.ts';
+import { saveMade } from '../export/file.ts';
 import { jobNews } from '../jobs/useJob.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
 import { createJobsClient } from '../persistence/jobs.ts';
@@ -102,7 +102,7 @@ export default function Notices({ auth }: { auth: Auth }): ReactNode {
   const save = async (file: string, title: string) => {
     setSaved(jobTexts.progress.downloading);
     try {
-      download(await client.file(file), fileNameOf(title, 'pdf'));
+      saveMade(await client.file(file), title);
       setSaved('');
     } catch {
       setSaved(jobTexts.progress.notDownloaded);
