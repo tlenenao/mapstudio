@@ -4,13 +4,13 @@
 
 ## Où en est le projet
 
-- L'application est complète pour créer, composer, partager, exporter, produire des atlas et des séries, administrer. Tout est essayé contre un Portal **simulé** et quelques couches publiques sans connexion.
-- **Jamais vérifié :** un vrai Portal avec connexion, son service d'impression, un vrai modèle de langage, un imprimeur, un lecteur d'écran, Firefox et Safari.
+- L'application est complète pour créer, composer, partager, exporter, produire des atlas et des séries, administrer. Tout est essayé contre un Portal **simulé**. Des couches publiques et de vrais services d'impression publics, tous sans connexion, ont aussi été essayés.
+- **Jamais vérifié :** un vrai Portal avec connexion, un service d'impression qui demande cette connexion, un vrai modèle de langage, un imprimeur, un lecteur d'écran, Firefox et Safari.
 - Aucune des phases 2 à 6 n'est close : chacune attend au moins l'avis d'une personne.
 
 ## Changer d'hébergeur git
 
-1. Pousser `main`, et la branche du tableau « Travaux commencés ». Rien d'autre n'est à emporter : le reste du travail est dans `main`.
+1. Pousser `main` et l'étiquette `phase-0` (`git push --tags`). Rien d'autre n'est à emporter. Les textes des demandes de fusion ne suivent pas, mais chaque commit de `main` porte celui de la sienne.
 2. Protéger `main` : demande de fusion obligatoire, branche à jour, historique linéaire, pas d'envoi forcé. Contrôles exigés : `guards`, `lint`, `types`, `unit`, `hadolint`, `smoke`, `browser`, `pdf`.
 3. Recréer les secrets. Aucun hébergeur ne les rend lisibles : reprendre les valeurs à leur source.
 
@@ -18,13 +18,11 @@
 | --- | --- | --- |
 | `FORBIDDEN_TERMS` | termes à ne jamais publier, un par ligne | **`guards` échoue, et plus rien ne fusionne** |
 | `NIGHTLY_PORTAL_URL`, `NIGHTLY_REQUESTS` | contrôle de nuit sur de vraies couches publiques | ce contrôle-là ne mesure rien et le dit ; `public-layers` tourne sans secret |
-| `NIGHTLY_MAPS` | contrôle de nuit des cartes sur un service d'impression public ; **jamais créé** : la personne responsable a choisi, le 30 décembre 2026, de ne rien envoyer à un service public. Lui demander avant | idem |
+| `NIGHTLY_MAPS` | contrôle de nuit des cartes sur un service d'impression public ; **jamais créé**. Les essais du 30 décembre 2026 étaient ponctuels, 20 impressions au plus par portail. Demander à la personne responsable avant d'en envoyer chaque nuit | idem |
 | `MISTRAL_API_KEY` | campagne d'évaluation, lancée à la main | pas de mesure du modèle |
 
 4. Les travaux sont dans `.github/workflows` et utilisent `ubuntu-latest`. Ils sont écrits pour être portables vers Gitea, **mais n'y ont jamais tourné**. À vérifier en premier : la publication des images, l'envoi de fichiers (`upload-artifact`) et les déclenchements de nuit. La publication vise `ghcr.io` (`REGISTRY` dans `ci.yml`), et la vérification que les images sont privées lit l'API de GitHub (`PACKAGES_API`) : ailleurs, rien n'est publié tant que ces deux points ne sont pas adaptés.
 5. Si le nouveau dépôt est privé, [ADR-62](adr/0062-temporary-github-forge.md) et la section « Dépôt public et neutre » de CLAUDE.md sont à relire : c'est une décision à prendre, pas un oubli.
-
-6. Emporter l'étiquette `phase-0` (`git push --tags`). Les textes des demandes de fusion ne suivent pas, mais chaque commit de `main` porte celui de la sienne.
 
 **Hors du dépôt, à transmettre à la main**, parce que le dépôt est public : la spécification fonctionnelle et technique, et la liste des termes interdits.
 
@@ -36,17 +34,13 @@ La mise en route est dans le [README](../README.md#développer). Ce qui surprend
 - **Les essais de base sont sautés sans échec** si `TEST_DATABASE_URL` manque. Prendre PostgreSQL 19, comme `deploy/compose.yaml`. Exemple avec un serveur local d'essai : `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres`. Lire le nombre d'essais sautés avant de croire un vert.
 - `HEAVY_LOCK`, demandé par CLAUDE.md, servait à partager une machine avec un autre projet. Sur une machine à soi, `export HEAVY_LOCK=env` lance la suite directement.
 
-## Travaux commencés, à finir
+## Branches
 
-| Branche | Contenu | État | Reste |
-| --- | --- | --- | --- |
-| `phase-5/atlas-printer` | atlas en PDF pour imprimeur ([ADR-58](adr/0058-atlas-mode.md)) | @@PRINTER_STATE@@ | @@PRINTER_LEFT@@ |
-
-Les demandes sont fusionnées en un seul commit : une fusion ordinaire de `main` dans une branche plus ancienne peut signaler de faux conflits sur des lignes déjà présentes.
+Aucune branche n'est en cours : tout le travail est dans `main`. Les demandes y sont fusionnées en un seul commit. Une fusion ordinaire de `main` dans une branche plus ancienne peut donc signaler de faux conflits sur des lignes déjà présentes.
 
 ## À faire ensuite, dans cet ordre
 
-1. **L'essai sur un vrai Portal** ([real-portal.md](real-portal.md)). C'est le plus grand inconnu : ni la connexion, ni le service d'impression n'ont jamais été essayés. Il demande l'adresse du portail, une personne qui peut y enregistrer l'application, et un compte de test avec deux ou trois cartes sans donnée sensible. Prévoir des corrections.
+1. **L'essai sur un vrai Portal** ([real-portal.md](real-portal.md)). C'est le plus grand inconnu : la connexion n'a jamais été essayée, ni une impression avec le jeton d'une personne. Il demande l'adresse du portail, une personne qui peut y enregistrer l'application, et un compte de test avec deux ou trois cartes sans donnée sensible. Prévoir des corrections.
 2. **Une saisie avancée perdue sans avertissement** : en mode avancé, une valeur tapée mais pas validée disparaît si l'on clique un autre bloc sur la page ou une vignette. Au clavier et par la liste des blocs, elle est gardée. Contraire au premier principe du projet.
 3. **Le filtre d'une adresse d'entrée** ([entry-url.md](entry-url.md)) est encore écarté en entier. Les filtres existent maintenant dans l'application (`whereOf`) : il reste à les brancher.
 4. **Dire les défauts d'un atlas accessible avant le lancement.** Ils ne sont connus qu'à la première page fautive. L'éditeur a déjà la page composée : la donner à `AtlasPanel`, puis appeler `preflight(composition, 'pdf-accessible')`.
@@ -62,7 +56,7 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 - Un seuil par source : le plus haut de tout le catalogue publié, versions retirées comprises. Une valeur protégée n'est jamais montrée comme 0. Pas de tendance sous 30.
 - Minimum, maximum, écart type, statistique propre et filtre sont refusés dès qu'une couche du service a un seuil. Avec 4.3d, une statistique propre n'est permise que sur la couche d'un indicateur publié sans seuil, avec un seuil d'au moins 5.
 - Atlas et séries sont refusés en entier si la donnée a un seuil. Plusieurs pages à seuil sont jugées ensemble.
-- **Limite connue :** deux adresses publiées pour les mêmes données, l'une avec seuil et l'autre sans, ne sont pas reconnues. Donner le même seuil aux deux.
+- **Limite connue :** les mêmes données publiées deux fois (une vue, une autre couche), avec un seuil d'un seul côté, ne sont pas reconnues. Donner le même seuil partout.
 - Une édition est figée : son fichier peut être refait avec ses chiffres simples après la pose d'un seuil.
 
 **Documents et cartes**
@@ -75,7 +69,7 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 - Éteint par défaut. La demande part au modèle telle qu'elle est écrite ; les textes et les chiffres de la page n'y partent jamais ([ADR-77](adr/0077-assistant-context.md)). Une étape ne change que ce que son libellé dit. Tout texte libre du modèle porte « non vérifiée ».
 
 **Contrôles**
-- Une limite de poids ou de durée ne monte jamais. Peser comme la CI, avec les cartes : `MAP_RESOURCES=included pnpm exec vite build packages/app`, puis `node scripts/weights.mjs packages/app/dist --pending src/icons/data.json`. La planche des séries est à 0,3 Ko de sa limite.
+- Une limite de poids ou de durée ne monte jamais. Peser comme la CI, avec les cartes : `MAP_RESOURCES=included pnpm exec vite build packages/app`, puis `node scripts/weights.mjs packages/app/dist --pending src/icons/data.json`. **Plusieurs écrans n'ont plus de marge**, surtout l'éditeur avec le choix d'un graphique (350,0 Ko sur 350), les cartes sans le SDK (14,9 sur 15) et la planche des séries (162,5 sur 163). Avant d'y ajouter quelque chose, alléger : charger à la demande un texte ou un panneau rare.
 - Les images se construisent sans `packages/map` : l'application ne l'importe qu'à la demande.
 
 ## Méthode suivie
@@ -87,6 +81,9 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 
 ## Défauts connus, acceptés
 
+- **Impression par un serveur ArcGIS 10.6.1 : cartes vides ou incomplètes, sans aucune erreur.** La limite est dans ce serveur, et MapStudio ne la voit pas. Les versions 10.7.1 à 12.1 essayées impriment bien.
+- Atlas pour imprimeur : rien ne dit qu'une carte ou une image s'arrête au bord de la page, sans fond perdu. L'export d'une page seule le dit. Une page à quatre cartes schématiques très chargées est refusée. Aucun imprimeur n'a vu de fichier.
+- Avant l'export, plusieurs chiffres clés sans libellé portent tous le même nom dans la liste des problèmes.
 - Le journal d'audit n'écrit ni le partage d'un style de carte, ni le retrait d'un modèle d'un groupe, ni la publication du catalogue, des habillages et des règles des couches : aucun plan ne le demande. À décider avec la protection des données. Les lignes de quota et de transfert portent le nom du compte visé.
 - Cartes : une seule bande fausse entre deux repères de l'échelle d'une carte de chaleur ne fait pas rougir `maps-exit` ; les libellés de la légende n'y sont contrôlés que dans le parcours au clavier.
 - Une carte de chaleur : sa place est comparée entre l'aperçu et le fichier, pas avec l'éditeur, car le faux service la dessine autrement.

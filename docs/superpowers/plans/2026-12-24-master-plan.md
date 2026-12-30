@@ -150,15 +150,15 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 | --- | --- |
 | 2.1 à 2.13 | Faites. Le seuil de protection (2.9) attend la relecture d'une personne |
 | Sortie de la phase 2 | **Ouverte** : 4 infographies sur 5 publiables, gabarits et mots-clés relus |
-| 3.1 à 3.8 | Faites, contre un faux service |
-| Sortie de la phase 3 | **Ouverte** : les huit types de cartes sont contrôlés de l'éditeur au fichier ; vrai service d'impression et poste type non vérifiés |
+| 3.1 à 3.8 | Faites, contre un faux service, puis essayées sur 10 services d'impression publics sans connexion, versions 10.7.1 à 12.1 |
+| Sortie de la phase 3 | **Ouverte** : les huit types de cartes sont contrôlés de l'éditeur au fichier ; service d'impression de l'organisation et poste type non vérifiés |
 | 4.1, 4.2, 4.5, 4.8, 4.9, 4.10 | Faites. Le widget n'a jamais été installé |
 | 4.3, 4.4 | Faites. Avec une donnée à seuil, filtre et statistique propre sont refusés |
 | 4.6 | Faite pour l'atlas. **Manque l'export A3 délégué** : le plan le demande, le service répond `unsupported`. Révocation du jeton non essayée sur un vrai Portal |
 | 4.7 | Faite |
 | Sortie de la phase 4 | **Ouverte** : pilote et essais sur un vrai Portal |
 | 5.1 | Faite |
-| 5.2 | Faite : un PDF, ou un par entité dans un ZIP ; ordinaire, ou accessible si la page n'a pas de carte. **Manque** le PDF pour imprimeur. 100 pages en 12 min 42, impression simulée |
+| 5.2 | Faite : un PDF, ou un par entité dans un ZIP ; ordinaire, pour imprimeur, ou accessible si la page n'a pas de carte. Aucun imprimeur n'a vu de fichier. 100 pages en 12 min 42, impression simulée |
 | 5.3 | Faite : le PDF accessible est aussi un PDF/A-2u |
 | 5.4 | Contrôle de chaque écran et pages d'information : faits. P1 à P7 au clavier seul : contrôlés. Corrections après audit : l'audit n'est pas commandé |
 | 5.5, 5.6 | Faites |

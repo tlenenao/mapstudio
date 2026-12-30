@@ -129,6 +129,8 @@ services:
 
 Les tons directs d'une carte importée deviennent les quatre encres du profil : leur teinte peut changer un peu. Si une teinte doit être exacte, la donner en quatre encres dans la carte. Un dégradé dans un ton direct noir passe lui aussi en quatre encres, et non en noir seul.
 
+Chaque PDF contient le profil. L'archive d'un atlas, limitée à 90 entités, est calculée pour celui de MapStudio (0,8 Mo) : avec un profil plus lourd, elle peut dépasser 75 Mo et s'arrêter en route. Choisir alors moins d'entités, ou un seul PDF.
+
 Un profil illisible, ou qui n'est pas celui d'un imprimeur en quatre encres, n'arrête pas le rendu : seuls ces exports échouent, et `docker compose -f deploy/compose.yaml logs render` dit pourquoi. L'application contrôle une partie seulement de ce que demande PDF/X-4 : faire valider le premier fichier par l'imprimeur avant de compter dessus.
 
 La liste des territoires d'un zonage est lue une fois par ouverture de l'application. Un territoire recodé, renommé ou supprimé dans la couche pendant ce temps n'est vu qu'après un rechargement de la page.

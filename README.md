@@ -49,7 +49,7 @@ Une fois connecté, « Exemples » dans la bibliothèque ouvre des infographies 
 
 - L'éditeur est garanti sur les deux dernières versions d'Edge et de Chrome ([ADR-25](docs/adr/0025-supported-browsers.md)).
 - Ne pas publier d'indicateur avec un seuil de protection pour l'instant : voir « [Catalogue](deploy/README.md#catalogue) ».
-- Un atlas ne sort pas à partir de données protégées par un seuil. Son PDF accessible refuse une page qui a une carte. Il n'existe pas encore pour un imprimeur.
+- Un atlas ne sort pas à partir de données protégées par un seuil. Son PDF accessible refuse une page qui a une carte. Pour un imprimeur, une archive contient 90 entités au plus.
 - PNG et SVG ne contiennent que la page affichée.
 
 L'état de chaque tâche est dans le [plan maître](docs/superpowers/plans/2026-12-24-master-plan.md#état-au-30-décembre-2026).
