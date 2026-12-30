@@ -1,6 +1,7 @@
 import type { Auth } from '@mapstudio/auth';
 import { Button } from '@mapstudio/ui';
 import { type ComponentProps, type ReactNode, useCallback, useEffect, useId, useState } from 'react';
+import { Link } from 'wouter';
 import { download, fileNameOf } from '../export/file.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
 import { createJobsClient, type JobsClient } from '../persistence/jobs.ts';
@@ -128,6 +129,7 @@ export default function Progress({ auth }: { auth: Auth }): ReactNode {
               {total > 1 && <span>{say.count(done, total)}</span>}
             </>
           )}
+          {job.series && <Link href={`/s/${job.series}`}>{say.board}</Link>}
           {file && <Button onPress={() => void save(file)}>{say.download}</Button>}
           {over ? (
             <Button onPress={close}>{say.close}</Button>

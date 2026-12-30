@@ -2,6 +2,7 @@ import { type NoticeDetail, type NoticeKind, type NoticeList, noticeDetailSchema
 import { type Kysely, sql } from 'kysely';
 import type { Database, Json } from '../database.ts';
 import type { User } from '../identity.ts';
+import { boardOf } from '../jobs/store.ts';
 
 const SHOWN = 100;
 
@@ -56,16 +57,16 @@ export async function noticesOf(
         ),
     )
     .select(['n.id', 'n.kind', 'n.target', 'n.detail', 'n.created_at', 'n.read_at'])
-    .select(['jobs.title', 'files.id as file'])
+    .select(['jobs.title', 'files.id as file', boardOf.as('series')])
     .where('n.person', '=', username)
     .orderBy('n.created_at', 'desc')
     .orderBy('n.id')
     .limit(SHOWN)
     .execute();
   return {
-    items: rows.map(({ created_at, read_at, title, file, ...row }) => ({
+    items: rows.map(({ created_at, read_at, title, file, series, ...row }) => ({
       ...row,
-      result: title === null ? null : { title, file },
+      result: title === null ? null : { title, file, series },
       createdAt: created_at.toISOString(),
       read: read_at !== null,
     })),

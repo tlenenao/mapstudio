@@ -6,7 +6,7 @@ export const JOB = '10000000-0000-4000-8000-000000000001';
 const at = '2026-01-15T09:00:00.000Z';
 export const running: JobView = {
   ...{ id: JOB, kind: 'series', state: 'running', title: 'Vélos par secteur', done: 3, total: 12 },
-  ...{ step: 'data', failure: null, createdAt: at, endedAt: null, result: null },
+  ...{ step: 'data', failure: null, createdAt: at, endedAt: null, result: null, series: null },
 };
 
 export type Jobs = {
@@ -31,7 +31,7 @@ export async function simulateJobs(context: BrowserContext, portal: Portal): Pro
       jobs.job = { ...(jobs.job ?? running), step: null, endedAt: at, ...more } as JobView;
       const kind = more.state === 'done' ? 'job-done' : 'job-failed';
       const notice = { id: crypto.randomUUID(), kind, target: jobs.job.id, detail: {}, createdAt: at };
-      const result = { title: jobs.job.title, file: jobs.job.result?.file ?? null };
+      const result = { title: jobs.job.title, file: jobs.job.result?.file ?? null, series: jobs.job.series };
       jobs.notices.unshift({ ...notice, read: false, result });
     },
   };

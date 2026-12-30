@@ -37,6 +37,8 @@ export type MakeDeps = {
   log: FastifyBaseLogger;
   /** Between two tries, while the renderer has no place. */
   waitMs?: number;
+  /** Holds a request until its turn comes: the renderer has not begun to work on it. */
+  inTurn?: <T>(ask: () => Promise<T>) => Promise<T>;
 };
 export type Made = Omit<ComposeResponse, 'definition'> & {
   definition: Definition;
@@ -63,13 +65,17 @@ export async function askRenderer(
     fetch,
     config,
     waitMs = 2000,
-  }: Pick<MakeDeps, 'fetch' | 'waitMs'> & { config: Pick<Config, 'renderUrl'> },
+    inTurn = (ask) => ask(),
+  }: Pick<MakeDeps, 'fetch' | 'waitMs' | 'inTurn'> & { config: Pick<Config, 'renderUrl'> },
   told: Partial<Record<number, JobFailure>> = {},
 ): Promise<Response> {
   for (let left = TRIES; left > 0; left--) {
-    const response = await fetch(new URL(path, config.renderUrl), {
-      ...{ method: 'POST', redirect: 'error', ...init() },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+    const response = await inTurn(async () => {
+      signal.throwIfAborted();
+      return fetch(new URL(path, config.renderUrl), {
+        ...{ method: 'POST', redirect: 'error', ...init() },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+      });
     }).catch(() => null);
     signal.throwIfAborted();
     if (response?.ok) return response;

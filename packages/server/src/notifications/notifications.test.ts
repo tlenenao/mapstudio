@@ -64,7 +64,7 @@ describeWithDatabase('the notifications', () => {
       .execute();
     await notify(database, { id: randomUUID(), person: 'nora', kind: 'job-done', target: job, at: at(2) });
     const resultOf = async () => (await listOf('nora'))[0]?.result;
-    expect(await resultOf()).toEqual({ title: 'Vélos', file: null });
+    expect(await resultOf()).toEqual({ title: 'Vélos', file: null, series: null });
     const kept = { output: 'pdf', type: 'application/pdf', size: 1, edition_id: null, job_id: job };
     await database
       .insertInto('files')
@@ -73,14 +73,14 @@ describeWithDatabase('the notifications', () => {
         ...{ created_at: at(1), expires_at: new Date(service.clock.now + 60_000) },
       })
       .execute();
-    expect(await resultOf()).toEqual({ title: 'Vélos', file });
+    expect(await resultOf()).toEqual({ title: 'Vélos', file, series: null });
     // As the file itself: not while its infographic is in the bin.
     await service.as('nora')('DELETE', `/api/definitions/${definition}`);
-    expect(await resultOf()).toEqual({ title: 'Vélos', file: null });
+    expect(await resultOf()).toEqual({ title: 'Vélos', file: null, series: null });
     await service.as('nora')('POST', `/api/bin/${definition}/restore`);
-    expect(await resultOf()).toEqual({ title: 'Vélos', file });
+    expect(await resultOf()).toEqual({ title: 'Vélos', file, series: null });
     service.clock.now += 60_000;
-    expect(await resultOf()).toEqual({ title: 'Vélos', file: null });
+    expect(await resultOf()).toEqual({ title: 'Vélos', file: null, series: null });
     // That of someone else tells nothing.
     await notify(database, { id: randomUUID(), person: 'otto', kind: 'job-done', target: job, at: at(2) });
     expect((await listOf('otto'))[0]?.result).toBeNull();

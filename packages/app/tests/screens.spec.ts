@@ -17,7 +17,9 @@ import { dataBlock } from '../src/blocks/data-blocks.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test } from './definitions.ts';
 import { expect, expectAccessible, listbox } from './fixtures.ts';
+import { simulateJobs } from './jobs.ts';
 import { type Portal, signIn } from './portal.ts';
+import { madeId, ready, SERIES, simulateSeries, waiting } from './series.ts';
 import { openWorkshop } from './workshop.ts';
 
 // What a tool can see, on each screen and in each state: part of the faults only. It does not replace an audit.
@@ -704,6 +706,30 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await enter(page, '/unknown/address');
       await titled(page, 'Page introuvable');
       await check(page, 'unknown');
+    },
+  ],
+  [
+    '/s/:id',
+    'the board of a series',
+    async ({ page, context, portal, service }) => {
+      const series = await simulateSeries(context, portal, await simulateJobs(context, portal));
+      portal.settings = () => ({ jobs: true });
+      const problems = [{ block: '', kind: 'other-entity', detail: '' }];
+      series.board.items = [
+        ...[ready(1, 'Ambre'), { ...ready(2, 'Bleuet'), state: 'review' as const, problems }],
+        ...[waiting(3, 'Cobalt'), { ...waiting(4, 'Doré'), state: 'failed' as const }],
+      ];
+      for (const n of [1, 2]) seed(service, () => {}, madeId(n));
+      await enter(page, `/s/${SERIES}`);
+      await expect(page.getByRole('img', { name: 'Bleuet, à revoir' })).toBeVisible();
+      await check(page, 'its pages');
+      await press(page, 'Tout choisir');
+      await press(page, 'Exporter la sélection');
+      await says(page, /^Il vous reste 30 exports/);
+      await check(page, 'the export');
+      await page.goto('/s/30000000-0000-4000-8000-000000000009');
+      await says(page, /^Cette planche n’existe pas/);
+      await check(page, 'gone');
     },
   ],
   [
