@@ -70,7 +70,12 @@ function sameLoaded(a: Loaded | undefined, b: Loaded | undefined): boolean {
 }
 function same(a: BlockData | undefined, b: BlockData): boolean {
   if (a?.status === 'ready' && b.status === 'ready')
-    return sameLoaded(a.loaded, b.loaded) && sameList(a.failed, b.failed) && a.isLasting === b.isLasting;
+    return (
+      sameLoaded(a.loaded, b.loaded) &&
+      sameList(a.failed, b.failed) &&
+      a.isLasting === b.isLasting &&
+      a.guard === b.guard
+    );
   if (a?.status === 'error' && b.status === 'error')
     return a.message === b.message && a.isLasting === b.isLasting;
   return a?.status === 'loading' && b.status === 'loading' && sameLoaded(a.previous, b.previous);
@@ -288,12 +293,20 @@ function judgedIn(
           catalogue,
         )
       : verdicts;
-  /** The block whose own statistic gives its threshold to the layer of this one, which nothing else refuses. */
+  const layerOf = (some: readonly Ask[] = []) => some[0]?.indicator?.source.layerUrl ?? '';
+  // By block, the name of the one whose own statistic gives its threshold to the layer.
+  const guards = new Map(
+    blocks.flatMap(({ id, data }, i) => {
+      const owner =
+        data.from !== 'own' && owners.find((one) => sameLayer(layerOf(one.asks), layerOf(asks[i])));
+      return owner ? [[id, nameOf(owner.block)]] : [];
+    }),
+  );
+  /** Only when nothing else refuses this block. */
   const causeOf = (i: number) => {
-    if (blocks[i]?.data.from === 'own' || !alone[i] || 'reason' in alone[i]) return '';
-    const layerOf = (some: readonly Ask[] = []) => some[0]?.indicator?.source.layerUrl ?? '';
-    const owner = owners.find((one) => sameLayer(layerOf(one.asks), layerOf(asks[i]))) ?? owners[0];
-    return owner ? ` ${refusalTexts.ownCause(nameOf(owner.block))}` : '';
+    const { id, data } = blocks[i] as (typeof blocks)[number];
+    if (!owners[0] || data.from === 'own' || !alone[i] || 'reason' in alone[i]) return '';
+    return `${refusalTexts.ownCause(guards.get(id) ?? nameOf(owners[0].block))} `;
   };
   const asked = blocks.flatMap(({ id }, i): Asked[] => {
     const verdict = verdicts[i];
@@ -301,7 +314,7 @@ function judgedIn(
       const { refusals, allPages } = refusalTexts;
       // A page must not give back what another one hides.
       const isShared = definition.pages.length > 1 && verdict.reason.startsWith('protected-');
-      refused.set(id, `${refusals[verdict.reason]}${causeOf(i)}${isShared ? ` ${allPages}` : ''}`);
+      refused.set(id, `${causeOf(i)}${refusals[verdict.reason]}${isShared ? ` ${allPages}` : ''}`);
     }
     if (!verdict || 'reason' in verdict) return [];
     let rank = 0;
@@ -313,7 +326,7 @@ function judgedIn(
       return { ...ask, block: id, indicator, frame };
     });
   });
-  return { asked, refused };
+  return { asked, refused, guards };
 }
 /** The layer of a reference, when it has its own. */
 function layerOf({ role, indicator, request }: Asked): Indicator | undefined {
@@ -356,7 +369,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   const versions = useVersions(session, definition);
   const blocks = dataBlocksOf(definition);
   const page = { ...definition.parameters, today, timeZone };
-  const { asked, refused } = judgedIn(blocks, definition, versions, page, {
+  const { asked, refused, guards } = judgedIn(blocks, definition, versions, page, {
     thresholds: useThresholds(session),
     indicators: settings.indicators,
   });
@@ -498,7 +511,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   }, [session, question]);
 
   const stateOf = (i: number): State['state'] => {
-    const { ref } = asked[i] as Asked;
+    const { ref, block } = asked[i] as Asked;
     const version = versions.get(ref);
     if (version?.status === 'error') return version;
     const state = first[i] ?? second[i];
@@ -507,7 +520,10 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     const error = state
       ? state.error
       : printsOf(i).find((print) => print?.data === undefined && print?.error)?.error;
-    return error ? { message: messageOf(error), ...(isLasting(error) && { isLasting: true }) } : null;
+    if (!error) return null;
+    const guard = error instanceof DataError && error.reason === 'protected-list' && guards.get(block);
+    const message = `${guard ? `${refusalTexts.ownCause(guard)} ` : ''}${messageOf(error)}`;
+    return { message, ...(isLasting(error) && { isLasting: true }) };
   };
   const now = blocks.map((block, i): [string, BlockData, string, boolean?] => {
     const { id, data } = block;
@@ -527,13 +543,19 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     const states = asked.flatMap(({ block, role, indicator }, i) =>
       block === id ? [{ role, name: indicator?.name, state: stateOf(i) }] : [],
     );
-    return [id, blockDataOf(states, shapesOf(i)), data.request.indicator, isMap(block)];
+    const shown = blockDataOf(states, shapesOf(i));
+    const guard = guards.get(id);
+    const isGuarded = guard && shown.status === 'ready' && isProtected(shown.loaded.result);
+    return [id, isGuarded ? { ...shown, guard } : shown, data.request.indicator, isMap(block)];
   });
   const [held, setHeld] = useState<Results>(new Map());
   const next = follow(held, now);
   if (next !== held) setHeld(next);
   return next;
 }
+/** By a threshold. A group without a value may only be empty. */
+const isProtected = ({ totalMasked, points }: DataResult) =>
+  totalMasked || points.some(({ members }) => members);
 type State = {
   role: Ask['role'];
   // Of the indicator, once it is known.

@@ -47,7 +47,8 @@ export type BlockData =
     | { status: 'loading'; previous?: Loaded }
     | { status: 'error'; message: string; isLasting?: true }
     // `failed`: what is missing beside the value, each with its cause. The block is shown all the same.
-    | { status: 'ready'; loaded: Loaded; failed?: readonly string[]; isLasting?: true }
+    // `guard`: the block whose own statistic gives a threshold to its layer, when that hides some of its values.
+    | { status: 'ready'; loaded: Loaded; failed?: readonly string[]; isLasting?: true; guard?: string }
   ) & {
     // `isLasting`: another try would fail the same way. The settings must change.
     // Of its indicator on the page, which gives its colour: see `ranked`. The first one without it.

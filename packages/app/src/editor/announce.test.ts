@@ -1,5 +1,6 @@
 import { type Block, neutralRequest } from '@mapstudio/core';
 import { describe, expect, it } from 'vitest';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { nameOf, placeOf } from './announce.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
 
@@ -25,6 +26,8 @@ describe('nameOf', () => {
   it('takes the label, the title or the first words, or else the type', () => {
     expect(nameOf(kpi('Réparations'))).toBe('Réparations');
     expect(nameOf(kpi(null))).toBe('chiffre clé');
+    // One among several: its statistic is written on the page.
+    expect(nameOf({ ...kpi(null), data: ownData('k') } as Block)).toBe('Prix');
     expect(nameOf(textBlock('t', 'main', 0, 'Bilan annuel'))).toBe('Bilan annuel');
     expect(nameOf(textBlock('t', 'main', 0, '   '))).toBe('texte');
     expect(nameOf(freeBlock('f', 0, 0))).toBe('forme');

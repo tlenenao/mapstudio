@@ -11,9 +11,15 @@ import {
   type SvgNode,
   tooHeavyMap,
 } from '@mapstudio/core';
-import { type DataBlock, dataBlocksOf } from '../data/bindings.ts';
-import { nameOf } from '../editor/announce.ts';
-import { type BlockProblem, type Composition, decorIdOf, letters } from '../page/compose.ts';
+import { dataBlocksOf } from '../data/bindings.ts';
+import {
+  type BlockProblem,
+  type Composition,
+  citedIn,
+  decorIdOf,
+  isCited,
+  letters,
+} from '../page/compose.ts';
 import { covers, shapeOf } from '../page/layers.ts';
 import { stopsAtEdge } from '../page/stops.ts';
 import { exportTexts } from '../texts/export.ts';
@@ -113,42 +119,31 @@ const wordsIn = ({ children }: SvgNode): string =>
   children.map((child) => (typeof child === 'string' ? child : wordsIn(child))).join('');
 /** What the figures are, when the author wrote the words that would say it: a reader would take them for others. */
 function unsaid({ definition, document, results }: Composition): BlockProblem[] {
-  const all = dataBlocksOf(definition);
   const drawn = document.pages.flatMap(({ blocks }) => blocks);
-  const sources = new Set(
-    definition.pages.flatMap(({ blocks }) =>
-      blocks.flatMap((block) => (block.type === 'text' && block.role === 'sources' ? [block.id] : [])),
-    ),
-  );
-  const said = (blocks: readonly ComputedBlock[]) =>
-    letters(
-      blocks
-        .flatMap((block) => [
-          ...textsOf(block).map(wordsOf),
-          block.content.kind === 'drawing' ? wordsIn(block.content.drawing) : '',
-        ])
-        .join(''),
+  const cited = definition.pages.flatMap((page) => citedIn(page, drawn));
+  // By the block itself, whatever the others say.
+  const isSaid = (words: string, id: string) =>
+    isCited(
+      words,
+      drawn.flatMap((block) => {
+        const { content } = block;
+        if (block.id !== id) return [];
+        const drawing = content.kind === 'drawing' ? wordsIn(content.drawing) : '';
+        return letters([...textsOf(block).map(wordsOf), drawing].join(''));
+      }),
     );
-  const [onPage, cited] = [said(drawn), said(drawn.filter(({ id }) => sources.has(id)))];
-  const resultOf = ({ id }: DataBlock) => {
-    const data = results?.get(id);
-    return data?.status === 'ready' ? data.loaded.result : undefined;
-  };
   const say = exportTexts.problems;
-  return all.flatMap((block) => {
-    const result = resultOf(block);
-    if (!result) return [];
-    const { name, filter, source, points, totalMasked } = result;
-    const isOwn = block.data.from === 'own';
-    // Only one that gives its threshold to this layer: the catalogue has none there.
-    const owner =
-      !isOwn &&
-      (totalMasked || points.some(({ value, members }) => value === null || members)) &&
-      all.find((one) => one.data.from === 'own' && resultOf(one)?.source.label === source.label);
+  return dataBlocksOf(definition).flatMap((block) => {
+    const data = results?.get(block.id);
+    if (data?.status !== 'ready') return [];
+    const { name, filter } = data.loaded.result;
+    // What the reader sees above the figures. The sources speak of them only under this name.
+    const title = (block.type === 'kpi' ? block.label : block.title) || name;
+    const ofBlock = cited.filter((text) => isCited(title, [text]));
     return [
-      ...(filter && !onPage.includes(letters(filter)) ? [say.unsaidFilter(filter)] : []),
-      ...(isOwn && !cited.includes(letters(name)) ? [say.unsaidOwn(name)] : []),
-      ...(owner ? [say.ownCause(nameOf(owner))] : []),
+      ...(filter && !isSaid(filter, block.id) && !isCited(filter, ofBlock) ? [say.unsaidFilter(filter)] : []),
+      ...(block.data.from === 'own' && !isCited(name, cited) ? [say.unsaidOwn(name)] : []),
+      ...(data.guard ? [say.ownCause(data.guard)] : []),
     ].map((detail): BlockProblem => ({ block: block.id, kind: 'annotation', detail }));
   });
 }

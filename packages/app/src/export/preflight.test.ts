@@ -10,6 +10,7 @@ import {
 } from '@mapstudio/core';
 import { describe, expect, test } from 'vitest';
 import { ownData } from '../../../core/src/schema/testing/own.ts';
+import type { BlockData } from '../data/bindings.ts';
 import { definitionOf, freeBlock } from '../editor/testing.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
 import { ready } from '../page/testing.ts';
@@ -531,6 +532,22 @@ describe('what the page does not say of its figures', () => {
     const { filter: _, ...whole } = result;
     expect(warned(pageWith(blocks, { k: whole }, 'Source : Atelier'))).toEqual([]);
   });
+  test('a filter that only another block says, or the sources under another name', () => {
+    const mute = figure('k', { label: 'Total' });
+    const beside = figure('b', { label: null });
+    const drawn = textBlock('b', ['p', name]);
+    const page = (...said: string[]) => {
+      const made = pageWith([mute, beside], { k: result, b: result }, ...said);
+      made.document.pages[0]?.blocks.push(drawn);
+      return made;
+    };
+    const told = [['k', expect.stringContaining('« Issue : réparé »')]];
+    expect(warned(page('Source : Atelier'))).toEqual(told);
+    expect(warned(page('Chiffres filtrés : Réparations (Issue : réparé).'))).toEqual(told);
+    expect(warned(page('Total : chiffres filtrés (Issue : réparé).'))).toEqual([]);
+    // Alone in its file, it says no more.
+    expect(preflight(page('Source : Atelier'), 'svg', 'k').warnings).toMatchObject([{ block: 'k' }]);
+  });
   test('a statistic of the author, unless the sources say it', () => {
     const { filter: _, ...one } = { ...result, name: 'Prix', indicator: 'own.p@1' };
     expect(warned(pageWith([own('p')], { p: one }, 'Source : Atelier'))).toEqual([
@@ -539,13 +556,12 @@ describe('what the page does not say of its figures', () => {
     expect(warned(pageWith([own('p')], { p: one }, 'Statistique de l’auteur : Prix'))).toEqual([]);
   });
   test('the values that the statistic of another block protects', () => {
-    const { filter: _, ...one } = { ...result, name: 'Prix', indicator: 'own.p@1' };
-    const { filter: __, ...beside } = { ...result, total: null, totalMasked: true as const };
-    const told = 'Statistique : Prix';
-    expect(warned(pageWith([own('p'), figure('k')], { p: one, k: beside }, told))).toEqual([
+    const { filter: _, ...plain } = result;
+    const page = pageWith([figure('k')], { k: plain }, 'Source : Atelier');
+    expect(warned(page)).toEqual([]);
+    page.results.set('k', { ...ready(plain), guard: 'Prix moyen' } as BlockData);
+    expect(warned(page)).toEqual([
       ['k', expect.stringContaining('statistique propre du bloc « Prix moyen »')],
     ]);
-    const elsewhere = { ...beside, source: { ...source, label: 'Autre' } };
-    expect(warned(pageWith([own('p'), figure('k')], { p: one, k: elsewhere }, told))).toEqual([]);
   });
 });

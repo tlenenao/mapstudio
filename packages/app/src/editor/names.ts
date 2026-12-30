@@ -15,8 +15,12 @@ const kindOf = (block: Block) =>
       : types[block.type];
 const wordsOf = (block: Block): string => {
   if (block.type === 'text') return block.text.flatMap(({ runs }) => runs.map(({ text }) => text)).join(' ');
-  if (block.type === 'kpi') return block.label ?? '';
-  if (block.type === 'chart' || block.type === 'table') return block.title ?? '';
+  if (block.type === 'kpi' || block.type === 'chart' || block.type === 'table')
+    // The statistic of its author has a name of its own, which the page writes.
+    return (
+      (block.type === 'kpi' ? block.label : block.title) ||
+      (block.data.from === 'own' ? block.data.indicator.name : '')
+    );
   return block.alt ?? '';
 };
 

@@ -94,9 +94,9 @@ export const exportTexts = {
     mapOverlap: 'il est sur une carte et sous une autre. Déplacez-le, ou changez l’ordre des blocs.',
     mapRefused:
       'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
-    // `what`: in words that the page does not say.
+    // `what`: in words that a reader does not find for this block.
     unsaidFilter: (what: string) =>
-      `ses chiffres sont filtrés (« ${what} »), et la page ne le dit nulle part. Dites-le dans son nom ou dans les sources.`,
+      `ses chiffres sont filtrés (« ${what} »), et un lecteur ne le sait pas. Dites-le dans son nom, ou dans les sources avec son nom.`,
     unsaidOwn: (name: string) =>
       `« ${name} » est une statistique propre à cette infographie, et les sources ne la citent pas. Ajoutez-la aux sources.`,
     ownCause: (name: string) =>

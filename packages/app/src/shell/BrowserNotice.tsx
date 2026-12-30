@@ -1,19 +1,35 @@
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useState } from 'react';
 import styles from '../save/save.module.css';
-import { hideNotice, isNoticeHidden } from '../session.ts';
-import { readerTexts as say } from '../texts/reader.ts';
 
-// No list of versions to keep: what is not made from Chromium was never tried.
-function isKnown(): boolean {
-  const { userAgentData } = navigator as { userAgentData?: { brands?: readonly { brand: string }[] } };
-  return userAgentData?.brands?.some(({ brand }) => brand === 'Chromium') ?? false;
+const say = {
+  browser:
+    'L’éditeur n’est garanti que dans Edge et Chrome récents. La bibliothèque et les exports fonctionnent partout.',
+  hide: 'Ne plus afficher',
+};
+
+// Beside the tokens, and never one of them: a person asked not to see the notice about the browser again.
+const NOTICE = 'mapstudio.browser-notice';
+function isNoticeHidden(): boolean {
+  try {
+    return window.sessionStorage.getItem(NOTICE) !== null;
+  } catch {
+    return false;
+  }
 }
-/** Blocks nothing. */
-export function BrowserNotice(): ReactNode {
+function hideNotice(): void {
+  try {
+    window.sessionStorage.setItem(NOTICE, '1');
+  } catch {
+    // Refused by the browser: back at the next page.
+  }
+}
+
+/** For the browsers that were never tried. Blocks nothing. */
+export default function BrowserNotice(): ReactNode {
   const [isShown, setShown] = useState(false);
   // After the first render: a region added with its text may not be announced.
-  useEffect(() => setShown(!isKnown() && !isNoticeHidden()), []);
+  useEffect(() => setShown(!isNoticeHidden()), []);
   const hide = () => {
     setShown(false);
     hideNotice();

@@ -3,7 +3,7 @@ import { texts } from '../texts.ts';
 /** Why a request is refused, and what to do. Out of `texts.ts`: the screens without figures do not load them. */
 const GUARDED = 'Ces données protègent les petits effectifs :';
 export const refusalTexts = {
-  // After the refusal of another block of its layer.
+  // Before the refusal of another block of its layer: what it says to do would lose the block.
   ownCause: (name: string) =>
     `C’est à cause de la statistique propre du bloc « ${name} » : donnez-lui un indicateur du catalogue pour revoir ce bloc.`,
   allPages: 'Toutes les pages du document comptent ensemble, comme une seule.',
