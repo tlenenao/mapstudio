@@ -276,6 +276,7 @@ export function numbered(document: ComputedDocument, page: number): ComputedDocu
     page,
   );
   const linked = (content: ComputedBlock['content']): ComputedBlock['content'] => {
+    if (content.kind === 'image') return { ...content, file: fileOf(content.file) };
     if (content.kind !== 'map') return content;
     const { pdf, svg } = content.files;
     return { ...content, files: { pdf: pdf && fileOf(pdf), svg: svg && fileOf(svg) } };
