@@ -113,11 +113,40 @@ test('from the page to its atlas: the entities, the agreement, the job, the PDF'
 
   jobs.end({ state: 'done', title: 'Vélos', done: 2, total: 2, result: { file: FILE } });
   const downloading = page.waitForEvent('download');
-  await button(page, 'Télécharger le PDF').click();
+  await button(page, 'Télécharger le fichier').click();
   const file = await downloading;
   expect(file.suggestedFilename()).toMatch(/\.pdf$/);
   expect(signed).toEqual([true]);
   await expectAccessible(page);
+});
+test('one PDF for each entity: told on the screen, asked for, and downloaded as a ZIP', async ({
+  page,
+  jobs,
+  context,
+}) => {
+  await context.route(`**/api/files/${FILE}`, (route) =>
+    route.fulfill({ contentType: 'application/zip', body: 'PK' }),
+  );
+  await openMenu(page);
+  await item(page).click();
+  await expect(dialog(page)).toContainText('Il commence par une couverture');
+  await dialog(page).getByRole('combobox', { name: 'Fichier' }).selectOption('Un PDF par entité (ZIP)');
+  await expect(dialog(page)).toContainText('sans couverture, sommaire ni index');
+  await expect(dialog(page)).not.toContainText('Il commence par une couverture');
+  const count = ZONE_ROWS.length;
+  await expect(said(page)).toHaveText(`${count} entités choisies, ${count} fichiers en tout.`);
+  await expectAccessible(page);
+  await button(page, 'Continuer').click();
+  const opening = context.waitForEvent('page');
+  await button(page, 'Autoriser et lancer').click();
+  await opening;
+  await expect(panel(page)).toContainText('Le travail va commencer');
+  expect(jobs.plans).toMatchObject([{ kind: 'atlas', output: 'zip' }]);
+
+  jobs.end({ state: 'done', title: 'Vélos', done: count, total: count, result: { file: FILE } });
+  const downloading = page.waitForEvent('download');
+  await button(page, 'Télécharger le fichier').click();
+  expect((await downloading).suggestedFilename()).toBe('Vélos.zip');
 });
 test('data with a threshold: refused before any choice, and nothing is asked', async ({
   page,
@@ -171,7 +200,7 @@ test('a page that fails: its entity is told', async ({ page, jobs }) => {
   await signIn(page);
   await expect(panel(page)).toContainText('Une page est incomplète');
   await expect(panel(page)).toContainText('Arrêté à l’entité de code Z05.');
-  await expect(button(page, 'Télécharger le PDF')).toHaveCount(0);
+  await expect(button(page, 'Télécharger le fichier')).toHaveCount(0);
 });
 test.describe('a page with maps', () => {
   const mapTest = test.extend<{ maps: Maps }>({
