@@ -13,6 +13,7 @@ export type PaletteContext = {
   zoom: (to: ZoomTo) => void;
   /** Of a block, or of the page. Undefined: nothing can be exported from here. */
   openExport: ((block?: string) => void) | undefined;
+  openPreview: () => void;
   /** Of the advanced mode. Null out of it. */
   many: typeof import('./ManyLayer.tsx') | null;
   /** Where the page is stored. */
@@ -144,16 +145,44 @@ export const COMMANDS: readonly CommandEntry[] = [
     run: (context) => context.openExport?.(chosen(context)?.id),
   },
   {
+    ...{ id: 'preview', label: exportEntryTexts.preview, keys: null },
+    isOffered: () => true,
+    run: ({ openPreview }) => openPreview(),
+  },
+  {
     ...{ id: 'export', label: exportEntryTexts.open, keys: null },
     isOffered: ({ openExport }) => !!openExport,
     run: ({ openExport }) => openExport?.(),
   },
 ];
 
+/**
+ * The other buttons of the editor, as they are now: each part of it that is marked gives its own, or is one. The value of
+ * the mark goes before their names. Not what an open menu or dialog holds: it closes, or waits, under the palette.
+ */
+export const buttonsIn = (page: ParentNode): CommandEntry[] =>
+  [
+    ...page.querySelectorAll<HTMLElement>(
+      ':is([data-commands] button, button[data-commands]):enabled:not(:is(dialog, [role="dialog"], [role="menu"]) *)',
+    ),
+  ].map((button, i) => {
+    const part = button.closest<HTMLElement>('[data-commands]')?.dataset.commands;
+    const name = button.getAttribute('aria-label') ?? button.textContent;
+    return {
+      ...{ id: `button-${i}`, label: part ? `${part} : ${name}` : name, keys: null },
+      isOffered: () => button.checkVisibility(),
+      run: () => button.click(),
+    };
+  });
+
 /** Those that can be done now, with every word that is typed, in any order. */
-export function commandsFor(typed: string, context: PaletteContext): CommandEntry[] {
+export function commandsFor(
+  typed: string,
+  context: PaletteContext,
+  others: readonly CommandEntry[] = [],
+): CommandEntry[] {
   const words = plain(typed).split(/\s+/);
-  return COMMANDS.filter(
+  return [...COMMANDS, ...others].filter(
     (command) => command.isOffered(context) && words.every((word) => plain(command.label).includes(word)),
   );
 }

@@ -1,0 +1,95 @@
+{
+  "opened": "done",
+  "layers": [
+    {
+      "key": "zones",
+      "url": null,
+      "title": "Zones",
+      "geometry": null,
+      "fields": [],
+      "nameField": null,
+      "isFiltered": false,
+      "sublayers": null,
+      "visible": true,
+      "opacity": 1,
+      "above": 1,
+      "scales": {
+        "min": null,
+        "max": null
+      },
+      "problem": "unsupported",
+      "isOn": true
+    },
+    {
+      "key": "repairs",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/1",
+      "title": "Repairs",
+      "geometry": "point",
+      "fields": [
+        {
+          "name": "OBJECTID",
+          "alias": "OBJECTID",
+          "kind": "other"
+        },
+        {
+          "name": "outcome",
+          "alias": "Outcome",
+          "kind": "text"
+        },
+        {
+          "name": "parts",
+          "alias": "Parts",
+          "kind": "number"
+        },
+        {
+          "name": "wait_min",
+          "alias": "Wait",
+          "kind": "number"
+        },
+        {
+          "name": "repaired_on",
+          "alias": "Repaired on",
+          "kind": "date"
+        }
+      ],
+      "nameField": "outcome",
+      "isFiltered": true,
+      "sublayers": [],
+      "visible": true,
+      "opacity": 1,
+      "above": 1,
+      "scales": {
+        "min": null,
+        "max": null
+      },
+      "problem": null,
+      "isOn": true
+    }
+  ],
+  "print": {
+    "rotation": 0,
+    "layers": [
+      {
+        "key": "repairs",
+        "kind": "feature",
+        "renderer": "simple",
+        "themes": [],
+        "blendMode": "normal",
+        "effect": false,
+        "reduction": null,
+        "pixelFilter": false,
+        "tracks": false,
+        "turned": false
+      }
+    ],
+    "basemap": {
+      "raster": false,
+      "grey": false
+    }
+  },
+  "requests": [
+    "GET FeatureServer/1 where= fields=",
+    "GET FeatureServer/1/query where=1=1 fields=",
+    "GET FeatureServer/1/query where=1=1 fields=OBJECTID"
+  ]
+}

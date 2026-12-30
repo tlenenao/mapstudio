@@ -34,6 +34,8 @@ type Entry = {
   isStale: boolean;
   /** Where it said it. */
   spot: string;
+  /** With which layers, on which background. */
+  look: string;
   /** Of what is in the picture, then in the live map, then of what failed. */
   pictured: string | null;
   drawn: string | null;
@@ -68,6 +70,10 @@ export const codeOf = (error: unknown): MapProblem => {
   const { code } = (error ?? {}) as { code?: string };
   return code && Object.hasOwn(mapTexts.problems, code) ? (code as MapProblem) : 'unreachable';
 };
+
+const lookOf = ({ layers, basemap }: Place) => JSON.stringify([layers, basemap]);
+/** What is `seen` is not of what is wanted now. */
+const isLate = ({ isStale, look, wanted }: Entry) => isStale || look !== lookOf(wanted);
 
 /** As many pixels as on the screen: a map is not a drawing, which stays sharp once scaled. */
 function fit({ style }: HTMLElement, { widthMm, heightMm }: Place, zoom: number): void {
@@ -135,8 +141,8 @@ export function createLive({
     lacksBackground: !map.hasBackground(),
   });
   /** True: it says something new. Told with the next change of what is shown. */
-  function look(entry: Entry, map: OpenMap): boolean {
-    entry.isStale = false;
+  function look(entry: Entry, map: OpenMap, asked: string): boolean {
+    Object.assign(entry, { isStale: false, look: asked });
     const { extent } = entry.wanted;
     const spot = JSON.stringify([extent?.x, extent?.y]);
     // A credit takes room from the map, whose scale then changes, and with it perhaps the layers to credit. Around the
@@ -218,20 +224,20 @@ export function createLive({
 
   const takePicture = (entry: Entry) => () =>
     during(entry, false, async (signal) => {
-      let key = keyOf(entry);
+      let [key, asked] = [keyOf(entry), lookOf(entry.wanted)];
       try {
         await borrow(entry.places.picture, entry.wanted, signal, async (map) => {
           for (;;) {
             await map.symbols();
             signal.throwIfAborted();
-            if (look(entry, map)) {
+            if (look(entry, map, asked)) {
               // The page makes room for the legend: the map is drawn at that size before its picture is taken.
               notify();
               await composed();
               signal.throwIfAborted();
             }
             if (keyOf(entry) === key) break;
-            key = keyOf(entry);
+            [key, asked] = [keyOf(entry), lookOf(entry.wanted)];
             fit(entry.places.picture, entry.wanted, 1);
             await map.update(entry.wanted, signal);
           }
@@ -257,7 +263,7 @@ export function createLive({
   const draw = (entry: Entry) => () =>
     during(entry, true, async (signal) => {
       const key = keyOf(entry);
-      const drawn = liveKeyOf(entry);
+      const [drawn, asked] = [liveKeyOf(entry), lookOf(entry.wanted)];
       const drawnVersion = entry.version;
       const before = entry.map;
       fit(entry.places.live, entry.wanted, entry.zoom);
@@ -272,10 +278,10 @@ export function createLive({
         if (!entry.map) return;
         Object.assign(entry, { drawn, drawnVersion, failed: null });
         const { map } = entry;
-        look(entry, map);
+        look(entry, map, asked);
         entry.isStale = true;
         void map.symbols().then(() => {
-          if (entry.map === map && entry.drawn === drawn && look(entry, map)) notify();
+          if (entry.map === map && entry.drawn === drawn && look(entry, map, asked)) notify();
         });
         say(entry, { ...lacksOf(entry.map), isLive: true, problem: null });
       } catch (error) {
@@ -313,7 +319,11 @@ export function createLive({
       return entries.get(borrower.id)?.map ? job : withRoom(job);
     }
     const next = known.find(
-      (entry) => !active.includes(entry.id) && ![entry.failed, entry.pictured].includes(keyOf(entry)),
+      (entry) =>
+        !active.includes(entry.id) &&
+        entry.failed !== keyOf(entry) &&
+        // The picture of before may be there already, when a change is undone.
+        (entry.pictured !== keyOf(entry) || isLate(entry)),
     );
     return next ? withRoom(takePicture(next)) : null;
   }
@@ -379,7 +389,7 @@ export function createLive({
       entries.set(id, {
         ...{ id, places, wanted, zoom, shown: NOTHING },
         // Of before it is opened again.
-        ...{ seen: isSame ? before.seen : null, spot: isSame ? before.spot : '', isStale: isSame },
+        ...{ seen: isSame ? before.seen : null, spot: isSame ? before.spot : '', isStale: isSame, look: '' },
         ...{ pictured: null, drawn: null, failed: null, map: null },
         ...{ version: ++versions, drawnVersion: 0 },
       });
@@ -405,7 +415,7 @@ export function createLive({
     shownOf: (id: string): Shown => entries.get(id)?.shown ?? NOTHING,
     /**
      * What the page asks for, drawn or not yet. `version` changes with the data. `isStale`: what is `seen` is of before
-     * the map was opened again. Undefined: the block is gone.
+     * the map was opened again, or was given other layers or another background. Undefined: the block is gone.
      */
     dataOf(
       id: string,
@@ -413,7 +423,13 @@ export function createLive({
       const entry = entries.get(id);
       if (!entry) return;
       const { webmap, widthMm, heightMm } = entry.wanted;
-      return { webmap, widthMm, heightMm, version: entry.version, isStale: entry.isStale };
+      return {
+        webmap,
+        widthMm,
+        heightMm,
+        version: entry.version,
+        isStale: isLate(entry),
+      };
     },
     /** Where a map is by itself, on paper. Null: not known, or its page says where. */
     homeOf(id: string): MapExtent | null {
@@ -490,7 +506,7 @@ export function createLive({
           say(entry, { isLive: false });
           fail(entry, { code: 'context-lost' }, keyOf(entry));
         } else {
-          look(entry, entry.map);
+          look(entry, entry.map, entry.look);
           say(entry, lacksOf(entry.map));
         }
       }

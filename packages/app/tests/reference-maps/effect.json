@@ -1,0 +1,33 @@
+{
+  "operationalLayers": [
+    {
+      "id": "zones",
+      "title": "Zones",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/0",
+      "layerType": "ArcGISFeatureLayer",
+      "visibility": true,
+      "opacity": 1,
+      "effect": [
+        {
+          "type": "grayscale",
+          "amount": 1
+        }
+      ]
+    },
+    {
+      "id": "workshops",
+      "title": "Workshops",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/3",
+      "layerType": "ArcGISFeatureLayer",
+      "visibility": true,
+      "opacity": 0.4
+    }
+  ],
+  "spatialReference": {
+    "wkid": 102100,
+    "latestWkid": 3857
+  },
+  "authoringApp": "MapStudio tests",
+  "authoringAppVersion": "1",
+  "version": "2.35"
+}
