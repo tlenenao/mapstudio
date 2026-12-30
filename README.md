@@ -12,6 +12,7 @@ MapStudio compose des infographies à partir des couches d'un Portal ArcGIS Ente
 - **Exporter** en PDF, PDF accessible et d'archive (PDF/UA-1 et PDF/A-2u), PDF pour un imprimeur, PNG et SVG.
 - **Faire vivre** : partage avec des groupes du Portal, versions nommées, éditions figées, actualisation à l'échéance, modèles, corbeille.
 - **Atlas** : une même page pour chaque entité d'un zonage, 280 au plus, dans un seul PDF, navigateur fermé.
+- **Séries** : une infographie séparée et modifiable par entité, 30 au plus.
 - **Administrer** : catalogue de sujets et d'indicateurs, habillages, règles des couches, transfert des contenus d'une personne, journal, mesures et quotas.
 - **Assistant**, facultatif et éteint par défaut : il propose des changements, que la personne accepte ou non.
 
@@ -51,11 +52,11 @@ Une fois connecté, « Exemples » dans la bibliothèque ouvre des infographies 
 - Un atlas sort en PDF ordinaire seulement, et pas à partir de données protégées par un seuil.
 - PNG et SVG ne contiennent que la page affichée.
 
-**Écrit, mais pas encore réuni ici** : les séries d'infographies, les parcours entiers au clavier seul, le contrôle de nuit des cartes, les filtres et statistiques libres, la liste des blocs et les repères. L'état de chaque tâche est dans le [plan maître](docs/superpowers/plans/2026-12-24-master-plan.md#état-au-26-décembre-2026).
+**Commencé, mais pas encore réuni ici** : les parcours entiers au clavier seul, le contrôle de nuit des cartes, les filtres et statistiques libres, la liste des blocs et les repères. L'état de chaque tâche est dans le [plan maître](docs/superpowers/plans/2026-12-24-master-plan.md#état-au-26-décembre-2026).
 
 ## Développer
 
-Les règles du projet sont dans [CLAUDE.md](CLAUDE.md), les décisions dans [docs/adr](docs/adr/README.md).
+Pour reprendre le projet : [où il en est et ce qui reste](docs/handoff.md). Les règles du projet sont dans [CLAUDE.md](CLAUDE.md), les décisions dans [docs/adr](docs/adr/README.md).
 
 Sous Linux ou WSL, décompresser la version de Node écrite dans `.nvmrc` pour que `.tools/node/bin/node` existe (`tar --strip-components=1`). Elle doit venir en premier dans `PATH` : un Node plus ancien fait échouer des tests. pnpm, à la version figée, va aussi dans `.tools/` :
 

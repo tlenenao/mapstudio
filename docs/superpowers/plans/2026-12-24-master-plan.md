@@ -144,13 +144,12 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 
 « Fait » veut dire : fusionné dans `main`, contrôlé par la CI. Rien ici ne remplace l'avis d'une personne. **Aucune des phases 2 à 6 n'est close** : chacune attend au moins un critère humain.
 
-Quatre lots sont écrits, mais pas encore fusionnés :
+Trois lots sont commencés, mais pas encore fusionnés ; leur état exact est dans « [Reprendre le projet](../../handoff.md) » :
 
 | Repère | Ce qu'il apporte |
 | --- | --- |
-| **142** | les séries d'infographies (4.7) et la migration `0021-series` |
 | **sorties** | les cartes de l'éditeur au PDF et la nuit (3.9), l'atlas chronométré (5.2), les parcours au clavier seul (5.4), le secret `NIGHTLY_MAPS` |
-| **4.3d** | les filtres ET/OU et les statistiques libres ; arrêté par sa relecture sur les seuils de protection |
+| **4.3d** | les filtres ET/OU et les statistiques libres ; protection acceptée, corrections d'usage à finir |
 | **4.4e** | la liste des blocs et les repères de page |
 
 | Tâche | État |
@@ -163,7 +162,7 @@ Quatre lots sont écrits, mais pas encore fusionnés :
 | 4.3 | Faite, sauf 4.3d |
 | 4.4 | Faite, sauf 4.4e |
 | 4.6 | Faite pour l'atlas. **Manque l'export A3 délégué** : le plan le demande, le service répond `unsupported`. Révocation du jeton non essayée sur un vrai Portal |
-| 4.7 | En attente : 142 |
+| 4.7 | Faite |
 | Sortie de la phase 4 | **Ouverte** : pilote et essais sur un vrai Portal |
 | 5.1 | Faite |
 | 5.2 | Faite pour un seul PDF ordinaire. **Manquent** le ZIP, dont l'écriture existe sans être branchée, et les PDF accessible et pour imprimeur. Durée sur 100 pages : sorties |

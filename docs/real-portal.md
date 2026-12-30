@@ -157,7 +157,7 @@ Avec `JOBS_KEY` et `PUBLIC_URL` (voir [« Travaux longs »](../deploy/README.md#
 | [ ] | Le relancer, donner l'accord avec un autre compte | Le travail est refusé, et l'écran dit pourquoi |
 | [ ] | Le relancer, puis désactiver le compte d'essai | Il échoue. Noter au bout de combien de temps, puis réactiver le compte |
 
-*Pas encore fusionné (demande 142) : les séries. Une fois là, refaire ces essais avec une série de 30 entités.*
+Refaire ces essais avec une série de 30 entités.
 
 ### Widget
 
