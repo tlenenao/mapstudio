@@ -2,10 +2,8 @@ import { Banner, Button, Dialog } from '@mapstudio/ui';
 import { type ReactNode, useRef, useState } from 'react';
 import { codeOf, mayBeCreated } from '../persistence/api.ts';
 import type { Saving } from '../persistence/useSync.ts';
-import { texts } from '../texts.ts';
+import { choiceTexts as say } from '../texts/choice.ts';
 import { causeOf } from './cause.tsx';
-
-const say = texts.save;
 
 /**
  * `version`: the service has another one, or refuses this one. `take-over`: changes of this tab are written

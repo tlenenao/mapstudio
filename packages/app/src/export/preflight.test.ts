@@ -543,17 +543,27 @@ describe('what the page does not say of its figures', () => {
     };
     const told = [['k', expect.stringContaining('« Issue : réparé »')]];
     expect(warned(page('Source : Atelier'))).toEqual(told);
-    expect(warned(page('Chiffres filtrés : Réparations (Issue : réparé).'))).toEqual(told);
+    expect(warned(page('Source : Atelier'))[0]?.[1]).toContain('un lecteur ne le sait pas');
+    const apart = 'Chiffres filtrés : Réparations (Issue : réparé).';
+    expect(warned(page(apart))).toEqual([['k', expect.stringContaining('rien ne le relie à ce bloc')]]);
     expect(warned(page('Total : chiffres filtrés (Issue : réparé).'))).toEqual([]);
-    // Alone in its file, it says no more.
-    expect(preflight(page('Source : Atelier'), 'svg', 'k').warnings).toMatchObject([{ block: 'k' }]);
+    // Alone in its file, it is without the sources.
+    for (const said of ['Source : Atelier', apart, 'Total : chiffres filtrés (Issue : réparé).']) {
+      expect(preflight(page(said), 'svg', 'k').warnings).toEqual([
+        expect.objectContaining({ block: 'k', detail: expect.stringContaining('un lecteur ne le sait pas') }),
+      ]);
+    }
+    expect(preflight(page(apart), 'svg', 'b').warnings).toEqual([]);
   });
   test('a statistic of the author, unless the sources say it', () => {
     const { filter: _, ...one } = { ...result, name: 'Prix', indicator: 'own.p@1' };
     expect(warned(pageWith([own('p')], { p: one }, 'Source : Atelier'))).toEqual([
       ['p', expect.stringContaining('« Prix »')],
     ]);
-    expect(warned(pageWith([own('p')], { p: one }, 'Statistique de l’auteur : Prix'))).toEqual([]);
+    const told = pageWith([own('p')], { p: one }, 'Statistique de l’auteur : Prix');
+    expect(warned(told)).toEqual([]);
+    // Alone in its file, it is without the sources.
+    expect(preflight(told, 'svg', 'p').warnings).toMatchObject([{ block: 'p' }]);
   });
   test('the values that the statistic of another block protects', () => {
     const { filter: _, ...plain } = result;

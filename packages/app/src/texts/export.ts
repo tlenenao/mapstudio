@@ -87,10 +87,10 @@ export const exportTexts = {
     mapRefused:
       'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
     // `what`: in words that a reader does not find for this block.
-    unsaidFilter: (what: string) =>
-      `ses chiffres sont filtrés (« ${what} »), et un lecteur ne le sait pas. Dites-le dans son nom, ou dans les sources avec son nom.`,
+    unsaidFilter: (what: string, isApart: boolean) =>
+      `ses chiffres sont filtrés (« ${what} »), et ${isApart ? 'rien ne le relie à ce bloc' : 'un lecteur ne le sait pas'}. Dites-le dans son nom, ou dans les sources avec son nom.`,
     unsaidOwn: (name: string) =>
-      `« ${name} » est une statistique propre à cette infographie, et les sources ne la citent pas. Ajoutez-la aux sources.`,
+      `« ${name} » est une statistique propre à cette infographie, et le fichier ne la cite pas. Citez-la dans les sources, et exportez-les avec ce bloc.`,
     ownCause: (name: string) =>
       `des valeurs sont protégées à cause de la statistique propre du bloc « ${name} ». Pour les revoir, redonnez à celui-ci un indicateur du catalogue.`,
     noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',

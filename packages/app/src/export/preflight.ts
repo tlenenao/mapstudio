@@ -26,9 +26,10 @@ export const fileOf = (output: ExportOutput) => (WITH_SVG.includes(output) ? 'sv
 const wordsIn = ({ children }: SvgNode): string =>
   children.map((child) => (typeof child === 'string' ? child : wordsIn(child))).join('');
 /** What the figures are, when the author wrote the words that would say it: a reader would take them for others. */
-function unsaid({ definition, document, results }: Composition): BlockProblem[] {
+function unsaid({ definition, document, results }: Composition, only?: string): BlockProblem[] {
   const drawn = document.pages.flatMap(({ blocks }) => blocks);
-  const cited = definition.pages.flatMap((page) => citedIn(page, drawn));
+  // A block alone in its file leaves the sources behind.
+  const cited = only ? [] : definition.pages.flatMap((page) => citedIn(page, drawn));
   // By the block itself, whatever the others say.
   const isSaid = (words: string, id: string) =>
     isCited(
@@ -49,7 +50,9 @@ function unsaid({ definition, document, results }: Composition): BlockProblem[] 
     const title = (block.type === 'kpi' ? block.label : block.title) || name;
     const ofBlock = cited.filter((text) => isCited(title, [text]));
     return [
-      ...(filter && !isSaid(filter, block.id) && !isCited(filter, ofBlock) ? [say.unsaidFilter(filter)] : []),
+      ...(filter && !isSaid(filter, block.id) && !isCited(filter, ofBlock)
+        ? [say.unsaidFilter(filter, isCited(filter, cited))]
+        : []),
       ...(block.data.from === 'own' && !isCited(name, cited) ? [say.unsaidOwn(name)] : []),
       ...(data.guard ? [say.ownCause(data.guard)] : []),
     ].map((detail): BlockProblem => ({ block: block.id, kind: 'annotation', detail }));
@@ -98,7 +101,7 @@ export function preflight(
   const { definition, document, problems: composed } = composition;
   const file = fileOf(output);
   // A drawing keeps its place among the blocks: nothing is laid over the page.
-  const problems = [...composed, ...unsaid(composition), ...(ofMaps ?? [])].filter(
+  const problems = [...composed, ...unsaid(composition, only), ...(ofMaps ?? [])].filter(
     ({ kind }) => file === 'pdf' || kind !== 'map-overlap',
   );
   const { pages } = document;
