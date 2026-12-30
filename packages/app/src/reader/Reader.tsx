@@ -5,7 +5,7 @@ import { Link, useLocation } from 'wouter';
 import type { DataSession } from '../data/open.ts';
 import type EditionsPanelComponent from '../editions/EditionsPanel.tsx';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
-import { keepFocus } from '../focus.ts';
+import { arrive, keepFocus } from '../focus.ts';
 import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
 import { causeOf } from '../save/cause.tsx';
 import { copyFailure, makeOnce } from '../save/making.ts';
@@ -67,7 +67,9 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
     <main className={styles.reader} data-tour="reader">
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>{definition.title.text.trim() || say.untitled}</h1>
+          <h1 ref={arrive} className={styles.title} tabIndex={-1}>
+            {definition.title.text.trim() || say.untitled}
+          </h1>
           <p className={styles.mode}>{say.mode(owner)}</p>
         </div>
         {account}
@@ -167,7 +169,9 @@ export default function Reader({
   return (
     <main className={styles.reader}>
       <header className={styles.header}>
-        <h1 className={styles.title}>{texts.editor.title}</h1>
+        <h1 ref={arrive} className={styles.title} tabIndex={-1}>
+          {texts.editor.title}
+        </h1>
         {account}
       </header>
       {failure ? (

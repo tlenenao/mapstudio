@@ -47,6 +47,9 @@ export type Printed =
   { document: ComputedDocument; prints: PrintTemplate[] } | { failed: Failed } | { late: true };
 type Outcome = Sheet | Exclude<Printed, { document: unknown }>;
 const LATE = { late: true } as const;
+const PAUSE = 100;
+/** How long a page waits for its maps: a server that is silent, then the turn of each map. */
+const waitOf = (maps: number) => 60_000 + maps * 20_000;
 
 /** Runs this in the first of the places that is free. */
 function inTurn<T>(locks: Pick<LockManager, 'request'>, signal: AbortSignal, work: () => Promise<T>) {
@@ -196,6 +199,21 @@ export function createPrints({
       ...pageProblems(composition, settings),
       ...overlaps(composition),
     ],
+    /** Before a page that is `late` is asked for again. Never without end: what failed, once it has waited too long. */
+    patience(composition: Composition): () => Promise<Failed | null> {
+      const ids = mapsIn(composition).map(({ id }) => id);
+      let left = waitOf(ids.length);
+      return async () => {
+        const start = performance.now();
+        await new Promise((resolve) => setTimeout(resolve, PAUSE));
+        left -= performance.now() - start;
+        if (left > 0) return null;
+        const late = ids.filter((id) => live.dataOf(id)?.isStale);
+        // Whatever holds them up, the next try begins from nothing.
+        for (const id of late) void live.reopen(id);
+        return { block: late[0] ?? ids[0] ?? '', detail: printTexts.late, mayRetry: true };
+      };
+    },
     /** One map as the print service draws it, for the screen. Rejects only once cancelled. `signal` and `kept`:
      * of the whole opening. The same map asked for again joins the print under way, another one ends it. */
     async preview(

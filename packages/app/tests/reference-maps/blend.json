@@ -1,0 +1,28 @@
+{
+  "operationalLayers": [
+    {
+      "id": "zones",
+      "title": "Zones",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/0",
+      "layerType": "ArcGISFeatureLayer",
+      "visibility": true,
+      "opacity": 1,
+      "blendMode": "multiply"
+    },
+    {
+      "id": "rounds",
+      "title": "Rounds",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/2",
+      "layerType": "ArcGISFeatureLayer",
+      "visibility": true,
+      "opacity": 1
+    }
+  ],
+  "spatialReference": {
+    "wkid": 102100,
+    "latestWkid": 3857
+  },
+  "authoringApp": "MapStudio tests",
+  "authoringAppVersion": "1",
+  "version": "2.35"
+}

@@ -18,6 +18,7 @@ function setup() {
     run: vi.fn(),
     zoom: vi.fn(),
     openExport: vi.fn(),
+    openPreview: vi.fn(),
     many: null,
     announce: vi.fn(),
   };
@@ -33,15 +34,18 @@ test('one shortcut for each command, and one identifier', () => {
 test('only what can be done now is offered', () => {
   const { store, context, found } = setup();
   const always = ['zoom-in', 'zoom-out', 'zoom-actual', 'zoom-fit'];
-  expect(found('')).toEqual([...always, 'export']);
+  expect(found('')).toEqual([...always, 'preview', 'export']);
   store.getState().select(['a']);
-  expect(found('')).toEqual(['delete', 'deselect', ...always, 'export-block', 'export']);
+  expect(found('')).toEqual(['delete', 'deselect', ...always, 'export-block', 'preview', 'export']);
   store.getState().change('supprimer', (draft) => removeBlocks(draft, ['a']));
-  expect(found('')).toEqual(['undo', ...always, 'export']);
+  expect(found('')).toEqual(['undo', ...always, 'preview', 'export']);
   store.getState().undo();
-  expect(found('')).toEqual(['redo', ...always, 'export']);
+  expect(found('')).toEqual(['redo', ...always, 'preview', 'export']);
   store.getState().setReadOnly(true);
-  expect(commandsFor('', { ...context, openExport: undefined }).map(({ id }) => id)).toEqual(always);
+  expect(commandsFor('', { ...context, openExport: undefined }).map(({ id }) => id)).toEqual([
+    ...always,
+    'preview',
+  ]);
 });
 test('a detached block is stacked, turned and put back; a map is not turned', () => {
   const { store, found } = setup();
@@ -87,6 +91,7 @@ test('each one does what it says', () => {
   ]);
   expect(vi.mocked(context.zoom).mock.calls).toEqual([['in'], ['out'], ['actual'], ['fit']]);
   expect(vi.mocked(context.openExport as () => void).mock.calls).toEqual([['b'], []]);
+  expect(context.openPreview).toHaveBeenCalledOnce();
 });
 
 test('several blocks have the commands of all, and those of the advanced mode only in it', async () => {

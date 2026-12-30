@@ -17,15 +17,13 @@ import { preflight } from './preflight.ts';
 import styles from './print-preview.module.css';
 
 const say = printTexts.preview;
-// Before the page is asked for again, when a map is still being drawn.
-const PAUSE = 100;
 const mapsOf = ({ definition }: Composition) =>
   definition.pages.flatMap(({ blocks }) => blocks.flatMap(({ id, type }) => (type === 'map' ? [id] : [])));
 /** The number of the page of a block, from 1. */
 const numberOf = ({ pages }: Composition['definition'], id: string) =>
   pages.findIndex(({ blocks }) => blocks.some((block) => block.id === id)) + 1;
 /** What the print service gave of a map. Undefined: nothing yet. */
-type Received = { url: string } | { failure: string } | undefined;
+type Received = { url: string } | { failure: string; mayRetry: boolean } | undefined;
 
 function PrintedMap({
   live,
@@ -83,6 +81,14 @@ export default function PrintPreview({
     closing.current = stop;
     return () => stop.abort();
   }, []);
+  const [attempt, setAttempt] = useState(0);
+  const sheets = useRef<HTMLElement>(null);
+  function retry() {
+    // The button goes with the failure.
+    sheets.current?.focus();
+    setPrints(null);
+    setAttempt(attempt + 1);
+  }
   const { definition, document } = composition;
   const ids = mapsOf(composition);
   useEffect(() => {
@@ -93,16 +99,19 @@ export default function PrintPreview({
     // Another page: its maps have all their tries.
     for (const one of kept.current.values()) one.tries = 0;
     const ask = async (id: string) => {
+      const wait = maps.prints.patience(composition);
       for (;;) {
-        const outcome = await maps.prints.preview(composition, id, signal, kept.current);
+        let outcome = await maps.prints.preview(composition, id, signal, kept.current);
         if (stop.signal.aborted) return;
         if ('late' in outcome) {
-          await new Promise((resolve) => setTimeout(resolve, PAUSE));
+          const failed = await wait();
           if (stop.signal.aborted) return;
-          continue;
+          if (!failed) continue;
+          outcome = { failed };
         }
         let received: Received;
-        if ('failed' in outcome) received = { failure: outcome.failed.detail };
+        if ('failed' in outcome)
+          received = { failure: outcome.failed.detail, mayRetry: outcome.failed.mayRetry };
         else {
           const url = URL.createObjectURL(new Blob([outcome.bytes.slice()], { type: 'image/png' }));
           urls.push(url);
@@ -120,7 +129,7 @@ export default function PrintPreview({
       stop.abort();
       for (const url of urls) URL.revokeObjectURL(url);
     };
-  }, [composition, maps]);
+  }, [composition, maps, attempt]);
 
   const { pages } = document;
   const tell = (id: string, problem: string, page = numberOf(definition, id)) => {
@@ -133,6 +142,7 @@ export default function PrintPreview({
     const one = received?.get(id);
     return one && 'failure' in one ? [tell(id, one.failure)] : [];
   });
+  const mayRetry = [...(received?.values() ?? [])].some((one) => one && 'failure' in one && one.mayRetry);
   // The same judge as the export, so that a page told ready is never refused there.
   const { blocking } = preflight(
     composition,
@@ -175,8 +185,9 @@ export default function PrintPreview({
           ...(isWaiting ? [say.waiting] : told.length > 0 ? [] : [say.ready]),
         ].join(' ')}
       </p>
+      {mayRetry && <Button onPress={retry}>{printTexts.retry}</Button>}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, also from the keyboard. */}
-      <section className={styles.page} aria-label={say.page} tabIndex={0}>
+      <section ref={sheets} className={styles.page} aria-label={say.page} tabIndex={0}>
         {pages.map((page, i) => (
           <div
             key={definition.pages[i]?.id}
