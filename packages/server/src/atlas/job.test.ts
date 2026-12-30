@@ -664,6 +664,28 @@ describeWithDatabase('the atlas of a page', () => {
       `005-${'a'.repeat(60)}.pdf`,
     ]);
   });
+  test('two names that become the same one in a file are told apart too, and none is left empty', async () => {
+    const long = '𝐀'.repeat(60);
+    const names = {
+      ...{ N1: 'Rue A/B', N2: 'Rue A:B', N3: '\u00c9t\u00e9', N4: 'e\u0301te\u0301', N5: 'Saint\u00adJean' },
+      ...{ N6: 'SaintJean', N7: '\u200b\u2060', N8: ' \u3164', [`${'N'.repeat(39)}9`]: long, N99: long },
+    };
+    zoned(names);
+    const run = runOf(await stored(model()), { ...ZIP, codes: Object.keys(names), order: 'code' });
+    const { file } = await atlasKind(deps())(run);
+    const found = (namesIn(await keptBytes(file)) ?? []).map((name) => name.slice(4, -4));
+    expect(found.slice(0, 8)).toEqual([
+      ...['Rue A-B (N1)', 'Rue A-B (N2)', '\u00c9t\u00e9 (N3)', '\u00e9t\u00e9 (N4)'],
+      ...['SaintJean (N5)', 'SaintJean (N6)', 'N7', 'N8'],
+    ]);
+    // The name gives way, not the code.
+    expect(
+      found
+        .slice(8)
+        .map((name) => name.replace(/^𝐀+/u, ''))
+        .toSorted(),
+    ).toEqual([' (N99)', ` (${'N'.repeat(39)}9)`]);
+  });
   test('one file for each entity: refused, stopped and cancelled as one PDF is', async () => {
     const definition = await stored(model());
     const failure = (more: object = {}) =>
