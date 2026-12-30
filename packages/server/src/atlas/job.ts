@@ -37,7 +37,7 @@ import type { JobRun } from '../jobs/worker.ts';
 import type { Judge } from '../maps/judge.ts';
 import type { MapReader } from '../maps/web-map.ts';
 import type { QuotaStore } from '../quotas/store.ts';
-import { zipOf } from './zip.ts';
+import { cutTo, MAX_NAME, readable, zipOf } from './zip.ts';
 
 type AtlasPlan = Extract<JobPlan, { kind: 'atlas' }>;
 export type AtlasDeps = MakeDeps &
@@ -347,15 +347,21 @@ type DropFirst<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest 
 
 // As those of the application: a long path is refused by some systems.
 const MAX_LETTERS = 60;
-/** In the order of the pages, which the number keeps in a folder. Two entities of one name: their code tells which. */
+/**
+ * In the order of the pages, which the number keeps in a folder. Two entities whose names are one in a file: their code
+ * tells which. It stands for a name that is not seen, and is never cut.
+ */
 function filesOf(pages: readonly AtlasPage[]): string[] {
   const entities = pages.flatMap((page) => (page.kind === 'entity' ? [page.entity] : []));
-  const cut = (name: string) => [...name].slice(0, MAX_LETTERS).join('').trimEnd();
-  const count = Map.groupBy(entities, ({ name }) => cut(name).toLowerCase());
-  return entities.map(({ code, name }, i) => {
-    const short = cut(name);
+  const shortOf = ({ name, code }: AtlasEntity) =>
+    [...readable(name).trim()].slice(0, MAX_LETTERS).join('').trimEnd() || readable(code);
+  const count = Map.groupBy(entities, (entity) => shortOf(entity).toLowerCase());
+  return entities.map((entity, i) => {
+    const short = shortOf(entity);
     const isAlone = count.get(short.toLowerCase())?.length === 1;
-    return `${String(i + 1).padStart(3, '0')}-${short}${isAlone ? '' : ` (${code})`}.pdf`;
+    const start = `${String(i + 1).padStart(3, '0')}-`;
+    const end = `${isAlone ? '' : ` (${readable(entity.code)})`}.pdf`;
+    return start + cutTo(short, MAX_NAME - Buffer.byteLength(start + end)) + end;
   });
 }
 
