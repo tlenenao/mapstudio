@@ -87,6 +87,52 @@ describeWithDatabase('sharing', () => {
     expect((await share(url)).body).toEqual({ shares: [] });
     expect(await ruby('GET', url)).toMatchObject(notFound);
   });
+  test('each share given, changed or withdrawn has its line in the audit, and what did not move has none', async () => {
+    service.clock.now += MINUTE;
+    const url = await open(amber, titled('Titre'));
+    const written = async () => {
+      const lines = await database
+        .selectFrom('audit')
+        .select(['actor', 'action', 'detail', 'at'])
+        .where('target', '=', idOf(url))
+        .orderBy('id')
+        .execute();
+      await sql`delete from audit`.execute(database);
+      expect(lines.every(({ actor, at }) => actor === 'amber' && at.getTime() === service.clock.now)).toBe(
+        true,
+      );
+      return lines.map(({ action, detail }) => [action, detail]);
+    };
+    await share(url, [ONE, true], [TWO, false]);
+    expect(await written()).toEqual([
+      ['share', { group: ONE, canEdit: true }],
+      ['share', { group: TWO, canEdit: false }],
+    ]);
+    await share(url, [TWO, false], [ONE, true]);
+    expect(await written()).toEqual([]);
+    await share(url, [ONE, false], [TWO, false]);
+    expect(await written()).toEqual([['share', { group: ONE, canEdit: false }]]);
+    await share(url, [TWO, true]);
+    expect(await written()).toEqual([
+      ['unshare', { group: ONE }],
+      ['share', { group: TWO, canEdit: true }],
+    ]);
+    // Refused: neither the share nor its line.
+    expect((await share(url, [LEFT, false])).status).toBe(400);
+    expect(await written()).toEqual([]);
+  });
+  test('without its line in the audit, a share does not change', async () => {
+    const url = await shared();
+    const before = (await amber('GET', `${url}/shares`)).body;
+    await sql`alter table audit rename to audit_away`.execute(database);
+    try {
+      for (const shares of [[], [[ONE, false]]] as [string, boolean][][])
+        expect((await share(url, ...shares)).status).toBe(503);
+    } finally {
+      await sql`alter table audit_away rename to audit`.execute(database);
+    }
+    expect((await amber('GET', `${url}/shares`)).body).toEqual(before);
+  });
   test('only with a group of the person who shares', async () => {
     const url = await shared();
     for (const [shares, path] of [
