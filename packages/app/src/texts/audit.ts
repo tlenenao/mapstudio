@@ -1,4 +1,5 @@
 import type { AuditAction } from '@mapstudio/core';
+import { quotaKinds } from './operations.ts';
 import { outputs } from './outputs.ts';
 
 const acts: Record<AuditAction, string> = {
@@ -13,6 +14,8 @@ const acts: Record<AuditAction, string> = {
   'model-delete': 'Suppression d’un modèle de l’organisation',
   transfer: 'Transfert',
   'delete-forever': 'Suppression définitive',
+  quota: 'Quota réglé',
+  'quota-remove': 'Quota retiré',
 };
 type Value = string | number | boolean;
 const details: Record<string, (value: Value) => string> = {
@@ -25,6 +28,10 @@ const details: Record<string, (value: Value) => string> = {
   from: (value) => `de ${value}`,
   to: (value) => `à ${value}`,
   editions: (value) => `${value} ${Number(value) > 1 ? 'éditions figées' : 'édition figée'}`,
+  kind: (value) =>
+    Object.hasOwn(quotaKinds, String(value)) ? quotaKinds[value as keyof typeof quotaKinds] : `${value}`,
+  username: (value) => `pour ${value || 'tout le monde'}`,
+  value: (value) => `limite ${value}`,
 };
 
 export const auditTexts = {

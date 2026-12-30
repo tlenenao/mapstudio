@@ -58,6 +58,29 @@ describeWithDatabase('the quotas', () => {
     await set('', null);
     expect(await all()).toEqual([30, 30, 30]);
   });
+  test('each change has its line in the audit, and what did not move has none', async () => {
+    await sql`truncate audit`.execute(database);
+    await set('', 10);
+    await set('', 10);
+    await set('amber', 0, 'storage-mb');
+    await set('amber', null, 'storage-mb');
+    await set('amber', null, 'storage-mb');
+    const lines = await database.selectFrom('audit').selectAll().orderBy('id').execute();
+    expect(lines.map(({ actor, action, target, detail }) => [actor, action, target, detail])).toEqual([
+      ['jade', 'quota', null, { kind: 'exports', username: '', value: 10 }],
+      ['jade', 'quota', null, { kind: 'storage-mb', username: 'amber', value: 0 }],
+      ['jade', 'quota-remove', null, { kind: 'storage-mb', username: 'amber' }],
+    ]);
+  });
+  test('without its line in the audit, a quota does not change', async () => {
+    await sql`alter table audit rename to audit_away`.execute(database);
+    try {
+      expect((await set('amber', 5)).status).toBe(503);
+    } finally {
+      await sql`alter table audit_away rename to audit`.execute(database);
+    }
+    expect(await quotas.list()).toEqual([]);
+  });
   test.each([
     ['below 0', '', -1, 'exports'],
     ['a half', '', 1.5, 'exports'],

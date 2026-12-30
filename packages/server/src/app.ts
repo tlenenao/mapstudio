@@ -179,7 +179,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       api.register(exportRoutes(store, judge, dependencies, counters, running, quotas));
       api.register(assetRoutes(assets));
       measureRoutes(api, counters, dependencies);
-      quotaRoutes(api, quotas);
+      quotaRoutes(api, quotas, dependencies.now);
       opsRoutes(api, running, dependencies);
       if (config.assistant) assistantRoutes(api, config.assistant, dependencies);
       fileRoutes(api, createFiles(dependencies), store, createReaders(dependencies, catalogue));
