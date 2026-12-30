@@ -269,7 +269,7 @@ export const atlasKind =
           signal.throwIfAborted();
           const failure = error instanceof JobFailed ? error.failure : 'render';
           // A layer, a print or the renderer may answer the next time. Nothing else would change.
-          if (left === 1 || !['source', 'print', 'render'].includes(failure))
+          if (left === 1 || !['source', 'print', 'not-printable', 'render'].includes(failure))
             throw new JobFailed(failure, OF_A_PAGE.includes(failure) ? code : undefined);
           await sleep(waitMs, undefined, { signal });
         }

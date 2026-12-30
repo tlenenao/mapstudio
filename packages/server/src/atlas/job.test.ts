@@ -661,11 +661,17 @@ describeWithDatabase('the atlas of a page', () => {
     render = () => null;
     expect(await atlasKind(often())(runOf(definition, PRINTER))).toEqual({ file: expect.any(String) });
   });
-  test('for a printer: a page that cannot be converted is named, and asked for once', async () => {
+  test('for a printer: a conversion that fails is tried again, and the page is only named in the end', async () => {
     const definition = await stored(model());
+    const asked = () => rendered.filter(({ title }) => title === 'Z05').length;
+    // The renderer answers the same when Ghostscript was killed once.
+    render = (title) => (title === 'Z05' && asked() === 1 ? new Response('{}', { status: 422 }) : null);
+    expect(await atlasKind(often())(runOf(definition, PRINTER))).toEqual({ file: expect.any(String) });
+    expect(asked()).toBe(2);
+    rendered.length = 0;
     render = (title) => (title === 'Z05' ? new Response('{}', { status: 422 }) : null);
     expect(await failureOf(atlasKind(often())(runOf(definition, PRINTER)))).toEqual(['not-printable', 'Z05']);
-    expect(rendered.filter(({ title }) => title === 'Z05')).toHaveLength(1);
+    expect(asked()).toBe(3);
   });
   test('one file for each entity: no other page, one archive, one line in the audit', async () => {
     const definition = await stored(model());
