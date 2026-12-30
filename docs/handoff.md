@@ -107,6 +107,7 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 - Une infographie de plus de 50 000 valeurs, une fois migrée, peut être refusée. Une édition ne peut pas être supprimée.
 - Une page très chargée (environ 350 000 traits) approche les 60 s d'export ; un SVG trop lourd est refusé après 40 s.
 - La vignette d'une série laisse les cartes vides.
+- Sur une machine sans carte graphique, une carte en densité de points met plusieurs secondes à s'afficher : des milliers de points à peindre. Vu sur les machines de la CI, pas mesuré ailleurs.
 - Une personne qui n'a jamais ouvert MapStudio ne peut pas recevoir un transfert.
 - Après un déploiement, les onglets ouverts sur l'ancienne version sont à recharger.
 - Sous forte charge, quelques essais dépassent leur délai en local (`useBlockData`, `protection`, `purge`, `named-versions`).

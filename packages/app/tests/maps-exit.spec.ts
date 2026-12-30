@@ -80,9 +80,11 @@ async function shownIn(page: Page): Promise<string> {
   await expect(picture(page)).toHaveCount(1, { timeout: 60_000 });
   await page.getByRole('button', { name: /^Taille réelle/ }).click();
   await page.mouse.move(0, 0);
-  return (await page.locator('[data-block="nord"]').screenshot({ animations: 'disabled' })).toString(
-    'base64',
-  );
+  // Without a graphics card, a page paints thousands of dots in more seconds than a gesture may take.
+  const seen = await page
+    .locator('[data-block="nord"]')
+    .screenshot({ animations: 'disabled', timeout: 30_000 });
+  return seen.toString('base64');
 }
 async function pick(page: Page, label: string, option: string) {
   const field = settings(page).getByRole('combobox', { name: new RegExp(`(^| )${label}$`) });
