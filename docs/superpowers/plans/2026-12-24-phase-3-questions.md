@@ -1,6 +1,6 @@
 # Phase 3 : questions, risques et points non couverts
 
-Chaque question a un choix provisoire, déjà appliqué dans `plan.md`. Le travail peut donc avancer sans réponse. La dernière colonne dit la conséquence du choix, ou ce qu'une autre réponse obligerait à refaire.
+Chaque question a un choix provisoire, déjà appliqué dans le [plan](2026-12-24-phase-3.md). Le travail peut donc avancer sans réponse. La dernière colonne dit la conséquence du choix, ou ce qu'une autre réponse obligerait à refaire.
 
 ## 1. À trancher en premier
 

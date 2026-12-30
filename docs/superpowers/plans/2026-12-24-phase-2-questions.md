@@ -1,6 +1,6 @@
 # Phase 2 : questions, risques et points non couverts
 
-Chaque question a un choix provisoire, déjà appliqué dans `plan.md`. Le travail peut donc avancer sans réponse. La colonne « Coût d'un changement » dit ce qu'une autre réponse obligerait à refaire.
+Chaque question a un choix provisoire, déjà appliqué dans le [plan](2026-12-24-phase-2.md). Le travail peut donc avancer sans réponse. La colonne « Coût d'un changement » dit ce qu'une autre réponse obligerait à refaire.
 
 ## 1. À trancher en premier
 

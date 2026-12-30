@@ -67,6 +67,8 @@ pnpm install --frozen-lockfile
 node scripts/setup-hooks.mjs
 ```
 
+Il faut aussi une liste de termes interdits et, pour les essais de base, un PostgreSQL : voir « [Préparer sa machine](docs/handoff.md#préparer-sa-machine) ».
+
 Contrôles : `pnpm lint`, `pnpm types`, `pnpm test` et `node --test scripts/*.test.mjs`.
 
 Essais dans un navigateur, avec un Portal simulé :

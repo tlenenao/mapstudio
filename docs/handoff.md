@@ -16,26 +16,36 @@
 
 | Secret | Rôle | Sans lui |
 | --- | --- | --- |
-| `FORBIDDEN_TERMS` | termes à ne jamais publier, un par ligne ; en local, `FORBIDDEN_TERMS_FILE` | la garde ne cherche aucun terme |
-| `NIGHTLY_PORTAL_URL`, `NIGHTLY_REQUESTS` | contrôle de nuit sur de vraies couches publiques | rien n'est mesuré la nuit |
+| `FORBIDDEN_TERMS` | termes à ne jamais publier, un par ligne | **`guards` échoue, et plus rien ne fusionne** |
+| `NIGHTLY_PORTAL_URL`, `NIGHTLY_REQUESTS` | contrôle de nuit sur de vraies couches publiques | ce contrôle-là ne mesure rien et le dit ; `public-layers` tourne sans secret |
 | `NIGHTLY_MAPS` | contrôle de nuit des cartes, avec la branche `exits` | idem |
 | `MISTRAL_API_KEY` | campagne d'évaluation, lancée à la main | pas de mesure du modèle |
 
-4. Les travaux sont dans `.github/workflows` et utilisent `ubuntu-latest`. Ils sont écrits pour être portables vers Gitea, **mais n'y ont jamais tourné**. À adapter ou vérifier en premier : la publication des images vise `ghcr.io` (`REGISTRY` dans `ci.yml`), l'envoi de fichiers (`upload-artifact`), les déclenchements de nuit.
+4. Les travaux sont dans `.github/workflows` et utilisent `ubuntu-latest`. Ils sont écrits pour être portables vers Gitea, **mais n'y ont jamais tourné**. À adapter ou vérifier en premier : la publication des images vise `ghcr.io` (`REGISTRY` dans `ci.yml`), et la vérification qu'ils sont privés lit l'API de GitHub (`PACKAGES_API`) ; ailleurs, rien n'est publié tant que ce n'est pas adapté, l'envoi de fichiers (`upload-artifact`), les déclenchements de nuit.
 5. Si le nouveau dépôt est privé, [ADR-62](adr/0062-temporary-github-forge.md) et la section « Dépôt public et neutre » de CLAUDE.md sont à relire : c'est une décision à prendre, pas un oubli.
+
+6. Emporter l'étiquette `phase-0` (`git push --tags`). Les textes des demandes de fusion ne suivent pas, mais chaque commit de `main` porte celui de la sienne.
 
 **Hors du dépôt, à transmettre à la main**, parce que le dépôt est public : la spécification fonctionnelle et technique, et la liste des termes interdits.
 
+## Préparer sa machine
+
+La mise en route est dans le [README](../README.md#développer). Ce qui surprend :
+
+- **Les hooks refusent tout commit** sans liste de termes interdits : la mettre dans un fichier `forbidden-terms.txt`, à côté du dossier du dépôt et jamais dedans, ou donner son chemin dans `FORBIDDEN_TERMS_FILE`.
+- **Les essais de base sont sautés sans échec** si `TEST_DATABASE_URL` manque. Exemple avec un PostgreSQL local d'essai : `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres`. Lire le nombre d'essais sautés avant de croire un vert.
+- `HEAVY_LOCK`, demandé par CLAUDE.md, servait à partager une machine avec un autre projet. Sur une machine à soi, `export HEAVY_LOCK=env` lance la suite directement.
+
 ## Travaux commencés, à finir
 
-Dans cet ordre. Chacun part d'avant les derniers commits de `main` : le joindre d'abord. Les demandes ont été fusionnées en un seul commit, donc une fusion ordinaire peut signaler de faux conflits sur des lignes déjà présentes.
+Dans cet ordre. Joindre `main` à chacun avant de continuer. Les demandes sont fusionnées en un seul commit : une fusion ordinaire peut signaler de faux conflits sur des lignes déjà présentes.
 
 | Branche | Contenu | État | Reste |
 | --- | --- | --- | --- |
-| `exits` (`51a1621d`) | cartes de l'éditeur au fichier, contrôle de nuit, atlas chronométré, parcours au clavier seul (3.9, 5.2g, 5.4c) | écrit | seconde relecture de 3.9c : rejouer trois cartes, Ctrl+Z, puis aperçu et export aussitôt ; carte vide, couleurs échangées, légende fausse et points retirés doivent faire rougir `maps-exit`. Ce fichier n'est jamais passé en entier d'un seul coup en local. Rejouer `map-editor`, `map-page`, `map-print`, `map-export` |
-| `phase-4/4.3d` (`4d024253`) | filtres ET/OU, statistique propre à une infographie | protection des petits effectifs attaquée deux fois, **acceptée à `a0c579ae`** | le dernier commit n'est **ni fini ni relu** : types et lint verts, essais non rejoués. Il corrige la relecture d'usage, détaillée plus bas |
-| `phase-4/4.4e` (`51a90d88`) | liste des blocs, repères de page | en cours, posé sur 4.3d | reprendre 4.3d, finir, relire |
-| `phase-5/atlas-zip` (`eec80bfa`) | atlas en ZIP, un PDF par entité ([ADR-58](adr/0058-atlas-mode.md)) | **essais seuls, rouges exprès** | écrire le code ; `packages/server/src/atlas/zip.ts` existe et n'est pas branché |
+| `train/exits-1` | cartes de l'éditeur au fichier, contrôle de nuit, atlas chronométré, parcours au clavier seul (3.9, 5.2g, 5.4c) | écrit | seconde relecture de 3.9c : rejouer trois cartes, Ctrl+Z, puis aperçu et export aussitôt ; carte vide, couleurs échangées, légende fausse et points retirés doivent faire rougir `maps-exit`. Ce fichier n'est jamais passé en entier d'un seul coup en local. Rejouer `map-editor`, `map-page`, `map-print`, `map-export` |
+| `phase-4/4.3d` | filtres ET/OU, statistique propre à une infographie | protection des petits effectifs attaquée deux fois, **acceptée à `a0c579ae`** | la suite n'est **ni finie ni relue** : elle corrige la relecture d'usage, détaillée plus bas |
+| `phase-4/4.4e` | liste des blocs, repères de page | en cours, posé sur 4.3d | reprendre 4.3d, finir, relire |
+| `phase-5/atlas-zip` | atlas en ZIP, un PDF par entité ([ADR-58](adr/0058-atlas-mode.md)) | **essais seuls, rouges exprès** | écrire le code ; `packages/server/src/atlas/zip.ts` existe et n'est pas branché |
 
 Relecture d'usage de 4.3d, à vérifier point par point :
 
@@ -58,9 +68,11 @@ Les documents de clôture (README, installation, essais, pilote, plan maître) n
 
 Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro libre est 79. Celles-ci les précisent. Les choix provisoires de chaque phase sont dans les fichiers `phase-N-questions.md`, à côté des plans.
 
+**Lire les plans des phases 2 à 6 comme une archive** : écrits avant le code, ils s'ouvrent sur « Brouillon » et leurs cases n'ont pas été cochées. Seul l'état du plan maître, et leur tableau « Sortie de phase », disent ce qui est fait.
+
 **Petits effectifs**
 - Un seuil par source : le plus haut de tout le catalogue publié, versions retirées comprises. Une valeur protégée n'est jamais montrée comme 0. Pas de tendance sous 30.
-- Minimum, maximum, écart type, statistique propre et filtre sont refusés dès qu'une couche du service a un seuil. Une statistique propre n'est permise que sur la couche d'un indicateur publié sans seuil, avec un seuil d'au moins 5.
+- Minimum, maximum, écart type, statistique propre et filtre sont refusés dès qu'une couche du service a un seuil. Avec 4.3d, une statistique propre n'est permise que sur la couche d'un indicateur publié sans seuil, avec un seuil d'au moins 5.
 - Atlas et séries sont refusés en entier si la donnée a un seuil. Plusieurs pages à seuil sont jugées ensemble.
 - **Limite connue :** deux adresses publiées pour les mêmes données, l'une avec seuil et l'autre sans, ne sont pas reconnues. Donner le même seuil aux deux.
 - Une édition est figée : son fichier peut être refait avec ses chiffres simples après la pose d'un seuil.
@@ -72,7 +84,7 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 - Atlas : 280 entités au plus. Série : 30 au plus, infographies séparées. Migration des séries : `0021` ; le numéro `0017` n'a jamais servi.
 
 **Assistant**
-- Éteint par défaut. Aucun texte tapé par l'auteur ne part au modèle. Une étape ne change que ce que son libellé dit. Tout texte libre du modèle porte « non vérifiée ».
+- Éteint par défaut. La demande part au modèle telle qu'elle est écrite ; les textes et les chiffres de la page n'y partent jamais ([ADR-77](adr/0077-assistant-context.md)). Une étape ne change que ce que son libellé dit. Tout texte libre du modèle porte « non vérifiée ».
 
 **Contrôles**
 - Une limite de poids ou de durée ne monte jamais. Peser comme la CI, avec les cartes : `MAP_RESOURCES=included pnpm exec vite build packages/app`, puis `node scripts/weights.mjs packages/app/dist --pending src/icons/data.json`. La planche des séries est à 0,3 Ko de sa limite.
@@ -87,6 +99,8 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 
 ## Défauts connus, acceptés
 
+- **À corriger, pas accepté :** partager une infographie n'est pas écrit dans le journal d'audit, alors que l'[ADR-59](adr/0059-service-defaults.md) le demande. Une ligne de la trace des exports garde son auteur au-delà de 12 mois.
+- Une carte de chaleur : sa place est comparée entre l'aperçu et le fichier, pas avec l'éditeur, car le faux service la dessine autrement.
 - Mesures au-dessus de leur budget indicatif : déplacement au clavier 153 ms pour 100, annulation sur 4 pages 152 pour 100, passage A4 vers A3 491 pour 300.
 - « Avancé » descend pendant le chargement des réglages d'un graphique : un clic à cet instant peut se perdre.
 - Un geste commencé juste après Ctrl+Z peut être perdu. Deux onglets, ou un rechargement, peuvent figer deux éditions.
