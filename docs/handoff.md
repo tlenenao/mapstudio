@@ -26,6 +26,17 @@
 
 **Hors du dépôt, à transmettre à la main**, parce que le dépôt est public : la spécification fonctionnelle et technique, et la liste des termes interdits.
 
+## Ce que de vrais services d'impression ont montré
+
+Le 30 décembre 2026, 17 services publics ont été essayés, sans connexion. Ceux qui répondaient ont reçu les 12 mêmes cartes (8 types de styles, étiquette, transparence, fond, plusieurs couches ; PDF et PNG ; 96 et 300 dpi) :
+
+- **10 impriment bien**, de 10.7.1 à 12.1, dont trois en 11.5 et un asynchrone : place à 0,3 mm près, bonnes couleurs, aucune couche absente. 1 à 16 s par impression.
+- 1 rend parfois des cartes vides : voir « Défauts connus ». Les 6 autres n'ont donné aucune carte, à cause de leur réseau ou de leur réglage.
+- En 10.7.1 et 10.9.1, le service ignore le rayon d'une carte de chaleur : ses taches sont plus petites qu'à l'écran.
+- **Une police absente du serveur est remplacée par Arial sans un mot** : 9 services sur 10 n'avaient pas « Noto Sans ». À installer sur le serveur d'impression de l'organisation.
+
+Non essayé : un service qui demande une connexion, et une mise en page autre que la carte seule (`MAP_ONLY`), que MapStudio n'utilise pas.
+
 ## Préparer sa machine
 
 La mise en route est dans le [README](../README.md#développer). Ce qui surprend :
@@ -77,11 +88,11 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 1. Un auteur écrit, essai rouge d'abord ; un autre agent relit et cherche à casser ; l'auteur corrige ; seconde relecture courte. Pour la protection des données, une attaque dédiée.
 2. En local, seulement les essais touchés, un navigateur à la fois. La CI joue tout.
 3. Une fusion à la fois, contrôles verts sur le commit relu, `main` verte avant et après. Si `main` est rouge, seule la réparation passe.
-4. Un essai instable se corrige par sa cause. Deux causes déjà vues : un geste lancé avant la fin de l'ouverture (attendre la demande `/model`), et un clic sur un bouton que des réglages encore en chargement déplacent.
+4. Un essai instable se corrige par sa cause. **Le 30 décembre, trois essais qui échouaient de temps en temps avaient raison** : un clic, un focus et un nouvel essai pouvaient vraiment se perdre. Deux causes déjà vues côté essais : un geste lancé avant la fin de l'ouverture (attendre la demande `/model`), et un clic sur un bouton que des réglages encore en chargement déplacent.
 
 ## Défauts connus, acceptés
 
-- **Impression par un serveur ArcGIS 10.6.1 : cartes vides ou incomplètes, sans aucune erreur.** La limite est dans ce serveur, et MapStudio ne la voit pas. Les versions 10.7.1 à 12.1 essayées impriment bien.
+- **Une carte rendue vide par le service d'impression n'est pas signalée.** Vu sur un service en 10.6.1 : 8 cartes vides ou incomplètes sur 15, sans erreur, par moments. On ne sait pas si c'est cette version ou ce serveur. Piste : avertir quand le fichier n'a aucune couche alors que l'écran en dessine.
 - Atlas pour imprimeur : rien ne dit qu'une carte ou une image s'arrête au bord de la page, sans fond perdu. L'export d'une page seule le dit. Une page à quatre cartes schématiques très chargées est refusée. Aucun imprimeur n'a vu de fichier.
 - Avant l'export, plusieurs chiffres clés sans libellé portent tous le même nom dans la liste des problèmes.
 - Le journal d'audit n'écrit ni le partage d'un style de carte, ni le retrait d'un modèle d'un groupe, ni la publication du catalogue, des habillages et des règles des couches : aucun plan ne le demande. À décider avec la protection des données. Les lignes de quota et de transfert portent le nom du compte visé.
@@ -101,7 +112,7 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 - Sur une machine sans carte graphique, une carte en densité de points met plusieurs secondes à s'afficher : des milliers de points à peindre. Vu sur les machines de la CI, pas mesuré ailleurs.
 - Une personne qui n'a jamais ouvert MapStudio ne peut pas recevoir un transfert.
 - Après un déploiement, les onglets ouverts sur l'ancienne version sont à recharger.
-- En CI, `create-map.spec.ts` (« a web map chosen with the subject… ») a échoué une fois sur douze : un clic de plus de 5 s sur une machine lente. S'il recommence, chercher la cause plutôt que relancer.
+- En CI, le clic sur « Exporter… » de `create-map.spec.ts` a dépassé 5 s une fois, sur une machine lente. S'il recommence, chercher la cause plutôt que relancer.
 - Sous forte charge, quelques essais dépassent leur délai en local (`useBlockData`, `protection`, `purge`, `named-versions`).
 
 ## Avant la mise en service, par une personne

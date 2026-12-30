@@ -1,6 +1,6 @@
 # Essais sur un vrai Portal
 
-MapStudio n'a été essayé qu'avec un Portal simulé et des couches publiques, lues sans connexion. Aucune connexion, aucune couche protégée et aucun service d'impression 11.5 n'a été essayé pour de vrai. Cette liste réunit ce que seul un vrai Portal peut trancher. Chaque ligne a une case : une personne la coche après l'avoir vu, jamais un programme.
+MapStudio n'a été essayé qu'avec un Portal simulé et des couches publiques, lues sans connexion. Dix services d'impression publics, dont trois en 11.5, ont imprimé ses cartes ([résultats](handoff.md#ce-que-de-vrais-services-dimpression-ont-montré)). Aucune connexion, aucune couche protégée et aucune impression avec le jeton d'une personne n'a été essayée pour de vrai. Cette liste réunit ce que seul un vrai Portal peut trancher. Chaque ligne a une case : une personne la coche après l'avoir vu, jamais un programme.
 
 **Ne jamais envoyer de mot de passe, de secret d'application, de code ni de jeton.** L'identifiant de l'application n'est pas un secret. Les réponses du script contiennent des adresses de serveurs : ne pas les publier.
 
@@ -124,7 +124,7 @@ Garder le journal ouvert pendant ces essais. *Attendu partout : aucun jeton, cod
 
 | Fait | Geste | Résultat attendu |
 | --- | --- | --- |
-| [ ] | Exporter une page A4 avec cette carte | Moins de 15 secondes ; la carte est la même qu'à l'écran : cadrage, couleurs, étiquettes |
+| [ ] | Exporter une page A4 avec cette carte | Moins de 15 secondes ; la carte est la même qu'à l'écran : cadrage, couleurs, étiquettes et leur police. En Arial, la police demandée manque sur le serveur d'impression |
 | [ ] | Exporter la page en A3 pour l'imprimeur | Moins de 60 secondes ; traits et textes nets |
 | [ ] | Même export avec une couche protégée dans la carte | Elle est bien dans le PDF |
 | [ ] | Arrêter le service d'impression, puis exporter | Un message qui dit que la carte n'a pas été faite ; jamais de page sans carte sans le dire |
