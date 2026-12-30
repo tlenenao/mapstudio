@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import {
   type AtlasPrint,
   type ComposeRequest,
+  type ComputedBlock,
   type ComputedDocument,
   type Definition,
   type Indicator,
@@ -41,6 +42,9 @@ describeWithDatabase('the atlas of a page', () => {
   let warned: object[];
   let problems: { block: string; kind: string; detail: string }[];
   let rendered: ComputedDocument[];
+  let outputs: string[];
+  /** On each page. */
+  let blocks: ComputedBlock[];
   let render: (title: string) => Response | null;
   let thresholds: { layer: string; threshold: number }[];
   let indicators: Indicator[];
@@ -64,6 +68,7 @@ describeWithDatabase('the atlas of a page', () => {
   beforeEach(() => {
     layers = layersOf();
     [composed, joined, steps, warned, problems, thresholds, rendered] = [[], [], [], [], [], [], []];
+    [outputs, blocks] = [[], []];
     [indicators, hidden] = [[LOCATED], []];
     render = () => null;
     vi.stubGlobal('fetch', layers.fetch);
@@ -112,6 +117,7 @@ describeWithDatabase('the atlas of a page', () => {
       if (url.pathname === '/render') {
         const { title } = sent.document;
         rendered.push(sent.document);
+        outputs.push(sent.output);
         const file = `[${title}]`;
         return (
           render(title) ?? new Response(file, { headers: { 'content-length': `${Buffer.byteLength(file)}` } })
@@ -132,7 +138,13 @@ describeWithDatabase('the atlas of a page', () => {
         document: {
           ...{ version: 1, title: entity?.code ?? 'service', language: 'fr', bleed: 0, theme, metadata },
           files: [],
-          pages: [{ title: 'Page 1', format: 'a4-portrait', blocks: (maps?.seen ?? []).map(blankMap) }],
+          pages: [
+            {
+              title: 'Page 1',
+              format: 'a4-portrait',
+              blocks: [...(maps?.seen ?? []).map(blankMap), ...blocks],
+            },
+          ],
         },
       });
     }) as unknown as typeof fetch,
@@ -560,6 +572,55 @@ describeWithDatabase('the atlas of a page', () => {
     return Buffer.concat(rows.map(({ bytes }) => bytes));
   };
   const namesIn = (zip: Buffer) => zip.toString().match(/\d{3}-[^\0[]*?\.pdf(?=\[)/g);
+  const heading = (tag: 'h1' | 'h2', id: string): ComputedBlock => ({
+    ...{ id, rect: { x: 10, y: 10, width: 100, height: 20 }, rotation: 0, alt: null },
+    content: {
+      kind: 'text',
+      paragraphs: [
+        {
+          ...{ tag, y: 0, height: 5, key: 'k' },
+          style: { family: 'Source Sans 3', size: 10, lineHeight: 1.4, weight: 400, color: '#112233' },
+          lines: [{ runs: [{ text: 'Vélos' }], x: 0, width: 30, baseline: 4, wordSpacing: 0 }],
+        },
+      ],
+    },
+  });
+  const ACCESSIBLE = { pdf: 'pdf-accessible' };
+  test('for screen readers: every page is, in one file or in an archive', async () => {
+    const definition = await stored(model());
+    blocks = [heading('h1', 'title')];
+    await atlasKind(deps())(runOf(definition, ACCESSIBLE));
+    // A cover, a summary, three entities, an index.
+    expect(outputs).toEqual(Array.from({ length: 6 }, () => 'pdf-accessible'));
+    expect(joined).toHaveLength(1);
+    outputs = [];
+    await atlasKind(deps())(runOf(definition, { ...ACCESSIBLE, ...ZIP }));
+    expect(outputs).toEqual(Array.from({ length: 3 }, () => 'pdf-accessible'));
+    const traces = [{ output: 'pdf-accessible' }, { output: 'zip' }];
+    expect((await pool.query('select output from exports order by output')).rows).toEqual(traces);
+    expect((await pool.query('select detail from audit')).rows.map(({ detail }) => detail)).toMatchObject(
+      traces,
+    );
+  });
+  test('for screen readers: what they would not be told stops the atlas, with the checks of an export', async () => {
+    const definition = await stored(model());
+    const failure = (more: object = {}) =>
+      failureOf(atlasKind(deps())(runOf(definition, { ...ZIP, ...more })));
+    for (const [some, reason] of [
+      [[], 'nothing-to-read'],
+      [[heading('h2', 'early'), heading('h1', 'title')], 'title-order'],
+      [
+        [heading('h1', 'title'), { ...blankMap({ block: 'image' }), alt: ' ' } as ComputedBlock],
+        'missing-alt',
+      ],
+    ] as const) {
+      [blocks, warned] = [[...some], []];
+      expect(await failure(ACCESSIBLE)).toEqual(['not-accessible', expect.any(String)]);
+      expect(warned).toMatchObject([{ reason }]);
+      // Nothing of it stops an ordinary PDF.
+      expect(await failure()).toBe('no error');
+    }
+  });
   test('one file for each entity: no other page, one archive, one line in the audit', async () => {
     const definition = await stored(model());
     const run = runOf(definition, ZIP);

@@ -49,10 +49,10 @@ async function saved(world: World, definition = model()): Promise<string> {
   return (await made.json()).id;
 }
 /** The agreement of the author, without a screen. */
-async function launched(world: World, output?: 'zip'): Promise<string> {
+async function launched(world: World, more: object = {}): Promise<string> {
   const plan = { kind: 'atlas', definition: await saved(world), revision: 1, level: 'zone', order: 'name' };
   const made = await world.ask('demo', 'POST', '/api/jobs', {
-    ...{ ...plan, ...(output && { output }) },
+    ...{ ...plan, ...more },
     codes: REPAIRS.map(([code]) => code),
   });
   expect(made.status).toBe(201);
@@ -159,8 +159,43 @@ test('from the screen to the PDF: every page says what is true of its entity', a
   for (const { tablename } of tables)
     expect(JSON.stringify(await world.query(`select t::text from "${tablename}" t`))).not.toMatch(secret);
 });
+test('for screen readers: the joined file is PDF/UA-1 and PDF/A-2u, by veraPDF, with its summary and bookmarks', async ({
+  world,
+}) => {
+  const job = await launched(world, { pdf: 'pdf-accessible' });
+  expect(await endOf(world, job)).toEqual({ state: 'done', failure: null, done: 6 });
+  expect(await leftIn(world)).toEqual(WHOLE);
+  const [{ id, output }] = await world.query('select id, output from files');
+  expect(output).toBe('pdf-accessible');
+  const file = Buffer.from(await (await world.ask('demo', 'GET', `/api/files/${id}`)).arrayBuffer());
+  const checks = (name: string) =>
+    import(new URL(`../../../../scripts/pdf-checks/${name}.mjs`, import.meta.url).href);
+  const { readBookmarks, readPages } = await checks('tags');
+  const pages: { role: string; text: string }[][] = await readPages(file);
+  const names = ['Amber', 'Cobalt', 'Émeraude', 'Indigo', 'Ochre', 'Slate'];
+  const headings = pages.map((tags) => tags.find(({ role }) => role === 'H1')?.text);
+  const titles = ['Vélos', 'Sommaire', ...names.map((name) => `Les réparations — ${name}`), 'Index'];
+  expect(headings).toEqual(titles);
+  expect(await readBookmarks(file)).toEqual(titles.map((title, i) => ({ title, page: i + 1 })));
+  // The lists are tables with headers.
+  for (const at of [1, 8]) expect(pages[at]?.filter(({ role }) => role === 'TH')).toHaveLength(2);
+  const { validate } = await checks('verapdf');
+  const folder = mkdtempSync(join(tmpdir(), 'atlas-'));
+  try {
+    const path = join(folder, 'atlas.pdf');
+    writeFileSync(path, file);
+    for (const flavour of ['ua1', '2u'])
+      expect(validate([path], flavour)).toEqual([{ file: path, compliant: true, broken: [] }]);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
 test('one PDF for each entity, taken out of the archive by another program', async ({ world }) => {
-  expect(await endOf(world, await launched(world, 'zip'))).toEqual({ state: 'done', failure: null, done: 6 });
+  expect(await endOf(world, await launched(world, { output: 'zip' }))).toEqual({
+    state: 'done',
+    failure: null,
+    done: 6,
+  });
   expect(await leftIn(world)).toEqual(WHOLE);
   expect(world.rendered).not.toContain('/join');
   const [{ id }] = await world.query('select id from files');
