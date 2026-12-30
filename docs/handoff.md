@@ -18,10 +18,10 @@
 | --- | --- | --- |
 | `FORBIDDEN_TERMS` | termes à ne jamais publier, un par ligne | **`guards` échoue, et plus rien ne fusionne** |
 | `NIGHTLY_PORTAL_URL`, `NIGHTLY_REQUESTS` | contrôle de nuit sur de vraies couches publiques | ce contrôle-là ne mesure rien et le dit ; `public-layers` tourne sans secret |
-| `NIGHTLY_MAPS` | contrôle de nuit des cartes, avec la branche `exits` | idem |
+| `NIGHTLY_MAPS` | contrôle de nuit des cartes sur le vrai service d'impression ; jamais créé à ce jour | idem |
 | `MISTRAL_API_KEY` | campagne d'évaluation, lancée à la main | pas de mesure du modèle |
 
-4. Les travaux sont dans `.github/workflows` et utilisent `ubuntu-latest`. Ils sont écrits pour être portables vers Gitea, **mais n'y ont jamais tourné**. À adapter ou vérifier en premier : la publication des images vise `ghcr.io` (`REGISTRY` dans `ci.yml`), et la vérification qu'ils sont privés lit l'API de GitHub (`PACKAGES_API`) ; ailleurs, rien n'est publié tant que ce n'est pas adapté, l'envoi de fichiers (`upload-artifact`), les déclenchements de nuit.
+4. Les travaux sont dans `.github/workflows` et utilisent `ubuntu-latest`. Ils sont écrits pour être portables vers Gitea, **mais n'y ont jamais tourné**. À vérifier en premier : la publication des images, l'envoi de fichiers (`upload-artifact`) et les déclenchements de nuit. La publication vise `ghcr.io` (`REGISTRY` dans `ci.yml`), et la vérification que les images sont privées lit l'API de GitHub (`PACKAGES_API`) : ailleurs, rien n'est publié tant que ces deux points ne sont pas adaptés.
 5. Si le nouveau dépôt est privé, [ADR-62](adr/0062-temporary-github-forge.md) et la section « Dépôt public et neutre » de CLAUDE.md sont à relire : c'est une décision à prendre, pas un oubli.
 
 6. Emporter l'étiquette `phase-0` (`git push --tags`). Les textes des demandes de fusion ne suivent pas, mais chaque commit de `main` porte celui de la sienne.
@@ -33,7 +33,7 @@
 La mise en route est dans le [README](../README.md#développer). Ce qui surprend :
 
 - **Les hooks refusent tout commit** sans liste de termes interdits : la mettre dans un fichier `forbidden-terms.txt`, à côté du dossier du dépôt et jamais dedans, ou donner son chemin dans `FORBIDDEN_TERMS_FILE`.
-- **Les essais de base sont sautés sans échec** si `TEST_DATABASE_URL` manque. Exemple avec un PostgreSQL local d'essai : `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres`. Lire le nombre d'essais sautés avant de croire un vert.
+- **Les essais de base sont sautés sans échec** si `TEST_DATABASE_URL` manque. Prendre PostgreSQL 19, comme `deploy/compose.yaml`. Exemple avec un serveur local d'essai : `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres`. Lire le nombre d'essais sautés avant de croire un vert.
 - `HEAVY_LOCK`, demandé par CLAUDE.md, servait à partager une machine avec un autre projet. Sur une machine à soi, `export HEAVY_LOCK=env` lance la suite directement.
 
 ## Travaux commencés, à finir
@@ -42,7 +42,6 @@ Dans cet ordre. Joindre `main` à chacun avant de continuer. Les demandes sont f
 
 | Branche | Contenu | État | Reste |
 | --- | --- | --- | --- |
-| `train/exits-1` | cartes de l'éditeur au fichier, contrôle de nuit, atlas chronométré, parcours au clavier seul (3.9, 5.2g, 5.4c) | écrit | seconde relecture de 3.9c : rejouer trois cartes, Ctrl+Z, puis aperçu et export aussitôt ; carte vide, couleurs échangées, légende fausse et points retirés doivent faire rougir `maps-exit`. Ce fichier n'est jamais passé en entier d'un seul coup en local. Rejouer `map-editor`, `map-page`, `map-print`, `map-export` |
 | `phase-4/4.3d` | filtres ET/OU, statistique propre à une infographie | protection des petits effectifs attaquée deux fois, **acceptée à `a0c579ae`** | la suite n'est **ni finie ni relue** : elle corrige la relecture d'usage, détaillée plus bas |
 | `phase-4/4.4e` | liste des blocs, repères de page | en cours, posé sur 4.3d | reprendre 4.3d, finir, relire |
 | `phase-5/atlas-zip` | atlas en ZIP, un PDF par entité ([ADR-58](adr/0058-atlas-mode.md)) | **essais seuls, rouges exprès** | écrire le code ; `packages/server/src/atlas/zip.ts` existe et n'est pas branché |
@@ -99,7 +98,8 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 
 ## Défauts connus, acceptés
 
-- **À corriger, pas accepté :** partager une infographie n'est pas écrit dans le journal d'audit, alors que l'[ADR-59](adr/0059-service-defaults.md) le demande. Une ligne de la trace des exports garde son auteur au-delà de 12 mois.
+- Le journal d'audit n'écrit ni le partage d'un style de carte, ni le retrait d'un modèle d'un groupe, ni la publication du catalogue, des habillages et des règles des couches : aucun plan ne le demande. À décider avec la protection des données. Les lignes de quota et de transfert portent le nom du compte visé.
+- Cartes : une seule bande fausse entre deux repères de l'échelle d'une carte de chaleur ne fait pas rougir `maps-exit` ; les libellés de la légende n'y sont contrôlés que dans le parcours au clavier.
 - Une carte de chaleur : sa place est comparée entre l'aperçu et le fichier, pas avec l'éditeur, car le faux service la dessine autrement.
 - Mesures au-dessus de leur budget indicatif : déplacement au clavier 153 ms pour 100, annulation sur 4 pages 152 pour 100, passage A4 vers A3 491 pour 300.
 - « Avancé » descend pendant le chargement des réglages d'un graphique : un clic à cet instant peut se perdre.

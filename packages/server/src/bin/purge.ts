@@ -34,6 +34,7 @@ export type PurgeCount = {
   jobs: number;
   notifications: number;
   audit: number;
+  exports: number;
   images: number;
   marked: number;
   unmarked: number;
@@ -212,7 +213,7 @@ async function purgeAt(
 ): Promise<PurgeCount> {
   const count: PurgeCount = {
     ...{ infographics: 0, kept: 0, models: 0, series: 0, files: 0, jobs: 0, notifications: 0, audit: 0 },
-    ...{ images: 0, marked: 0, unmarked: 0 },
+    ...{ exports: 0, images: 0, marked: 0, unmarked: 0 },
   };
 
   // Its versions, its history, its lock and the trace of its exports go with it.
@@ -313,13 +314,22 @@ async function purgeAt(
     }
   }
 
+  // Both say who did what. Nothing reads a trace of an export this old: its copy went after 90 days, those of today are
+  // counted in the audit, and an edition has its own row.
+  const yearAgo = new Date(date);
+  yearAgo.setUTCMonth(yearAgo.getUTCMonth() - AUDIT_MONTHS);
   async function audit() {
-    const limit = new Date(date);
-    limit.setUTCMonth(limit.getUTCMonth() - AUDIT_MONTHS);
-    const old = db.selectFrom('audit').select('id').where('at', '<=', limit).orderBy('id').limit(BATCH);
+    const old = db.selectFrom('audit').select('id').where('at', '<=', yearAgo).orderBy('id').limit(BATCH);
     for (let gone = BATCH; gone > 0; count.audit += gone) {
       signal?.throwIfAborted();
       gone = await changed(db.deleteFrom('audit').where('id', 'in', old));
+    }
+  }
+  async function exports() {
+    const old = db.selectFrom('exports').select('id').where('created_at', '<=', yearAgo).limit(BATCH);
+    for (let gone = BATCH; gone > 0; count.exports += gone) {
+      signal?.throwIfAborted();
+      gone = await changed(db.deleteFrom('exports').where('id', 'in', old));
     }
   }
 
@@ -361,6 +371,7 @@ async function purgeAt(
     jobs,
     notifications,
     audit,
+    exports,
     images,
   })) {
     try {

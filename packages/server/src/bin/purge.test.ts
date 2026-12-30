@@ -26,6 +26,7 @@ const NOTHING = {
   jobs: 0,
   notifications: 0,
   audit: 0,
+  exports: 0,
   images: 0,
   marked: 0,
   unmarked: 0,
@@ -219,6 +220,18 @@ describeWithDatabase('the purge', () => {
     await add(3, '2025-01-15T10:01:00Z');
     expect(await run()).toEqual({ ...NOTHING, audit: 250 });
     expect(await database.selectFrom('audit').select('id').execute()).toHaveLength(3);
+  });
+
+  test('the trace of the exports, which names who made them, goes after 12 months too', async () => {
+    const id = idOf(await open(amber));
+    const add = (count: number, date: string) =>
+      sql`insert into exports (id, definition_id, output, author, revision, sha256, created_at)
+        select gen_random_uuid(), ${id}::uuid, 'pdf', 'amber', 1, '', ${date}::timestamptz
+        from generate_series(1, ${count}::int)`.execute(database);
+    await add(250, '2024-12-15T10:00:00Z');
+    await add(3, '2025-01-15T10:01:00Z');
+    expect(await run()).toEqual({ ...NOTHING, exports: 250 });
+    expect(await database.selectFrom('exports').select('id').execute()).toHaveLength(3);
   });
 
   test('an image just sent is kept for 30 days, even if nothing refers to it', async () => {
