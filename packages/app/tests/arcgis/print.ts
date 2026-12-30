@@ -425,7 +425,8 @@ function draw(symbol: MapSymbol, parts: Point[][], geometryType: Layer['geometry
 }
 type Reader = (by: { field?: unknown; normalizationField?: unknown }) => (row: Row) => number | null;
 // The published formula of the SDK, a quartic kernel. Its density is that of a pixel of 96 dpi: compared with a view of
-// the SDK, never with a real service. ponytail: cells of 2 such pixels, whose joints show at other sizes. The real service sends a picture.
+// the SDK. ponytail: cells of 2 such pixels, whose joints show at other sizes. The real service sends a picture.
+// Real services, 11.4 to 12.1: a radius of 18 spreads over 24 points, with the density of 24 pixels.
 function heatmap(
   renderer: Renderer,
   features: readonly Feature[],
@@ -451,15 +452,16 @@ function heatmap(
   if (!(radius > 0 && maxDensity > 0) || renderer.referenceScale)
     refuse('a heat without a radius or a density');
   const CELL = 1.5;
+  const reach = radius / 0.75;
   const weight = renderer.field ? reader({ field: renderer.field }) : () => 1;
   const cells = new Map<string, number>();
   for (const { attributes, geometry } of features) {
     const [x, y] = place(partsOf(geometry)[0]?.[0] as Point);
-    for (let i = Math.floor((x - radius) / CELL); i * CELL < x + radius; i++)
-      for (let j = Math.floor((y - radius) / CELL); j * CELL < y + radius; j++) {
-        const near = 1 - (((i + 0.5) * CELL - x) ** 2 + ((j + 0.5) * CELL - y) ** 2) / radius ** 2;
+    for (let i = Math.floor((x - reach) / CELL); i * CELL < x + reach; i++)
+      for (let j = Math.floor((y - reach) / CELL); j * CELL < y + reach; j++) {
+        const near = 1 - (((i + 0.5) * CELL - x) ** 2 + ((j + 0.5) * CELL - y) ** 2) / reach ** 2;
         if (near <= 0) continue;
-        const density = ((weight(attributes) ?? 0) * 3 * near ** 2) / (Math.PI * (radius / 0.75) ** 2);
+        const density = ((weight(attributes) ?? 0) * 3 * near ** 2) / (Math.PI * reach ** 2);
         cells.set(`${i} ${j}`, (cells.get(`${i} ${j}`) ?? 0) + density);
       }
   }

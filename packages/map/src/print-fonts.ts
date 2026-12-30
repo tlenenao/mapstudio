@@ -1,12 +1,14 @@
-import { readable } from './print-size.ts';
+import { readable, unpacked } from './print-size.ts';
 
-/** The fonts inside a PDF, when their names can be read without unpacking it. Null: nothing can be said. */
-export function fontsOf(pdf: Uint8Array): string[] | null {
+/** The fonts inside a PDF. Null: another file, or too large to be read. */
+export async function fontsOf(pdf: Uint8Array): Promise<string[] | null> {
   const text = readable(pdf);
-  // Its objects may be packed together: a font there would not be seen.
-  if (!text.startsWith('%PDF-') || /\/ObjStm\b/.test(text)) return null;
+  if (!text.startsWith('%PDF-')) return null;
+  // The print services pack their objects together.
+  const parts = await unpacked(pdf, text);
+  if (parts === null) return null;
   const found = new Set<string>();
-  for (const [descriptor] of text.matchAll(/<<(?:[^<>]|<[\da-fA-F\s]*>)*>>/g)) {
+  for (const [descriptor] of [text, ...parts].join('\n').matchAll(/<<(?:[^<>]|<[\da-fA-F\s]*>)*>>/g)) {
     const [, name] = /\/FontName\s*\/([^\s/<>[\]()]+)/.exec(descriptor) ?? [];
     if (!name || !/\/FontFile[23]?\b/.test(descriptor)) continue;
     // `ABCDEF+Name`: a part of its characters.
