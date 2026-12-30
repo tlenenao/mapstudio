@@ -27,6 +27,8 @@ Toutes les commandes se lancent depuis la racine du dépôt. Avant d'installer, 
    node scripts/smoke.mjs
    ```
 
+   Juste après, `ps` peut afficher « unhealthy » : attendre une minute ou deux.
+
 6. **Publier par un proxy inverse** en HTTPS (section suivante). Sans HTTPS, le navigateur refuse la connexion au Portal, sauf sur la machine même, à `http://127.0.0.1:21000`.
 7. **Remplir le catalogue** : se connecter avec un membre d'un des groupes, ouvrir « Gérer le catalogue » dans la bibliothèque, créer un sujet, puis un indicateur, qu'un essai lit avant sa publication. Recharger la page : « Nouvelle infographie » propose alors ce sujet.
 
@@ -141,7 +143,7 @@ L'image se construit par défaut **sans les cartes** (`MAP_RESOURCES=absent`), e
 
 Pour les avoir, mettre `MAP_RESOURCES=included` dans `deploy/.env`, puis construire l'image ici, avec `up --build`. **En choisissant `included`, vous téléchargez `@arcgis/core` et le mettez dans votre image sous votre propre accord-cadre avec Esri, dont vous acceptez les conditions** ; vous acceptez aussi la licence d'amCharts, qui vient avec. Ne transmettez cette image à personne sans avoir vérifié que votre accord le permet. Les mentions sont dans `/usr/share/doc/mapstudio/licenses.txt`, et aussi sous `/sdk/LICENSE.md` pour Esri et `/sdk/amcharts5/LICENSE` pour amCharts. L'image pèse une cinquantaine de mégaoctets de plus et demande quelques minutes de construction de plus. Les caractères des étiquettes, dessinés à partir de Noto Sans, demandent aussi, pendant la construction seulement, l'image de Playwright (plusieurs gigaoctets) et l'accès à `raw.githubusercontent.com` ; leur licence est sous `/glyphs/LICENSE`. Prévoir 1,5 Go de mémoire libre pour la construire.
 
-**Non vérifié** : aucune carte n'a encore été imprimée par un vrai service ArcGIS 11.5. Les essais utilisent un faux service, qui place lui-même les points d'une densité et dessine la carte de chaleur. Avant d'ouvrir les cartes à tous, exporter une carte de chaque type de style, et la comparer à l'écran.
+**Non vérifié** : aucune carte n'a encore été imprimée par un service qui demande une connexion. Dix services publics, dont trois en 11.5, ont imprimé les cartes d'essai ([résultats](../docs/handoff.md#ce-que-de-vrais-services-dimpression-ont-montré)). Les essais de la CI, eux, utilisent un faux service, qui place lui-même les points d'une densité et dessine la carte de chaleur. Avant d'ouvrir les cartes à tous, exporter une carte de chaque type de style, et la comparer à l'écran.
 
 ## Catalogue
 
@@ -499,9 +501,12 @@ sh deploy/backup.sh /sauvegardes/mapstudio/avant-mise-a-jour
 Puis prendre la nouvelle version du dépôt, garder `deploy/.env`, y ajouter les variables nouvelles de `.env.example`, et reconstruire. Noter d'abord le commit présent, `git rev-parse HEAD` : le retour arrière en a besoin.
 
 ```sh
+git switch main    # après un retour arrière, le dépôt n'est plus sur une branche
 git pull
 docker compose -f deploy/compose.yaml up --build --detach
 ```
+
+Si le dépôt a changé d'hébergeur, donner d'abord sa nouvelle adresse : `git remote set-url origin <adresse>`.
 
 Après chaque montée de version, depuis un poste qui a Node (version de `.nvmrc`) et qui passe par la même adresse que les personnes :
 

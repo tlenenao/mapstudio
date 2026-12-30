@@ -1,6 +1,6 @@
 # MapStudio : plan maître, phases 0 à 6
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Ce fichier fixe les phases, tâches, dépendances et critères de sortie. Seul le plan détaillé de la phase en cours est écrit (ADR-19).
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Ce fichier fixe les phases, tâches, dépendances et critères de sortie. Les plans détaillés des phases sont écrits, à lire comme une archive (ADR-19).
 
 **Goal:** une application web autonome qui produit en quelques minutes une infographie à partir de couches ArcGIS Enterprise 11.5 et l'exporte en qualité d'impression.
 
@@ -24,7 +24,7 @@
 - Une tâche = un sous-agent neuf, un worktree, une branche `phase-N/<id>`, une base `mapstudio_<id>`, une plage de 10 ports à partir de `21000 + 10 × voie` (sous la plage éphémère de Linux).
 - Deux tâches de même **zone** ne tournent jamais ensemble.
 - Voies = min((cœurs − 2) ÷ 2 ; (mémoire libre en Go − 4) ÷ 3), arrondi à l'inférieur, borné à [1 ; 6], recalculé à chaque phase. Sur une machine partagée, le quota accordé par les travaux prioritaires est un plafond supplémentaire.
-- Fin de phase : critère de sortie mesuré, étiquette `phase-N` sur une `main` verte, bilan publié, puis phase suivante sans arrêt (ADR-67). Les critères qui exigent une personne restent ouverts jusqu'à la recette finale.
+- Fin de phase : critère de sortie mesuré, étiquette `phase-N` sur une `main` verte (seule `phase-0` a été posée), bilan publié, puis phase suivante sans arrêt (ADR-67). Les critères qui exigent une personne restent ouverts jusqu'à la recette finale.
 
 L'état de chaque tâche des phases 2 à 6 est à la fin : « [État au 30 décembre 2026](#état-au-30-décembre-2026) ».
 
@@ -94,7 +94,7 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 | 3.7 | Fonds, ajout de couches, étiquettes, JSON expert validé ; fichier de caractères des étiquettes hébergé (`config.fontsUrl`) et signalé s'il manque. **Droit de le redistribuer non établi** : ni dans le dépôt ni dans une image avant confirmation, sinon autre source (ADR-71) | 3.4, 3.5 | app/map |
 | 3.8 | Impression MAP_ONLY, cache, aperçu d'impression | 3.3, 3.6 | map/print |
 
-**État (2026-12-26) :** les 8 types de style, de l'éditeur au PDF, sont comparés en CI contre un faux service (`maps-exit.spec.ts`). Vrai service 11.5 : **non vérifié**, en attente du contrôle de nuit (`scripts/nightly-maps.mjs`, secret `NIGHTLY_MAPS`), puis d'une personne.
+**État (2026-12-30) :** les 8 types de style, de l'éditeur au PDF, sont comparés en CI contre un faux service (`maps-exit.spec.ts`). Dix services d'impression publics, dont trois en 11.5, ont été essayés sans connexion. Service d'impression de l'organisation : **non vérifié**.
 
 ## Phase 4 : vie des infographies (I4)
 
@@ -144,10 +144,12 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 
 ## État au 30 décembre 2026
 
-« Fait » veut dire : fusionné dans `main`, contrôlé par la CI. Rien ici ne remplace l'avis d'une personne. **Aucune des phases 2 à 6 n'est close** : chacune attend au moins un critère humain. Ce qui reste à faire, dans l'ordre, est dans « [Reprendre le projet](../../handoff.md) ».
+« Fait » veut dire : fusionné dans `main`, contrôlé par la CI. Rien ici ne remplace l'avis d'une personne. **Aucune des phases 1 à 6 n'est close** : chacune attend au moins un critère humain. Ce qui reste à faire, dans l'ordre, est dans « [Reprendre le projet](../../handoff.md) ».
 
 | Tâche | État |
 | --- | --- |
+| Phase 1 | Tâches faites |
+| Sortie de la phase 1 | **Ouverte** : PDF/X accepté par un imprimeur, page réelle sur le Portal cible, poste type, audit |
 | 2.1 à 2.13 | Faites. Le seuil de protection (2.9) attend la relecture d'une personne |
 | Sortie de la phase 2 | **Ouverte** : 4 infographies sur 5 publiables, gabarits et mots-clés relus |
 | 3.1 à 3.8 | Faites, contre un faux service, puis essayées sur 10 services d'impression publics sans connexion, versions 10.7.1 à 12.1 |

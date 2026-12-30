@@ -58,7 +58,7 @@ L'état de chaque tâche est dans le [plan maître](docs/superpowers/plans/2026-
 
 Pour reprendre le projet : [où il en est et ce qui reste](docs/handoff.md). Les règles du projet sont dans [CLAUDE.md](CLAUDE.md), les décisions dans [docs/adr](docs/adr/README.md).
 
-Sous Linux ou WSL, décompresser la version de Node écrite dans `.nvmrc` pour que `.tools/node/bin/node` existe (`tar --strip-components=1`). Elle doit venir en premier dans `PATH` : un Node plus ancien fait échouer des tests. pnpm, à la version figée, va aussi dans `.tools/` :
+Sous Linux ou WSL, prendre sur [nodejs.org/dist](https://nodejs.org/dist/) la version de Node écrite dans `.nvmrc` (archive `linux-x64.tar.xz`), et la décompresser pour que `.tools/node/bin/node` existe (`tar --strip-components=1`). Elle doit venir en premier dans `PATH` : un Node plus ancien fait échouer des tests. pnpm, à la version figée, va aussi dans `.tools/` :
 
 ```sh
 export PATH="$PWD/.tools/node/bin:$PWD/.tools/node_modules/.bin:$PATH"
@@ -78,3 +78,5 @@ PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install chromium
 pnpm exec vite build packages/app
 LANE=0 pnpm exec playwright test
 ```
+
+Sur un Linux neuf, `pnpm exec playwright install-deps chromium` installe d'abord les bibliothèques du système (droits d'administration).
