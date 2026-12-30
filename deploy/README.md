@@ -258,7 +258,7 @@ Une infographie supprimée reste 30 jours à la corbeille, où seule la personne
 | Un travail long terminé, avec ses fichiers | 90 jours |
 | Une image que rien ne nomme plus | 30 jours après que le service l'a constaté, si c'est toujours vrai |
 | Une notification | 30 jours après sa lecture, ou 90 jours sans lecture |
-| Une ligne du journal d'audit | 12 mois |
+| Une ligne du journal d'audit, ou de la trace des exports | 12 mois |
 
 - **Images.** Une image sert si une infographie la nomme, corbeille comprise, ou une version, une édition, tout autre contenu de la base, ou une modification de moins de 30 jours. Une image tout juste déposée est donc gardée au moins 30 jours, même si rien ne la nomme encore. L'enregistrer dans une infographie, la déposer de nouveau ou l'afficher fait repartir le délai. Seule limite : un brouillon resté sur un ordinateur, jamais envoyé ni rouvert pendant plus de 30 jours, peut perdre une image que rien d'autre ne nomme.
 - **« images not cleaned: a definition cannot be read »** dans le journal : une définition est illisible, ou plus récente que le service. Aucune image n'est effacée tant que c'est le cas, car le service ne sait pas ce que cette définition utilise. Le reste du nettoyage continue. Le journal donne la table et l'identifiant.
@@ -272,7 +272,7 @@ Si l'horloge du serveur recule de plus d'une heure, le journal le dit une fois (
 | Fait pendant le retard | Délai normal | Délai mesuré, avec un nettoyage par jour |
 | --- | --- | --- |
 | Une copie d'export | 90 jours | 44 jours |
-| Une ligne du journal d'audit | 12 mois | 182 jours |
+| Une ligne du journal d'audit, ou de la trace des exports | 12 mois | 182 jours |
 | Une infographie mise à la corbeille, si l'horloge retardait dès le premier démarrage | 30 jours | 14 jours |
 
 Ce peut être encore plus court : si aucun nettoyage n'a eu lieu pendant un retard plus long que le délai, les copies d'export et les lignes d'audit partent dès le nettoyage suivant.
@@ -284,7 +284,7 @@ PostgreSQL réutilise la place rendue, mais le volume ne rétrécit pas. **Ce qu
 Dans « Gestion du catalogue », la personne qui a le droit de changer les réglages trouve deux onglets :
 
 - **Transfert.** Tout ce que possède un compte passe à un autre, ou rien : infographies et modèles, corbeille comprise, styles de carte, images et fichiers gardés. L'écran compte avant, puis demande une confirmation qui nomme les deux comptes. Si les nombres ont changé entre-temps, rien n'est transféré et l'écran demande de nouveau. Il ne montre aucun contenu. Le compte qui reçoit doit avoir ouvert MapStudio au moins une fois, et les majuscules comptent. Un travail long du compte qui donne s'arrête. Un export ou une édition en cours s'achève, et son fichier va au compte qui reçoit. Une infographie partagée avec un groupe du compte qui donne lui reste accessible par ce groupe. Les quotas ne bloquent pas un transfert : au-dessus de sa limite, la personne qui reçoit ne peut simplement plus rien ajouter.
-- **Journal.** Qui a fait quoi, et quand : exports, éditions, séries, transferts, partages de modèles, suppressions définitives. Le partage d'une infographie n'y est pas encore. Ni titre, ni donnée. Aucun écran ne permet de le modifier.
+- **Journal.** Qui a fait quoi, et quand : exports, partages d'une infographie (donnés, changés ou retirés, avec l'identifiant du groupe), éditions, séries, transferts, partages de modèles, quotas, suppressions définitives. Ni titre, ni donnée. Aucun écran ne permet de le modifier.
 
 ## Fichiers gardés et éditions
 

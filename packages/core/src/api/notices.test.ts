@@ -19,6 +19,8 @@ test.each([
   ['model-delete', { version: 2 }],
   ['transfer', { from: 'amber', to: 'jade' }],
   ['delete-forever', { editions: 0 }],
+  ['quota', { kind: 'exports', username: '', value: 0 }],
+  ['quota-remove', { kind: 'storage-mb', username: 'amber' }],
 ] as const)('the detail of %s takes what it names, and nothing more', (action, detail) => {
   const schema = auditDetailSchemas[action];
   expect(schema.parse(detail)).toEqual(detail);

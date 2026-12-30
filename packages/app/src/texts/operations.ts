@@ -1,7 +1,7 @@
 import type { QuotaKind } from '@mapstudio/core';
 
 const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
-const kinds: Record<QuotaKind, string> = {
+export const quotaKinds: Record<QuotaKind, string> = {
   exports: 'Exports par jour',
   'storage-mb': 'Images déposées, en Mo',
 };
@@ -61,12 +61,12 @@ export const operationsTexts = {
     columns: ['Personne', 'Quota', 'Limite', 'Action'],
     help: 'Le quota d’une personne passe avant celui de tout le monde. Une limite plus basse n’efface rien.',
     everyone: 'Tout le monde',
-    kinds,
+    kinds: quotaKinds,
     forbidden: (value: string) => `${value} (interdit)`,
     atStart: 'Réglage de départ',
     remove: 'Retirer',
     removeOne: (kind: QuotaKind, username: string) =>
-      `Retirer le quota « ${kinds[kind]} » de ${username || 'tout le monde'}`,
+      `Retirer le quota « ${quotaKinds[kind]} » de ${username || 'tout le monde'}`,
     change: 'Changer un quota',
     name: 'Nom de la personne (facultatif)',
     nameHelp:
