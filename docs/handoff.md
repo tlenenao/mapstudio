@@ -80,7 +80,7 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 - Éteint par défaut. La demande part au modèle telle qu'elle est écrite ; les textes et les chiffres de la page n'y partent jamais ([ADR-77](adr/0077-assistant-context.md)). Une étape ne change que ce que son libellé dit. Tout texte libre du modèle porte « non vérifiée ».
 
 **Contrôles**
-- Une limite de poids ou de durée ne monte jamais. Peser comme la CI, avec les cartes : `MAP_RESOURCES=included pnpm exec vite build packages/app`, puis `node scripts/weights.mjs packages/app/dist --pending src/icons/data.json`. **Plusieurs écrans n'ont plus de marge**, surtout l'éditeur avec le choix d'un graphique (350,0 Ko sur 350), les cartes sans le SDK (14,9 sur 15) et la planche des séries (162,5 sur 163). Avant d'y ajouter quelque chose, alléger : charger à la demande un texte ou un panneau rare.
+- Une limite de poids ou de durée ne monte jamais. Peser comme la CI, avec les cartes : `MAP_RESOURCES=included pnpm exec vite build packages/app`, puis `node scripts/weights.mjs packages/app/dist --pending src/icons/data.json`. **Plusieurs écrans n'ont plus de marge**, surtout l'éditeur avec le choix d'un graphique (349,8 Ko sur 350), les cartes sans le SDK (14,9 sur 15) et la planche des séries (162,5 sur 163). Avant d'y ajouter quelque chose, alléger : charger à la demande un texte ou un panneau rare.
 - Les images se construisent sans `packages/map` : l'application ne l'importe qu'à la demande.
 
 ## Méthode suivie
@@ -102,6 +102,7 @@ Les grandes décisions sont dans [docs/adr](adr/README.md) ; le prochain numéro
 - « Avancé » descend pendant le chargement des réglages d'un graphique : un clic à cet instant peut se perdre.
 - Un geste commencé juste après Ctrl+Z peut être perdu. Deux onglets, ou un rechargement, peuvent figer deux éditions.
 - Une infographie de plus de 50 000 valeurs, une fois migrée, peut être refusée. Une édition ne peut pas être supprimée.
+- La lecture du PDF rendu par le service d'impression est bornée en mémoire, pas en temps : un fichier piégé peut occuper la page quelques secondes. Le contrôle de nuit s'arrête sur une erreur devant un PDF mal fermé de plus de 100 Mo.
 - Une page très chargée (environ 350 000 traits) approche les 60 s d'export ; un SVG trop lourd est refusé après 40 s.
 - La vignette d'une série laisse les cartes vides.
 - Un texte en arabe, en japonais ou en émojis arrête l'atlas, ordinaire comme accessible : les polices fournies n'ont pas ces signes. Un nom d'entité de 190 lettres aussi.
