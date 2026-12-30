@@ -94,6 +94,8 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 | 3.7 | Fonds, ajout de couches, étiquettes, JSON expert validé ; fichier de caractères des étiquettes hébergé (`config.fontsUrl`) et signalé s'il manque. **Droit de le redistribuer non établi** : ni dans le dépôt ni dans une image avant confirmation, sinon autre source (ADR-71) | 3.4, 3.5 | app/map |
 | 3.8 | Impression MAP_ONLY, cache, aperçu d'impression | 3.3, 3.6 | map/print |
 
+**État (2026-12-26) :** les 8 types de style, de l'éditeur au PDF, sont comparés en CI contre un faux service (`maps-exit.spec.ts`). Vrai service 11.5 : **non vérifié**, en attente du contrôle de nuit (`scripts/nightly-maps.mjs`, secret `NIGHTLY_MAPS`), puis d'une personne.
+
 ## Phase 4 : vie des infographies (I4)
 
 **Sortie :** pilote de 4 à 6 semaines avec 5 à 10 auteurs ([trousse](../../pilot.md)).

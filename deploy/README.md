@@ -139,6 +139,8 @@ L'image se construit par défaut **sans les cartes** (`MAP_RESOURCES=absent`), e
 
 Pour les avoir, mettre `MAP_RESOURCES=included` dans `deploy/.env`, puis construire l'image ici, avec `up --build`. **En choisissant `included`, vous téléchargez `@arcgis/core` et le mettez dans votre image sous votre propre accord-cadre avec Esri, dont vous acceptez les conditions** ; vous acceptez aussi la licence d'amCharts, qui vient avec. Ne transmettez cette image à personne sans avoir vérifié que votre accord le permet. Les mentions sont dans `/usr/share/doc/mapstudio/licenses.txt`, et aussi sous `/sdk/LICENSE.md` pour Esri et `/sdk/amcharts5/LICENSE` pour amCharts. L'image pèse une cinquantaine de mégaoctets de plus et demande quelques minutes de construction de plus. Les caractères des étiquettes, dessinés à partir de Noto Sans, demandent aussi, pendant la construction seulement, l'image de Playwright (plusieurs gigaoctets) et l'accès à `raw.githubusercontent.com` ; leur licence est sous `/glyphs/LICENSE`. Prévoir 1,5 Go de mémoire libre pour la construire.
 
+**Non vérifié** : aucune carte n'a encore été imprimée par un vrai service ArcGIS 11.5. Les essais utilisent un faux service, qui place lui-même les points d'une densité et dessine la carte de chaleur. Avant d'ouvrir les cartes à tous, exporter une carte de chaque type de style, et la comparer à l'écran.
+
 ## Catalogue
 
 Les sujets, les indicateurs, les habillages et les règles des couches sont dans la base, par versions : publier écrit une nouvelle version et garde les anciennes dans la base. `INDICATORS_FILE` ne sert qu'à remplir un catalogue vide, au démarrage et en une fois. Ensuite, le service ne le lit plus : modifier le fichier ne change rien.

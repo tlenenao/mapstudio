@@ -10,7 +10,9 @@ const serve = (port: number, mode = '', env = '') => ({
 
 const SPEED = ['**/*-performance.spec.ts', '**/map-restyle.spec.ts'];
 // Without a graphics card, a map takes half the time of all the tests: CI shares them out apart.
-const MAPS = ['**/map-*.spec.ts', '**/create-map.spec.ts', '**/print-preview.spec.ts'];
+const MAPS = ['map-*', 'maps-exit', 'nightly-maps', 'create-map', 'print-preview'].map(
+  (name) => `**/${name}.spec.ts`,
+);
 
 export default defineConfig({
   testDir: 'packages/app/tests',

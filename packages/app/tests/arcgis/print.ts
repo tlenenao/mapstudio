@@ -240,7 +240,8 @@ export function drawPage(
       const { renderer = source.renderer as Renderer, labelingInfo, ...rest } = definition.drawingInfo ?? {};
       only(`${name}.drawingInfo`, rest, '');
       const features = select(source, { where: definition.definitionExpression ?? '' });
-      drawing.shapes.push(...drawLayer(renderer, source, features, place, scale));
+      // Not spread in a call: a heatmap has more squares than a call takes arguments.
+      drawing.shapes = drawing.shapes.concat(drawLayer(renderer, source, features, place, scale));
       // ponytail: a text needs an embedded font and the language of its expression. Asked, but only said.
       if (layer.showLabels && labelingInfo?.length) page.notDrawn.push(`labels of ${name}`);
     }
@@ -514,8 +515,8 @@ function dots(
   const worth = referenceScale ? dotValue * (scale / referenceScale) ** 2 : dotValue;
   checked(outline);
   const reads = attributes.map(({ field, color }) => ({ color, value: reader({ field }) }));
-  // ASSUMPTION: the size of a dot is in points. ponytail: their number and their colours only, in a spiral around the
-  // centre. The SDK and the real service spread them over the area, in places that `seed` gives.
+  // ASSUMPTION: the size of a dot is in points. ponytail: their number and their colours only, in a spiral that fills a
+  // disc as large as the area. The SDK and the real service place them in the area itself, as `seed` gives.
   return features.flatMap(({ attributes: row, geometry }) => {
     const parts = partsOf(geometry).map((part) => part.map(place));
     const [x, y] = centroid(parts[0] as Point[]);
@@ -524,12 +525,20 @@ function dots(
       if (count > 100_000) refuse(`${count} dots in one area`);
       return Array.from({ length: Math.max(0, count) }, () => color);
     });
+    const ring = parts[0] as Point[];
+    const area = Math.abs(
+      ring.reduce((sum, [ax, ay], i) => {
+        const [bx, by] = ring[(i + 1) % ring.length] as Point;
+        return sum + (ax * by - bx * ay) / 2;
+      }, 0),
+    );
+    const apart = Math.sqrt(area / Math.PI / Math.max(1, colors.length));
     return [
       { parts, closed: true, fill: backgroundColor ?? null, line: outline ?? null },
       ...colors.map((fill, i): Shape => {
         const [across, down] = [Math.cos(i * 2.4) * Math.sqrt(i), Math.sin(i * 2.4) * Math.sqrt(i)];
         const square = SQUARE.map(
-          ([sx, sy]): Point => [x + (across + sx) * dotSize, y + (down + sy) * dotSize],
+          ([sx, sy]): Point => [x + across * apart + sx * dotSize, y + down * apart + sy * dotSize],
         );
         return { parts: [square], closed: true, fill };
       }),
