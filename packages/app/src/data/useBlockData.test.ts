@@ -623,6 +623,22 @@ describe('in a page', async () => {
       await vi.waitFor(() => expect(tab.all().get('b')).toMatchObject({ status: 'ready' }));
       expect(tab.run.mock.calls[1]?.[0]).toMatchObject({ name: 'Prix', disclosureThreshold: 5 });
     });
+    test('beside a statistic of the author, a refusal names the block that causes it', async () => {
+      tab.settings.indicators[0] = REPAIRS;
+      const { source, date, entityFields } = REPAIRS;
+      const data = ownData('b', { name: 'Prix', source, date, entityFields });
+      const beside = (first: object) => both(first, {}, (block) => ({ ...block, label: 'Prix moyen', data }));
+      tab.show(beside({ reference: 'all' }));
+      await tab.expectShown({
+        status: 'error',
+        message: `${texts.data.refusals['protected-reference']} ${texts.data.ownCause('Prix moyen')}`,
+      });
+      expect(texts.data.ownCause('Prix moyen')).toMatch(/statistique propre du bloc « Prix moyen »/);
+      // Its layer has a threshold without it: it is not the cause.
+      tab.settings.thresholds = [{ layer: source.layerUrl, threshold: 5 }];
+      tab.show(beside({ reference: 'all', compare: 'previous-year' }));
+      await tab.expectShown({ message: texts.data.refusals['protected-reference'] });
+    });
     test('the pages of a document are judged together, as one', async () => {
       const definition = both(zone, month);
       const [first, second] = pageOf(definition).blocks;

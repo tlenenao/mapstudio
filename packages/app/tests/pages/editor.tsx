@@ -134,6 +134,7 @@ const session = {
       fields: new Map([
         ['price', 'esriFieldTypeDouble'],
         ['parts', 'esriFieldTypeInteger'],
+        ['wait_min', 'esriFieldTypeDouble'],
         ['outcome', 'esriFieldTypeString'],
       ]),
     }),

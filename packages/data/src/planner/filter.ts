@@ -10,7 +10,9 @@ export const MAX_FILTER = 8000;
 /** The value as SQL writes it. Null: it cannot be one of the field. The key of a group is a text, even of a number. */
 function literalOf(value: string | number, type: string | undefined): string | null {
   if (isText(type)) return quoted(String(value));
-  return isNumber(type) && /^-?\d+(\.\d+)?$/.test(String(value)) ? String(value) : null;
+  // A person writes « 3,5 ».
+  const number = String(value).replace(',', '.');
+  return isNumber(type) && /^-?\d+(\.\d+)?$/.test(number) ? number : null;
 }
 
 function conditionOf(condition: Condition, field: string, type: string | undefined): string | null {

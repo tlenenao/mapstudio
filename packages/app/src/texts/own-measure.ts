@@ -10,6 +10,10 @@ export const ownMeasureTexts = {
   hint: 'Toutes les lignes de la couche comptent, sans la condition de l’indicateur. Pour revenir au catalogue, choisissez un indicateur dans les réglages du bloc.',
   limits:
     'Un filtre, une série ou une autre répartition sont refusés. Une carte de la page qui dessine cette couche empêche l’export. Un modèle ne garde pas ce bloc, et un atlas le refuse.',
+  neighbours:
+    'Elle donne un seuil à sa couche. Les autres blocs de cette couche le suivront : leurs petites valeurs seront protégées, et ceux qui ont un filtre, un minimum, un maximum ou un second regroupement seront refusés.',
+  unfiltered:
+    'Le filtre, les séries et la référence de ce bloc sont retirés : une statistique propre n’en a pas.',
   name: 'Nom de la statistique',
   wrongName: 'Écrivez de 1 à 120 caractères.',
   measure: 'Calcul',

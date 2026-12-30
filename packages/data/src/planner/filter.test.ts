@@ -59,6 +59,9 @@ describe('the conditions in SQL', () => {
     expect(written({ op: 'in', dimension: 'duration', values: ['12', 3.5] })).toBe(
       '((duration IN (12,3.5)))',
     );
+    // As it is written in French.
+    expect(written({ op: 'in', dimension: 'duration', values: ['3,5'] })).toBe('((duration IN (3.5)))');
+    expect(written({ op: 'in', dimension: 'kind', values: ['3,5'] })).toBe("((kind IN ('3,5')))");
     expect(written({ op: 'in', dimension: 'kind', values: [12] })).toBe("((kind IN ('12')))");
   });
 });

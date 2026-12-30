@@ -94,6 +94,13 @@ export const exportTexts = {
     mapOverlap: 'il est sur une carte et sous une autre. Déplacez-le, ou changez l’ordre des blocs.',
     mapRefused:
       'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
+    // `what`: in words that the page does not say.
+    unsaidFilter: (what: string) =>
+      `ses chiffres sont filtrés (« ${what} »), et la page ne le dit nulle part. Dites-le dans son nom ou dans les sources.`,
+    unsaidOwn: (name: string) =>
+      `« ${name} » est une statistique propre à cette infographie, et les sources ne la citent pas. Ajoutez-la aux sources.`,
+    ownCause: (name: string) =>
+      `des valeurs sont protégées à cause de la statistique propre du bloc « ${name} ». Pour les revoir, redonnez à celui-ci un indicateur du catalogue.`,
     noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
     noBleed:
       'il touche le bord de la page, et ce qu’il dessine s’arrête là où l’imprimeur coupe : un filet blanc peut apparaître. Faites-le dépasser de la page de 3 mm, ou éloignez-le du bord.',

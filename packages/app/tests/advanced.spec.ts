@@ -244,7 +244,10 @@ test('the filter of a block, with the keys, in two groups', async ({ page }) => 
     const indicator = {
       ...{ id: 'repairs', version: 1, name: 'Réparations', dimensions: [zone, wait], references: [] },
       ...{ measure: { kind: 'count' }, date: null, entityFields: {}, disclosureThreshold: null },
-      source: { layerUrl: 'https://portal.example/server/rest/services/Tools/FeatureServer/0', label: 'Atelier' },
+      source: {
+        layerUrl: 'https://portal.example/server/rest/services/Tools/FeatureServer/0',
+        label: 'Atelier',
+      },
     };
     versions.set('repairs@1', { status: 'ready', indicator, retired: false, isRaised: false });
     store.getState().select(['repairs']);
@@ -257,7 +260,8 @@ test('the filter of a block, with the keys, in two groups', async ({ page }) => 
   await page.getByRole('checkbox', { name: 'Nord' }).press('Space');
   await page.getByRole('checkbox', { name: 'Sud' }).press('Space');
   await page.getByRole('button', { name: 'Ajouter la condition' }).press('Enter');
-  await expect(page.getByText('Zone : Nord, Sud')).toBeVisible();
+  await expect(page.getByText('Zone : Nord, Sud', { exact: true })).toBeVisible();
+  await expect(page.getByText('Condition ajoutée : Zone : Nord, Sud.')).toBeVisible();
   await expect(advanced(page)).toHaveText('Avancé · 1');
 
   await choose(page, 'Critère', 'Attente');
@@ -283,10 +287,14 @@ test('the filter of a block, with the keys, in two groups', async ({ page }) => 
       { match: 'all', conditions: [{ op: 'between', dimension: 'wait', from: 20, to: 60 }] },
     ],
   });
-  await page.getByRole('button', { name: 'Retirer la condition : Zone' }).click();
-  await expect(page.getByText('Zone : Nord, Sud')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Rétablir par défaut' }).click();
+  await page.getByRole('button', { name: 'Retirer la condition : Zone' }).press('Enter');
+  await expect(page.getByText('Zone : Nord, Sud', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Condition retirée : Zone : Nord, Sud.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Filtre de ce bloc' })).toBeFocused();
+  // Another indicator has no such criterion.
+  await choose(page, 'Indicateur', 'Réparations');
   expect(await filterIn()).toBeNull();
+  await expect(page.getByText(/^Ce bloc n’a plus de filtre/)).toBeVisible();
   await expect(advanced(page)).toHaveText('Avancé');
 });
 

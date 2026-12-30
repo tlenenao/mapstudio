@@ -2,7 +2,7 @@ import type { Condition, DataFilter } from '@mapstudio/core';
 import { REPAIRS } from '@mapstudio/data/testing';
 import { describe, expect, test } from 'vitest';
 import { dataFilterTexts as say } from '../../texts/data-filter.ts';
-import { conditionFrom, knownValues, withCondition } from './FilterFields.tsx';
+import { conditionFrom, knownValues, testsOf, withCondition } from './FilterFields.tsx';
 
 const typed = { picked: [], other: '', from: '', to: '' };
 describe('what is typed becomes a condition', () => {
@@ -13,7 +13,11 @@ describe('what is typed becomes a condition', () => {
     expect(conditionFrom('not-in', 'zone', typed)).toBe(say.wrongValues);
   });
   test('two numbers, or two days', () => {
-    const between = (from: string, to: string) => conditionFrom('between', 'zone', { ...typed, from, to });
+    const between = (
+      from: string,
+      to: string,
+      kind: 'number' | 'date' = /\//.test(from) ? 'date' : 'number',
+    ) => conditionFrom('between', 'zone', { ...typed, from, to }, kind);
     expect(between('0,5', '20')).toMatchObject({ from: 0.5, to: 20 });
     expect(between('1/2/2024', '29/02/2024')).toMatchObject({ from: '2024-02-01', to: '2024-02-29' });
     for (const [from, to] of [
@@ -21,12 +25,21 @@ describe('what is typed becomes a condition', () => {
       ['30/02/2024', '01/03/2024'],
       ['', '3'],
     ] as const)
-      expect(between(from, to)).toBe(say.wrongBounds);
+      expect(between(from, to)).toBe(say.wrongBounds[/\//.test(from) ? 'date' : 'number']);
+    // The field has the other kind: the page would refuse it.
+    expect(between('1', '2', 'date')).toBe(say.wrongBounds.date);
+    expect(between('1/2/2024', '2/2/2024', 'number')).toBe(say.wrongBounds.number);
     expect(between('3', '1')).toBe(say.wrongOrder);
   });
   test('an empty value needs nothing', () => {
     expect(conditionFrom('empty', 'zone', typed)).toEqual({ op: 'empty', dimension: 'zone' });
   });
+});
+test('two bounds only for a field that can have them', () => {
+  expect(testsOf('esriFieldTypeDouble')).toContain('between');
+  expect(testsOf('esriFieldTypeDateOnly')).toContain('between');
+  for (const type of ['esriFieldTypeDate', 'esriFieldTypeString', undefined])
+    expect(testsOf(type)).toEqual(['in', 'not-in', 'empty', 'not-empty']);
 });
 test('a condition goes in its group, or in a new one', () => {
   const condition: Condition = { op: 'empty', dimension: 'zone' };

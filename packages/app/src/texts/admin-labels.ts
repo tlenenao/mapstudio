@@ -34,7 +34,7 @@ const kinds = {
   percentile: 'Centile d’un champ',
   min: 'Plus petite valeur d’un champ',
   max: 'Plus grande valeur d’un champ',
-  stddev: 'Écart type d’un champ',
+  stddev: 'Écart type (échantillon) d’un champ',
 };
 const measured = {
   label: 'Champ à calculer',

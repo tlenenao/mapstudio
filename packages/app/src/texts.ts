@@ -293,6 +293,7 @@ export const texts = {
     },
     describe: 'Décrire l’image',
     empty: 'La page est vide. Commencez par insérer un bloc.',
+    unfiltered: 'Ce bloc n’a plus de filtre : son nouvel indicateur ne peut pas le suivre.',
     noIndicator: 'Aucun indicateur n’est configuré : ni chiffre clé ni graphique ne peuvent être insérés.',
     write: 'Pour modifier ce texte, double-cliquez dessus ou appuyez sur Entrée.',
     lost: (count: number) =>
@@ -574,6 +575,9 @@ export const texts = {
       changed: 'Les données ont changé pendant la lecture.',
       refused: 'Cette demande ne peut pas être calculée.',
     },
+    // After the refusal of another block of its layer.
+    ownCause: (name: string) =>
+      `C’est à cause de la statistique propre du bloc « ${name} » : redonnez-lui un indicateur du catalogue, et ce bloc reviendra.`,
     allPages: 'Toutes les pages du document comptent ensemble, comme une seule.',
     refusals: {
       'unknown-field': 'Un champ de cet indicateur n’existe pas dans la couche.',
@@ -607,7 +611,7 @@ export const texts = {
       'protected-reference': `${GUARDED} pas de référence. Retirez celle de ce bloc.`,
       'protected-grouping': `${GUARDED} un seul regroupement pour toute la page. Prenez ici celui du premier bloc, ou retirez l’un des deux.`,
       'protected-list': `${GUARDED} seulement les regroupements dont la liste est connue d’avance. Choisissez-en un autre, ou demandez cette liste à la personne qui gère MapStudio.`,
-      'protected-measure': `${GUARDED} ni valeurs différentes, ni minimum, ni maximum, ni écart type. Retirez cet indicateur de la page.`,
+      'protected-measure': `${GUARDED} ni valeurs différentes, ni minimum, ni maximum, ni écart type (échantillon). Retirez cet indicateur de la page.`,
       'protected-conditions': `${GUARDED} trop d’indicateurs différents sur la page. Retirez celui-ci, ou un autre.`,
       'protected-compare': `${GUARDED} une seule comparaison pour toute la page, entre deux périodes de même forme. Retirez celle de ce bloc.`,
       'protected-fields': `${GUARDED} une seule date et un seul découpage. Cet indicateur en a d’autres : retirez-le de la page.`,
