@@ -321,13 +321,17 @@ function Settings({
               {!isOwn && session && (
                 <OnDemand load={loadData} notLoaded={texts.blocks.notLoaded}>
                   {({ DataTab }) => (
-                    <DataTab {...{ block: block as DataBlock, known, settings: session.settings, change }} />
+                    <DataTab
+                      {...{ block: block as DataBlock, known, session, definition, change, announce }}
+                    />
                   )}
                 </OnDemand>
               )}
               {session && (
                 <OnDemand load={loadOwn} notLoaded={texts.blocks.notLoaded}>
-                  {({ OwnMeasure }) => <OwnMeasure {...{ block: block as DataBlock, session, change }} />}
+                  {({ OwnMeasure }) => (
+                    <OwnMeasure {...{ block: block as DataBlock, session, change, announce }} />
+                  )}
                 </OnDemand>
               )}
             </>

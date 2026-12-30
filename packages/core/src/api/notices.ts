@@ -73,9 +73,11 @@ export const noticeListSchema = z.strictObject({
       detail: storedDetailSchema,
       createdAt: momentSchema,
       read: z.boolean(),
-      // Of a job that is still there: its title, and its file as long as the person can take it. Read at each request,
-      // and never written in the notice.
-      result: z.strictObject({ title: z.string(), file: uuidSchema.nullable() }).nullable(),
+      // Of a job that is still there: its title, and its file or its board as long as the person has them. Read at each
+      // request, and never written in the notice.
+      result: z
+        .strictObject({ title: z.string(), file: uuidSchema.nullable(), series: uuidSchema.nullable() })
+        .nullable(),
     }),
   ),
 });

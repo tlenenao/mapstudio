@@ -37,7 +37,7 @@ async function open(page: Page) {
 test('a job that ends is told within a minute, with its file', async ({ page, jobs }) => {
   await open(page);
   await expect(bell(page)).toHaveAccessibleName('Notifications');
-  const result = { title: 'Vélos par secteur', file: FILE };
+  const result = { title: 'Vélos par secteur', file: FILE, series: null };
   jobs.notices.push(notice({ target: JOB, result }));
   await page.clock.runFor(60_000);
   await expect(bell(page)).toHaveAccessibleName('Notifications, 1 non lue');
@@ -62,9 +62,13 @@ test('a job that ends is told within a minute, with its file', async ({ page, jo
 
 test('opening the centre marks its lines as read, and Escape closes it', async ({ page, jobs }) => {
   jobs.notices.push(
-    notice({ target: JOB, result: { title: 'Vélos par secteur', file: FILE } }),
+    notice({ target: JOB, result: { title: 'Vélos par secteur', file: FILE, series: null } }),
     notice({ target: JOB }),
-    notice({ kind: 'job-failed', detail: { failure: 'print' }, result: { title: '', file: null } }),
+    notice({
+      kind: 'job-failed',
+      detail: { failure: 'print' },
+      result: { title: '', file: null, series: null },
+    }),
     notice({ kind: 'transferred-to-you', detail: { definitions: 12 } }),
     notice({ kind: 'transferred-from-you', detail: { to: 'basil' } }),
     notice({ kind: 'of-another-version', read: true }),

@@ -18,6 +18,7 @@ import { todayIn } from '../data/today.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import { focusHeading } from '../focus.ts';
 import { altOf, type BlockData } from '../page/content.ts';
+import { refusalTexts } from '../texts/refusals.ts';
 import { texts } from '../texts.ts';
 import { changeGrouping, changeIndicator, knows, newerOf, refOf, updateIndicators } from './data-blocks.ts';
 
@@ -482,7 +483,7 @@ export function DataFields({
           />
         </>
       )}
-      {indicator && !indicator.date && <p>{texts.data.refusals['no-date-field']}</p>}
+      {indicator && !indicator.date && <p>{refusalTexts.refusals['no-date-field']}</p>}
     </>
   );
 }

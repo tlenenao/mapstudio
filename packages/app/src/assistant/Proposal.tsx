@@ -8,7 +8,7 @@ import { useVersions, type VersionState } from '../data/useBlockData.ts';
 import type { EditorStore } from '../editor/store.ts';
 import type { ComposeInput, Composition } from '../page/compose.ts';
 import { panel as say } from '../texts/assistant.ts';
-import { texts } from '../texts.ts';
+import { refusalTexts } from '../texts/refusals.ts';
 import type { ListTools } from './apply.ts';
 import styles from './assistant.module.css';
 import type { OpenedMaps } from './map-pictures.ts';
@@ -144,7 +144,7 @@ export function Proposal({
                   {refused.refused === 'map'
                     ? refused.why
                     : 'label' in refused
-                      ? texts.data.refusals[refused.refused]
+                      ? refusalTexts.refusals[refused.refused]
                       : say.refused}
                 </div>
               )}

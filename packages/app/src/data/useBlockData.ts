@@ -8,6 +8,7 @@ import {
   indicatorOfOwn,
   MAX_SHAPES,
   neutralRequest,
+  sameLayer,
   withPageThreshold,
   type ZoneShapes,
   type Zoning,
@@ -25,8 +26,10 @@ import {
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { shallow } from 'zustand/shallow';
+import { nameOf } from '../editor/names.ts';
 import { note } from '../measures.ts';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
+import { refusalTexts } from '../texts/refusals.ts';
 import { texts } from '../texts.ts';
 import { type Ask, asksOf, type BlockData, dataBlocksOf, type Loaded, shownIn } from './bindings.ts';
 import { messageOf } from './messages.ts';
@@ -228,7 +231,7 @@ const verdictsOf = (
     indicators,
   );
 export type Protection = Extract<
-  keyof typeof texts.data.refusals,
+  keyof typeof refusalTexts.refusals,
   `protected-${string}` | 'filter-not-computable'
 >;
 /** Of a page that is not shown yet: the blocks that its thresholds would refuse, and why. */
@@ -273,13 +276,32 @@ function judgedIn(
   const asks = blocks.map((block) => asksOf(block, definition, isWhole ? known : new Map()));
   const verdicts = verdictsOf(asks, scope, catalogue);
   const refused = new Map<string, string>();
+  const owners = blocks.flatMap((block, i) =>
+    block.data.from === 'own' ? [{ block, asks: asks[i] ?? [] }] : [],
+  );
+  // Without them, what would still be refused.
+  const alone =
+    owners.length > 0
+      ? verdictsOf(
+          asks.map((some) => some.filter(({ own }) => !own)),
+          scope,
+          catalogue,
+        )
+      : verdicts;
+  /** The block whose own statistic gives its threshold to the layer of this one, which nothing else refuses. */
+  const causeOf = (i: number) => {
+    if (blocks[i]?.data.from === 'own' || !alone[i] || 'reason' in alone[i]) return '';
+    const layerOf = (some: readonly Ask[] = []) => some[0]?.indicator?.source.layerUrl ?? '';
+    const owner = owners.find((one) => sameLayer(layerOf(one.asks), layerOf(asks[i]))) ?? owners[0];
+    return owner ? ` ${refusalTexts.ownCause(nameOf(owner.block))}` : '';
+  };
   const asked = blocks.flatMap(({ id }, i): Asked[] => {
     const verdict = verdicts[i];
     if (verdict && 'reason' in verdict) {
-      const { refusals, allPages } = texts.data;
+      const { refusals, allPages } = refusalTexts;
       // A page must not give back what another one hides.
       const isShared = definition.pages.length > 1 && verdict.reason.startsWith('protected-');
-      refused.set(id, `${refusals[verdict.reason]}${isShared ? ` ${allPages}` : ''}`);
+      refused.set(id, `${refusals[verdict.reason]}${causeOf(i)}${isShared ? ` ${allPages}` : ''}`);
     }
     if (!verdict || 'reason' in verdict) return [];
     let rank = 0;

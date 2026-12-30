@@ -30,7 +30,8 @@ const rootElement = document.getElementById('root');
 const host = document.getElementById('host');
 if (!rootElement || !host) throw new Error('No element');
 const root = createRoot(rootElement);
-const measurer = await createMeasurer(host, null);
+// Not an `await` of the module: with one, the build of the tests cuts the SDK of the maps in hundreds of files.
+const measurer = createMeasurer(host, null);
 
 let history = createHistory(newDefinition('page'));
 let frozen: readonly FrozenParagraph[] = [];
@@ -58,7 +59,7 @@ function apply(step: Step) {
 }
 const freeze = async () => {
   const { text, role } = block();
-  frozen = await measurer.freeze({ text, role, width: WIDTH, theme: DEFAULT_THEME, body: BODY });
+  frozen = await (await measurer).freeze({ text, role, width: WIDTH, theme: DEFAULT_THEME, body: BODY });
 };
 async function close() {
   await freeze();

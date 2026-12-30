@@ -380,6 +380,19 @@ describe('limits', () => {
     );
     expect(blockOf(next, 'main-1')).toMatchObject({ data: { request: { compare: 'none' } } });
   });
+  it('says that the filter goes with the indicator', () => {
+    const action = { do: 'set-indicator', block: 'main-1', indicator: 'plain@1' } as const;
+    const filtered = edited(base, (draft) => {
+      const block = blockOf(draft, 'main-1');
+      if (block?.type === 'chart' && block.data.from === 'catalogue')
+        block.data.request.filter = {
+          match: 'all',
+          groups: [{ match: 'all', conditions: [{ op: 'empty', dimension: 'outcome' }] }],
+        };
+    });
+    expect(applied(action, filtered).label).toMatch(/, sans son filtre$/);
+    expect(applied(action, base).label).not.toMatch(/filtre/);
+  });
   it('drops the second grouping that another indicator cannot have, as the panel does', () => {
     const split = edited(base, (draft) => {
       const block = blockOf(draft, 'main-1');

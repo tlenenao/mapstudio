@@ -11,9 +11,12 @@ import {
   type SvgNode,
   tooHeavyMap,
 } from '@mapstudio/core';
-import { type BlockProblem, type Composition, decorIdOf } from '../page/compose.ts';
+import { type DataBlock, dataBlocksOf } from '../data/bindings.ts';
+import { nameOf } from '../editor/announce.ts';
+import { type BlockProblem, type Composition, decorIdOf, letters } from '../page/compose.ts';
 import { covers, shapeOf } from '../page/layers.ts';
 import { stopsAtEdge } from '../page/stops.ts';
+import { exportTexts } from '../texts/export.ts';
 
 const WARNINGS: readonly BlockProblem['kind'][] = PAGE_WARNINGS;
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.
@@ -106,6 +109,50 @@ function unheard({ format, blocks }: ComputedPage): BlockProblem[] {
   });
 }
 
+const wordsIn = ({ children }: SvgNode): string =>
+  children.map((child) => (typeof child === 'string' ? child : wordsIn(child))).join('');
+/** What the figures are, when the author wrote the words that would say it: a reader would take them for others. */
+function unsaid({ definition, document, results }: Composition): BlockProblem[] {
+  const all = dataBlocksOf(definition);
+  const drawn = document.pages.flatMap(({ blocks }) => blocks);
+  const sources = new Set(
+    definition.pages.flatMap(({ blocks }) =>
+      blocks.flatMap((block) => (block.type === 'text' && block.role === 'sources' ? [block.id] : [])),
+    ),
+  );
+  const said = (blocks: readonly ComputedBlock[]) =>
+    letters(
+      blocks
+        .flatMap((block) => [
+          ...textsOf(block).map(wordsOf),
+          block.content.kind === 'drawing' ? wordsIn(block.content.drawing) : '',
+        ])
+        .join(''),
+    );
+  const [onPage, cited] = [said(drawn), said(drawn.filter(({ id }) => sources.has(id)))];
+  const resultOf = ({ id }: DataBlock) => {
+    const data = results?.get(id);
+    return data?.status === 'ready' ? data.loaded.result : undefined;
+  };
+  const say = exportTexts.problems;
+  return all.flatMap((block) => {
+    const result = resultOf(block);
+    if (!result) return [];
+    const { name, filter, source, points, totalMasked } = result;
+    const isOwn = block.data.from === 'own';
+    // Only one that gives its threshold to this layer: the catalogue has none there.
+    const owner =
+      !isOwn &&
+      (totalMasked || points.some(({ value, members }) => value === null || members)) &&
+      all.find((one) => one.data.from === 'own' && resultOf(one)?.source.label === source.label);
+    return [
+      ...(filter && !onPage.includes(letters(filter)) ? [say.unsaidFilter(filter)] : []),
+      ...(isOwn && !cited.includes(letters(name)) ? [say.unsaidOwn(name)] : []),
+      ...(owner ? [say.ownCause(nameOf(owner))] : []),
+    ].map((detail): BlockProblem => ({ block: block.id, kind: 'annotation', detail }));
+  });
+}
+
 /** The page alone, for a picture. `page`: from 0. */
 export function onlyPage(composition: Composition, page: number): Composition {
   const { definition, document, problems } = composition;
@@ -139,15 +186,16 @@ export function onlyPage(composition: Composition, page: number): Composition {
  * maps say of their print, whose files come later. Without it, a map without its file stops the export.
  */
 export function preflight(
-  { definition, document, problems: composed }: Composition,
+  composition: Composition,
   output: ExportOutput,
   // This one alone.
   only?: string,
   ofMaps?: readonly BlockProblem[],
 ): { blocking: BlockProblem[]; warnings: BlockProblem[] } {
+  const { definition, document, problems: composed } = composition;
   const file = fileOf(output);
   // A drawing keeps its place among the blocks: nothing is laid over the page.
-  const problems = [...composed, ...(ofMaps ?? [])].filter(
+  const problems = [...composed, ...unsaid(composition), ...(ofMaps ?? [])].filter(
     ({ kind }) => file === 'pdf' || kind !== 'map-overlap',
   );
   const { pages } = document;

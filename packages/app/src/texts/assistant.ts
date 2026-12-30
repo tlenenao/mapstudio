@@ -129,7 +129,8 @@ export const labels = {
   removeSeveral: (count: number) => `Supprimer ${count} blocs`,
   move: (name: string, slot: SlotId) => `Déplacer « ${name} » dans l’emplacement ${slots[slot]}`,
   resize: (name: string, span: Span) => `Redimensionner « ${name} » : ${size(span)}`,
-  indicator: (name: string, indicator: string) => `Passer « ${name} » à l’indicateur « ${indicator} »`,
+  indicator: (name: string, indicator: string, isUnfiltered: boolean) =>
+    `Passer « ${name} » à l’indicateur « ${indicator} »${isUnfiltered ? ', sans son filtre' : ''}`,
   chart: (name: string, kind: ChartKind) => `Passer « ${name} » ${into(kind)}`,
   byDimension: (name: string, dimension: string, { limit }: Extract<GroupBy, { kind: 'dimension' }>) =>
     `Regrouper « ${name} » par « ${dimension} », ${limit} groupes au plus`,

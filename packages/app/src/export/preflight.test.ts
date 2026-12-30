@@ -1,15 +1,18 @@
 import {
   type Block,
   type ComputedBlock,
+  type DataResult,
   DEFAULT_THEME,
   type ExportOutput,
   MAX_DRAWINGS_BYTES,
   neutralRequest,
   newMapBlock,
 } from '@mapstudio/core';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { ownData } from '../../../core/src/schema/testing/own.ts';
 import { definitionOf, freeBlock } from '../editor/testing.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
+import { ready } from '../page/testing.ts';
 import { onlyPage, preflight } from './preflight.ts';
 
 const OUTPUTS: ExportOutput[] = ['pdf', 'png', 'svg', 'pdf-accessible', 'pdf-printer'];
@@ -484,4 +487,65 @@ test('one main title is enough for all the pages, and a folio is nothing to read
   // Each page is heard on its own.
   const late = textBlock('late', ['h2', 'Avant'], ['h1', 'Après']);
   expect(blocking([first], [late])).toEqual([['title-order', 2]]);
+});
+
+describe('what the page does not say of its figures', () => {
+  const name = 'Réparations (Issue : réparé)';
+  const source = { label: 'Atelier', updatedAt: null, queriedAt: '2026-01-15T09:00:00Z' };
+  const result: DataResult = {
+    ...{ indicator: 'repairs@1', name, filter: 'Issue : réparé', unit: '', decimals: 0, additivity: 'sum' },
+    ...{ direction: 'neutral', period: null, grouping: { kind: 'none' }, compare: 'none', points: [] },
+    ...{ total: 240, source },
+  };
+  const request = { ...neutralRequest(), groupBy: { kind: 'none' }, compare: 'none' } as const;
+  const figure = (id: string, more: object = {}) =>
+    ({
+      ...{ id, type: 'kpi', mode: 'locked', alt: null, group: null, kind: 'figure', target: null },
+      ...{ label: 'Réparations', placement: { mode: 'grid', slot: 'main', order: 0, span: null } },
+      data: { from: 'catalogue', request: { ...request, indicator: 'repairs@1' } },
+      ...more,
+    }) as Block;
+  const own = (id: string) => figure(id, { label: 'Prix moyen', data: ownData(id) });
+  const cited = { ...freeBlock('src', 0, 0), type: 'text', role: 'sources', text: [] } as unknown as Block;
+  const pageWith = (blocks: Block[], results: Record<string, DataResult>, ...said: string[]) => ({
+    ...compositionOf([], {
+      blocks: [...blocks, cited],
+      drawn: [textBlock('title', ['h1', 'Titre']), textBlock('src', ['p', ...said])],
+    }),
+    results: new Map(Object.entries(results).map(([id, one]) => [id, ready(one)])),
+  });
+  const warned = (composition: Composition) => {
+    const { blocking, warnings } = preflight(composition, 'pdf');
+    expect(blocking).toEqual([]);
+    return warnings.map(({ block, detail }) => [block, detail]);
+  };
+  test('a filter, unless a text of the page says it', () => {
+    const blocks = [figure('k')];
+    expect(warned(pageWith(blocks, { k: result }, 'Source : Atelier'))).toEqual([
+      ['k', expect.stringContaining('« Issue : réparé »')],
+    ]);
+    // Over two lines.
+    expect(
+      warned(pageWith(blocks, { k: result }, 'Chiffres filtrés : Réparations', '(Issue : réparé).')),
+    ).toEqual([]);
+    const { filter: _, ...whole } = result;
+    expect(warned(pageWith(blocks, { k: whole }, 'Source : Atelier'))).toEqual([]);
+  });
+  test('a statistic of the author, unless the sources say it', () => {
+    const { filter: _, ...one } = { ...result, name: 'Prix', indicator: 'own.p@1' };
+    expect(warned(pageWith([own('p')], { p: one }, 'Source : Atelier'))).toEqual([
+      ['p', expect.stringContaining('« Prix »')],
+    ]);
+    expect(warned(pageWith([own('p')], { p: one }, 'Statistique de l’auteur : Prix'))).toEqual([]);
+  });
+  test('the values that the statistic of another block protects', () => {
+    const { filter: _, ...one } = { ...result, name: 'Prix', indicator: 'own.p@1' };
+    const { filter: __, ...beside } = { ...result, total: null, totalMasked: true as const };
+    const told = 'Statistique : Prix';
+    expect(warned(pageWith([own('p'), figure('k')], { p: one, k: beside }, told))).toEqual([
+      ['k', expect.stringContaining('statistique propre du bloc « Prix moyen »')],
+    ]);
+    const elsewhere = { ...beside, source: { ...source, label: 'Autre' } };
+    expect(warned(pageWith([own('p'), figure('k')], { p: one, k: elsewhere }, told))).toEqual([]);
+  });
 });

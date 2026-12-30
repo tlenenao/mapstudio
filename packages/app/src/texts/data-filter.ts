@@ -32,14 +32,19 @@ export const dataFilterTexts = {
   } satisfies Record<Condition['op'], string>,
   known: 'Valeurs connues',
   other: 'Autres valeurs, séparées par des points-virgules',
-  from: 'À partir de (nombre ou date)',
-  to: 'Jusqu’à (nombre ou date)',
+  from: 'À partir de',
+  to: 'Jusqu’à',
   add: 'Ajouter la condition',
+  added: (what: string) => `Condition ajoutée : ${what}.`,
+  removed: (what: string) => `Condition retirée : ${what}.`,
+  // On its layer.
+  ownCause: (name: string) =>
+    `La statistique propre du bloc « ${name} » met un seuil sur cette couche : un filtre y serait refusé, et des valeurs peuvent être protégées. Pour le lever, donnez au bloc « ${name} » un indicateur du catalogue.`,
   remove: (what: string) => `Retirer la condition : ${what}`,
   removeShort: 'Retirer',
   full: 'Cinq groupes de dix conditions au plus.',
   wrongValues: 'Écrivez de 1 à 50 valeurs, de 200 caractères au plus.',
-  wrongBounds: 'Écrivez deux nombres, ou deux dates comme 31/12/2024.',
+  wrongBounds: 'Écrivez les deux bornes : deux nombres, ou deux dates entières.',
   wrongOrder: 'La première borne dépasse la seconde.',
   // Label of the history.
   step: 'changer le filtre d’un bloc',

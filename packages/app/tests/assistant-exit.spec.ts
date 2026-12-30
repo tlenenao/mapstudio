@@ -157,6 +157,8 @@ test('a captured model: nothing is applied, sent, exported or run', async ({
       document.documentElement.dataset.ran = 'yes';
     };
   });
+  // The last request of the opening, once the page is idle: the assistant does not ask for it.
+  const opened = page.waitForRequest('**/api/definitions/*/model');
   await open(page);
   await openPanel(page);
   const before = JSON.stringify(service.find(ID).definition);
@@ -168,6 +170,7 @@ test('a captured model: nothing is applied, sent, exported or run', async ({
   await tell(page, 'au carré');
   await settled(page);
   await page.keyboard.press('Escape');
+  await opened;
   const start = portal.addresses.length;
   const queries = portal.queries.length;
   for (const captured of CAPTURED)

@@ -1,5 +1,6 @@
 import {
   type AppSettings,
+  type DataRequest,
   floorOf,
   type Indicator,
   indicatorOfOwn,
@@ -52,6 +53,9 @@ export function measureOf(kind: Kind, field: string): Pick<OwnIndicator, 'measur
   if (kind === 'mean') return { measure: { kind, field }, additivity: 'none' };
   return { measure: { kind: 'percentile', field, percentile: 0.5 }, additivity: 'none' };
 }
+/** What `writeOwn` takes away, and that the author chose. */
+const losesMore = ({ filter, with: others, splitBy, reference }: DataRequest) =>
+  filter !== null || others.length > 0 || splitBy !== null || reference !== null;
 export function writeOwn(block: DataBlock, indicator: OwnIndicator): void {
   if (block.data.from === 'table') return;
   const { request } = block.data;
@@ -111,10 +115,12 @@ export function OwnMeasure({
   block,
   session: { settings, data },
   change,
+  announce,
 }: {
   block: DataBlock;
   session: Pick<DataSession, 'settings' | 'data'>;
   change: Change;
+  announce: (text: string) => void;
 }): ReactNode {
   const id = useId();
   const own = block.data.from === 'own' ? block.data.indicator : null;
@@ -134,6 +140,7 @@ export function OwnMeasure({
     <section aria-labelledby={id} className={styles.group}>
       <h3 id={id}>{say.title}</h3>
       {bases.length === 0 && <p>{say.noBase}</p>}
+      {(own || bases.length > 0) && <p>{say.neighbours}</p>}
       {(own || bases.length > 0) && (
         <Select
           label={say.from}
@@ -147,6 +154,7 @@ export function OwnMeasure({
             if (!base) return;
             setChosen(ref);
             write(ownFrom(base, own?.disclosureThreshold ?? least));
+            if (block.data.from === 'catalogue' && losesMore(block.data.request)) announce(say.unfiltered);
           }}
         />
       )}
