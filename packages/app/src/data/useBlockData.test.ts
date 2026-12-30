@@ -628,16 +628,18 @@ describe('in a page', async () => {
       const { source, date, entityFields } = REPAIRS;
       const data = ownData('b', { name: 'Prix', source, date, entityFields });
       const beside = (first: object) => both(first, {}, (block) => ({ ...block, label: 'Prix moyen', data }));
-      tab.show(beside({ reference: 'all' }));
+      const conditions = [{ op: 'empty', dimension: 'zone' }];
+      const filter = { match: 'all', groups: [{ match: 'all', conditions }] };
+      tab.show(beside({ filter }));
       await tab.expectShown({
         status: 'error',
-        message: `${texts.data.refusals['protected-reference']} ${texts.data.ownCause('Prix moyen')}`,
+        message: `${texts.data.refusals['protected-request']} ${texts.data.ownCause('Prix moyen')}`,
       });
       expect(texts.data.ownCause('Prix moyen')).toMatch(/statistique propre du bloc « Prix moyen »/);
       // Its layer has a threshold without it: it is not the cause.
       tab.settings.thresholds = [{ layer: source.layerUrl, threshold: 5 }];
-      tab.show(beside({ reference: 'all', compare: 'previous-year' }));
-      await tab.expectShown({ message: texts.data.refusals['protected-reference'] });
+      tab.show(beside({ filter, compare: 'previous-year' }));
+      await tab.expectShown({ message: texts.data.refusals['protected-request'] });
     });
     test('the pages of a document are judged together, as one', async () => {
       const definition = both(zone, month);
