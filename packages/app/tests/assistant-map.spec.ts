@@ -307,7 +307,8 @@ test('cancelled during the statistics: the request stops, and nothing has change
   const held = Promise.withResolvers<void>();
   maps.before = ({ pathname }) => (pathname.endsWith('/generateRenderer') ? held.promise : undefined);
   assistant.answers = [acting((layer) => [quantiles(layer)])];
-  const asked = page.waitForRequest(/generateRenderer/);
+  // Once a map is open behind the preview: as long as the other tests wait for it.
+  const asked = page.waitForRequest(/generateRenderer/, { timeout: 60_000 });
   await tell(page, 'passe en 5 quantiles');
   await asked;
   // The service still holds its answer: only the page can end it. For Playwright, that is an end like another.
