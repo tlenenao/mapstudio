@@ -83,6 +83,7 @@ test('reads the page with their own rights: what is refused is told, and stops t
   );
   await open(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bilan des ateliers');
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await expect(page.getByText('Lecture seule : infographie de amber.')).toBeVisible();
   await expect(figure(page, 'Réparations : 200, année 2024.')).toBeVisible();
   await expect(figure(page, 'Lampes : 202, année 2024.')).toBeVisible();

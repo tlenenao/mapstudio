@@ -1,0 +1,35 @@
+{
+  "operationalLayers": [
+    {
+      "id": "zones",
+      "title": "Zones",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/0",
+      "layerType": "ArcGISFeatureLayer",
+      "visibility": true,
+      "opacity": 1,
+      "layerDefinition": {
+        "minScale": 0,
+        "maxScale": 1000
+      }
+    },
+    {
+      "id": "repairs",
+      "title": "Repairs",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/1",
+      "layerType": "ArcGISFeatureLayer",
+      "visibility": true,
+      "opacity": 1,
+      "layerDefinition": {
+        "minScale": 50000,
+        "maxScale": 0
+      }
+    }
+  ],
+  "spatialReference": {
+    "wkid": 102100,
+    "latestWkid": 3857
+  },
+  "authoringApp": "MapStudio tests",
+  "authoringAppVersion": "1",
+  "version": "2.35"
+}

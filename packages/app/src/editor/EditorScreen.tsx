@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { SidePanel } from '../blocks/SidePanel.tsx';
 import type { DataSession } from '../data/open.ts';
+import { arrive } from '../focus.ts';
 import { useMaps } from '../map/useMaps.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import { spaceOf } from '../page/content.ts';
@@ -110,8 +111,8 @@ export function EditorScreen({
   );
   return (
     <main className={styles.screen}>
-      <header className={styles.header}>
-        <h1 className={styles.title} tabIndex={-1}>
+      <header className={styles.header} data-commands="">
+        <h1 ref={arrive} className={styles.title} tabIndex={-1}>
           {texts.editor.title}
         </h1>
         {session?.settings.assistant && (

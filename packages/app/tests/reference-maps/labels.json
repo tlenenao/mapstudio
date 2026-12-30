@@ -1,0 +1,61 @@
+{
+  "operationalLayers": [
+    {
+      "id": "zones",
+      "title": "Zones",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/0",
+      "layerType": "ArcGISFeatureLayer",
+      "visibility": true,
+      "opacity": 1,
+      "showLabels": true,
+      "layerDefinition": {
+        "drawingInfo": {
+          "renderer": {
+            "type": "simple",
+            "symbol": {
+              "type": "esriSFS",
+              "style": "esriSFSSolid",
+              "color": [31, 90, 150, 255],
+              "outline": {
+                "type": "esriSLS",
+                "style": "esriSLSSolid",
+                "color": [255, 255, 255, 255],
+                "width": 0.75
+              }
+            }
+          },
+          "labelingInfo": [
+            {
+              "labelExpressionInfo": {
+                "expression": "$feature.name"
+              },
+              "labelPlacement": "esriServerPolygonPlacementAlwaysHorizontal",
+              "where": null,
+              "symbol": {
+                "type": "esriTS",
+                "color": [0, 0, 0, 255],
+                "haloColor": [255, 255, 255, 255],
+                "haloSize": 1,
+                "font": {
+                  "family": "Arial",
+                  "size": 9,
+                  "style": "normal",
+                  "weight": "normal"
+                }
+              },
+              "minScale": 0,
+              "maxScale": 0
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "spatialReference": {
+    "wkid": 102100,
+    "latestWkid": 3857
+  },
+  "authoringApp": "MapStudio tests",
+  "authoringAppVersion": "1",
+  "version": "2.35"
+}

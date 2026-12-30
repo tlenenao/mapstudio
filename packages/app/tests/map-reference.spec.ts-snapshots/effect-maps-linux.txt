@@ -1,0 +1,145 @@
+{
+  "opened": "done",
+  "layers": [
+    {
+      "key": "zones",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/0",
+      "title": "Zones",
+      "geometry": "polygon",
+      "fields": [
+        {
+          "name": "OBJECTID",
+          "alias": "OBJECTID",
+          "kind": "other"
+        },
+        {
+          "name": "code",
+          "alias": "Code",
+          "kind": "text"
+        },
+        {
+          "name": "name",
+          "alias": "Name",
+          "kind": "text"
+        },
+        {
+          "name": "repairs",
+          "alias": "Repairs",
+          "kind": "number"
+        },
+        {
+          "name": "ratio",
+          "alias": "Repairs per 100 bicycles",
+          "kind": "number"
+        },
+        {
+          "name": "workshops",
+          "alias": "Workshops",
+          "kind": "number"
+        },
+        {
+          "name": "size",
+          "alias": "Size",
+          "kind": "text"
+        },
+        {
+          "name": "area_km2",
+          "alias": "Area",
+          "kind": "number"
+        },
+        {
+          "name": "surveyed_on",
+          "alias": "Surveyed on",
+          "kind": "date"
+        }
+      ],
+      "nameField": "name",
+      "isFiltered": true,
+      "sublayers": [],
+      "visible": true,
+      "opacity": 1,
+      "above": 1,
+      "scales": {
+        "min": null,
+        "max": null
+      },
+      "problem": null,
+      "isOn": true
+    },
+    {
+      "key": "workshops",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/3",
+      "title": "Workshops",
+      "geometry": "point",
+      "fields": [
+        {
+          "name": "OBJECTID",
+          "alias": "OBJECTID",
+          "kind": "other"
+        },
+        {
+          "name": "name",
+          "alias": "Name",
+          "kind": "text"
+        },
+        {
+          "name": "trade",
+          "alias": "Trade",
+          "kind": "text"
+        }
+      ],
+      "nameField": "name",
+      "isFiltered": true,
+      "sublayers": [],
+      "visible": true,
+      "opacity": 0.4,
+      "above": 1,
+      "scales": {
+        "min": null,
+        "max": null
+      },
+      "problem": null,
+      "isOn": true
+    }
+  ],
+  "print": {
+    "rotation": 0,
+    "layers": [
+      {
+        "key": "zones",
+        "kind": "feature",
+        "renderer": "simple",
+        "themes": [],
+        "blendMode": "normal",
+        "effect": true,
+        "reduction": null,
+        "pixelFilter": false,
+        "tracks": false,
+        "turned": false
+      },
+      {
+        "key": "workshops",
+        "kind": "feature",
+        "renderer": "simple",
+        "themes": [],
+        "blendMode": "normal",
+        "effect": false,
+        "reduction": null,
+        "pixelFilter": false,
+        "tracks": false,
+        "turned": false
+      }
+    ],
+    "basemap": {
+      "raster": false,
+      "grey": false
+    }
+  },
+  "requests": [
+    "GET FeatureServer/0 where= fields=",
+    "GET FeatureServer/0/query where=1=1 fields=OBJECTID",
+    "GET FeatureServer/3 where= fields=",
+    "GET FeatureServer/3/query where=1=1 fields=",
+    "GET FeatureServer/3/query where=1=1 fields=OBJECTID"
+  ]
+}

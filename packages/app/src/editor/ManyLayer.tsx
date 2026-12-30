@@ -1,5 +1,6 @@
 import { insideLasso, type PageLayout, type Rect } from '@mapstudio/core';
 import { type ReactNode, useEffect, useRef } from 'react';
+import { isNowhere } from '../focus.ts';
 import { selectionTexts } from '../texts/selection.ts';
 import { blockOf, nameOf } from './announce.ts';
 import { CLIPBOARD_TYPE, clipOf, wordsOf, writeClip } from './clipboard.ts';
@@ -156,7 +157,7 @@ export function ManyLayer(props: {
       !defaultPrevented &&
       now().editing === null &&
       !(target as Element).closest?.(`${latest.current.keeps}, [data-map]`) &&
-      (target === document.body || view.contains(target as Element));
+      (isNowhere(target) || view.contains(target as Element));
     /** The focus is on a block that is not one of those selected: a key would act out of sight. */
     const isElsewhere = (event: Event) => {
       const frame = frameOf(document.activeElement ?? view);

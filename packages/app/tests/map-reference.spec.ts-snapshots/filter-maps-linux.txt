@@ -1,0 +1,155 @@
+{
+  "opened": "done",
+  "layers": [
+    {
+      "key": "zones",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/0",
+      "title": "Zones",
+      "geometry": "polygon",
+      "fields": [
+        {
+          "name": "OBJECTID",
+          "alias": "OBJECTID",
+          "kind": "other"
+        },
+        {
+          "name": "code",
+          "alias": "Code",
+          "kind": "text"
+        },
+        {
+          "name": "name",
+          "alias": "Name",
+          "kind": "text"
+        },
+        {
+          "name": "repairs",
+          "alias": "Repairs",
+          "kind": "number"
+        },
+        {
+          "name": "ratio",
+          "alias": "Repairs per 100 bicycles",
+          "kind": "number"
+        },
+        {
+          "name": "workshops",
+          "alias": "Workshops",
+          "kind": "number"
+        },
+        {
+          "name": "size",
+          "alias": "Size",
+          "kind": "text"
+        },
+        {
+          "name": "area_km2",
+          "alias": "Area",
+          "kind": "number"
+        },
+        {
+          "name": "surveyed_on",
+          "alias": "Surveyed on",
+          "kind": "date"
+        }
+      ],
+      "nameField": "name",
+      "isFiltered": true,
+      "sublayers": [],
+      "visible": true,
+      "opacity": 1,
+      "above": 1,
+      "scales": {
+        "min": null,
+        "max": null
+      },
+      "problem": null,
+      "isOn": true
+    },
+    {
+      "key": "repairs",
+      "url": "https://portal.example/server/rest/services/Atlas/FeatureServer/1",
+      "title": "Repairs",
+      "geometry": "point",
+      "fields": [
+        {
+          "name": "OBJECTID",
+          "alias": "OBJECTID",
+          "kind": "other"
+        },
+        {
+          "name": "outcome",
+          "alias": "Outcome",
+          "kind": "text"
+        },
+        {
+          "name": "parts",
+          "alias": "Parts",
+          "kind": "number"
+        },
+        {
+          "name": "wait_min",
+          "alias": "Wait",
+          "kind": "number"
+        },
+        {
+          "name": "repaired_on",
+          "alias": "Repaired on",
+          "kind": "date"
+        }
+      ],
+      "nameField": "outcome",
+      "isFiltered": true,
+      "sublayers": [],
+      "visible": true,
+      "opacity": 1,
+      "above": 1,
+      "scales": {
+        "min": null,
+        "max": null
+      },
+      "problem": null,
+      "isOn": true
+    }
+  ],
+  "print": {
+    "rotation": 0,
+    "layers": [
+      {
+        "key": "zones",
+        "kind": "feature",
+        "renderer": "simple",
+        "themes": [],
+        "blendMode": "normal",
+        "effect": false,
+        "reduction": null,
+        "pixelFilter": false,
+        "tracks": false,
+        "turned": false
+      },
+      {
+        "key": "repairs",
+        "kind": "feature",
+        "renderer": "simple",
+        "themes": [],
+        "blendMode": "normal",
+        "effect": false,
+        "reduction": null,
+        "pixelFilter": false,
+        "tracks": false,
+        "turned": false
+      }
+    ],
+    "basemap": {
+      "raster": false,
+      "grey": false
+    }
+  },
+  "requests": [
+    "GET FeatureServer/0 where= fields=",
+    "GET FeatureServer/0/query where=ratio > 44 fields=OBJECTID",
+    "GET FeatureServer/1 where= fields=",
+    "GET FeatureServer/1/query where=parts IS NOT NULL fields=",
+    "GET FeatureServer/1/query where=parts IS NOT NULL fields=OBJECTID"
+  ]
+}
