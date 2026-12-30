@@ -6,7 +6,7 @@
 
 **Architecture:** le navigateur interroge les données avec le jeton de l'utilisateur ; un service Node stocke les définitions et pilote les travaux ; un conteneur de rendu isolé produit les fichiers. Une définition JSON, modifiée par patchs, est la seule source de vérité.
 
-**Tech Stack:** TypeScript strict, React, React Aria Components, Zustand + Immer, Zod, modules d3, TipTap, @arcgis/core, ArcGIS REST JS, Fastify, Kysely, pg-boss, PostgreSQL, Playwright, pdf-lib, Ghostscript.
+**Tech Stack:** TypeScript strict, React, React Aria Components, Zustand + Immer, Zod, modules d3, TipTap, @arcgis/core, ArcGIS REST JS, Fastify, Kysely, PostgreSQL (qui tient aussi la file des travaux, dans une table), Playwright, pdf-lib, Ghostscript.
 
 ## Global Constraints
 
@@ -25,6 +25,8 @@
 - Deux tâches de même **zone** ne tournent jamais ensemble.
 - Voies = min((cœurs − 2) ÷ 2 ; (mémoire libre en Go − 4) ÷ 3), arrondi à l'inférieur, borné à [1 ; 6], recalculé à chaque phase. Sur une machine partagée, le quota accordé par les travaux prioritaires est un plafond supplémentaire.
 - Fin de phase : critère de sortie mesuré, étiquette `phase-N` sur une `main` verte, bilan publié, puis phase suivante sans arrêt (ADR-67). Les critères qui exigent une personne restent ouverts jusqu'à la recette finale.
+
+L'état de chaque tâche des phases 2 à 6 est à la fin : « [État au 26 décembre 2026](#état-au-26-décembre-2026) ».
 
 ## Phase 0 : socle et spikes
 
@@ -139,3 +141,37 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 | 6.5 | Panneau, barre de commande, application par action | 6.4 | app/assistant |
 | 6.6 | Styles de carte en langage naturel, rédaction à trous | 6.4 | app/assistant |
 | 6.7 | Jeux d'évaluation : 50 infographies, 40 styles, 60 commandes | 6.3 | evals |
+
+## État au 26 décembre 2026
+
+« Fait » veut dire : fusionné dans `main`, contrôlé par la CI. Rien ici ne remplace l'avis d'une personne. **Aucune des phases 2 à 6 n'est close** : chacune attend au moins un critère humain.
+
+Trois lots sont commencés, mais pas encore fusionnés ; leur état exact est dans « [Reprendre le projet](../../handoff.md) » :
+
+| Repère | Ce qu'il apporte |
+| --- | --- |
+| **sorties** | les cartes de l'éditeur au PDF et la nuit (3.9), l'atlas chronométré (5.2), les parcours au clavier seul (5.4), le secret `NIGHTLY_MAPS` |
+| **4.3d** | les filtres ET/OU et les statistiques libres ; protection acceptée, corrections d'usage à finir |
+| **4.4e** | la liste des blocs et les repères de page |
+
+| Tâche | État |
+| --- | --- |
+| 2.1 à 2.13 | Faites. Le seuil de protection (2.9) attend la relecture d'une personne |
+| Sortie de la phase 2 | **Ouverte** : 4 infographies sur 5 publiables, gabarits et mots-clés relus |
+| 3.1 à 3.8 | Faites, contre un faux service |
+| Sortie de la phase 3 | **Ouverte** : contrôles dans « sorties » ; vrai service d'impression et poste type non vérifiés |
+| 4.1, 4.2, 4.5, 4.8, 4.9, 4.10 | Faites. Le widget n'a jamais été installé |
+| 4.3 | Faite, sauf 4.3d |
+| 4.4 | Faite, sauf 4.4e |
+| 4.6 | Faite pour l'atlas. **Manque l'export A3 délégué** : le plan le demande, le service répond `unsupported`. Révocation du jeton non essayée sur un vrai Portal |
+| 4.7 | Faite |
+| Sortie de la phase 4 | **Ouverte** : pilote et essais sur un vrai Portal |
+| 5.1 | Faite |
+| 5.2 | Faite pour un seul PDF ordinaire. **Manquent** le ZIP, dont l'écriture existe sans être branchée, et les PDF accessible et pour imprimeur. Durée sur 100 pages : sorties |
+| 5.3 | Faite : le PDF accessible est aussi un PDF/A-2u |
+| 5.4 | Contrôle de chaque écran et pages d'information : faits. Clavier seul : sorties. Corrections après audit : l'audit n'est pas commandé |
+| 5.5, 5.6 | Faites |
+| Sortie de la phase 5 | **Ouverte** : audit, imprimeur, et décision d'ouvrir |
+| 6.1 à 6.6 | Faites, avec des réponses simulées |
+| 6.7 | Jeux d'évaluation (162 demandes) et commande de mesure faits. **Aucun vrai modèle mesuré** |
+| Sortie de la phase 6 | **Ouverte** : taux de 85 % non mesuré, accord et revues non faits. L'assistant reste éteint par défaut |

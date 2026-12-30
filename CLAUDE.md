@@ -3,6 +3,7 @@
 Application web autonome qui compose des infographies (chiffres, graphiques, cartes, textes) à partir d'un Portal ArcGIS Enterprise 11.5 et les exporte en qualité d'impression.
 
 - Décisions : [docs/adr](docs/adr/README.md). Elles sont prises : les appliquer, signaler une contradiction, ne pas les rediscuter.
+- État, travaux commencés et décisions prises en route : [reprendre le projet](docs/handoff.md).
 - Tâches, dépendances et zones : [plan maître](docs/superpowers/plans/2026-12-24-master-plan.md), puis le plan de la phase en cours dans le même dossier.
 
 ## Principes

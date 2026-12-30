@@ -138,7 +138,8 @@ test('the icon of a ranking', async ({ page }) => {
     });
     select(['repairs']);
   });
-  await advanced(page).click();
+  // With the keys: the settings that are still loading move the button under the pointer.
+  await advanced(page).press('Enter');
   await tab(page, 'Graphique').click();
   await field(page, 'Rechercher un pictogramme').fill('maison');
   await page.getByRole('button', { name: 'Maison', exact: true }).click();
@@ -205,7 +206,8 @@ test('the axis of a line and its values, from the settings to the page', async (
     });
     store.getState().select(['repairs']);
   });
-  await advanced(page).click();
+  // With the keys: the settings that are still loading move the button under the pointer.
+  await advanced(page).press('Enter');
   await tab(page, 'Graphique').click();
   await shot(page, 'axis-before');
   await field(page, 'S’arrête à').fill('100');
