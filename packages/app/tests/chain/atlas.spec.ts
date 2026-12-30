@@ -177,8 +177,13 @@ test('for screen readers: the joined file is PDF/UA-1 and PDF/A-2u, by veraPDF, 
   const titles = ['Vélos', 'Sommaire', ...names.map((name) => `Les réparations — ${name}`), 'Index'];
   expect(headings).toEqual(titles);
   expect(await readBookmarks(file)).toEqual(titles.map((title, i) => ({ title, page: i + 1 })));
-  // The lists are tables with headers.
-  for (const at of [1, 8]) expect(pages[at]?.filter(({ role }) => role === 'TH')).toHaveLength(2);
+  // What is told of the drawing of each list: every entity, and its page.
+  const lines = names.map((name, i) => `${name}, page ${i + 3}`).join(' ; ');
+  for (const [at, list] of [
+    [1, 'Sommaire'],
+    [8, 'Index'],
+  ] as const)
+    expect(pages[at]?.find(({ role }) => role === 'Figure')?.text).toBe(`${list} : ${lines}`);
   const { validate } = await checks('verapdf');
   const folder = mkdtempSync(join(tmpdir(), 'atlas-'));
   try {

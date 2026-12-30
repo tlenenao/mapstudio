@@ -586,15 +586,19 @@ describeWithDatabase('the atlas of a page', () => {
     },
   });
   const ACCESSIBLE = { pdf: 'pdf-accessible' };
+  const often = (): AtlasDeps => ({
+    ...deps(),
+    quotas: { of: async () => 9 } as unknown as AtlasDeps['quotas'],
+  });
   test('for screen readers: every page is, in one file or in an archive', async () => {
     const definition = await stored(model());
     blocks = [heading('h1', 'title')];
-    await atlasKind(deps())(runOf(definition, ACCESSIBLE));
+    await atlasKind(often())(runOf(definition, ACCESSIBLE));
     // A cover, a summary, three entities, an index.
     expect(outputs).toEqual(Array.from({ length: 6 }, () => 'pdf-accessible'));
     expect(joined).toHaveLength(1);
     outputs = [];
-    await atlasKind(deps())(runOf(definition, { ...ACCESSIBLE, ...ZIP }));
+    await atlasKind(often())(runOf(definition, { ...ACCESSIBLE, ...ZIP }));
     expect(outputs).toEqual(Array.from({ length: 3 }, () => 'pdf-accessible'));
     const traces = [{ output: 'pdf-accessible' }, { output: 'zip' }];
     expect((await pool.query('select output from exports order by output')).rows).toEqual(traces);
@@ -605,7 +609,7 @@ describeWithDatabase('the atlas of a page', () => {
   test('for screen readers: what they would not be told stops the atlas, with the checks of an export', async () => {
     const definition = await stored(model());
     const failure = (more: object = {}) =>
-      failureOf(atlasKind(deps())(runOf(definition, { ...ZIP, ...more })));
+      failureOf(atlasKind(often())(runOf(definition, { ...ZIP, ...more })));
     for (const [some, reason] of [
       [[], 'nothing-to-read'],
       [[heading('h2', 'early'), heading('h1', 'title')], 'title-order'],

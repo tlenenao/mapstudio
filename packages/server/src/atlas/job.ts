@@ -6,18 +6,20 @@ import {
   AtlasProtected,
   capacityOf,
   type Definition,
+  type ExportOutput,
   entityDefinition,
   framedMaps,
+  isPageWarning,
   type JobFailure,
   type JobPlan,
   type JobResult,
   numbered,
-  PAGE_WARNINGS,
   pageOf as pageIn,
   parseDefinition,
   planAtlas,
   serviceDefinition,
   undrawnIn,
+  unheardIn,
 } from '@mapstudio/core';
 import { createDataClient, createTrust } from '@mapstudio/data';
 import type { Kysely } from 'kysely';
@@ -55,12 +57,20 @@ const PART_MS = 3 * 3_600_000;
 const TRIES = 3;
 // Another entity might have had its page.
 const OF_A_PAGE: readonly JobFailure[] = [
-  ...(['source', 'print', 'render', 'page', 'too-many-rows', 'heavy-map', 'no-place'] as const),
+  ...([
+    'source',
+    'print',
+    'render',
+    'page',
+    'not-accessible',
+    'too-many-rows',
+    'heavy-map',
+    'no-place',
+  ] as const),
 ];
 const PROTECTED: readonly unknown[] = ['protected', 'unknown-source', 'unreadable-source'];
-const PDF = { output: 'pdf', type: 'application/pdf' } as const;
 const ZIP = { output: 'zip', type: 'application/zip' } as const;
-type Kind = typeof PDF | typeof ZIP;
+type Kind = { output: ExportOutput; type: 'application/pdf' } | typeof ZIP;
 
 /**
  * One page for each entity, one after the other, in one PDF or in a file of its own. No page is held here but
@@ -132,6 +142,7 @@ export const atlasKind =
     if (!planned || others.length > 0) throw new JobFailed('too-large');
     // What tells the pages of one file says nothing beside files of one page.
     const isZip = plan.output === 'zip';
+    const PDF = { output: plan.pdf ?? 'pdf', type: 'application/pdf' } as const;
     const pages = isZip ? planned.filter(({ kind }) => kind === 'entity') : planned;
 
     const images = await readImages(definition, run, deps);
@@ -183,6 +194,7 @@ export const atlasKind =
           : serviceDefinition(definition, page, words);
       const isMapped = maps !== null && page.kind === 'entity';
       const {
+        definition: made,
         document,
         problems,
         maps: placed,
@@ -196,14 +208,22 @@ export const atlasKind =
         deps,
       );
       // An entity without data keeps its page, which says so.
-      const problem = problems.find(({ kind }) => !(PAGE_WARNINGS as readonly string[]).includes(kind));
+      const missing = problems.find(({ kind }) => !isPageWarning(kind));
+      // As the editor before an export.
+      const unheard =
+        PDF.output === 'pdf-accessible'
+          ? [...problems, ...unheardIn(made, document.pages)].find(
+              ({ kind }) => !isPageWarning(kind, PDF.output),
+            )
+          : undefined;
+      const problem = missing ?? unheard;
       if (problem) {
         log.warn({ job, block: problem.block, reason: problem.kind }, 'page not complete');
-        throw new JobFailed('page');
+        throw new JobFailed(missing ? 'page' : 'not-accessible');
       }
       if (!isMapped) {
         await run.step(done, 'file');
-        const init = bodyOf({ output: 'pdf', document: numbered(document, rank + 1) });
+        const init = bodyOf({ output: PDF.output, document: numbered(document, rank + 1) });
         return keep(
           sentIn(await askRenderer('/render', init, signal, deps, { 413: 'too-large' })),
           partEnd(),
@@ -214,7 +234,7 @@ export const atlasKind =
         // Before its blocks take the number of the page.
         const { document: printed, files } = await maps.printed(document, placed ?? []);
         await run.step(done, 'file');
-        const init = bodyOf({ output: 'pdf', document: numbered(printed, rank + 1) }, files);
+        const init = bodyOf({ output: PDF.output, document: numbered(printed, rank + 1) }, files);
         const failures = { 413: 'heavy-map', 422: 'print' } as const;
         return keep(sentIn(await askRenderer('/render', init, signal, deps, failures)), partEnd());
       });

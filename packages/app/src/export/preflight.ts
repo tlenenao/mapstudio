@@ -1,110 +1,10 @@
-import {
-  type ComputedBlock,
-  type ComputedPage,
-  convert,
-  type ExportOutput,
-  FORMATS,
-  type FrozenParagraph,
-  PAGE_WARNINGS,
-  type Rect,
-  remotePictureMap,
-  type SvgNode,
-  tooHeavyMap,
-} from '@mapstudio/core';
+import { type ExportOutput, isPageWarning, remotePictureMap, tooHeavyMap, unheardIn } from '@mapstudio/core';
 import { type BlockProblem, type Composition, decorIdOf } from '../page/compose.ts';
-import { covers, shapeOf } from '../page/layers.ts';
 import { stopsAtEdge } from '../page/stops.ts';
 
-const WARNINGS: readonly BlockProblem['kind'][] = PAGE_WARNINGS;
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.
 const WITH_SVG: readonly ExportOutput[] = ['svg', 'pdf-accessible'];
 export const fileOf = (output: ExportOutput) => (WITH_SVG.includes(output) ? 'svg' : 'pdf');
-
-const isWritten = (text: string) => /\S/.test(text);
-const wordsOf = ({ lines }: FrozenParagraph) =>
-  lines.flatMap(({ runs }) => runs.map(({ text }) => text)).join('');
-const textsOf = ({ content }: ComputedBlock) =>
-  content.kind === 'text' ? content.paragraphs : content.kind === 'drawing' ? content.caption : [];
-const paints = ({ tag, children }: SvgNode): boolean =>
-  !['svg', 'g', 'text', 'tspan'].includes(tag) ||
-  children.some((child) => (typeof child === 'string' ? isWritten(child) : paints(child)));
-
-// Too little to lose a letter.
-const TOLERANCE = 0.1;
-/** Whether a rectangle of a block, which turns with it, is wholly on the sheet. */
-function isInside(
-  { rect, rotation }: ComputedBlock,
-  { x, y, width, height }: Rect,
-  format: ComputedPage['format'],
-) {
-  const angle = (rotation * Math.PI) / 180;
-  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-  const sheet = FORMATS[format];
-  return [x, x + width].every((left) =>
-    [y, y + height].every((top) => {
-      const [dx, dy] = [left - rect.width / 2, top - rect.height / 2];
-      const [px, py] = [
-        rect.x + rect.width / 2 + dx * cos - dy * sin,
-        rect.y + rect.height / 2 + dx * sin + dy * cos,
-      ];
-      return (
-        Math.min(px, py) >= -TOLERANCE && px <= sheet.width + TOLERANCE && py <= sheet.height + TOLERANCE
-      );
-    }),
-  );
-}
-// The capitals and the tails of the letters: about these shares of the size, in both families.
-const linesOf = ({ style, y, lines }: FrozenParagraph): Rect[] => {
-  const size = convert(style.size, 'pt', 'mm');
-  return lines
-    .filter(({ runs }) => runs.some(({ text }) => isWritten(text)))
-    .map(({ x, width, baseline }) => ({ x, y: y + baseline - 0.7 * size, width, height: 0.9 * size }));
-};
-
-const isRead = (block: ComputedBlock) =>
-  [...textsOf(block).map(wordsOf), (block.content.kind !== 'text' && block.alt) || ''].some(isWritten);
-const isMainTitle = (text: FrozenParagraph) => text.tag === 'h1' && isWritten(wordsOf(text));
-/** What a screen reader would not be told: Chromium leaves out, without a word, what it does not paint. */
-function unheard({ format, blocks }: ComputedPage): BlockProblem[] {
-  const { width, height } = FORMATS[format];
-  const sheet = shapeOf({
-    ...{ rect: { x: 0, y: 0, width, height }, rotation: 0 },
-    content: { kind: 'shape', shape: 'rectangle', fill: '#ffffff' },
-  });
-  const titles = blocks.flatMap((block) =>
-    textsOf(block)
-      .filter((text) => /^h\d$/.test(text.tag) && isWritten(wordsOf(text)))
-      .map(({ tag }) => ({ block: block.id, tag })),
-  );
-  const isLate = titles.some(({ tag }) => tag === 'h1') && titles[0]?.tag !== 'h1';
-  return blocks.flatMap((block): BlockProblem[] => {
-    const { id, alt, content } = block;
-    const texts = textsOf(block);
-    // The end of the block hides them.
-    const isCut = ({ y, height }: Rect) => y + height > block.rect.height + TOLERANCE;
-    const lines = texts.flatMap(linesOf);
-    const kinds: [boolean, BlockProblem['kind'], string?][] = [
-      [content.kind !== 'text' && alt !== null && !isWritten(alt), 'missing-alt'],
-      [content.kind === 'drawing' && alt !== null && !paints(content.drawing), 'empty-drawing'],
-      [lines.some(isCut), 'too-long'],
-      [lines.some((line) => !isCut(line) && !isInside(block, line, format)), 'off-sheet', 'text'],
-      [
-        // A drawing holds words too.
-        content.kind === 'drawing'
-          ? !isInside(block, content.drawingRect, format)
-          : content.kind !== 'text' && alt !== null && !covers(shapeOf(block), sheet),
-        'off-sheet',
-      ],
-      [isLate && titles[0]?.block === id, 'title-order'],
-      // An empty one, or a line break, is not in the file.
-      [
-        texts.some((text) => text.tag.startsWith('h') && /^\s*[^\S\n]\s*$/.test(wordsOf(text))),
-        'blank-title',
-      ],
-    ];
-    return kinds.flatMap(([is, kind, detail = '']) => (is ? [{ block: id, kind, detail }] : []));
-  });
-}
 
 /** The page alone, for a picture. `page`: from 0. */
 export function onlyPage(composition: Composition, page: number): Composition {
@@ -157,7 +57,7 @@ export function preflight(
       blocks.flatMap(({ id }) => [id, decorIdOf(id)].map((one) => [one, i + 1] as const)),
     ),
   );
-  const reported = new Set(problems.filter(({ kind }) => !WARNINGS.includes(kind)).map(({ block }) => block));
+  const reported = new Set(problems.filter(({ kind }) => !isPageWarning(kind)).map(({ block }) => block));
   const written = definition.pages.flatMap(({ blocks }) => blocks);
   const undrawn = written.flatMap((block): BlockProblem[] => {
     const { id, type } = block;
@@ -181,18 +81,7 @@ export function preflight(
   const own = pages
     .flatMap(({ blocks }) => blocks)
     .filter(({ id }) => pages.length === 1 || pageOfBlock.has(id));
-  const ofDocument = !own.some(isRead)
-    ? 'nothing-to-read'
-    : // Otherwise, the file is called by its main title.
-      definition.title.mode === 'auto' && !own.flatMap(textsOf).some(isMainTitle)
-      ? 'no-title'
-      : null;
-  const heard: BlockProblem[] = isAccessible
-    ? [
-        ...(ofDocument ? [{ block: '', kind: ofDocument, detail: '' } as const] : []),
-        ...pages.flatMap(unheard),
-      ]
-    : [];
+  const heard: BlockProblem[] = isAccessible ? unheardIn(definition, pages, own) : [];
   const isTold = ({ block, kind }: BlockProblem) =>
     [...problems, ...undrawn].some((other) => other.block === block && other.kind === kind);
   // What is around a map belongs to it, and is told once with it.
@@ -214,8 +103,7 @@ export function preflight(
     const page = problem.page ?? pageOfBlock.get(problem.block);
     return pages.length > 1 && page ? { ...problem, page } : problem;
   });
-  const isWarning = ({ kind }: BlockProblem) =>
-    WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
+  const isWarning = ({ kind }: BlockProblem) => isPageWarning(kind, output);
   const told = only === undefined ? all : all.filter(({ block }) => block === only);
   return { blocking: told.filter((problem) => !isWarning(problem)), warnings: told.filter(isWarning) };
 }

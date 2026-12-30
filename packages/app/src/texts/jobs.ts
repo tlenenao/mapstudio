@@ -22,6 +22,8 @@ const failures: Record<JobFailure, string> = {
   changed:
     'L’infographie a été modifiée ou supprimée après votre demande : le travail s’est arrêté. Relancez-le.',
   page: 'Une page est incomplète : le travail s’est arrêté. Vérifiez la page modèle, puis relancez-le.',
+  'not-accessible':
+    'Un lecteur d’écran ne lirait pas toute une page : le travail s’est arrêté. Dans l’éditeur, choisissez l’entité de cette page, puis exportez-la en PDF accessible : MapStudio dira quoi corriger.',
   'heavy-images':
     'Les images importées de la page pèsent plus de 8 Mo ensemble : le travail s’est arrêté. Remplacez les plus lourdes par de plus légères.',
   'no-place':
